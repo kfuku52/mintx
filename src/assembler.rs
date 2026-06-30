@@ -596,6 +596,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = -1.0, allow_hyphen_values = true)]
     pub component_read_terminal_extend_suffix_min_source_mean_cov: f64,
 
+    /// Require support-1 read-terminal extensions to pass the effective source-local gates.
+    #[arg(long)]
+    pub component_read_terminal_extend_singleton_require_source_local: bool,
+
     /// Maximum iterative read-supported extension steps per final component record.
     #[arg(long, default_value_t = 20)]
     pub component_read_terminal_extend_max_iters: usize,
@@ -1134,12 +1138,15 @@ pub enum ReadTerminalExtendPreset {
     Manual,
     /// Quick degraded-RNA suffix-source rescue profile; opt-in until broader safety validation.
     DegradedSuffixSource,
+    /// Quick degraded-RNA recall probe: source-gated singleton prefix rescue plus suffix source profile.
+    DegradedPrefix1LongestSource,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 struct ReadTerminalExtendPresetValues {
     extend: bool,
     direction: ReadTerminalExtendDirection,
+    select: Option<ReadTerminalExtendSelectMode>,
     k: usize,
     min_anchor: usize,
     max_overlap: usize,
@@ -1152,6 +1159,7 @@ struct ReadTerminalExtendPresetValues {
     min_source_mean_cov: f64,
     suffix_min_source_bridge_support_sum: i64,
     suffix_min_source_mean_cov: f64,
+    singleton_require_source_local: bool,
     max_iters: usize,
     max_add_per_side: usize,
     suffix_max_add_per_side: usize,
@@ -1662,6 +1670,7 @@ struct ComponentPathStats {
     read_terminal_extension_min_source_mean_cov: f64,
     read_terminal_extension_suffix_min_source_bridge_support_sum: i64,
     read_terminal_extension_suffix_min_source_mean_cov: f64,
+    read_terminal_extension_singleton_require_source_local: bool,
     read_terminal_extension_max_iters: usize,
     read_terminal_extension_max_add_per_side: usize,
     read_terminal_extension_suffix_max_add_per_side: usize,
@@ -1952,6 +1961,7 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_min_source_mean_cov: f64,
     read_terminal_extend_suffix_min_source_bridge_support_sum: i64,
     read_terminal_extend_suffix_min_source_mean_cov: f64,
+    read_terminal_extend_singleton_require_source_local: bool,
     read_terminal_extend_max_iters: usize,
     read_terminal_extend_max_add_per_side: usize,
     read_terminal_extend_suffix_max_add_per_side: usize,
@@ -2744,6 +2754,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_read_terminal_extend_suffix_min_source_bridge_support_sum,
                     read_terminal_extend_suffix_min_source_mean_cov: args
                         .component_read_terminal_extend_suffix_min_source_mean_cov,
+                    read_terminal_extend_singleton_require_source_local: args
+                        .component_read_terminal_extend_singleton_require_source_local,
                     read_terminal_extend_max_iters: args.component_read_terminal_extend_max_iters,
                     read_terminal_extend_max_add_per_side: args
                         .component_read_terminal_extend_max_add_per_side,
@@ -3129,6 +3141,9 @@ fn apply_read_terminal_extend_preset(args: &mut AssembleArgs) {
     {
         args.component_read_terminal_extend = values.extend;
         args.component_read_terminal_extend_direction = values.direction;
+        if let Some(select) = values.select {
+            args.component_read_terminal_extend_select = select;
+        }
         args.component_read_terminal_extend_k = values.k;
         args.component_read_terminal_extend_min_anchor = values.min_anchor;
         args.component_read_terminal_extend_max_overlap = values.max_overlap;
@@ -3146,6 +3161,8 @@ fn apply_read_terminal_extend_preset(args: &mut AssembleArgs) {
             values.suffix_min_source_bridge_support_sum;
         args.component_read_terminal_extend_suffix_min_source_mean_cov =
             values.suffix_min_source_mean_cov;
+        args.component_read_terminal_extend_singleton_require_source_local =
+            values.singleton_require_source_local;
         args.component_read_terminal_extend_max_iters = values.max_iters;
         args.component_read_terminal_extend_max_add_per_side = values.max_add_per_side;
         args.component_read_terminal_extend_suffix_max_add_per_side =
@@ -3163,6 +3180,7 @@ fn read_terminal_extend_preset_values(
         ReadTerminalExtendPreset::DegradedSuffixSource => Some(ReadTerminalExtendPresetValues {
             extend: true,
             direction: ReadTerminalExtendDirection::Both,
+            select: None,
             k: 25,
             min_anchor: 35,
             max_overlap: 140,
@@ -3175,11 +3193,36 @@ fn read_terminal_extend_preset_values(
             min_source_mean_cov: 44.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: 0.0,
+            singleton_require_source_local: false,
             max_iters: 20,
             max_add_per_side: 1000,
             suffix_max_add_per_side: 16,
             suffix_max_same_component_shared_fraction: 0.90,
         }),
+        ReadTerminalExtendPreset::DegradedPrefix1LongestSource => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::Longest),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                suffix_max_same_component_shared_fraction: 0.90,
+            })
+        }
     }
 }
 
@@ -4901,6 +4944,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         "component_read_terminal_extend_select\t{}",
         args.component_read_terminal_extend_select.as_str()
     )?;
+    writeln!(
+        writer,
+        "component_read_terminal_extend_singleton_require_source_local\t{}",
+        args.component_read_terminal_extend_singleton_require_source_local
+    )?;
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
             writer,
@@ -6071,6 +6119,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extend_suffix_min_source_mean_cov\t{}",
             paths.read_terminal_extension_suffix_min_source_mean_cov
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_extend_singleton_require_source_local\t{}",
+            paths.read_terminal_extension_singleton_require_source_local
         )?;
         writeln!(
             writer,
@@ -8526,6 +8579,7 @@ fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'stati
     match preset {
         ReadTerminalExtendPreset::Manual => "manual",
         ReadTerminalExtendPreset::DegradedSuffixSource => "degraded-suffix-source",
+        ReadTerminalExtendPreset::DegradedPrefix1LongestSource => "degraded-prefix1-longest-source",
     }
 }
 
@@ -15940,6 +15994,7 @@ struct ReadTerminalExtendConfig<'a> {
     min_source_mean_cov: f64,
     suffix_min_source_bridge_support_sum: i64,
     suffix_min_source_mean_cov: f64,
+    singleton_require_source_local: bool,
     max_iters: usize,
     max_add_per_side: usize,
     suffix_max_add_per_side: usize,
@@ -16679,14 +16734,22 @@ fn summarize_read_terminal_preflight_candidates(
         }
         let novelty =
             terminal_extension_novelty_stats(&record.seq, &trimmed, config.k, candidate.prefix);
+        let source_local_rescue_enabled =
+            config.source_local_rescue_enabled_for_side(candidate.prefix);
+        let source_local_rescue_passes =
+            config.source_local_rescue_passes_for_side(record, candidate.prefix);
         let novelty_decision = read_terminal_extension_novelty_decision(
             novelty,
             config.min_novel_kmer_fraction,
             config.min_local_novel_kmer_fraction,
-            config.source_local_rescue_enabled_for_side(candidate.prefix),
-            config.source_local_rescue_passes_for_side(record, candidate.prefix),
+            source_local_rescue_enabled,
+            source_local_rescue_passes,
         );
-        if novelty_decision.passes {
+        let singleton_source_rejected = novelty_decision.passes
+            && candidate.support == 1
+            && config.singleton_require_source_local
+            && !(source_local_rescue_enabled && source_local_rescue_passes);
+        if novelty_decision.passes && !singleton_source_rejected {
             if candidate.prefix {
                 stats.preflight_prefix_accepted_candidates += 1;
                 if novelty_decision.local_rescue {
@@ -16719,7 +16782,11 @@ fn summarize_read_terminal_preflight_candidates(
                 trimmed_extension: trimmed,
                 raw_status,
                 novelty_status: novelty_decision.status,
-                status: "novelty_rejected",
+                status: if singleton_source_rejected {
+                    "singleton_source_rejected"
+                } else {
+                    "novelty_rejected"
+                },
                 novelty,
             });
         } else {
@@ -16729,7 +16796,11 @@ fn summarize_read_terminal_preflight_candidates(
                 trimmed_extension: trimmed,
                 raw_status,
                 novelty_status: novelty_decision.status,
-                status: "novelty_rejected",
+                status: if singleton_source_rejected {
+                    "singleton_source_rejected"
+                } else {
+                    "novelty_rejected"
+                },
                 novelty,
             });
         }
@@ -17427,6 +17498,13 @@ fn best_read_prefix_extension(
         };
         let (support, conflicts) =
             read_terminal_extension_support_conflicts(&candidates, &extension, true);
+        if support == 1
+            && config.singleton_require_source_local
+            && !(config.source_local_rescue_enabled_for_side(true)
+                && config.source_local_rescue_passes_for_side(record, true))
+        {
+            continue;
+        }
         let original_extension_len = extension.len();
         let mut extension = extension;
         if config.min_raw_kmer_count > 1 {
@@ -17512,6 +17590,13 @@ fn best_read_suffix_extension(
         };
         let (support, conflicts) =
             read_terminal_extension_support_conflicts(&candidates, &extension, false);
+        if support == 1
+            && config.singleton_require_source_local
+            && !(config.source_local_rescue_enabled_for_side(false)
+                && config.source_local_rescue_passes_for_side(record, false))
+        {
+            continue;
+        }
         let original_extension_len = extension.len();
         let mut extension = extension;
         if config.min_raw_kmer_count > 1 {
@@ -25928,6 +26013,8 @@ fn write_component_paths(
                 suffix_min_source_bridge_support_sum: config
                     .read_terminal_extend_suffix_min_source_bridge_support_sum,
                 suffix_min_source_mean_cov: config.read_terminal_extend_suffix_min_source_mean_cov,
+                singleton_require_source_local: config
+                    .read_terminal_extend_singleton_require_source_local,
                 max_iters: config.read_terminal_extend_max_iters,
                 max_add_per_side: config.read_terminal_extend_max_add_per_side,
                 suffix_max_add_per_side: config.read_terminal_extend_suffix_max_add_per_side,
@@ -26091,6 +26178,8 @@ fn write_component_paths(
             .read_terminal_extend_suffix_min_source_bridge_support_sum,
         read_terminal_extension_suffix_min_source_mean_cov: config
             .read_terminal_extend_suffix_min_source_mean_cov,
+        read_terminal_extension_singleton_require_source_local: config
+            .read_terminal_extend_singleton_require_source_local,
         read_terminal_extension_max_iters: config.read_terminal_extend_max_iters,
         read_terminal_extension_max_add_per_side: config.read_terminal_extend_max_add_per_side,
         read_terminal_extension_suffix_max_add_per_side: config
@@ -27117,6 +27206,12 @@ mod tests {
             "degraded-suffix-source"
         );
         assert_eq!(
+            read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedPrefix1LongestSource
+            ),
+            "degraded-prefix1-longest-source"
+        );
+        assert_eq!(
             read_terminal_extend_preset_values(ReadTerminalExtendPreset::Manual),
             None
         );
@@ -27125,6 +27220,7 @@ mod tests {
             Some(ReadTerminalExtendPresetValues {
                 extend: true,
                 direction: ReadTerminalExtendDirection::Both,
+                select: None,
                 k: 25,
                 min_anchor: 35,
                 max_overlap: 140,
@@ -27137,6 +27233,36 @@ mod tests {
                 min_source_mean_cov: 44.0,
                 suffix_min_source_bridge_support_sum: -1,
                 suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: false,
+
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                suffix_max_same_component_shared_fraction: 0.90,
+            })
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedPrefix1LongestSource
+            ),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::Longest),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+
                 max_iters: 20,
                 max_add_per_side: 1000,
                 suffix_max_add_per_side: 16,
@@ -27374,6 +27500,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27415,6 +27543,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27456,6 +27586,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27502,6 +27634,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27547,6 +27681,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27608,6 +27744,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27649,6 +27787,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27700,6 +27840,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 1,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27755,6 +27897,8 @@ mod tests {
             min_source_mean_cov: 3.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27827,6 +27971,8 @@ mod tests {
             min_source_mean_cov: 3.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -27863,6 +28009,69 @@ mod tests {
             0
         );
         assert_eq!(override_stats.preflight_suffix_accepted_candidates, 1);
+    }
+
+    #[test]
+    fn read_terminal_preflight_marks_singleton_source_rejected() {
+        let fastq = write_test_fastq(
+            "read-terminal-preflight-singleton-source",
+            &[&b"AAACCC"[..]],
+        );
+        let mut candidates_path = std::env::temp_dir();
+        candidates_path.push(format!(
+            "mintx-read-terminal-singleton-source-{}-{}.tsv",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let records = vec![test_path_sequence_record(0, b"CCCGGG", "record")];
+        let config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 1,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 10.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: true,
+
+            max_iters: 4,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
+            apply_extensions: true,
+            candidate_path: Some(candidates_path.as_path()),
+            applied_path: None,
+        };
+
+        let stats = read_terminal_extension_preflight(&records, config).unwrap();
+        let candidate_tsv = std::fs::read_to_string(&candidates_path).unwrap();
+
+        remove_file(fastq).unwrap();
+        remove_file(candidates_path).unwrap();
+        assert_eq!(stats.preflight_prefix_candidates, 1);
+        assert_eq!(stats.preflight_prefix_raw_supported_candidates, 1);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 0);
+        assert_eq!(stats.preflight_prefix_novelty_rejected_candidates, 1);
+        let rows = candidate_tsv.lines().collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2);
+        let fields = rows[1].split('\t').collect::<Vec<_>>();
+        assert_eq!(fields[5], "1");
+        assert_eq!(fields[15], "not_required");
+        assert_eq!(fields[16], "singleton_source_rejected");
     }
 
     #[test]
@@ -27910,6 +28119,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28008,6 +28219,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28085,6 +28298,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28133,6 +28348,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28151,6 +28368,55 @@ mod tests {
         assert_eq!(extension.overlap, 3);
         assert_eq!(extension.support, 2);
         assert_eq!(extension.novelty_status, "not_required");
+    }
+
+    #[test]
+    fn read_terminal_singleton_prefix_requires_source_local_when_configured() {
+        let mut evidence = ReadTerminalExtendEvidence {
+            reads: vec![b"AAACCC".to_vec()],
+            prefix_index: HashMap::new(),
+            suffix_index: HashMap::new(),
+            raw_kmer_counts: test_raw_read_kmer_counts(&[&b"AAACCC"[..]], 3),
+        };
+        evidence.suffix_index.insert(b"CCC".to_vec(), vec![0]);
+        let config = ReadTerminalExtendConfig {
+            left: Path::new("left.fq"),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 1,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 10.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: true,
+            max_iters: 4,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
+            apply_extensions: true,
+            candidate_path: None,
+            applied_path: None,
+        };
+
+        let low_cov = test_path_sequence_record(0, b"CCCGGG", "low_cov");
+        let mut high_cov = test_path_sequence_record(0, b"CCCGGG", "high_cov");
+        high_cov.cov_weighted = 12.0;
+        high_cov.cov_kmers = 1;
+
+        assert!(best_read_prefix_extension(&low_cov, &evidence, config).is_none());
+        let extension = best_read_prefix_extension(&high_cov, &evidence, config).unwrap();
+        assert_eq!(extension.extension, b"AAA");
+        assert_eq!(extension.support, 1);
     }
 
     #[test]
@@ -28182,6 +28448,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28226,6 +28494,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28271,6 +28541,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -28310,6 +28582,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 2,
@@ -28357,6 +28631,8 @@ mod tests {
             min_source_mean_cov: 0.0,
             suffix_min_source_bridge_support_sum: -1,
             suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
             max_iters: 4,
             max_add_per_side: 20,
             suffix_max_add_per_side: 0,
@@ -37157,6 +37433,7 @@ mod tests {
             component_read_terminal_extend_min_source_mean_cov: 0.0,
             component_read_terminal_extend_suffix_min_source_bridge_support_sum: -1,
             component_read_terminal_extend_suffix_min_source_mean_cov: -1.0,
+            component_read_terminal_extend_singleton_require_source_local: false,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_read_terminal_extend_suffix_max_add_per_side: 0,
@@ -37429,6 +37706,7 @@ mod tests {
             component_read_terminal_extend_min_source_mean_cov: 0.0,
             component_read_terminal_extend_suffix_min_source_bridge_support_sum: -1,
             component_read_terminal_extend_suffix_min_source_mean_cov: -1.0,
+            component_read_terminal_extend_singleton_require_source_local: false,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_read_terminal_extend_suffix_max_add_per_side: 0,
@@ -37715,6 +37993,7 @@ mod tests {
             component_read_terminal_extend_min_source_mean_cov: 0.0,
             component_read_terminal_extend_suffix_min_source_bridge_support_sum: -1,
             component_read_terminal_extend_suffix_min_source_mean_cov: -1.0,
+            component_read_terminal_extend_singleton_require_source_local: false,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_read_terminal_extend_suffix_max_add_per_side: 0,

@@ -260,7 +260,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-extend-preset",
-        choices=["manual", "degraded-suffix-source"],
+        choices=[
+            "manual",
+            "degraded-suffix-source",
+            "degraded-prefix1-longest-source",
+        ],
         default="manual",
         help="Forward the native MinTx read-terminal extension preset through bench/compare.py.",
     )

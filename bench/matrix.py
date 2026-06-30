@@ -109,7 +109,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--component-read-terminal-extend-preset",
-        choices=["manual", "degraded-suffix-source"],
+        choices=[
+            "manual",
+            "degraded-suffix-source",
+            "degraded-prefix1-longest-source",
+        ],
         default="manual",
         help="apply a native MinTx read-terminal extension preset",
     )
@@ -1303,6 +1307,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_preset",
         "report_component_read_terminal_extend_preset",
         "report_component_read_terminal_extend_select",
+        "report_component_read_terminal_extend_singleton_require_source_local",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",

@@ -470,7 +470,11 @@ def main() -> int:
     parser.add_argument("--mintx-component-terminal-trim-max-bases", type=int, default=8)
     parser.add_argument(
         "--mintx-component-read-terminal-extend-preset",
-        choices=["manual", "degraded-suffix-source"],
+        choices=[
+            "manual",
+            "degraded-suffix-source",
+            "degraded-prefix1-longest-source",
+        ],
         default="manual",
     )
     parser.add_argument("--mintx-component-read-terminal-extend", action="store_true")
@@ -527,6 +531,10 @@ def main() -> int:
         "--mintx-component-read-terminal-extend-suffix-min-source-mean-cov",
         type=float,
         default=-1.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-singleton-require-source-local",
+        action="store_true",
     )
     parser.add_argument("--mintx-component-read-terminal-extend-max-iters", type=int, default=20)
     parser.add_argument(
@@ -1217,6 +1225,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 f"{args.mintx_component_read_terminal_extend_suffix_min_source_bridge_support_sum}",
                 "--component-read-terminal-extend-suffix-min-source-mean-cov="
                 f"{args.mintx_component_read_terminal_extend_suffix_min_source_mean_cov}",
+                *(
+                    ["--component-read-terminal-extend-singleton-require-source-local"]
+                    if args.mintx_component_read_terminal_extend_singleton_require_source_local
+                    else []
+                ),
                 "--component-read-terminal-extend-max-iters",
                 str(args.mintx_component_read_terminal_extend_max_iters),
                 "--component-read-terminal-extend-max-add-per-side",
@@ -2275,6 +2288,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_terminal_trim_preset",
             "report_component_read_terminal_extend_preset",
             "report_component_read_terminal_extend_select",
+            "report_component_read_terminal_extend_singleton_require_source_local",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
             "report_component_auto_degraded_preflight_solid_distinct_ratio",
@@ -3163,6 +3177,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_terminal_trim_preset",
         "report_component_read_terminal_extend_preset",
         "report_component_read_terminal_extend_select",
+        "report_component_read_terminal_extend_singleton_require_source_local",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",
         "report_multimin_min_counts",
