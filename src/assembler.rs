@@ -134,6 +134,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_tier_prefix: Option<PathBuf>,
 
+    /// Optional diagnostic FASTA of boundary-join candidates with selection/rejection status.
+    #[arg(long)]
+    pub component_boundary_join_candidates: Option<PathBuf>,
+
     /// Optional diagnostic FASTA for gated source-to-sink component candidates.
     #[arg(long)]
     pub component_source_sink_candidates: Option<PathBuf>,
@@ -1792,6 +1796,7 @@ struct ComponentPathWriteConfig<'a> {
     boundary_join_rescue_min_bridge_support_sum: u32,
     boundary_join_rescue_min_score: f64,
     boundary_join_rescue_max_min_bridge_support: u32,
+    boundary_join_candidates_path: Option<&'a Path>,
     internal_merge_min_overlap_bases: usize,
     internal_merge_max_overlap_bases: usize,
     internal_merge_min_added_bases: usize,
@@ -2117,7 +2122,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     dna::validate_k(args.k)?;
     let component_output_requested = args.component_paths.is_some()
         || args.component_confidence.is_some()
-        || args.component_tier_prefix.is_some();
+        || args.component_tier_prefix.is_some()
+        || args.component_boundary_join_candidates.is_some();
     let component_inference_requested =
         component_output_requested || args.component_source_sink_candidates.is_some();
 
@@ -2559,6 +2565,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     boundary_join_rescue_min_score: args.component_boundary_join_rescue_min_score,
                     boundary_join_rescue_max_min_bridge_support: args
                         .component_boundary_join_rescue_max_min_bridge_support,
+                    boundary_join_candidates_path: args
+                        .component_boundary_join_candidates
+                        .as_deref(),
                     internal_merge_min_overlap_bases: args
                         .component_internal_merge_min_overlap_bases,
                     internal_merge_max_overlap_bases: args
@@ -12249,6 +12258,7 @@ struct PathSequenceBoundaryJoinPatchConfig {
     max_candidates_per_component: usize,
     max_selected_per_component: usize,
     collect_diagnostics: bool,
+    collect_candidate_records: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -12607,6 +12617,35 @@ fn write_path_sequence_records_fasta<W: Write>(
         }
     }
     Ok(())
+}
+
+fn write_boundary_join_candidate_diagnostics_fasta(
+    path: &Path,
+    diagnostics: &[BoundaryJoinCandidateDiagnostic],
+) -> Result<()> {
+    let file =
+        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
+    let mut writer = BufWriter::new(file);
+    write_boundary_join_candidate_diagnostics(&mut writer, diagnostics)
+}
+
+fn write_boundary_join_candidate_diagnostics<W: Write>(
+    writer: &mut W,
+    diagnostics: &[BoundaryJoinCandidateDiagnostic],
+) -> Result<()> {
+    let records = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let mut record = diagnostic.record.clone();
+            record.path = format!(
+                "{}|boundary_join_candidate_status={}",
+                record.path,
+                diagnostic.status.as_str()
+            );
+            record
+        })
+        .collect::<Vec<_>>();
+    write_path_sequence_records_fasta(writer, "MinTx_bj", &records)
 }
 
 fn component_confidence_tier(
@@ -15948,6 +15987,42 @@ struct PathSequenceBoundaryJoinPatchCandidate {
     score: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BoundaryJoinCandidateStatus {
+    FitRejected,
+    SelectionRejected,
+    Selected,
+    Accepted,
+    Rescued,
+    NoContainmentRejected,
+}
+
+impl BoundaryJoinCandidateStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            BoundaryJoinCandidateStatus::FitRejected => "fit_rejected",
+            BoundaryJoinCandidateStatus::SelectionRejected => "selection_rejected",
+            BoundaryJoinCandidateStatus::Selected => "selected",
+            BoundaryJoinCandidateStatus::Accepted => "accepted",
+            BoundaryJoinCandidateStatus::Rescued => "rescued",
+            BoundaryJoinCandidateStatus::NoContainmentRejected => "no_containment_rejected",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct BoundaryJoinCandidateDiagnostic {
+    record: PathSequenceRecord,
+    status: BoundaryJoinCandidateStatus,
+}
+
+#[derive(Debug, Clone)]
+struct BoundaryJoinPatchResult {
+    patches: Vec<PathSequenceRecord>,
+    stats: PathSequenceBoundaryJoinPatchStats,
+    diagnostics: Vec<BoundaryJoinCandidateDiagnostic>,
+}
+
 #[derive(Debug, Clone)]
 struct BoundaryJoinRecordInfo {
     coords: Vec<BoundaryJoinUnitigCoord>,
@@ -16050,7 +16125,7 @@ fn boundary_join_patch_records(
     pair_links: &HashMap<(usize, usize), u32>,
     k: usize,
     config: PathSequenceBoundaryJoinPatchConfig,
-) -> (Vec<PathSequenceRecord>, PathSequenceBoundaryJoinPatchStats) {
+) -> BoundaryJoinPatchResult {
     let mut stats = PathSequenceBoundaryJoinPatchStats {
         candidate_pairs: 0,
         cross_supported_pairs: 0,
@@ -16101,7 +16176,11 @@ fn boundary_join_patch_records(
         || config.max_candidates_per_component == 0
         || config.max_selected_per_component == 0
     {
-        return (Vec::new(), stats);
+        return BoundaryJoinPatchResult {
+            patches: Vec::new(),
+            stats,
+            diagnostics: Vec::new(),
+        };
     }
 
     let enumerate_start = Instant::now();
@@ -16305,34 +16384,35 @@ fn boundary_join_patch_records(
     stats.enumerate_ms = elapsed_ms(enumerate_start);
 
     let fit_start = Instant::now();
-    for candidate in &mut candidates {
+    let mut diagnostics = Vec::new();
+    let mut fit_passed = Vec::new();
+    for mut candidate in candidates {
         candidate.local_fit_improvement =
-            boundary_join_local_fit_improvement(candidate, records, unitigs);
-        candidate.score = boundary_join_selection_score(candidate);
-    }
-    candidates.retain(|candidate| {
-        candidate.join_novel_kmers <= config.max_join_novel_kmers
+            boundary_join_local_fit_improvement(&candidate, records, unitigs);
+        candidate.score = boundary_join_selection_score(&candidate);
+        annotate_boundary_join_candidate_evidence(&mut candidate);
+        let passes_fit = candidate.join_novel_kmers <= config.max_join_novel_kmers
             && candidate.local_fit_improvement >= config.min_local_fit_improvement
             && candidate.pair_consistency_fraction >= config.min_pair_consistency_fraction
             && candidate.long_pair_fraction >= config.min_long_pair_fraction
-            && candidate.long_pair_fraction <= config.max_long_pair_fraction
-    });
+            && candidate.long_pair_fraction <= config.max_long_pair_fraction;
+        if passes_fit {
+            fit_passed.push(candidate);
+        } else if config.collect_candidate_records {
+            diagnostics.push(BoundaryJoinCandidateDiagnostic {
+                record: candidate.record,
+                status: BoundaryJoinCandidateStatus::FitRejected,
+            });
+        }
+    }
+    candidates = fit_passed;
     stats.fit_ms = elapsed_ms(fit_start);
 
     let select_start = Instant::now();
-    for candidate in &mut candidates {
-        candidate.record.path = format!(
-            "{}|boundary_join_evidence:fit={:.6},score={:.6},cross_max={},cross_sum={}",
-            candidate.record.path,
-            candidate.local_fit_improvement,
-            candidate.score,
-            candidate.cross_pair_support_max,
-            candidate.cross_pair_support_sum
-        );
-    }
     stats.candidates = candidates.len();
 
     let mut selected = Vec::new();
+    let mut selection_rejected = Vec::new();
     let mut candidates_by_component =
         HashMap::<usize, Vec<PathSequenceBoundaryJoinPatchCandidate>>::new();
     for candidate in candidates {
@@ -16347,10 +16427,12 @@ fn boundary_join_patch_records(
         let mut selected_in_component = 0_usize;
         for candidate in component_candidates.drain(..) {
             if selected_in_component >= config.max_selected_per_component {
-                break;
+                selection_rejected.push(candidate);
+                continue;
             }
             let pair_key = unordered_record_pair_key(candidate.left_idx, candidate.right_idx);
             if !used_pairs.insert(pair_key) {
+                selection_rejected.push(candidate);
                 continue;
             }
             selected_in_component += 1;
@@ -16358,14 +16440,69 @@ fn boundary_join_patch_records(
         }
     }
     selected.sort_by(boundary_join_candidate_selection_order);
-    selected.truncate(config.max_patches);
+    if selected.len() > config.max_patches {
+        selection_rejected.extend(selected.split_off(config.max_patches));
+    }
+    if config.collect_candidate_records {
+        diagnostics.extend(
+            selected
+                .iter()
+                .map(|candidate| BoundaryJoinCandidateDiagnostic {
+                    record: candidate.record.clone(),
+                    status: BoundaryJoinCandidateStatus::Selected,
+                }),
+        );
+        diagnostics.extend(selection_rejected.into_iter().map(|candidate| {
+            BoundaryJoinCandidateDiagnostic {
+                record: candidate.record,
+                status: BoundaryJoinCandidateStatus::SelectionRejected,
+            }
+        }));
+    }
     let patches = selected
         .into_iter()
         .map(|candidate| candidate.record)
         .collect::<Vec<_>>();
     stats.patch_paths = patches.len();
     stats.select_ms = elapsed_ms(select_start);
-    (patches, stats)
+    BoundaryJoinPatchResult {
+        patches,
+        stats,
+        diagnostics,
+    }
+}
+
+fn annotate_boundary_join_candidate_evidence(
+    candidate: &mut PathSequenceBoundaryJoinPatchCandidate,
+) {
+    candidate.record.path = format!(
+        "{}|boundary_join_evidence:fit={:.6},score={:.6},cross_max={},cross_sum={}",
+        candidate.record.path,
+        candidate.local_fit_improvement,
+        candidate.score,
+        candidate.cross_pair_support_max,
+        candidate.cross_pair_support_sum
+    );
+}
+
+fn update_boundary_join_candidate_statuses(
+    diagnostics: &mut [BoundaryJoinCandidateDiagnostic],
+    accepted_sequences: &HashSet<Vec<u8>>,
+    rescued_sequences: &HashSet<Vec<u8>>,
+    rejected_sequences: &HashSet<Vec<u8>>,
+) {
+    for diagnostic in diagnostics {
+        if diagnostic.status != BoundaryJoinCandidateStatus::Selected {
+            continue;
+        }
+        if accepted_sequences.contains(&diagnostic.record.seq) {
+            diagnostic.status = BoundaryJoinCandidateStatus::Accepted;
+        } else if rescued_sequences.contains(&diagnostic.record.seq) {
+            diagnostic.status = BoundaryJoinCandidateStatus::Rescued;
+        } else if rejected_sequences.contains(&diagnostic.record.seq) {
+            diagnostic.status = BoundaryJoinCandidateStatus::NoContainmentRejected;
+        }
+    }
 }
 
 fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
@@ -22015,6 +22152,7 @@ fn write_component_paths(
         terminal_overhang_paths: 0,
         max_terminal_overhang_bases: config.contained_trim_bases,
     };
+    let mut boundary_join_candidate_diagnostics = Vec::new();
     let mut boundary_join_no_containment_rejected_paths = 0_usize;
     let mut boundary_join_nonconsolidating_rescued_paths = 0_usize;
     let mut near_duplicate_filtered_paths = 0_usize;
@@ -22342,7 +22480,11 @@ fn write_component_paths(
     }
     if config.boundary_join_max_patches > 0 {
         let step_start = Instant::now();
-        let (patches, patch_stats) = boundary_join_patch_records(
+        let BoundaryJoinPatchResult {
+            patches,
+            stats: patch_stats,
+            diagnostics,
+        } = boundary_join_patch_records(
             &records,
             unitigs,
             pair_links,
@@ -22364,9 +22506,11 @@ fn write_component_paths(
                 max_candidates_per_component: config.boundary_join_max_candidates_per_component,
                 max_selected_per_component: config.boundary_join_max_selected_per_component,
                 collect_diagnostics: config.boundary_join_diagnostics,
+                collect_candidate_records: config.boundary_join_candidates_path.is_some(),
             },
         );
         boundary_join_patch_stats = patch_stats;
+        boundary_join_candidate_diagnostics = diagnostics;
         write_timings.boundary_join_setup_ms = boundary_join_patch_stats.setup_ms;
         write_timings.boundary_join_enumerate_ms = boundary_join_patch_stats.enumerate_ms;
         write_timings.boundary_join_pair_scan_ms = boundary_join_patch_stats.pair_scan_ms;
@@ -22380,6 +22524,9 @@ fn write_component_paths(
         let containment_start = Instant::now();
         if !patches.is_empty() {
             let mut patch_groups = Vec::<(usize, Vec<PathSequenceRecord>)>::new();
+            let mut accepted_patch_sequences = HashSet::<Vec<u8>>::new();
+            let mut rescued_patch_sequences = HashSet::<Vec<u8>>::new();
+            let mut rejected_patch_sequences = HashSet::<Vec<u8>>::new();
             for patch in patches {
                 if let Some((_, group)) = patch_groups
                     .iter_mut()
@@ -22393,6 +22540,14 @@ fn write_component_paths(
             let mut kept_patch_paths = 0_usize;
             for (_component_id, group) in patch_groups {
                 let group_len = group.len();
+                let group_sequences = if config.boundary_join_candidates_path.is_some() {
+                    group
+                        .iter()
+                        .map(|record| record.seq.clone())
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
                 let previous_records = records.clone();
                 let rescue_group = group
                     .iter()
@@ -22406,6 +22561,14 @@ fn write_component_paths(
                     })
                     .cloned()
                     .collect::<Vec<_>>();
+                let rescue_sequences = if config.boundary_join_candidates_path.is_some() {
+                    rescue_group
+                        .iter()
+                        .map(|record| record.seq.clone())
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
                 records.extend(group);
                 let (filtered, containment_stats) =
                     filter_contained_path_sequence_records(records, config.contained_trim_bases);
@@ -22417,12 +22580,19 @@ fn write_component_paths(
                     records = previous_records;
                     if !rescue_group.is_empty() {
                         records.extend(rescue_group);
+                        rescued_patch_sequences.extend(rescue_sequences.iter().cloned());
                         kept_patch_paths = kept_patch_paths.saturating_add(rescued_len);
                         boundary_join_nonconsolidating_rescued_paths =
                             boundary_join_nonconsolidating_rescued_paths
                                 .saturating_add(rescued_len);
                     }
+                    for seq in group_sequences {
+                        if !rescued_patch_sequences.contains(&seq) {
+                            rejected_patch_sequences.insert(seq);
+                        }
+                    }
                 } else {
+                    accepted_patch_sequences.extend(group_sequences);
                     kept_patch_paths = kept_patch_paths.saturating_add(group_len);
                     boundary_join_containment_stats.contained_paths =
                         boundary_join_containment_stats
@@ -22436,9 +22606,21 @@ fn write_component_paths(
                 }
             }
             boundary_join_patch_stats.patch_paths = kept_patch_paths;
+            update_boundary_join_candidate_statuses(
+                &mut boundary_join_candidate_diagnostics,
+                &accepted_patch_sequences,
+                &rescued_patch_sequences,
+                &rejected_patch_sequences,
+            );
         }
         write_timings.boundary_join_containment_ms = elapsed_ms(containment_start);
         write_timings.boundary_join_ms = elapsed_ms(step_start);
+    }
+    if let Some(path) = config.boundary_join_candidates_path {
+        write_boundary_join_candidate_diagnostics_fasta(
+            path,
+            &boundary_join_candidate_diagnostics,
+        )?;
     }
     if (config.reciprocal_chain_max_patches > 0 || config.singleton_chain_max_patches > 0)
         && config.reciprocal_chain_min_overlap_bases > 0
@@ -30196,7 +30378,7 @@ mod tests {
             pair_links.insert((idx, idx + 1), 10);
         }
 
-        let (patches, stats) = boundary_join_patch_records(
+        let result = boundary_join_patch_records(
             &records,
             &unitigs,
             &pair_links,
@@ -30218,10 +30400,17 @@ mod tests {
                 max_candidates_per_component: 20,
                 max_selected_per_component: 2,
                 collect_diagnostics: false,
+                collect_candidate_records: true,
             },
         );
+        let patches = result.patches;
+        let stats = result.stats;
 
         assert!(stats.candidates > 0);
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.status == BoundaryJoinCandidateStatus::Selected));
         assert!(!patches.is_empty());
         assert!(patches
             .iter()
@@ -30309,6 +30498,7 @@ mod tests {
                 max_candidates_per_component: 20,
                 max_selected_per_component: 2,
                 collect_diagnostics: true,
+                collect_candidate_records: false,
             },
         );
 
@@ -30346,6 +30536,21 @@ mod tests {
                 ))
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn boundary_join_candidate_diagnostics_write_status() {
+        let diagnostics = vec![BoundaryJoinCandidateDiagnostic {
+            record: test_path_sequence_record(0, b"AAAACCCCGGGG", "boundary_join:test"),
+            status: BoundaryJoinCandidateStatus::SelectionRejected,
+        }];
+        let mut out = Vec::new();
+
+        write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
+
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("boundary_join_candidate_status=selection_rejected"));
+        assert!(text.contains(">MinTx_bj1"));
     }
 
     #[test]
@@ -32098,6 +32303,7 @@ mod tests {
             component_paths: None,
             component_confidence: None,
             component_tier_prefix: None,
+            component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
             component_preset: ComponentPreset::Default,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
@@ -32346,6 +32552,7 @@ mod tests {
             component_paths: None,
             component_confidence: None,
             component_tier_prefix: None,
+            component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
             component_preset: ComponentPreset::Default,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
@@ -32608,6 +32815,7 @@ mod tests {
             component_paths: None,
             component_confidence: None,
             component_tier_prefix: None,
+            component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
             component_preset: ComponentPreset::Default,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,

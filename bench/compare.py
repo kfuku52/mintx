@@ -27,6 +27,15 @@ def mintx_path_approx_overlap_candidates_tsv_args(
     return ["--path-approx-overlap-candidates-tsv", str(path)]
 
 
+def mintx_component_boundary_join_candidates_args(
+    value: str | None, outdir: Path, stem: str
+) -> list[str]:
+    if not value:
+        return []
+    path = outdir / f"{stem}.component_boundary_join_candidates.fa" if value == "auto" else Path(value)
+    return ["--component-boundary-join-candidates", str(path)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--left", required=True)
@@ -526,6 +535,7 @@ def main() -> int:
     parser.add_argument("--mintx-component-boundary-join-max-candidates-per-component", type=int, default=100)
     parser.add_argument("--mintx-component-boundary-join-max-selected-per-component", type=int, default=2)
     parser.add_argument("--mintx-component-boundary-join-diagnostics", action="store_true")
+    parser.add_argument("--mintx-component-boundary-join-candidates")
     parser.add_argument("--mintx-component-boundary-join-rescue-min-bridge-support-sum", type=int, default=0)
     parser.add_argument("--mintx-component-boundary-join-rescue-min-score", type=float, default=0.0)
     parser.add_argument("--mintx-component-boundary-join-rescue-max-min-bridge-support", type=int, default=1)
@@ -1177,6 +1187,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     ["--component-boundary-join-diagnostics"]
                     if args.mintx_component_boundary_join_diagnostics
                     else []
+                ),
+                *mintx_component_boundary_join_candidates_args(
+                    args.mintx_component_boundary_join_candidates,
+                    outdir,
+                    "mintx",
                 ),
                 "--component-boundary-join-rescue-min-bridge-support-sum",
                 str(args.mintx_component_boundary_join_rescue_min_bridge_support_sum),
