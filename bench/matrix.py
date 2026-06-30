@@ -314,6 +314,11 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument(
+        "--component-boundary-join-rescue-max-effect-min-end-fraction",
+        type=float,
+        default=0.0,
+    )
     parser.add_argument("--component-internal-merge-min-overlap-bases", type=int, default=0)
     parser.add_argument("--component-internal-merge-max-overlap-bases", type=int, default=160)
     parser.add_argument("--component-internal-merge-min-added-bases", type=int, default=100)
@@ -1070,6 +1075,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             ),
             "--component-boundary-join-rescue-max-effect-prefix-suffix-overlap-fraction",
             str(args.component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction),
+            "--component-boundary-join-rescue-max-effect-min-end-fraction",
+            str(args.component_boundary_join_rescue_max_effect_min_end_fraction),
             "--component-internal-merge-min-overlap-bases",
             str(args.component_internal_merge_min_overlap_bases),
             "--component-internal-merge-max-overlap-bases",
@@ -1483,6 +1490,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_rescue_max_min_bridge_support",
         "report_component_path_boundary_join_rescue_allow_graph_fill_free",
         "report_component_path_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction",
+        "report_component_path_boundary_join_rescue_max_effect_min_end_fraction",
         "boundary_join_candidate_sweep_status",
         "boundary_join_candidate_sweep",
         "boundary_join_candidate_sweep_candidates",

@@ -594,6 +594,11 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument(
+        "--mintx-component-boundary-join-rescue-max-effect-min-end-fraction",
+        type=float,
+        default=0.0,
+    )
     parser.add_argument("--mintx-component-internal-merge-min-overlap-bases", type=int, default=0)
     parser.add_argument("--mintx-component-internal-merge-max-overlap-bases", type=int, default=160)
     parser.add_argument("--mintx-component-internal-merge-min-added-bases", type=int, default=100)
@@ -1267,6 +1272,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 ),
                 "--component-boundary-join-rescue-max-effect-prefix-suffix-overlap-fraction",
                 str(args.mintx_component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction),
+                "--component-boundary-join-rescue-max-effect-min-end-fraction",
+                str(args.mintx_component_boundary_join_rescue_max_effect_min_end_fraction),
                 "--component-internal-merge-min-overlap-bases",
                 str(args.mintx_component_internal_merge_min_overlap_bases),
                 "--component-internal-merge-max-overlap-bases",
@@ -2426,6 +2433,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_boundary_join_rescue_max_min_bridge_support",
             "report_component_path_boundary_join_rescue_allow_graph_fill_free",
             "report_component_path_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction",
+            "report_component_path_boundary_join_rescue_max_effect_min_end_fraction",
             "boundary_join_candidate_sweep_status",
             "boundary_join_candidate_sweep",
             "boundary_join_candidate_sweep_candidates",
@@ -2846,6 +2854,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_rescue_max_min_bridge_support",
         "report_component_path_boundary_join_rescue_allow_graph_fill_free",
         "report_component_path_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction",
+        "report_component_path_boundary_join_rescue_max_effect_min_end_fraction",
         "boundary_join_candidate_sweep_gate_threshold",
         "boundary_join_candidate_sweep_gate_records",
         "boundary_join_candidate_sweep_gate_kept_records",

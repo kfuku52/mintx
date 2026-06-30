@@ -844,6 +844,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.0)]
     pub component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: f64,
 
+    /// Maximum shorter-end effect fraction for rescued non-consolidating boundary joins. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_boundary_join_rescue_max_effect_min_end_fraction: f64,
+
     /// Minimum exact overlap for component internal-merge patches. Zero derives k-1.
     #[arg(long, default_value_t = 0)]
     pub component_internal_merge_min_overlap_bases: usize,
@@ -1592,6 +1596,7 @@ struct ComponentPathStats {
     boundary_join_rescue_max_min_bridge_support: u32,
     boundary_join_rescue_allow_graph_fill_free: bool,
     boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: f64,
+    boundary_join_rescue_max_effect_min_end_fraction: f64,
     internal_merge_patch_candidates: usize,
     internal_merge_patch_paths: usize,
     internal_merge_patch_min_overlap_bases: usize,
@@ -1820,6 +1825,7 @@ struct ComponentPathWriteConfig<'a> {
     boundary_join_rescue_max_min_bridge_support: u32,
     boundary_join_rescue_allow_graph_fill_free: bool,
     boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: f64,
+    boundary_join_rescue_max_effect_min_end_fraction: f64,
     boundary_join_candidates_path: Option<&'a Path>,
     internal_merge_min_overlap_bases: usize,
     internal_merge_max_overlap_bases: usize,
@@ -2596,6 +2602,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_boundary_join_rescue_allow_graph_fill_free,
                     boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: args
                         .component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
+                    boundary_join_rescue_max_effect_min_end_fraction: args
+                        .component_boundary_join_rescue_max_effect_min_end_fraction,
                     boundary_join_candidates_path: args
                         .component_boundary_join_candidates
                         .as_deref(),
@@ -6024,6 +6032,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction\t{:.6}",
             paths.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_rescue_max_effect_min_end_fraction\t{:.6}",
+            paths.boundary_join_rescue_max_effect_min_end_fraction
         )?;
         writeln!(
             writer,
@@ -16164,6 +16177,7 @@ fn boundary_join_rescues_nonconsolidating_patch(
     max_min_bridge_support: u32,
     allow_graph_fill_free: bool,
     max_effect_prefix_suffix_overlap_fraction: f64,
+    max_effect_min_end_fraction: f64,
     effect: Option<BoundaryJoinExistingRecordEffect>,
 ) -> bool {
     boundary_join_rescue_diagnostic(
@@ -16174,6 +16188,7 @@ fn boundary_join_rescues_nonconsolidating_patch(
         max_min_bridge_support,
         allow_graph_fill_free,
         max_effect_prefix_suffix_overlap_fraction,
+        max_effect_min_end_fraction,
         effect,
     )
     .0
@@ -16187,12 +16202,14 @@ fn boundary_join_rescue_diagnostic(
     max_min_bridge_support: u32,
     allow_graph_fill_free: bool,
     max_effect_prefix_suffix_overlap_fraction: f64,
+    max_effect_min_end_fraction: f64,
     effect: Option<BoundaryJoinExistingRecordEffect>,
 ) -> (bool, String) {
     let support_gate_enabled = min_bridge_support_sum > 0;
     let score_gate_enabled = min_score > 0.0;
     let abundance_gate_enabled = min_abundance_fraction > 0.0;
-    let effect_gate_enabled = max_effect_prefix_suffix_overlap_fraction > 0.0;
+    let effect_overlap_gate_enabled = max_effect_prefix_suffix_overlap_fraction > 0.0;
+    let effect_min_end_gate_enabled = max_effect_min_end_fraction > 0.0;
     let mut reasons = Vec::new();
     if !support_gate_enabled && !score_gate_enabled && !abundance_gate_enabled {
         reasons.push("no_rescue_gate_enabled");
@@ -16223,16 +16240,34 @@ fn boundary_join_rescue_diagnostic(
             None => reasons.push("score_missing"),
         }
     }
-    if effect_gate_enabled {
+    if effect_overlap_gate_enabled || effect_min_end_gate_enabled {
         match effect {
             Some(effect) => {
-                let overlap_fraction =
-                    boundary_join_effect_prefix_suffix_overlap_fraction(effect, record.seq.len());
-                if overlap_fraction > max_effect_prefix_suffix_overlap_fraction {
-                    reasons.push("effect_prefix_suffix_overlap_fraction_above_max");
+                if effect_overlap_gate_enabled {
+                    let overlap_fraction = boundary_join_effect_prefix_suffix_overlap_fraction(
+                        effect,
+                        record.seq.len(),
+                    );
+                    if overlap_fraction > max_effect_prefix_suffix_overlap_fraction {
+                        reasons.push("effect_prefix_suffix_overlap_fraction_above_max");
+                    }
+                }
+                if effect_min_end_gate_enabled {
+                    let min_end_fraction =
+                        boundary_join_effect_min_end_fraction(effect, record.seq.len());
+                    if min_end_fraction > max_effect_min_end_fraction {
+                        reasons.push("effect_min_end_fraction_above_max");
+                    }
                 }
             }
-            None => reasons.push("effect_prefix_suffix_overlap_fraction_missing"),
+            None => {
+                if effect_overlap_gate_enabled {
+                    reasons.push("effect_prefix_suffix_overlap_fraction_missing");
+                }
+                if effect_min_end_gate_enabled {
+                    reasons.push("effect_min_end_fraction_missing");
+                }
+            }
         }
     }
     if reasons.is_empty() {
@@ -16250,6 +16285,17 @@ fn boundary_join_effect_prefix_suffix_overlap_fraction(
         0.0
     } else {
         effect.prefix_suffix_overlap_bases as f64 / record_len as f64
+    }
+}
+
+fn boundary_join_effect_min_end_fraction(
+    effect: BoundaryJoinExistingRecordEffect,
+    record_len: usize,
+) -> f64 {
+    if record_len == 0 {
+        0.0
+    } else {
+        effect.prefix_bases.min(effect.suffix_bases) as f64 / record_len as f64
     }
 }
 
@@ -16790,6 +16836,7 @@ fn update_boundary_join_candidate_statuses(
     rescue_max_min_bridge_support: u32,
     rescue_allow_graph_fill_free: bool,
     rescue_max_effect_prefix_suffix_overlap_fraction: f64,
+    rescue_max_effect_min_end_fraction: f64,
 ) {
     for diagnostic in diagnostics {
         if diagnostic.status != BoundaryJoinCandidateStatus::Selected {
@@ -16808,6 +16855,7 @@ fn update_boundary_join_candidate_statuses(
                 rescue_max_min_bridge_support,
                 rescue_allow_graph_fill_free,
                 rescue_max_effect_prefix_suffix_overlap_fraction,
+                rescue_max_effect_min_end_fraction,
                 effect,
             );
         } else if rejected_sequences.contains(&diagnostic.record.seq) {
@@ -16821,6 +16869,7 @@ fn update_boundary_join_candidate_statuses(
                 rescue_max_min_bridge_support,
                 rescue_allow_graph_fill_free,
                 rescue_max_effect_prefix_suffix_overlap_fraction,
+                rescue_max_effect_min_end_fraction,
                 effect,
             );
         }
@@ -16835,6 +16884,7 @@ fn annotate_boundary_join_rescue_diagnostic(
     max_min_bridge_support: u32,
     allow_graph_fill_free: bool,
     max_effect_prefix_suffix_overlap_fraction: f64,
+    max_effect_min_end_fraction: f64,
     effect: Option<BoundaryJoinExistingRecordEffect>,
 ) {
     let (eligible, reason) = boundary_join_rescue_diagnostic(
@@ -16845,6 +16895,7 @@ fn annotate_boundary_join_rescue_diagnostic(
         max_min_bridge_support,
         allow_graph_fill_free,
         max_effect_prefix_suffix_overlap_fraction,
+        max_effect_min_end_fraction,
         effect,
     );
     record.path = format!(
@@ -22909,7 +22960,8 @@ fn write_component_paths(
             }
             let mut kept_patch_paths = 0_usize;
             let collect_boundary_join_effects = config.boundary_join_candidates_path.is_some()
-                || config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction > 0.0;
+                || config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction > 0.0
+                || config.boundary_join_rescue_max_effect_min_end_fraction > 0.0;
             let mut boundary_join_effect_by_sequence =
                 HashMap::<Vec<u8>, BoundaryJoinExistingRecordEffect>::new();
             for (_component_id, group) in patch_groups {
@@ -22953,6 +23005,7 @@ fn write_component_paths(
                             config.boundary_join_rescue_max_min_bridge_support,
                             config.boundary_join_rescue_allow_graph_fill_free,
                             config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
+                            config.boundary_join_rescue_max_effect_min_end_fraction,
                             effect,
                         )
                     })
@@ -23015,6 +23068,7 @@ fn write_component_paths(
                 config.boundary_join_rescue_max_min_bridge_support,
                 config.boundary_join_rescue_allow_graph_fill_free,
                 config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
+                config.boundary_join_rescue_max_effect_min_end_fraction,
             );
         }
         write_timings.boundary_join_containment_ms = elapsed_ms(containment_start);
@@ -23379,6 +23433,8 @@ fn write_component_paths(
             .boundary_join_rescue_allow_graph_fill_free,
         boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: config
             .boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
+        boundary_join_rescue_max_effect_min_end_fraction: config
+            .boundary_join_rescue_max_effect_min_end_fraction,
         internal_merge_patch_candidates: internal_merge_patch_stats.candidates,
         internal_merge_patch_paths: internal_merge_patch_stats.patch_paths,
         internal_merge_patch_min_overlap_bases: internal_merge_patch_stats.min_overlap_bases,
@@ -31011,6 +31067,7 @@ mod tests {
             1,
             false,
             0.0,
+            0.0,
         );
         let mut out = Vec::new();
         write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
@@ -31081,39 +31138,39 @@ mod tests {
         record.bridge_support_sum = 50_000;
 
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 0.0, 0.0, 1, false, 0.0, None
+            &record, 50_000, 0.0, 0.0, 1, false, 0.0, 0.0, None
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_001, 0.0, 0.0, 1, false, 0.0, None
+            &record, 50_001, 0.0, 0.0, 1, false, 0.0, 0.0, None
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 45.0, 0.0, 1, false, 0.0, None
+            &record, 0, 45.0, 0.0, 1, false, 0.0, 0.0, None
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 45.001, 0.0, 1, false, 0.0, None
+            &record, 0, 45.001, 0.0, 1, false, 0.0, 0.0, None
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 0.0, 0.2, 1, false, 0.0, None
+            &record, 0, 0.0, 0.2, 1, false, 0.0, 0.0, None
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 0.0, 0.2001, 1, false, 0.0, None
+            &record, 0, 0.0, 0.2001, 1, false, 0.0, 0.0, None
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.0, 0.2, 1, false, 0.0, None
+            &record, 50_000, 45.0, 0.2, 1, false, 0.0, 0.0, None
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.001, 0.2, 1, false, 0.0, None
+            &record, 50_000, 45.001, 0.2, 1, false, 0.0, 0.0, None
         ));
 
         record.graph_fill_edges = 0;
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 0.0, 0.0, 1, false, 0.0, None
+            &record, 50_000, 0.0, 0.0, 1, false, 0.0, 0.0, None
         ));
 
         record.graph_fill_edges = 2;
         record.min_bridge_support = 2;
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 0.0, 0.0, 1, false, 0.0, None
+            &record, 50_000, 0.0, 0.0, 1, false, 0.0, 0.0, None
         ));
     }
 
@@ -31129,22 +31186,22 @@ mod tests {
         record.bridge_support_sum = 50_000;
 
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.0, 0.2, 4, false, 0.0, None
+            &record, 50_000, 45.0, 0.2, 4, false, 0.0, 0.0, None
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.0, 0.2, 1, true, 0.0, None
+            &record, 50_000, 45.0, 0.2, 1, true, 0.0, 0.0, None
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.0, 0.2, 4, true, 0.0, None
+            &record, 50_000, 45.0, 0.2, 4, true, 0.0, 0.0, None
         ));
 
         let (eligible, reason) =
-            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 4, true, 0.0, None);
+            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 4, true, 0.0, 0.0, None);
         assert!(eligible);
         assert_eq!(reason, "passed");
 
         let (eligible, reason) =
-            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 1, true, 0.0, None);
+            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 1, true, 0.0, 0.0, None);
         assert!(!eligible);
         assert_eq!(reason, "min_bridge_support_above_max");
     }
@@ -31176,6 +31233,7 @@ mod tests {
             4,
             true,
             0.25,
+            0.0,
             Some(passing_effect)
         ));
 
@@ -31187,15 +31245,69 @@ mod tests {
             4,
             true,
             0.25,
+            0.0,
             Some(failing_effect),
         );
         assert!(!eligible);
         assert_eq!(reason, "effect_prefix_suffix_overlap_fraction_above_max");
 
         let (eligible, reason) =
-            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 4, true, 0.25, None);
+            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 4, true, 0.25, 0.0, None);
         assert!(!eligible);
         assert_eq!(reason, "effect_prefix_suffix_overlap_fraction_missing");
+    }
+
+    #[test]
+    fn boundary_join_rescue_respects_effect_min_end_guard() {
+        let mut record = test_path_sequence_record(
+            0,
+            b"AAAAAAAAAACCCCCCCCCCGGGGGGGGGGTTTTTTTTTT",
+            "boundary_join|boundary_join_evidence:fit=0.100000,abundance_fraction=0.200000,score=45.000000,cross_max=1,cross_sum=1",
+        );
+        record.graph_fill_edges = 0;
+        record.min_bridge_support = 4;
+        record.bridge_support_sum = 50_000;
+        let passing_effect = BoundaryJoinExistingRecordEffect {
+            prefix_bases: 24,
+            suffix_bases: 40,
+            ..BoundaryJoinExistingRecordEffect::default()
+        };
+        let failing_effect = BoundaryJoinExistingRecordEffect {
+            prefix_bases: 25,
+            suffix_bases: 40,
+            ..BoundaryJoinExistingRecordEffect::default()
+        };
+
+        assert!(boundary_join_rescues_nonconsolidating_patch(
+            &record,
+            50_000,
+            45.0,
+            0.2,
+            4,
+            true,
+            0.0,
+            0.6,
+            Some(passing_effect)
+        ));
+
+        let (eligible, reason) = boundary_join_rescue_diagnostic(
+            &record,
+            50_000,
+            45.0,
+            0.2,
+            4,
+            true,
+            0.0,
+            0.6,
+            Some(failing_effect),
+        );
+        assert!(!eligible);
+        assert_eq!(reason, "effect_min_end_fraction_above_max");
+
+        let (eligible, reason) =
+            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 4, true, 0.0, 0.6, None);
+        assert!(!eligible);
+        assert_eq!(reason, "effect_min_end_fraction_missing");
     }
 
     #[test]
@@ -33088,6 +33200,7 @@ mod tests {
             component_boundary_join_rescue_max_min_bridge_support: 1,
             component_boundary_join_rescue_allow_graph_fill_free: false,
             component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: 0.0,
+            component_boundary_join_rescue_max_effect_min_end_fraction: 0.0,
             component_internal_merge_min_overlap_bases: 0,
             component_internal_merge_max_overlap_bases: 160,
             component_internal_merge_min_added_bases: 100,
@@ -33341,6 +33454,7 @@ mod tests {
             component_boundary_join_rescue_max_min_bridge_support: 1,
             component_boundary_join_rescue_allow_graph_fill_free: false,
             component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: 0.0,
+            component_boundary_join_rescue_max_effect_min_end_fraction: 0.0,
             component_internal_merge_min_overlap_bases: 0,
             component_internal_merge_max_overlap_bases: 160,
             component_internal_merge_min_added_bases: 100,
@@ -33608,6 +33722,7 @@ mod tests {
             component_boundary_join_rescue_max_min_bridge_support: 1,
             component_boundary_join_rescue_allow_graph_fill_free: false,
             component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction: 0.0,
+            component_boundary_join_rescue_max_effect_min_end_fraction: 0.0,
             component_internal_merge_min_overlap_bases: 0,
             component_internal_merge_max_overlap_bases: 160,
             component_internal_merge_min_added_bases: 100,
