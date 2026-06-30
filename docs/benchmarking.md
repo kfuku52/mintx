@@ -366,17 +366,18 @@ The analogous final-record pair-evidence summary variant was also rejected. `wor
 
 The boundary-join component median variant was rejected too. `work/rust-boundary-medianpair-smoke-seed*/` preserves all principal outputs and boundary-join counters against `work/rust-component-pairevidence-smoke-seed*/`, but worsens aggregate boundary pair-scan time from `2937ms` to `3235ms`, boundary-join time from `3112ms` to `3400ms`, `phase_write_component_paths_ms` from `9176` to `9635`, and total phase time from `23835ms` to `26364ms`; keep the separate pair/long median scans.
 
-`bench/rerun_mintx_matrix.py` and `bench/compare_mintx_runs.py` standardize these source-level MinTx A/B checks. The rerun helper reads the chosen `matrix.tsv` row's `command`, rewrites the existing run root to a new run root, writes a per-seed `rerun.log`, and emits a small TSV summary. This replaces the ad hoc Python snippets previously used to replay six-seed smoke commands:
+`bench/rerun_mintx_matrix.py` and `bench/compare_mintx_runs.py` standardize these source-level MinTx A/B checks. The rerun helper reads the chosen `matrix.tsv` row's `command`, rewrites the existing run root to a new run root, can replace or append individual command flags with repeated `--set-arg=--flag=value`, writes a per-seed `rerun.log`, and emits a small TSV summary. This replaces the ad hoc Python snippets previously used to replay six-seed smoke commands:
 
 ```bash
 python3 bench/rerun_mintx_matrix.py \
   --base-pattern 'work/rust-component-pairevidence-smoke-seed{seed}' \
   --new-pattern 'work/rust-next-probe-smoke-seed{seed}' \
   --seeds 31,37,43,47,53,59 \
+  --set-arg=--component-boundary-join-rescue-min-bridge-support-sum=1000 \
   --out work/rust-next-probe-rerun.tsv
 ```
 
-After rerunning, `bench/compare_mintx_runs.py` SHA-compares principal FASTA/TSV outputs, reports selected `mintx.report.tsv` counter mismatches, and sums selected phase timings across seeds. For example:
+After rerunning, `bench/compare_mintx_runs.py` SHA-compares principal FASTA/TSV outputs, reports selected `mintx.report.tsv` counter mismatches, and sums selected phase timings across seeds. Principal files missing from both sides are ignored, so component-only reruns are not marked mismatched just because optional path/pair/component diagnostics were not requested. For example:
 
 ```bash
 python3 bench/compare_mintx_runs.py \

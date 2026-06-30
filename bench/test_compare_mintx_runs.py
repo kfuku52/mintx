@@ -112,6 +112,43 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertEqual(by_type["counter_mismatch"]["base"], "7")
             self.assertEqual(by_type["counter_mismatch"]["new"], "9")
 
+    def test_ignores_principal_files_missing_from_both_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_run(root / "base-31" / "bucket", "same\n", "10", "3", "7", "11")
+            write_run(root / "new-31" / "bucket", "same\n", "8", "2", "7", "11")
+
+            out = root / "ab.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "31",
+                    "--principal-file",
+                    "mintx.fa",
+                    "--principal-file",
+                    "mintx.paths.fa",
+                    "--counter-key",
+                    "pair_link_edges",
+                    "--phase-key",
+                    "phase_total_ms",
+                    "--out",
+                    str(out),
+                    "--fail-on-mismatch",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertFalse(any(row["row_type"] == "file_mismatch" for row in rows))
+            seed = next(row for row in rows if row["row_type"] == "seed")
+            self.assertEqual(seed["status"], "ok")
+
 
 def write_run(
     run_dir: Path,

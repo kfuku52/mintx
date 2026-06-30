@@ -168,6 +168,8 @@ def compare_runs(
             new_path = new_root / filename
             base_hash = sha256_file(base_path) if base_path.is_file() else ""
             new_hash = sha256_file(new_path) if new_path.is_file() else ""
+            if not base_hash and not new_hash:
+                continue
             if not base_hash or not new_hash or base_hash != new_hash:
                 seed_files_equal = False
                 seed_missing = seed_missing or not base_hash or not new_hash

@@ -60,6 +60,13 @@ def main() -> int:
         action="store_true",
         help="do not fail when the base run path string is absent from the matrix command",
     )
+    parser.add_argument(
+        "--set-arg",
+        action="append",
+        default=[],
+        metavar="FLAG=VALUE",
+        help="set or append a command-line argument before rerunning; may be repeated",
+    )
     args = parser.parse_args()
 
     seeds = parse_seed_args(args.seeds, args.seed)
@@ -97,6 +104,7 @@ def rerun_matrix_commands(args: argparse.Namespace, seeds: list[str]) -> list[di
             new_root,
             args.allow_missing_replacement,
         )
+        command = set_command_args(command, args.set_arg)
         run_dir = run_output_dir(new_root, args.run_subdir)
         report_path = run_dir / args.report_name
         log_path = run_dir / args.log_name
@@ -204,6 +212,45 @@ def rewrite_command_path(
             return command
         raise SystemExit(f"base path {base_text!r} not found in matrix command")
     return command.replace(base_text, new_text)
+
+
+def set_command_args(command: str, set_args: list[str]) -> str:
+    if not set_args:
+        return command
+    command_args = shlex.split(command)
+    for spec in set_args:
+        flag, value = parse_set_arg(spec)
+        command_args = set_command_arg(command_args, flag, value)
+    return shlex.join(command_args)
+
+
+def parse_set_arg(spec: str) -> tuple[str, str]:
+    if "=" not in spec:
+        raise SystemExit(f"--set-arg must be FLAG=VALUE: {spec}")
+    flag, value = spec.split("=", 1)
+    if not flag:
+        raise SystemExit(f"--set-arg flag is empty: {spec}")
+    return flag, value
+
+
+def set_command_arg(command_args: list[str], flag: str, value: str) -> list[str]:
+    if not flag.startswith("-"):
+        raise SystemExit(f"--set-arg flag must start with '-': {flag}")
+    output = []
+    replaced = False
+    index = 0
+    while index < len(command_args):
+        if command_args[index] != flag:
+            output.append(command_args[index])
+            index += 1
+            continue
+        if not replaced:
+            output.extend([flag, value])
+            replaced = True
+        index += 2 if index + 1 < len(command_args) else 1
+    if not replaced:
+        output.extend([flag, value])
+    return output
 
 
 def format_seconds(value: float) -> str:

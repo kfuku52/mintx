@@ -106,15 +106,52 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             rows = read_tsv(out)
             self.assertEqual(rows[0]["status"], "skipped")
 
+    def test_set_arg_replaces_existing_value_and_appends_missing_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_flag = "--component-boundary-join-rescue-min-bridge-support-sum"
+            new_flag = "--component-boundary-join-rescue-min-local-fit-abundance-fraction"
+            write_matrix(
+                root / "base-47" / "matrix.tsv",
+                command_for(root / "base-47", [old_flag, "0"]),
+            )
+            out = root / "summary.tsv"
 
-def command_for(run_root: Path) -> str:
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "47",
+                    "--dry-run",
+                    f"--set-arg={old_flag}=1000",
+                    f"--set-arg={new_flag}=0.1",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            command = read_tsv(out)[0]["command"]
+            args = shlex.split(command)
+            old_indices = [idx for idx, arg in enumerate(args) if arg == old_flag]
+            self.assertEqual(old_indices, [args.index(old_flag)])
+            self.assertEqual(args[old_indices[0] + 1], "1000")
+            self.assertEqual(args[args.index(new_flag) + 1], "0.1")
+
+
+def command_for(run_root: Path, extra_args: list[str] | None = None) -> str:
     report = run_root / "bucket" / "mintx.report.tsv"
     code = (
         "from pathlib import Path; import sys; "
-        "p=Path(sys.argv[1]); p.parent.mkdir(parents=True, exist_ok=True); "
+        "p=Path(sys.argv[-1]); p.parent.mkdir(parents=True, exist_ok=True); "
         "p.write_text('metric\\tvalue\\nphase_total_ms\\t7\\n'); print('wrote', p)"
     )
-    return shlex.join([sys.executable, "-c", code, str(report)])
+    return shlex.join([sys.executable, "-c", code, *(extra_args or []), str(report)])
 
 
 def write_matrix(path: Path, command: str) -> None:
