@@ -215,6 +215,8 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                     "effect_prefix_suffix_overlap_fraction",
                     "--max-gate",
                     "effect_prefix_suffix_overlap_fraction=0.25",
+                    "--compound-gate",
+                    "bridge_support_sum=1000+effect_prefix_suffix_overlap_fraction<=0.25",
                 ],
                 check=True,
             )
@@ -240,6 +242,17 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             self.assertEqual(gate["kept_records"], "1")
             self.assertEqual(gate["truth_supported_recall"], "1")
             self.assertEqual(gate["truth_uncontained_drop_rate"], "1")
+
+            compound_gate = next(
+                row
+                for row in read_tsv(gates)
+                if row["gate_field"] == "bridge_support_sum+effect_prefix_suffix_overlap_fraction"
+                and row["threshold"]
+                == "bridge_support_sum>=1000;effect_prefix_suffix_overlap_fraction<=0.25"
+            )
+            self.assertEqual(compound_gate["kept_records"], "1")
+            self.assertEqual(compound_gate["truth_supported_recall"], "1")
+            self.assertEqual(compound_gate["truth_uncontained_drop_rate"], "1")
 
 
 def record(
@@ -285,6 +298,7 @@ def effect_record(
     status: str,
     length: str,
     overlap_bases: str,
+    bridge_support_sum: str = "1000",
 ) -> dict[str, str]:
     return {
         "label": "old",
@@ -296,6 +310,7 @@ def effect_record(
         "truth_class": "unknown",
         "abundance_fraction": "0",
         "score": "0",
+        "bridge_support_sum": bridge_support_sum,
         "len": length,
         "effect_prefix_bases": "50",
         "effect_suffix_bases": "50",

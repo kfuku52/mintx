@@ -162,8 +162,8 @@ def main() -> int:
         action="append",
         default=[],
         help=(
-            "AND gate as FIELD=t1,t2+FIELD=t3,t4; each threshold combination "
-            "is evaluated"
+            "AND gate as FIELD=t1,t2+FIELD<=t3,t4 or FIELD>=t; bare = "
+            "means >= and each threshold combination is evaluated"
         ),
     )
     parser.add_argument(
@@ -425,20 +425,37 @@ def parse_gate_specs(raw_specs: list[str]) -> list[tuple[str, list[float]]]:
 
 def parse_compound_gate_specs(
     raw_specs: list[str],
-) -> list[list[tuple[str, list[float]]]]:
+) -> list[list[tuple[str, str, list[float]]]]:
     specs = []
     for raw_spec in raw_specs:
-        parts = parse_gate_specs([part for part in raw_spec.split("+") if part])
+        parts = [
+            parse_compound_gate_term(part)
+            for part in raw_spec.split("+")
+            if part.strip()
+        ]
         if len(parts) < 2:
             raise SystemExit(f"compound gate needs at least two FIELD=t1,t2 parts: {raw_spec}")
         specs.append(parts)
     return specs
 
 
+def parse_compound_gate_term(spec: str) -> tuple[str, str, list[float]]:
+    for operator in ("<=", ">=", "="):
+        if operator not in spec:
+            continue
+        field, raw_values = spec.split(operator, 1)
+        field = field.strip()
+        values = [float(item) for item in raw_values.split(",") if item.strip()]
+        if not field or not values:
+            raise SystemExit(f"compound gate term must be FIELD=t1,t2,...: {spec}")
+        return field, (">=" if operator == "=" else operator), sorted(set(values))
+    raise SystemExit(f"compound gate term must be FIELD=t1,t2,...: {spec}")
+
+
 def gate_grid_rows(
     grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
     gate_specs: list[tuple[str, list[float]]],
-    compound_gate_specs: list[list[tuple[str, list[float]]]] | None = None,
+    compound_gate_specs: list[list[tuple[str, str, list[float]]]] | None = None,
     max_gate_specs: list[tuple[str, list[float]]] | None = None,
 ) -> list[dict[str, str]]:
     rows = []
@@ -501,12 +518,12 @@ def max_gate_row(
 
 
 def compound_gate_grid(
-    spec: list[tuple[str, list[float]]],
-) -> list[tuple[list[str], tuple[float, ...]]]:
-    fields = [field for field, _thresholds in spec]
+    spec: list[tuple[str, str, list[float]]],
+) -> list[tuple[list[tuple[str, str]], tuple[float, ...]]]:
+    fields = [(field, operator) for field, operator, _thresholds in spec]
     return [
         (fields, thresholds)
-        for thresholds in product(*(thresholds for _field, thresholds in spec))
+        for thresholds in product(*(thresholds for _field, _operator, thresholds in spec))
     ]
 
 
@@ -514,13 +531,13 @@ def compound_gate_row(
     label: str,
     source: Path,
     records: list[dict[str, str]],
-    fields: list[str],
+    fields: list[tuple[str, str]],
     thresholds: tuple[float, ...],
 ) -> dict[str, str]:
-    gate_field = "+".join(fields)
+    gate_field = "+".join(field for field, _operator in fields)
     threshold_label = ";".join(
-        f"{field}>={format_float(threshold)}"
-        for field, threshold in zip(fields, thresholds, strict=True)
+        f"{field}{operator}{format_float(threshold)}"
+        for (field, operator), threshold in zip(fields, thresholds, strict=True)
     )
     field_thresholds = list(zip(fields, thresholds, strict=True))
     return predicate_gate_row(
@@ -530,10 +547,22 @@ def compound_gate_row(
         gate_field,
         threshold_label,
         lambda record: all(
-            float_field(record, field) >= threshold
-            for field, threshold in field_thresholds
+            compound_term_keeps_record(record, field, operator, threshold)
+            for (field, operator), threshold in field_thresholds
         ),
     )
+
+
+def compound_term_keeps_record(
+    record: dict[str, str],
+    field: str,
+    operator: str,
+    threshold: float,
+) -> bool:
+    if operator == "<=":
+        value = optional_float_field(record, field)
+        return value is not None and value <= threshold
+    return float_field(record, field) >= threshold
 
 
 def predicate_gate_row(
