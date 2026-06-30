@@ -514,6 +514,11 @@ def main() -> int:
         type=int,
         default=1000,
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-max-add-per-side",
+        type=int,
+        default=0,
+    )
     parser.add_argument("--mintx-component-read-terminal-candidates")
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
@@ -1183,6 +1188,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_read_terminal_extend_max_iters),
                 "--component-read-terminal-extend-max-add-per-side",
                 str(args.mintx_component_read_terminal_extend_max_add_per_side),
+                "--component-read-terminal-extend-suffix-max-add-per-side",
+                str(args.mintx_component_read_terminal_extend_suffix_max_add_per_side),
                 *mintx_component_read_terminal_candidates_args(
                     args.mintx_component_read_terminal_candidates, outdir, "mintx"
                 ),

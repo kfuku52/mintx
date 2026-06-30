@@ -588,6 +588,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 1000)]
     pub component_read_terminal_extend_max_add_per_side: usize,
 
+    /// Maximum bases added on the suffix side by read-supported terminal extension. Zero reuses --component-read-terminal-extend-max-add-per-side.
+    #[arg(long, default_value_t = 0)]
+    pub component_read_terminal_extend_suffix_max_add_per_side: usize,
+
     /// Output selection strategy for final --component-paths records.
     #[arg(long, value_enum, default_value_t = ComponentOutputMode::Ranked)]
     pub component_output_mode: ComponentOutputMode,
@@ -1590,6 +1594,7 @@ struct ComponentPathStats {
     read_terminal_extension_min_source_mean_cov: f64,
     read_terminal_extension_max_iters: usize,
     read_terminal_extension_max_add_per_side: usize,
+    read_terminal_extension_suffix_max_add_per_side: usize,
     short_single_filtered_paths: usize,
     short_single_max_edges: usize,
     short_single_max_bases: usize,
@@ -1874,6 +1879,7 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_min_source_mean_cov: f64,
     read_terminal_extend_max_iters: usize,
     read_terminal_extend_max_add_per_side: usize,
+    read_terminal_extend_suffix_max_add_per_side: usize,
     read_terminal_candidates_path: Option<&'a Path>,
     read_terminal_applied_path: Option<&'a Path>,
     short_single_max_edges: usize,
@@ -2659,6 +2665,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     read_terminal_extend_max_iters: args.component_read_terminal_extend_max_iters,
                     read_terminal_extend_max_add_per_side: args
                         .component_read_terminal_extend_max_add_per_side,
+                    read_terminal_extend_suffix_max_add_per_side: args
+                        .component_read_terminal_extend_suffix_max_add_per_side,
                     read_terminal_candidates_path: args
                         .component_read_terminal_candidates
                         .as_deref(),
@@ -5884,6 +5892,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extend_max_add_per_side\t{}",
             paths.read_terminal_extension_max_add_per_side
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_extend_suffix_max_add_per_side\t{}",
+            paths.read_terminal_extension_suffix_max_add_per_side
         )?;
         writeln!(
             writer,
@@ -15725,6 +15738,7 @@ struct ReadTerminalExtendConfig<'a> {
     min_source_mean_cov: f64,
     max_iters: usize,
     max_add_per_side: usize,
+    suffix_max_add_per_side: usize,
     direction: ReadTerminalExtendDirection,
     apply_extensions: bool,
     candidate_path: Option<&'a Path>,
@@ -15737,6 +15751,14 @@ impl ReadTerminalExtendConfig<'_> {
             self.min_support
         } else {
             self.suffix_min_support.max(self.min_support)
+        }
+    }
+
+    fn effective_suffix_max_add_per_side(self) -> usize {
+        if self.suffix_max_add_per_side == 0 {
+            self.max_add_per_side
+        } else {
+            self.suffix_max_add_per_side
         }
     }
 
@@ -15936,7 +15958,7 @@ fn extend_path_sequence_prefixes_with_reads(
                 if let Some(applied) = best_read_suffix_extension(&record, &evidence, config) {
                     if !applied.extension.is_empty()
                         && added_suffix.saturating_add(applied.extension.len())
-                            <= config.max_add_per_side
+                            <= config.effective_suffix_max_add_per_side()
                     {
                         let extension_bases = applied.extension.len();
                         let source_bases = record.seq.len();
@@ -25537,6 +25559,7 @@ fn write_component_paths(
                 min_source_mean_cov: config.read_terminal_extend_min_source_mean_cov,
                 max_iters: config.read_terminal_extend_max_iters,
                 max_add_per_side: config.read_terminal_extend_max_add_per_side,
+                suffix_max_add_per_side: config.read_terminal_extend_suffix_max_add_per_side,
                 direction: config.read_terminal_extend_direction,
                 apply_extensions: config.read_terminal_extend,
                 candidate_path: config.read_terminal_candidates_path,
@@ -25690,6 +25713,8 @@ fn write_component_paths(
             .read_terminal_extend_min_source_mean_cov,
         read_terminal_extension_max_iters: config.read_terminal_extend_max_iters,
         read_terminal_extension_max_add_per_side: config.read_terminal_extend_max_add_per_side,
+        read_terminal_extension_suffix_max_add_per_side: config
+            .read_terminal_extend_suffix_max_add_per_side,
         short_single_filtered_paths,
         short_single_max_edges: config.short_single_max_edges,
         short_single_max_bases: config.short_single_max_bases,
@@ -26932,6 +26957,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -26968,6 +26994,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27004,6 +27031,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27045,6 +27073,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27085,6 +27114,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27141,6 +27171,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27177,6 +27208,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27222,6 +27254,7 @@ mod tests {
             min_source_mean_cov: 3.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27307,6 +27340,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: Some(candidates_path.as_path()),
@@ -27397,6 +27431,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27455,6 +27490,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Suffix,
             apply_extensions: true,
             candidate_path: None,
@@ -27498,6 +27534,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27542,6 +27579,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Prefix,
             apply_extensions: true,
             candidate_path: None,
@@ -27581,6 +27619,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Suffix,
             apply_extensions: true,
             candidate_path: None,
@@ -27621,6 +27660,7 @@ mod tests {
             min_source_mean_cov: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
             direction: ReadTerminalExtendDirection::Suffix,
             apply_extensions: true,
             candidate_path: None,
@@ -27629,6 +27669,46 @@ mod tests {
 
         let record = test_path_sequence_record(0, b"AAACCC", "record");
         assert!(best_read_suffix_extension(&record, &evidence, config).is_none());
+    }
+
+    #[test]
+    fn read_terminal_suffix_extension_respects_suffix_max_add_per_side() {
+        let fastq = write_test_fastq(
+            "read-terminal-suffix-max-add",
+            &[&b"CCCGGG"[..], &b"CCCGGG"[..]],
+        );
+        let records = vec![test_path_sequence_record(0, b"AAACCC", "record")];
+        let config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 1,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 2,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 0.0,
+            max_iters: 4,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 2,
+            direction: ReadTerminalExtendDirection::Suffix,
+            apply_extensions: true,
+            candidate_path: None,
+            applied_path: None,
+        };
+
+        let (extended, stats) = extend_path_sequence_prefixes_with_reads(records, config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(extended[0].seq, b"AAACCC");
+        assert_eq!(stats.preflight_suffix_accepted_candidates, 1);
+        assert_eq!(stats.extended_paths, 0);
+        assert_eq!(stats.suffix_added_bases, 0);
     }
 
     #[test]
@@ -36393,6 +36473,7 @@ mod tests {
             component_read_terminal_extend_min_source_mean_cov: 0.0,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
+            component_read_terminal_extend_suffix_max_add_per_side: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -36659,6 +36740,7 @@ mod tests {
             component_read_terminal_extend_min_source_mean_cov: 0.0,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
+            component_read_terminal_extend_suffix_max_add_per_side: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -36939,6 +37021,7 @@ mod tests {
             component_read_terminal_extend_min_source_mean_cov: 0.0,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
+            component_read_terminal_extend_suffix_max_add_per_side: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
