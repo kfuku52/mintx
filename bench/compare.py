@@ -557,6 +557,16 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
+        type=float,
+        default=0.0,
+    )
     parser.add_argument("--mintx-component-read-terminal-candidates")
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
@@ -1248,6 +1258,14 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-read-terminal-extend-suffix-max-same-component-shared-fraction",
                 str(
                     args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction
+                ),
+                "--component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
+                str(
+                    args.mintx_component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase
+                ),
+                "--component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
+                str(
+                    args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
                 ),
                 *mintx_component_read_terminal_candidates_args(
                     args.mintx_component_read_terminal_candidates, outdir, "mintx"
@@ -2299,6 +2317,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_read_terminal_extend_select",
             "report_component_read_terminal_extend_singleton_require_source_local",
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
+            "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
+            "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
             "report_component_auto_degraded_preflight_solid_distinct_ratio",
@@ -3189,6 +3209,8 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_read_terminal_extend_select",
         "report_component_read_terminal_extend_singleton_require_source_local",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
+        "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",
         "report_multimin_min_counts",

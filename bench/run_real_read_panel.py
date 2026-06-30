@@ -229,6 +229,18 @@ def main() -> int:
         default="manual",
         help="Forward the native MinTx read-terminal extension preset through bench/compare.py.",
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
+        type=float,
+        default=0.0,
+        help="Forward the prefix read-terminal same-component shared-fraction increase guard.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
+        type=float,
+        default=0.0,
+        help="Forward the suffix read-terminal same-component shared-fraction increase guard.",
+    )
     parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="bucket")
     parser.add_argument("--k", type=int, default=25)
     parser.add_argument("--min-count", type=int, default=4)
@@ -588,6 +600,10 @@ def build_compare_cmd(
         args.mintx_component_preset,
         "--mintx-component-read-terminal-extend-preset",
         args.mintx_component_read_terminal_extend_preset,
+        "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
+        f"{args.mintx_component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase:.12g}",
+        "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
+        f"{args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase:.12g}",
     ]
     if args.mintx_output == "component":
         cmd.append("--mintx-component-paths")

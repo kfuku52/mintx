@@ -130,6 +130,18 @@ def main() -> int:
         help="reject prefix read-terminal extensions above this same-component sequence-after shared fraction",
     )
     parser.add_argument(
+        "--component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
+        type=float,
+        default=0.0,
+        help="reject prefix read-terminal extensions whose sequence-after shared fraction increases above this amount",
+    )
+    parser.add_argument(
+        "--component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
+        type=float,
+        default=0.0,
+        help="reject suffix read-terminal extensions whose sequence-after shared fraction increases above this amount",
+    )
+    parser.add_argument(
         "--path-mode",
         choices=[
             "greedy",
@@ -851,6 +863,14 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             args.component_read_terminal_extend_select,
             "--component-read-terminal-extend-prefix-max-same-component-shared-fraction",
             str(args.component_read_terminal_extend_prefix_max_same_component_shared_fraction),
+            "--component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
+            str(
+                args.component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase
+            ),
+            "--component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
+            str(
+                args.component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
+            ),
         ]
     )
     cmd.extend(["--path-mode", args.path_mode])
@@ -1317,6 +1337,8 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_read_terminal_extend_select",
         "report_component_read_terminal_extend_singleton_require_source_local",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
+        "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",

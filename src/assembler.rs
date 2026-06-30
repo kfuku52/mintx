@@ -620,6 +620,14 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.0)]
     pub component_read_terminal_extend_suffix_max_same_component_shared_fraction: f64,
 
+    /// Reject prefix read-terminal extensions whose sequence-after same-component shared fraction increases by more than this amount. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: f64,
+
+    /// Reject suffix read-terminal extensions whose sequence-after same-component shared fraction increases by more than this amount. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: f64,
+
     /// Output selection strategy for final --component-paths records.
     #[arg(long, value_enum, default_value_t = ComponentOutputMode::Ranked)]
     pub component_output_mode: ComponentOutputMode,
@@ -1662,7 +1670,9 @@ struct ComponentPathStats {
     read_terminal_preflight_suffix_source_local_rescued_candidates: usize,
     read_terminal_preflight_suffix_accepted_candidates: usize,
     read_terminal_prefix_same_component_shared_rejected_extensions: usize,
+    read_terminal_prefix_same_component_shared_increase_rejected_extensions: usize,
     read_terminal_extension_prefix_max_same_component_shared_fraction: f64,
+    read_terminal_extension_prefix_max_same_component_shared_fraction_increase: f64,
     read_terminal_extension_direction: ReadTerminalExtendDirection,
     read_terminal_extension_select: ReadTerminalExtendSelectMode,
     read_terminal_extension_k: usize,
@@ -1683,6 +1693,8 @@ struct ComponentPathStats {
     read_terminal_extension_suffix_max_add_per_side: usize,
     read_terminal_extension_suffix_max_same_component_shared_fraction: f64,
     read_terminal_suffix_same_component_shared_rejected_extensions: usize,
+    read_terminal_suffix_same_component_shared_increase_rejected_extensions: usize,
+    read_terminal_extension_suffix_max_same_component_shared_fraction_increase: f64,
     short_single_filtered_paths: usize,
     short_single_max_edges: usize,
     short_single_max_bases: usize,
@@ -1974,6 +1986,8 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_suffix_max_add_per_side: usize,
     read_terminal_extend_prefix_max_same_component_shared_fraction: f64,
     read_terminal_extend_suffix_max_same_component_shared_fraction: f64,
+    read_terminal_extend_prefix_max_same_component_shared_fraction_increase: f64,
+    read_terminal_extend_suffix_max_same_component_shared_fraction_increase: f64,
     read_terminal_candidates_path: Option<&'a Path>,
     read_terminal_applied_path: Option<&'a Path>,
     short_single_max_edges: usize,
@@ -2661,12 +2675,13 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     } else {
         args.component_paths.as_deref()
     };
-    let component_path_stats =
-        if let (Some(component_inference), Some(evidence)) = (&component_inference, &bridges) {
-            if !component_output_requested {
-                None
-            } else {
-                Some(write_component_paths(
+    let component_path_stats = if let (Some(component_inference), Some(evidence)) =
+        (&component_inference, &bridges)
+    {
+        if !component_output_requested {
+            None
+        } else {
+            Some(write_component_paths(
                 component_paths_output_path,
                 component_inference,
                 &unitigs,
@@ -2773,6 +2788,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_read_terminal_extend_prefix_max_same_component_shared_fraction,
                     read_terminal_extend_suffix_max_same_component_shared_fraction: args
                         .component_read_terminal_extend_suffix_max_same_component_shared_fraction,
+                    read_terminal_extend_prefix_max_same_component_shared_fraction_increase: args
+                        .component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase,
+                    read_terminal_extend_suffix_max_same_component_shared_fraction_increase: args
+                        .component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
                     read_terminal_candidates_path: args
                         .component_read_terminal_candidates
                         .as_deref(),
@@ -2893,10 +2912,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     tier_prefix: args.component_tier_prefix.as_deref(),
                 },
             )?)
-            }
-        } else {
-            None
-        };
+        }
+    } else {
+        None
+    };
     if primary_output_component_paths {
         match &component_path_stats {
             Some(paths) => {
@@ -3419,6 +3438,44 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
             || args.component_read_terminal_extend_suffix_min_source_mean_cov < -1.0
         {
             bail!("--component-read-terminal-extend-suffix-min-source-mean-cov must be finite and >= -1");
+        }
+        if !args
+            .component_read_terminal_extend_prefix_max_same_component_shared_fraction
+            .is_finite()
+            || !(0.0..=1.0).contains(
+                &args.component_read_terminal_extend_prefix_max_same_component_shared_fraction,
+            )
+        {
+            bail!("--component-read-terminal-extend-prefix-max-same-component-shared-fraction must be finite and in [0, 1]");
+        }
+        if !args
+            .component_read_terminal_extend_suffix_max_same_component_shared_fraction
+            .is_finite()
+            || !(0.0..=1.0).contains(
+                &args.component_read_terminal_extend_suffix_max_same_component_shared_fraction,
+            )
+        {
+            bail!("--component-read-terminal-extend-suffix-max-same-component-shared-fraction must be finite and in [0, 1]");
+        }
+        if !args
+            .component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase
+            .is_finite()
+            || !(0.0..=1.0).contains(
+                &args
+                    .component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase,
+            )
+        {
+            bail!("--component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase must be finite and in [0, 1]");
+        }
+        if !args
+            .component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
+            .is_finite()
+            || !(0.0..=1.0).contains(
+                &args
+                    .component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
+            )
+        {
+            bail!("--component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase must be finite and in [0, 1]");
         }
     }
     if !args
@@ -6070,8 +6127,18 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_read_terminal_prefix_same_component_shared_increase_rejected_extensions\t{}",
+            paths.read_terminal_prefix_same_component_shared_increase_rejected_extensions
+        )?;
+        writeln!(
+            writer,
             "component_path_read_terminal_suffix_same_component_shared_rejected_extensions\t{}",
             paths.read_terminal_suffix_same_component_shared_rejected_extensions
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_suffix_same_component_shared_increase_rejected_extensions\t{}",
+            paths.read_terminal_suffix_same_component_shared_increase_rejected_extensions
         )?;
         writeln!(
             writer,
@@ -6170,8 +6237,18 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase\t{}",
+            paths.read_terminal_extension_prefix_max_same_component_shared_fraction_increase
+        )?;
+        writeln!(
+            writer,
             "component_path_read_terminal_extend_suffix_max_same_component_shared_fraction\t{}",
             paths.read_terminal_extension_suffix_max_same_component_shared_fraction
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase\t{}",
+            paths.read_terminal_extension_suffix_max_same_component_shared_fraction_increase
         )?;
         writeln!(
             writer,
@@ -15907,7 +15984,9 @@ struct PathSequenceReadTerminalExtendStats {
     preflight_suffix_source_local_rescued_candidates: usize,
     preflight_suffix_accepted_candidates: usize,
     prefix_same_component_shared_rejected_extensions: usize,
+    prefix_same_component_shared_increase_rejected_extensions: usize,
     suffix_same_component_shared_rejected_extensions: usize,
+    suffix_same_component_shared_increase_rejected_extensions: usize,
 }
 
 impl PathSequenceReadTerminalExtendStats {
@@ -16029,6 +16108,8 @@ struct ReadTerminalExtendConfig<'a> {
     suffix_max_add_per_side: usize,
     prefix_max_same_component_shared_fraction: f64,
     suffix_max_same_component_shared_fraction: f64,
+    prefix_max_same_component_shared_fraction_increase: f64,
+    suffix_max_same_component_shared_fraction_increase: f64,
     direction: ReadTerminalExtendDirection,
     select_mode: ReadTerminalExtendSelectMode,
     apply_extensions: bool,
@@ -16092,6 +16173,7 @@ impl ReadTerminalExtendConfig<'_> {
 
     fn same_component_shared_gate_enabled_for_side(self, prefix: bool) -> bool {
         self.same_component_shared_threshold_for_side(prefix) > 0.0
+            || self.same_component_shared_increase_threshold_for_side(prefix) > 0.0
     }
 
     fn same_component_shared_threshold_for_side(self, prefix: bool) -> f64 {
@@ -16099,6 +16181,14 @@ impl ReadTerminalExtendConfig<'_> {
             self.prefix_max_same_component_shared_fraction
         } else {
             self.suffix_max_same_component_shared_fraction
+        }
+    }
+
+    fn same_component_shared_increase_threshold_for_side(self, prefix: bool) -> f64 {
+        if prefix {
+            self.prefix_max_same_component_shared_fraction_increase
+        } else {
+            self.suffix_max_same_component_shared_fraction_increase
         }
     }
 }
@@ -16166,7 +16256,9 @@ struct ReadTerminalAppliedTsvRow {
     source_bridge_support_sum: u32,
     source_mean_cov: f64,
     component_novelty: ReadTerminalNoveltyStats,
+    source_context: ReadTerminalCandidateContextStats,
     context: ReadTerminalCandidateContextStats,
+    max_same_component_shared_fraction_increase: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -16207,6 +16299,18 @@ struct ReadTerminalCandidateContextStats {
     terminal_shared_fraction: f64,
     extension_shared_bases: usize,
     extension_shared_fraction: f64,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ReadTerminalSameComponentSharedGateResult {
+    max_fraction_reject: bool,
+    increase_reject: bool,
+}
+
+impl ReadTerminalSameComponentSharedGateResult {
+    fn rejects(self) -> bool {
+        self.max_fraction_reject || self.increase_reject
+    }
 }
 
 fn extend_path_sequence_prefixes_with_reads(
@@ -16273,15 +16377,22 @@ fn extend_path_sequence_prefixes_with_reads(
                         let mut seq = Vec::with_capacity(record.seq.len() + extension_bases);
                         seq.extend_from_slice(&applied.extension);
                         seq.extend_from_slice(&record.seq);
-                        if read_terminal_same_component_shared_gate_rejects(
+                        let shared_gate = read_terminal_same_component_shared_gate_result(
                             &context_records,
                             record_idx,
                             &seq,
                             &applied.extension,
                             true,
                             config,
-                        ) {
-                            stats.prefix_same_component_shared_rejected_extensions += 1;
+                        );
+                        if shared_gate.rejects() {
+                            if shared_gate.max_fraction_reject {
+                                stats.prefix_same_component_shared_rejected_extensions += 1;
+                            }
+                            if shared_gate.increase_reject {
+                                stats.prefix_same_component_shared_increase_rejected_extensions +=
+                                    1;
+                            }
                         } else {
                             record.seq = seq;
                             let sequence_after = record.seq.clone();
@@ -16321,15 +16432,22 @@ fn extend_path_sequence_prefixes_with_reads(
                             Vec::with_capacity(record.seq.len() + extension_bases);
                         sequence_after.extend_from_slice(&record.seq);
                         sequence_after.extend_from_slice(&applied.extension);
-                        if read_terminal_same_component_shared_gate_rejects(
+                        let shared_gate = read_terminal_same_component_shared_gate_result(
                             &context_records,
                             record_idx,
                             &sequence_after,
                             &applied.extension,
                             false,
                             config,
-                        ) {
-                            stats.suffix_same_component_shared_rejected_extensions += 1;
+                        );
+                        if shared_gate.rejects() {
+                            if shared_gate.max_fraction_reject {
+                                stats.suffix_same_component_shared_rejected_extensions += 1;
+                            }
+                            if shared_gate.increase_reject {
+                                stats.suffix_same_component_shared_increase_rejected_extensions +=
+                                    1;
+                            }
                             if changed {
                                 continue;
                             }
@@ -16384,16 +16502,16 @@ fn extend_path_sequence_prefixes_with_reads(
     Ok((extended_records, stats))
 }
 
-fn read_terminal_same_component_shared_gate_rejects(
+fn read_terminal_same_component_shared_gate_result(
     context_records: &[PathSequenceRecord],
     record_idx: usize,
     sequence_after: &[u8],
     extension: &[u8],
     prefix: bool,
     config: ReadTerminalExtendConfig<'_>,
-) -> bool {
+) -> ReadTerminalSameComponentSharedGateResult {
     if !config.same_component_shared_gate_enabled_for_side(prefix) {
-        return false;
+        return ReadTerminalSameComponentSharedGateResult::default();
     }
     let context = read_terminal_candidate_context_stats(
         context_records,
@@ -16402,7 +16520,45 @@ fn read_terminal_same_component_shared_gate_rejects(
         extension,
         prefix,
     );
-    context.max_shared_fraction > config.same_component_shared_threshold_for_side(prefix)
+    let max_threshold = config.same_component_shared_threshold_for_side(prefix);
+    let max_fraction_reject = max_threshold > 0.0 && context.max_shared_fraction > max_threshold;
+    let increase_threshold = config.same_component_shared_increase_threshold_for_side(prefix);
+    let increase_reject = if increase_threshold > 0.0 {
+        let source_sequence =
+            read_terminal_source_sequence_before_extension(sequence_after, extension.len(), prefix);
+        let source_context = read_terminal_candidate_context_stats(
+            context_records,
+            record_idx,
+            source_sequence,
+            &[],
+            prefix,
+        );
+        context.max_shared_fraction
+            > source_context
+                .max_shared_fraction
+                .mul_add(1.0, increase_threshold)
+    } else {
+        false
+    };
+    ReadTerminalSameComponentSharedGateResult {
+        max_fraction_reject,
+        increase_reject,
+    }
+}
+
+fn read_terminal_source_sequence_before_extension(
+    sequence_after: &[u8],
+    extension_bases: usize,
+    prefix: bool,
+) -> &[u8] {
+    if extension_bases > sequence_after.len() {
+        return sequence_after;
+    }
+    if prefix {
+        &sequence_after[extension_bases..]
+    } else {
+        &sequence_after[..sequence_after.len() - extension_bases]
+    }
 }
 
 fn read_terminal_applied_tsv_row(
@@ -16445,6 +16601,15 @@ fn read_terminal_applied_tsv_row(
         &extension.extension,
         extension.prefix,
     );
+    let source_context = read_terminal_candidate_context_stats(
+        context_records,
+        record_idx,
+        source_seq,
+        &[],
+        extension.prefix,
+    );
+    let max_same_component_shared_fraction_increase =
+        (context.max_shared_fraction - source_context.max_shared_fraction).max(0.0);
     ReadTerminalAppliedTsvRow {
         record_idx,
         record_path,
@@ -16466,7 +16631,9 @@ fn read_terminal_applied_tsv_row(
         source_bridge_support_sum: record.bridge_support_sum,
         source_mean_cov: path_sequence_mean_cov(record),
         component_novelty,
+        source_context,
         context,
+        max_same_component_shared_fraction_increase,
     }
 }
 
@@ -16895,56 +17062,58 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
     write_read_terminal_applied_tsv_header(&mut writer)?;
     for row in rows {
         let extension = &row.extension;
-        writeln!(
-            writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}",
-            row.record_idx,
+        let fields = vec![
+            row.record_idx.to_string(),
             sanitize_tsv_field(&row.record_path),
-            row.component_id,
-            row.step,
-            if extension.prefix { "prefix" } else { "suffix" },
-            extension.overlap,
-            extension.support,
-            extension.conflicts,
-            row.source_bases,
-            extension.extension.len(),
-            extension.raw_trimmed_bases,
-            extension.raw_status,
-            extension.novelty.final_fraction,
-            extension.novelty.introduced_kmers,
-            extension.novelty.introduced_novel_kmers,
-            extension.novelty.introduced_fraction,
-            extension.novelty_status,
-            row.applied_prefix_bases_before,
-            row.applied_suffix_bases_before,
-            row.source_unitigs,
-            row.source_parts,
-            row.source_component_anchor_parts,
-            row.source_junction_parts,
-            row.source_bridge_edges,
-            row.source_graph_fill_edges,
-            row.source_graph_fill_fraction,
-            row.source_min_bridge_support,
-            row.source_bridge_support_sum,
-            row.source_mean_cov,
-            row.component_novelty.final_fraction,
-            row.component_novelty.introduced_kmers,
-            row.component_novelty.introduced_novel_kmers,
-            row.component_novelty.introduced_fraction,
-            row.context.same_component_records,
-            row.context.contains_same_component_records,
-            row.context.contains_same_component_bases,
-            row.context.contained_by_same_component_records,
-            row.context.contained_by_same_component_bases,
-            row.context.max_shared_bases,
-            row.context.max_shared_fraction,
-            row.context.terminal_shared_bases,
-            row.context.terminal_shared_fraction,
-            row.context.extension_shared_bases,
-            row.context.extension_shared_fraction,
-            String::from_utf8_lossy(&extension.extension),
-            String::from_utf8_lossy(&row.sequence_after),
-        )?;
+            row.component_id.to_string(),
+            row.step.to_string(),
+            (if extension.prefix { "prefix" } else { "suffix" }).to_string(),
+            extension.overlap.to_string(),
+            extension.support.to_string(),
+            extension.conflicts.to_string(),
+            row.source_bases.to_string(),
+            extension.extension.len().to_string(),
+            extension.raw_trimmed_bases.to_string(),
+            extension.raw_status.to_string(),
+            format!("{:.6}", extension.novelty.final_fraction),
+            extension.novelty.introduced_kmers.to_string(),
+            extension.novelty.introduced_novel_kmers.to_string(),
+            format!("{:.6}", extension.novelty.introduced_fraction),
+            extension.novelty_status.to_string(),
+            row.applied_prefix_bases_before.to_string(),
+            row.applied_suffix_bases_before.to_string(),
+            row.source_unitigs.to_string(),
+            row.source_parts.to_string(),
+            row.source_component_anchor_parts.to_string(),
+            row.source_junction_parts.to_string(),
+            row.source_bridge_edges.to_string(),
+            row.source_graph_fill_edges.to_string(),
+            format!("{:.6}", row.source_graph_fill_fraction),
+            row.source_min_bridge_support.to_string(),
+            row.source_bridge_support_sum.to_string(),
+            format!("{:.6}", row.source_mean_cov),
+            format!("{:.6}", row.component_novelty.final_fraction),
+            row.component_novelty.introduced_kmers.to_string(),
+            row.component_novelty.introduced_novel_kmers.to_string(),
+            format!("{:.6}", row.component_novelty.introduced_fraction),
+            row.context.same_component_records.to_string(),
+            row.source_context.max_shared_bases.to_string(),
+            format!("{:.6}", row.source_context.max_shared_fraction),
+            format!("{:.6}", row.max_same_component_shared_fraction_increase),
+            row.context.contains_same_component_records.to_string(),
+            row.context.contains_same_component_bases.to_string(),
+            row.context.contained_by_same_component_records.to_string(),
+            row.context.contained_by_same_component_bases.to_string(),
+            row.context.max_shared_bases.to_string(),
+            format!("{:.6}", row.context.max_shared_fraction),
+            row.context.terminal_shared_bases.to_string(),
+            format!("{:.6}", row.context.terminal_shared_fraction),
+            row.context.extension_shared_bases.to_string(),
+            format!("{:.6}", row.context.extension_shared_fraction),
+            String::from_utf8_lossy(&extension.extension).to_string(),
+            String::from_utf8_lossy(&row.sequence_after).to_string(),
+        ];
+        writeln!(writer, "{}", fields.join("\t"))?;
     }
     Ok(())
 }
@@ -16952,7 +17121,7 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
 fn write_read_terminal_applied_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after"
+        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsource_max_same_component_shared_bases\tsource_max_same_component_shared_fraction\tsequence_after_max_same_component_shared_fraction_increase\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after"
     )?;
     Ok(())
 }
@@ -26074,6 +26243,10 @@ fn write_component_paths(
                     .read_terminal_extend_prefix_max_same_component_shared_fraction,
                 suffix_max_same_component_shared_fraction: config
                     .read_terminal_extend_suffix_max_same_component_shared_fraction,
+                prefix_max_same_component_shared_fraction_increase: config
+                    .read_terminal_extend_prefix_max_same_component_shared_fraction_increase,
+                suffix_max_same_component_shared_fraction_increase: config
+                    .read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
                 direction: config.read_terminal_extend_direction,
                 apply_extensions: config.read_terminal_extend,
                 candidate_path: config.read_terminal_candidates_path,
@@ -26212,8 +26385,12 @@ fn write_component_paths(
             .preflight_suffix_accepted_candidates,
         read_terminal_prefix_same_component_shared_rejected_extensions: read_terminal_extend_stats
             .prefix_same_component_shared_rejected_extensions,
+        read_terminal_prefix_same_component_shared_increase_rejected_extensions:
+            read_terminal_extend_stats.prefix_same_component_shared_increase_rejected_extensions,
         read_terminal_suffix_same_component_shared_rejected_extensions: read_terminal_extend_stats
             .suffix_same_component_shared_rejected_extensions,
+        read_terminal_suffix_same_component_shared_increase_rejected_extensions:
+            read_terminal_extend_stats.suffix_same_component_shared_increase_rejected_extensions,
         read_terminal_extension_direction: config.read_terminal_extend_direction,
         read_terminal_extension_select: config.read_terminal_extend_select,
         read_terminal_extension_k: config.read_terminal_extend_k,
@@ -26242,8 +26419,12 @@ fn write_component_paths(
             .read_terminal_extend_suffix_max_add_per_side,
         read_terminal_extension_prefix_max_same_component_shared_fraction: config
             .read_terminal_extend_prefix_max_same_component_shared_fraction,
+        read_terminal_extension_prefix_max_same_component_shared_fraction_increase: config
+            .read_terminal_extend_prefix_max_same_component_shared_fraction_increase,
         read_terminal_extension_suffix_max_same_component_shared_fraction: config
             .read_terminal_extend_suffix_max_same_component_shared_fraction,
+        read_terminal_extension_suffix_max_same_component_shared_fraction_increase: config
+            .read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
         short_single_filtered_paths,
         short_single_max_edges: config.short_single_max_edges,
         short_single_max_bases: config.short_single_max_bases,
@@ -27567,6 +27748,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27611,6 +27794,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27655,6 +27840,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27704,6 +27891,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27752,6 +27941,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27816,6 +28007,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27860,6 +28053,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27914,6 +28109,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -27972,6 +28169,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28047,6 +28246,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28121,6 +28322,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28197,6 +28400,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28298,6 +28503,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28316,8 +28523,10 @@ mod tests {
         let rows = applied_tsv.lines().collect::<Vec<_>>();
         assert_eq!(rows.len(), 2);
         assert!(rows[0].contains("record_idx\trecord_path\tcomponent_id\tstep\tside"));
+        assert!(rows[0].contains("source_max_same_component_shared_fraction"));
+        assert!(rows[0].contains("sequence_after_max_same_component_shared_fraction_increase"));
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 46);
+        assert_eq!(fields.len(), 49);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "1");
@@ -28334,17 +28543,20 @@ mod tests {
         assert_eq!(fields[31], "0");
         assert_eq!(fields[32], "0.000000");
         assert_eq!(fields[33], "1");
-        assert_eq!(fields[34], "0");
-        assert_eq!(fields[36], "1");
-        assert_eq!(fields[37], "11");
-        assert_eq!(fields[38], "9");
-        assert_eq!(fields[39], "1.000000");
-        assert_eq!(fields[40], "9");
-        assert_eq!(fields[41], "1.000000");
-        assert_eq!(fields[42], "3");
-        assert_eq!(fields[43], "1.000000");
-        assert_eq!(fields[44], "AAA");
-        assert_eq!(fields[45], "AAACCCGGG");
+        assert_eq!(fields[34], "6");
+        assert_eq!(fields[35], "1.000000");
+        assert_eq!(fields[36], "0.000000");
+        assert_eq!(fields[37], "0");
+        assert_eq!(fields[39], "1");
+        assert_eq!(fields[40], "11");
+        assert_eq!(fields[41], "9");
+        assert_eq!(fields[42], "1.000000");
+        assert_eq!(fields[43], "9");
+        assert_eq!(fields[44], "1.000000");
+        assert_eq!(fields[45], "3");
+        assert_eq!(fields[46], "1.000000");
+        assert_eq!(fields[47], "AAA");
+        assert_eq!(fields[48], "AAACCCGGG");
     }
 
     #[test]
@@ -28378,6 +28590,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28429,6 +28643,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28477,6 +28693,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28531,6 +28749,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28578,6 +28798,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28626,6 +28848,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28668,6 +28892,8 @@ mod tests {
             suffix_max_add_per_side: 2,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28718,6 +28944,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28784,6 +29012,8 @@ mod tests {
             suffix_max_add_per_side: 0,
             prefix_max_same_component_shared_fraction: 0.0,
             suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
             select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
@@ -28798,7 +29028,13 @@ mod tests {
             ..base_config
         };
         let (extended_gated, gated_stats) =
-            extend_path_sequence_prefixes_with_reads(records, gated_config).unwrap();
+            extend_path_sequence_prefixes_with_reads(records.clone(), gated_config).unwrap();
+        let increase_gated_config = ReadTerminalExtendConfig {
+            prefix_max_same_component_shared_fraction_increase: 0.01,
+            ..base_config
+        };
+        let (extended_increase_gated, increase_gated_stats) =
+            extend_path_sequence_prefixes_with_reads(records, increase_gated_config).unwrap();
 
         remove_file(fastq).unwrap();
         assert_eq!(extended_default[0].seq, b"AAACCCGGG");
@@ -28814,6 +29050,17 @@ mod tests {
         );
         assert_eq!(gated_stats.extended_paths, 0);
         assert_eq!(gated_stats.prefix_added_bases, 0);
+        assert_eq!(extended_increase_gated[0].seq, b"CCCGGG");
+        assert_eq!(
+            increase_gated_stats.prefix_same_component_shared_rejected_extensions,
+            0
+        );
+        assert_eq!(
+            increase_gated_stats.prefix_same_component_shared_increase_rejected_extensions,
+            1
+        );
+        assert_eq!(increase_gated_stats.extended_paths, 0);
+        assert_eq!(increase_gated_stats.prefix_added_bases, 0);
     }
 
     #[test]
@@ -37586,6 +37833,8 @@ mod tests {
             component_read_terminal_extend_suffix_max_add_per_side: 0,
             component_read_terminal_extend_prefix_max_same_component_shared_fraction: 0.0,
             component_read_terminal_extend_suffix_max_same_component_shared_fraction: 0.0,
+            component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: 0.0,
+            component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: 0.0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -37860,6 +38109,8 @@ mod tests {
             component_read_terminal_extend_suffix_max_add_per_side: 0,
             component_read_terminal_extend_prefix_max_same_component_shared_fraction: 0.0,
             component_read_terminal_extend_suffix_max_same_component_shared_fraction: 0.0,
+            component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: 0.0,
+            component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: 0.0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -38148,6 +38399,8 @@ mod tests {
             component_read_terminal_extend_suffix_max_add_per_side: 0,
             component_read_terminal_extend_prefix_max_same_component_shared_fraction: 0.0,
             component_read_terminal_extend_suffix_max_same_component_shared_fraction: 0.0,
+            component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: 0.0,
+            component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: 0.0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,

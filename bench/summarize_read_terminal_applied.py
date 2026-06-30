@@ -44,7 +44,9 @@ SUMMARY_FIELDS = [
     "sequence_after_contained_by_same_component_rows",
     "final_step_sequence_after_contains_same_component_rows",
     "final_step_sequence_after_contained_by_same_component_rows",
+    "final_step_source_max_same_component_shared_fraction_median",
     "final_step_sequence_after_max_same_component_shared_fraction_median",
+    "final_step_sequence_after_max_same_component_shared_fraction_increase_median",
     "final_step_sequence_after_terminal_same_component_shared_fraction_median",
     "final_step_extension_same_component_shared_fraction_median",
     "introduced_novel_fraction_min",
@@ -507,8 +509,17 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
                 for row in final_steps
             )
         ),
+        "final_step_source_max_same_component_shared_fraction_median": format_optional_float(
+            median_float(final_steps, "source_max_same_component_shared_fraction")
+        ),
         "final_step_sequence_after_max_same_component_shared_fraction_median": format_optional_float(
             median_float(final_steps, "sequence_after_max_same_component_shared_fraction")
+        ),
+        "final_step_sequence_after_max_same_component_shared_fraction_increase_median": format_optional_float(
+            median_float(
+                final_steps,
+                "sequence_after_max_same_component_shared_fraction_increase",
+            )
         ),
         "final_step_sequence_after_terminal_same_component_shared_fraction_median": format_optional_float(
             median_float(final_steps, "sequence_after_terminal_same_component_shared_fraction")
