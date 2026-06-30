@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Tests for summarize_boundary_join_candidates.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_boundary_join_candidates.py")
+
+
+class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
+    def test_summarizes_abundance_threshold_retention(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "candidates.fa"
+            candidates.write_text(
+                ">bj1 len=100 path=a|boundary_join:novel=0,pair_frac=1.2,long_frac=3.0|"
+                "boundary_join_evidence:fit=0.2,abundance=12,abundance_fraction=0.5,"
+                "score=18,cross_max=9,cross_sum=11|boundary_join_candidate_status=accepted\n"
+                "AAAA\n"
+                ">bj2 len=90 path=b|boundary_join:novel=1,pair_frac=1.0,long_frac=2.5|"
+                "boundary_join_evidence:fit=0.1,abundance=2,abundance_fraction=0.05,"
+                "score=7,cross_max=4,cross_sum=5|boundary_join_candidate_status=no_containment_rejected\n"
+                "CCCC\n"
+                ">bj3 len=80 path=c|boundary_join_candidate_status=fit_rejected\n"
+                "GGGG\n"
+            )
+            summary = root / "summary.tsv"
+            records = root / "records.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"smoke={candidates}",
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(records),
+                    "--threshold",
+                    "0",
+                    "--threshold",
+                    "0.1",
+                ],
+                check=True,
+            )
+
+            rows = {row["threshold"]: row for row in read_tsv(summary)}
+            self.assertEqual(rows["0"]["records"], "3")
+            self.assertEqual(rows["0"]["kept_records"], "3")
+            self.assertEqual(rows["0.1"]["kept_records"], "1")
+            self.assertEqual(rows["0.1"]["kept_positive_records"], "1")
+            self.assertEqual(rows["0.1"]["positive_recall"], "1")
+            self.assertEqual(rows["0.1"]["dropped_rejected_records"], "2")
+            self.assertEqual(rows["0.1"]["rejected_drop_rate"], "1")
+            self.assertEqual(rows["0.1"]["accepted_kept"], "1")
+            self.assertEqual(rows["0.1"]["fit_rejected_dropped"], "1")
+
+            parsed = {row["record"]: row for row in read_tsv(records)}
+            self.assertEqual(parsed["bj1"]["status"], "accepted")
+            self.assertEqual(parsed["bj1"]["status_class"], "positive")
+            self.assertEqual(parsed["bj1"]["abundance_fraction"], "0.5")
+            self.assertEqual(parsed["bj1"]["fit"], "0.2")
+            self.assertEqual(parsed["bj2"]["status_class"], "rejected")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()
