@@ -66,6 +66,7 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             )
             summary = root / "summary.tsv"
             gates = root / "gates.tsv"
+            recommendations = root / "recommendations.tsv"
 
             subprocess.run(
                 [
@@ -77,6 +78,8 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                     str(summary),
                     "--gates-out",
                     str(gates),
+                    "--recommend-out",
+                    str(recommendations),
                     "--include-combined",
                     "--combined-label",
                     "combined",
@@ -149,6 +152,27 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             self.assertEqual(combined_gate["records"], "8")
             self.assertEqual(combined_gate["kept_records"], "4")
             self.assertEqual(combined_gate["truth_supported_recall"], "1")
+
+            recommended_rows = {
+                (row["label"], row["gate_field"], row["threshold"]): row
+                for row in read_tsv(recommendations)
+            }
+            self.assertEqual(
+                recommended_rows[("smoke", "abundance_fraction", "0.1")]["recommended"],
+                "true",
+            )
+            self.assertEqual(
+                recommended_rows[
+                    ("smoke", "score+abundance_fraction", "score>=45;abundance_fraction>=0.3")
+                ]["recommendation_status"],
+                "rejected",
+            )
+            self.assertIn(
+                "truth_supported_recall_below_min",
+                recommended_rows[
+                    ("smoke", "score+abundance_fraction", "score>=45;abundance_fraction>=0.3")
+                ]["recommendation_reason"],
+            )
 
 
 def record(

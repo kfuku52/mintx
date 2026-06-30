@@ -83,6 +83,13 @@ GATE_FIELDS = [
     "dropped_truth_uncontained_records",
     "truth_uncontained_drop_rate",
 ]
+RECOMMENDATION_FIELDS = GATE_FIELDS + [
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+]
 
 
 def main() -> int:
@@ -99,6 +106,7 @@ def main() -> int:
     )
     parser.add_argument("--out", required=True, help="output strata-summary TSV")
     parser.add_argument("--gates-out", help="optional numeric gate grid TSV")
+    parser.add_argument("--recommend-out", help="optional gate recommendation TSV")
     parser.add_argument(
         "--include-combined",
         action="store_true",
@@ -139,6 +147,42 @@ def main() -> int:
             "is evaluated"
         ),
     )
+    parser.add_argument(
+        "--recommend-min-positive-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained accepted/rescued/selected status fraction",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-supported-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained truth-supported candidate fraction",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-contained-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained truth-contained candidate fraction",
+    )
+    parser.add_argument(
+        "--recommend-min-records",
+        type=int,
+        default=1,
+        help="minimum total candidate records required for recommendation",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-supported-records",
+        type=int,
+        default=0,
+        help="minimum truth-supported records required for recommendation",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-uncontained-records",
+        type=int,
+        default=0,
+        help="minimum truth-uncontained records required for recommendation",
+    )
     args = parser.parse_args()
 
     grouped_records = []
@@ -155,10 +199,16 @@ def main() -> int:
     group_columns = args.group_column or DEFAULT_GROUP_COLUMNS
     numeric_fields = args.numeric_field or DEFAULT_NUMERIC_FIELDS
     write_summary(Path(args.out), grouped_records, group_columns, numeric_fields)
-    if args.gates_out:
+    if args.gates_out or args.recommend_out:
         gate_specs = parse_gate_specs(args.gate or DEFAULT_GATES)
         compound_specs = parse_compound_gate_specs(args.compound_gate)
-        write_gate_grid(Path(args.gates_out), grouped_records, gate_specs, compound_specs)
+        gate_rows = gate_grid_rows(grouped_records, gate_specs, compound_specs)
+        if args.gates_out:
+            write_tsv(Path(args.gates_out), gate_rows, GATE_FIELDS)
+        if args.recommend_out:
+            recommend_rows = [dict(row) for row in gate_rows]
+            annotate_recommendations(recommend_rows, args)
+            write_tsv(Path(args.recommend_out), recommend_rows, RECOMMENDATION_FIELDS)
     return 0
 
 
@@ -294,23 +344,28 @@ def parse_compound_gate_specs(
     return specs
 
 
-def write_gate_grid(
-    path: Path,
+def gate_grid_rows(
     grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
     gate_specs: list[tuple[str, list[float]]],
     compound_gate_specs: list[list[tuple[str, list[float]]]] | None = None,
-) -> None:
+) -> list[dict[str, str]]:
+    rows = []
+    for label, source, records in grouped_records:
+        for field, thresholds in gate_specs:
+            for threshold in thresholds:
+                rows.append(gate_row(label, source, records, field, threshold))
+        for compound_spec in compound_gate_specs or []:
+            for fields, thresholds in compound_gate_grid(compound_spec):
+                rows.append(compound_gate_row(label, source, records, fields, thresholds))
+    return rows
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=GATE_FIELDS)
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
         writer.writeheader()
-        for label, source, records in grouped_records:
-            for field, thresholds in gate_specs:
-                for threshold in thresholds:
-                    writer.writerow(gate_row(label, source, records, field, threshold))
-            for compound_spec in compound_gate_specs or []:
-                for fields, thresholds in compound_gate_grid(compound_spec):
-                    writer.writerow(compound_gate_row(label, source, records, fields, thresholds))
+        writer.writerows(rows)
 
 
 def gate_row(
@@ -439,6 +494,70 @@ def drop_counts(
     }
 
 
+def annotate_recommendations(rows: list[dict[str, str]], args: argparse.Namespace) -> None:
+    rows_by_label = defaultdict(list)
+    for row in rows:
+        status, reasons = recommendation_status(row, args)
+        score = recommendation_score(row)
+        row["recommended"] = "false"
+        row["recommendation_rank"] = ""
+        row["recommendation_status"] = status
+        row["recommendation_reason"] = ";".join(reasons)
+        row["recommendation_score"] = format_float(score[0])
+        if status == "passed":
+            rows_by_label[row.get("label", "")].append((score, row))
+    for label_rows in rows_by_label.values():
+        ranked = sorted(label_rows, key=lambda item: item[0], reverse=True)
+        for rank, (_score, row) in enumerate(ranked, 1):
+            row["recommendation_rank"] = str(rank)
+            if rank == 1:
+                row["recommended"] = "true"
+                row["recommendation_status"] = "recommended"
+
+
+def recommendation_status(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[str, list[str]]:
+    reasons = []
+    if int_field(row, "records") < args.recommend_min_records:
+        reasons.append("records_below_min")
+    if (
+        int_field(row, "truth_supported_records")
+        < args.recommend_min_truth_supported_records
+    ):
+        reasons.append("truth_supported_records_below_min")
+    if (
+        int_field(row, "truth_uncontained_records")
+        < args.recommend_min_truth_uncontained_records
+    ):
+        reasons.append("truth_uncontained_records_below_min")
+    if int_field(row, "positive_records") > 0 and (
+        float_field(row, "positive_recall") < args.recommend_min_positive_recall
+    ):
+        reasons.append("positive_recall_below_min")
+    if int_field(row, "truth_supported_records") > 0 and (
+        float_field(row, "truth_supported_recall")
+        < args.recommend_min_truth_supported_recall
+    ):
+        reasons.append("truth_supported_recall_below_min")
+    if int_field(row, "truth_contained_records") > 0 and (
+        float_field(row, "truth_contained_recall")
+        < args.recommend_min_truth_contained_recall
+    ):
+        reasons.append("truth_contained_recall_below_min")
+    return ("rejected" if reasons else "passed", reasons)
+
+
+def recommendation_score(row: dict[str, str]) -> tuple[float, float, float, float]:
+    return (
+        float_field(row, "truth_uncontained_drop_rate"),
+        float_field(row, "no_containment_rejected_drop_rate"),
+        float_field(row, "rejected_drop_rate"),
+        -float_field(row, "kept_records"),
+    )
+
+
 def quantile(values: list[float], fraction: float) -> float:
     if not values:
         return 0.0
@@ -453,6 +572,13 @@ def float_field(record: dict[str, str], field: str) -> float:
         return float(record.get(field, "") or 0.0)
     except ValueError:
         return 0.0
+
+
+def int_field(record: dict[str, str], field: str) -> int:
+    try:
+        return int(record.get(field, "") or 0)
+    except ValueError:
+        return 0
 
 
 def ratio(numerator: int, denominator: int) -> str:
