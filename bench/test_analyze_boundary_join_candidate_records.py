@@ -174,6 +174,73 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                 ]["recommendation_reason"],
             )
 
+    def test_truth_record_join_and_max_gate_on_effect_fraction(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            truth = root / "truth.tsv"
+            write_tsv(
+                records,
+                [
+                    effect_record("bj1", "no_containment_rejected", "100", "20"),
+                    effect_record("bj2", "no_containment_rejected", "100", "40"),
+                    effect_record("bj3", "fit_rejected", "100", ""),
+                ],
+            )
+            write_tsv(
+                truth,
+                [
+                    truth_record("bj1", "truth_contained"),
+                    truth_record("bj2", "uncontained"),
+                    truth_record("bj3", "uncontained"),
+                ],
+            )
+            summary = root / "summary.tsv"
+            gates = root / "gates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"smoke={records}",
+                    "--truth-record",
+                    f"smoke={truth}",
+                    "--out",
+                    str(summary),
+                    "--gates-out",
+                    str(gates),
+                    "--group-column",
+                    "truth_class",
+                    "--numeric-field",
+                    "effect_prefix_suffix_overlap_fraction",
+                    "--max-gate",
+                    "effect_prefix_suffix_overlap_fraction=0.25",
+                ],
+                check=True,
+            )
+
+            summaries = {row["group"]: row for row in read_tsv(summary)}
+            self.assertEqual(summaries["truth_class=truth_supported"]["records"], "1")
+            self.assertEqual(
+                summaries["truth_class=truth_supported"][
+                    "effect_prefix_suffix_overlap_fraction_median"
+                ],
+                "0.2",
+            )
+            self.assertEqual(summaries["truth_class=truth_uncontained"]["records"], "2")
+
+            gate = next(
+                row
+                for row in read_tsv(gates)
+                if row["gate_field"] == "effect_prefix_suffix_overlap_fraction"
+                and row["threshold"] == "<=0.25"
+            )
+            self.assertEqual(gate["gate_field"], "effect_prefix_suffix_overlap_fraction")
+            self.assertEqual(gate["threshold"], "<=0.25")
+            self.assertEqual(gate["kept_records"], "1")
+            self.assertEqual(gate["truth_supported_recall"], "1")
+            self.assertEqual(gate["truth_uncontained_drop_rate"], "1")
+
 
 def record(
     name: str,
@@ -210,6 +277,56 @@ def record(
         "len": "100",
         "min_bridge_support": min_bridge_support,
         "bridge_support_sum": "10",
+    }
+
+
+def effect_record(
+    name: str,
+    status: str,
+    length: str,
+    overlap_bases: str,
+) -> dict[str, str]:
+    return {
+        "label": "old",
+        "source": "old.tsv",
+        "record": name,
+        "status": status,
+        "status_class": "rejected",
+        "truth_status": "",
+        "truth_class": "unknown",
+        "abundance_fraction": "0",
+        "score": "0",
+        "len": length,
+        "effect_prefix_bases": "50",
+        "effect_suffix_bases": "50",
+        "effect_prefix_suffix_span_bases": "100",
+        "effect_prefix_suffix_overlap_bases": overlap_bases,
+    }
+
+
+def truth_record(name: str, truth_status: str) -> dict[str, str]:
+    return {
+        "label": "truth",
+        "source": "truth.tsv",
+        "record": name,
+        "status": "unknown",
+        "status_class": "unknown",
+        "truth_status": truth_status,
+        "truth_class": "truth_supported"
+        if truth_status == "truth_contained"
+        else "truth_uncontained",
+        "truth_kmer_precision": "1",
+        "best_truth_kmer_coverage": "1",
+        "best_truth_record_kmer_fraction": "1",
+        "novel_kmers": "0",
+        "uncontained_truth_kmer_supported": "0",
+        "abundance_fraction": "0",
+        "score": "0",
+        "len": "0",
+        "effect_prefix_bases": "",
+        "effect_suffix_bases": "",
+        "effect_prefix_suffix_span_bases": "",
+        "effect_prefix_suffix_overlap_bases": "",
     }
 
 

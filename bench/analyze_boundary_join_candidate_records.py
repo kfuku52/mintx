@@ -30,12 +30,25 @@ DEFAULT_NUMERIC_FIELDS = [
     "truth_kmer_precision",
     "best_truth_kmer_coverage",
     "best_truth_record_kmer_fraction",
+    "effect_max_shared_fraction",
+    "effect_prefix_suffix_span_fraction",
+    "effect_prefix_suffix_overlap_fraction",
+    "effect_min_end_fraction",
 ]
 DEFAULT_GATES = [
     "abundance_fraction=0,0.01,0.05,0.1,0.2,0.5,1",
-    "score=0,25,45,60",
+    "score=0,25,30,45,60",
     "min_bridge_support=0,1,2,5,10",
     "bridge_support_sum=0,100,500,1000,2000",
+]
+TRUTH_COPY_FIELDS = [
+    "truth_status",
+    "truth_class",
+    "truth_kmer_precision",
+    "best_truth_kmer_coverage",
+    "best_truth_record_kmer_fraction",
+    "novel_kmers",
+    "uncontained_truth_kmer_supported",
 ]
 SUMMARY_PREFIX_FIELDS = [
     "label",
@@ -139,12 +152,27 @@ def main() -> int:
         help="numeric gate as FIELD=t1,t2,...; may be repeated",
     )
     parser.add_argument(
+        "--max-gate",
+        action="append",
+        default=[],
+        help="numeric upper-bound gate as FIELD=t1,t2,...; may be repeated",
+    )
+    parser.add_argument(
         "--compound-gate",
         action="append",
         default=[],
         help=(
             "AND gate as FIELD=t1,t2+FIELD=t3,t4; each threshold combination "
             "is evaluated"
+        ),
+    )
+    parser.add_argument(
+        "--truth-record",
+        action="append",
+        default=[],
+        help=(
+            "records TSV path, or LABEL=PATH, whose truth columns are copied "
+            "into input records by record id; may be repeated"
         ),
     )
     parser.add_argument(
@@ -189,6 +217,8 @@ def main() -> int:
     for spec in args.records:
         label, path = parse_input_spec(spec)
         grouped_records.append((label, path, read_records(path, label)))
+    if args.truth_record:
+        annotate_grouped_truth_records(grouped_records, args.truth_record)
     if args.include_combined and len(grouped_records) > 1:
         combined_records = [
             record for _label, _source, records in grouped_records for record in records
@@ -201,8 +231,14 @@ def main() -> int:
     write_summary(Path(args.out), grouped_records, group_columns, numeric_fields)
     if args.gates_out or args.recommend_out:
         gate_specs = parse_gate_specs(args.gate or DEFAULT_GATES)
+        max_gate_specs = parse_gate_specs(args.max_gate)
         compound_specs = parse_compound_gate_specs(args.compound_gate)
-        gate_rows = gate_grid_rows(grouped_records, gate_specs, compound_specs)
+        gate_rows = gate_grid_rows(
+            grouped_records,
+            gate_specs,
+            compound_specs,
+            max_gate_specs,
+        )
         if args.gates_out:
             write_tsv(Path(args.gates_out), gate_rows, GATE_FIELDS)
         if args.recommend_out:
@@ -233,7 +269,62 @@ def read_records(path: Path, label: str) -> list[dict[str, str]]:
         row["status_class"] = row.get("status_class") or status_class(row["status"])
         row["truth_status"] = row.get("truth_status", "")
         row["truth_class"] = row.get("truth_class") or truth_class(row["truth_status"])
+        add_derived_effect_fields(row)
     return rows
+
+
+def annotate_grouped_truth_records(
+    grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
+    truth_specs: list[str],
+) -> None:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in truth_specs:
+        label, path = parse_input_spec(spec)
+        for truth_row in read_records(path, label):
+            record_id = truth_row.get("record", "")
+            if not record_id:
+                continue
+            label_index[(label, record_id)] = truth_row
+            if record_id in record_index:
+                record_index[record_id] = None
+            else:
+                record_index[record_id] = truth_row
+
+    for label, _source, records in grouped_records:
+        for record in records:
+            truth_row = label_index.get((label, record.get("record", "")))
+            if truth_row is None:
+                truth_row = record_index.get(record.get("record", ""))
+            if truth_row is None:
+                continue
+            copy_truth_fields(record, truth_row)
+
+
+def copy_truth_fields(record: dict[str, str], truth_row: dict[str, str]) -> None:
+    for field in TRUTH_COPY_FIELDS:
+        value = truth_row.get(field, "")
+        if value and (not record.get(field) or record.get(field) == "unknown"):
+            record[field] = value
+    record["truth_status"] = record.get("truth_status", "")
+    record["truth_class"] = truth_class(record["truth_status"])
+
+
+def add_derived_effect_fields(record: dict[str, str]) -> None:
+    length = optional_float_field(record, "len")
+    if not length:
+        return
+    prefix = optional_float_field(record, "effect_prefix_bases") or 0.0
+    suffix = optional_float_field(record, "effect_suffix_bases") or 0.0
+    span = optional_float_field(record, "effect_prefix_suffix_span_bases")
+    overlap = optional_float_field(record, "effect_prefix_suffix_overlap_bases")
+    if span is not None:
+        record["effect_prefix_suffix_span_fraction"] = format_float(span / length)
+    if overlap is not None:
+        record["effect_prefix_suffix_overlap_fraction"] = format_float(overlap / length)
+    if prefix > 0.0 or suffix > 0.0:
+        record["effect_min_end_fraction"] = format_float(min(prefix, suffix) / length)
+        record["effect_max_end_fraction"] = format_float(max(prefix, suffix) / length)
 
 
 def status_class(status: str) -> str:
@@ -348,12 +439,16 @@ def gate_grid_rows(
     grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
     gate_specs: list[tuple[str, list[float]]],
     compound_gate_specs: list[list[tuple[str, list[float]]]] | None = None,
+    max_gate_specs: list[tuple[str, list[float]]] | None = None,
 ) -> list[dict[str, str]]:
     rows = []
     for label, source, records in grouped_records:
         for field, thresholds in gate_specs:
             for threshold in thresholds:
                 rows.append(gate_row(label, source, records, field, threshold))
+        for field, thresholds in max_gate_specs or []:
+            for threshold in thresholds:
+                rows.append(max_gate_row(label, source, records, field, threshold))
         for compound_spec in compound_gate_specs or []:
             for fields, thresholds in compound_gate_grid(compound_spec):
                 rows.append(compound_gate_row(label, source, records, fields, thresholds))
@@ -382,6 +477,26 @@ def gate_row(
         field,
         format_float(threshold),
         lambda record: float_field(record, field) >= threshold,
+    )
+
+
+def max_gate_row(
+    label: str,
+    source: Path,
+    records: list[dict[str, str]],
+    field: str,
+    threshold: float,
+) -> dict[str, str]:
+    return predicate_gate_row(
+        label,
+        source,
+        records,
+        field,
+        f"<={format_float(threshold)}",
+        lambda record: (
+            (value := optional_float_field(record, field)) is not None
+            and value <= threshold
+        ),
     )
 
 
@@ -572,6 +687,16 @@ def float_field(record: dict[str, str], field: str) -> float:
         return float(record.get(field, "") or 0.0)
     except ValueError:
         return 0.0
+
+
+def optional_float_field(record: dict[str, str], field: str) -> float | None:
+    value = record.get(field, "")
+    if value == "":
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
 
 
 def int_field(record: dict[str, str], field: str) -> int:
