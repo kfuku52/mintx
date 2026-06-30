@@ -92,6 +92,12 @@ def main() -> int:
         help="matrix.tsv path, or LABEL=PATH; may be repeated",
     )
     parser.add_argument(
+        "--summary",
+        action="append",
+        default=[],
+        help="summary.tsv/panel_summary.tsv path, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument(
         "--sweep",
         action="append",
         default=[],
@@ -105,9 +111,15 @@ def main() -> int:
     )
     parser.add_argument(
         "--group-by",
-        choices=["all", "variant", "matrix_label", "sweep_label"],
+        choices=["all", "variant", "matrix_label", "sweep_label", "columns"],
         default="variant",
         help="aggregation group; default keeps matrix variants separate",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help="input summary/matrix column used when --group-by columns; may be repeated",
     )
     parser.add_argument(
         "--threshold",
@@ -168,11 +180,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    rows, skipped = collect_rows(args.matrix, args.sweep)
+    rows, skipped = collect_rows(args.matrix, args.summary, args.sweep)
     thresholds = selected_thresholds(args.threshold, args.thresholds)
     if thresholds:
         rows = [row for row in rows if threshold_is_selected(row, thresholds)]
-    aggregate_rows = aggregate(rows, args.group_by)
+    aggregate_rows = aggregate(rows, args.group_by, args.group_column)
     if args.recommend:
         annotate_recommendations(aggregate_rows, args)
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
@@ -189,44 +201,60 @@ def main() -> int:
 
 def collect_rows(
     matrix_specs: list[str],
+    summary_specs: list[str],
     sweep_specs: list[str],
 ) -> tuple[list[dict[str, str]], list[str]]:
     rows: list[dict[str, str]] = []
     skipped: list[str] = []
     for spec in matrix_specs:
         label, matrix_path = parse_input_spec(spec)
-        matrix_rows, matrix_skipped = rows_from_matrix(label, matrix_path)
+        matrix_rows, matrix_skipped = rows_from_summary_table(label, matrix_path)
         rows.extend(matrix_rows)
         skipped.extend(matrix_skipped)
+    for spec in summary_specs:
+        label, summary_path = parse_input_spec(spec)
+        summary_rows, summary_skipped = rows_from_summary_table(label, summary_path)
+        rows.extend(summary_rows)
+        skipped.extend(summary_skipped)
     for spec in sweep_specs:
         label, sweep_path = parse_input_spec(spec)
-        rows.extend(rows_from_sweep(label, "", "", sweep_path))
+        rows.extend(rows_from_sweep(label, "", "", sweep_path, {}))
     return rows, skipped
 
 
-def rows_from_matrix(label: str, matrix_path: Path) -> tuple[list[dict[str, str]], list[str]]:
+def rows_from_summary_table(label: str, summary_path: Path) -> tuple[list[dict[str, str]], list[str]]:
     rows: list[dict[str, str]] = []
     skipped: list[str] = []
-    with matrix_path.open(newline="") as handle:
-        for index, matrix_row in enumerate(csv.DictReader(handle, delimiter="\t"), start=1):
-            status = matrix_row.get("boundary_join_candidate_sweep_status", "")
+    with summary_path.open(newline="") as handle:
+        for index, summary_row in enumerate(csv.DictReader(handle, delimiter="\t"), start=1):
+            status = summary_row.get("boundary_join_candidate_sweep_status", "")
+            row_label = row_description(summary_row)
             if status and status != "ok":
                 skipped.append(
-                    f"skipping matrix={matrix_path} row={index} variant={matrix_row.get('variant', '')}: "
+                    f"skipping summary={summary_path} row={index} {row_label}: "
                     f"sweep_status={status}"
                 )
                 continue
-            raw_sweep = matrix_row.get("boundary_join_candidate_sweep", "")
+            raw_sweep = summary_row.get("boundary_join_candidate_sweep", "")
             if not raw_sweep:
                 continue
-            sweep_path = resolve_existing_path(raw_sweep, matrix_path.parent)
+            sweep_path = resolve_existing_path(raw_sweep, summary_path.parent)
             if not sweep_path.is_file():
                 skipped.append(
-                    f"skipping matrix={matrix_path} row={index} variant={matrix_row.get('variant', '')}: "
+                    f"skipping summary={summary_path} row={index} {row_label}: "
                     f"missing_sweep={raw_sweep}"
                 )
                 continue
-            rows.extend(rows_from_sweep(label, str(matrix_path), matrix_row.get("variant", ""), sweep_path))
+            context = {f"_row_{key}": value for key, value in summary_row.items()}
+            rows.extend(
+                rows_from_sweep(
+                    label,
+                    str(summary_path),
+                    summary_row.get("variant", "") or summary_row.get("compare_variant", ""),
+                    sweep_path,
+                    context,
+                )
+            )
     return rows, skipped
 
 
@@ -235,6 +263,7 @@ def rows_from_sweep(
     matrix_path: str,
     variant: str,
     sweep_path: Path,
+    context: dict[str, str],
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     with sweep_path.open(newline="") as handle:
@@ -244,6 +273,7 @@ def rows_from_sweep(
             copied["_matrix_path"] = matrix_path
             copied["_variant"] = variant
             copied["_sweep_path"] = str(sweep_path)
+            copied.update(context)
             copied["_run_key"] = "|".join(
                 [
                     matrix_label,
@@ -258,13 +288,26 @@ def rows_from_sweep(
     return rows
 
 
-def aggregate(rows: list[dict[str, str]], group_by: str) -> list[dict[str, str]]:
+def row_description(row: dict[str, str]) -> str:
+    parts = []
+    for key in ["variant", "compare_variant", "tool", "species", "scenario", "sample_id", "seed"]:
+        value = row.get(key, "")
+        if value:
+            parts.append(f"{key}={value}")
+    return " ".join(parts)
+
+
+def aggregate(
+    rows: list[dict[str, str]],
+    group_by: str,
+    group_columns: list[str],
+) -> list[dict[str, str]]:
     grouped: dict[tuple[str, float], list[dict[str, str]]] = {}
     for row in rows:
         threshold = parse_float(row.get("threshold", ""))
         if threshold is None:
             continue
-        grouped.setdefault((group_value(row, group_by), threshold), []).append(row)
+        grouped.setdefault((group_value(row, group_by, group_columns), threshold), []).append(row)
 
     output: list[dict[str, str]] = []
     for (group, threshold), group_rows in sorted(grouped.items(), key=lambda item: (item[0][0], item[0][1])):
@@ -353,7 +396,7 @@ def rate_at_least(row: dict[str, str], numerator_key: str, denominator_key: str,
     return numerator / denominator >= minimum
 
 
-def group_value(row: dict[str, str], group_by: str) -> str:
+def group_value(row: dict[str, str], group_by: str, group_columns: list[str]) -> str:
     if group_by == "all":
         return "all"
     if group_by == "variant":
@@ -362,6 +405,10 @@ def group_value(row: dict[str, str], group_by: str) -> str:
         return row.get("_matrix_label") or "direct"
     if group_by == "sweep_label":
         return row.get("label") or "unknown"
+    if group_by == "columns":
+        columns = group_columns or ["tool", "scenario", "species", "variant", "compare_variant"]
+        parts = [f"{column}={row.get(f'_row_{column}', '')}" for column in columns]
+        return "|".join(parts)
     raise ValueError(f"unknown group_by: {group_by}")
 
 

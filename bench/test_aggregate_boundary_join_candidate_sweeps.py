@@ -103,6 +103,50 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(row["positive_recall"], "1")
             self.assertEqual(row["rejected_drop_rate"], "0.285714285714")
 
+    def test_summary_rows_can_group_by_metadata_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            arabidopsis = root / "arabidopsis.tsv"
+            yeast = root / "yeast.tsv"
+            write_sweep(arabidopsis, "1", "1", "3", "2", "3", "1")
+            write_sweep(yeast, "1", "1", "5", "5", "5", "0")
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row("mintx", "arabidopsis_thaliana", "fresh", arabidopsis),
+                    summary_row("mintx", "saccharomyces_cerevisiae", "fresh", yeast),
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
+                    "--recommend",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["group"]: row for row in read_tsv(out)}
+            arabidopsis_group = "species=arabidopsis_thaliana|scenario=fresh"
+            yeast_group = "species=saccharomyces_cerevisiae|scenario=fresh"
+            self.assertEqual(rows[arabidopsis_group]["truth_uncontained_drop_rate"], "0.333333333333")
+            self.assertEqual(rows[arabidopsis_group]["recommended"], "true")
+            self.assertEqual(rows[yeast_group]["truth_uncontained_drop_rate"], "0")
+            self.assertEqual(rows[yeast_group]["recommended"], "true")
+
     def test_recommendation_rejects_truth_supported_loss(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -221,6 +265,17 @@ def write_sweep(
             }
         ],
     )
+
+
+def summary_row(tool: str, species: str, scenario: str, sweep: Path) -> dict[str, str]:
+    return {
+        "tool": tool,
+        "species": species,
+        "scenario": scenario,
+        "status": "ok",
+        "boundary_join_candidate_sweep_status": "ok",
+        "boundary_join_candidate_sweep": str(sweep),
+    }
 
 
 def recommendation_row(
