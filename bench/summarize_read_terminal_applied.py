@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""Summarize MinTx read-terminal applied-extension TSV diagnostics."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
+TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
+
+SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "rows",
+    "records",
+    "prefix_rows",
+    "suffix_rows",
+    "final_step_rows",
+    "global_pass_rows",
+    "local_pass_rows",
+    "source_local_pass_rows",
+    "raw_guaranteed_rows",
+    "raw_recounted_rows",
+    "raw_not_required_rows",
+    "extension_bases_sum",
+    "final_record_extension_bases_sum",
+    "extension_bases_min",
+    "extension_bases_median",
+    "extension_bases_max",
+    "sequence_after_bases_min",
+    "sequence_after_bases_median",
+    "sequence_after_bases_max",
+    "introduced_novel_fraction_min",
+    "introduced_novel_fraction_median",
+    "introduced_novel_fraction_max",
+    "source_bases_min",
+    "source_bases_median",
+    "source_bases_max",
+    "source_min_bridge_support_min",
+    "source_min_bridge_support_median",
+    "source_min_bridge_support_max",
+    "source_bridge_support_sum_min",
+    "source_bridge_support_sum_median",
+    "source_bridge_support_sum_max",
+    "source_mean_cov_min",
+    "source_mean_cov_median",
+    "source_mean_cov_max",
+    "truth_evaluated_steps",
+    "truth_supported_steps",
+    "truth_contained_steps",
+    "contains_truth_steps",
+    "truth_uncontained_steps",
+    "truth_uncontained_truth_kmer_supported_steps",
+    "truth_uncontained_novel_steps",
+    "final_step_truth_evaluated",
+    "final_step_truth_supported",
+    "final_step_truth_contained",
+    "final_step_contains_truth",
+    "final_step_truth_uncontained",
+    "final_step_truth_uncontained_truth_kmer_supported",
+    "final_step_truth_uncontained_novel",
+    "final_step_best_truth_kmer_coverage_min",
+    "final_step_best_truth_kmer_coverage_median",
+    "final_step_best_truth_kmer_coverage_max",
+    "final_step_best_truth_record_kmer_fraction_min",
+    "final_step_best_truth_record_kmer_fraction_median",
+    "final_step_best_truth_record_kmer_fraction_max",
+    "record_truth_coverage_delta_min",
+    "record_truth_coverage_delta_median",
+    "record_truth_coverage_delta_max",
+]
+
+TRUTH_FIELDS = [
+    "truth_status",
+    "truth_class",
+    "truth_length",
+    "truth_kmer_precision",
+    "truth_novel_kmers",
+    "truth_best_truth_kmer_transcript",
+    "truth_best_truth_kmer_coverage",
+    "truth_best_truth_record_kmer_fraction",
+    "truth_uncontained_truth_kmer_supported",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Summarize --component-read-terminal-applied TSVs, optionally writing "
+            "the applied sequence_after records as FASTA and joining evaluate_sim.py "
+            "--per-record-out labels back onto each applied step."
+        )
+    )
+    parser.add_argument(
+        "applied_tsvs",
+        nargs="+",
+        help="applied TSV path, or LABEL=PATH to control output labels",
+    )
+    parser.add_argument("--out", required=True, help="summary TSV output path")
+    parser.add_argument("--records-out", help="optional annotated per-step TSV")
+    parser.add_argument(
+        "--applied-fasta-out",
+        help="optional FASTA containing each row's sequence_after",
+    )
+    parser.add_argument(
+        "--per-record",
+        action="append",
+        default=[],
+        help=(
+            "optional evaluate_sim.py --per-record-out TSV for the applied FASTA; "
+            "may be repeated and may use LABEL=PATH for label-specific joins"
+        ),
+    )
+    args = parser.parse_args()
+
+    grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
+    all_rows: list[dict[str, str]] = []
+    for spec in args.applied_tsvs:
+        label, path = parse_input_spec(spec)
+        rows = read_applied_tsv(path, label)
+        annotate_record_groups(rows)
+        grouped.append((label, path, rows))
+        all_rows.extend(rows)
+
+    if args.per_record:
+        annotate_truth_records(all_rows, read_per_record_truth_specs(args.per_record))
+
+    write_summary(Path(args.out), grouped)
+    if args.records_out:
+        write_records(Path(args.records_out), all_rows)
+    if args.applied_fasta_out:
+        write_applied_fasta(Path(args.applied_fasta_out), all_rows)
+    return 0
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def read_applied_tsv(path: Path, label: str) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    with path.open(newline="") as handle:
+        for idx, row in enumerate(csv.DictReader(handle, delimiter="\t"), start=1):
+            row = dict(row)
+            row["label"] = label
+            row["source"] = str(path)
+            row["applied_id"] = f"{safe_id(label)}_rta{idx}"
+            row["applied_is_final_step"] = "0"
+            row["applied_steps_for_record"] = ""
+            row["applied_total_extension_bases"] = ""
+            row["sequence_after_bases"] = str(len(row.get("sequence_after", "")))
+            row["truth_status"] = ""
+            row["truth_class"] = "unknown"
+            for field in TRUTH_FIELDS[2:]:
+                row[field] = ""
+            rows.append(row)
+    return rows
+
+
+def annotate_record_groups(rows: list[dict[str, str]]) -> None:
+    groups: dict[tuple[str, str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        key = (
+            row.get("label", ""),
+            row.get("source", ""),
+            row.get("record_idx", ""),
+            row.get("component_id", ""),
+        )
+        groups[key].append(row)
+    for group_rows in groups.values():
+        group_rows.sort(key=lambda row: parse_int(row.get("step", "0")))
+        total_extension = sum_int(group_rows, "extension_bases")
+        max_step = max(parse_int(row.get("step", "0")) for row in group_rows)
+        for row in group_rows:
+            row["applied_steps_for_record"] = str(len(group_rows))
+            row["applied_total_extension_bases"] = str(total_extension)
+            row["applied_is_final_step"] = (
+                "1" if parse_int(row.get("step", "0")) == max_step else "0"
+            )
+
+
+def read_per_record_truth_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("record", "")
+                if not record_id:
+                    continue
+                label_index[(label, record_id)] = row
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return label_index, record_index
+
+
+def annotate_truth_records(
+    rows: list[dict[str, str]],
+    truth_rows: tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]],
+) -> None:
+    label_index, record_index = truth_rows
+    for row in rows:
+        truth = label_index.get((row["label"], row["applied_id"]))
+        if truth is None:
+            truth = record_index.get(row["applied_id"])
+        if truth is None:
+            continue
+        truth_status = truth.get("status", "")
+        row["truth_status"] = truth_status
+        row["truth_class"] = truth_class(truth_status)
+        row["truth_length"] = truth.get("length", "")
+        row["truth_kmer_precision"] = truth.get("truth_kmer_precision", "")
+        row["truth_novel_kmers"] = truth.get("novel_kmers", "")
+        row["truth_best_truth_kmer_transcript"] = truth.get(
+            "best_truth_kmer_transcript", ""
+        )
+        row["truth_best_truth_kmer_coverage"] = truth.get(
+            "best_truth_kmer_coverage", ""
+        )
+        row["truth_best_truth_record_kmer_fraction"] = truth.get(
+            "best_truth_record_kmer_fraction", ""
+        )
+        row["truth_uncontained_truth_kmer_supported"] = truth.get(
+            "uncontained_truth_kmer_supported", ""
+        )
+
+
+def truth_class(status: str) -> str:
+    if status in TRUTH_SUPPORTED_STATUSES:
+        return "truth_supported"
+    if status in TRUTH_UNCONTAINED_STATUSES:
+        return "truth_uncontained"
+    return "unknown"
+
+
+def write_summary(
+    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            writer.writerow(summarize_rows(label, source, rows))
+
+
+def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:
+    side_counts = Counter(row.get("side", "") for row in rows)
+    raw_counts = Counter(row.get("raw_status", "") for row in rows)
+    novelty_counts = Counter(row.get("novelty_status", "") for row in rows)
+    record_keys = {
+        (row.get("record_idx", ""), row.get("component_id", "")) for row in rows
+    }
+    final_steps = [row for row in rows if parse_bool(row.get("applied_is_final_step", ""))]
+    truth_rows = [row for row in rows if row.get("truth_status")]
+    final_truth_rows = [row for row in final_steps if row.get("truth_status")]
+    truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
+    truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
+    final_truth_status_counts = Counter(
+        row.get("truth_status", "") for row in final_truth_rows
+    )
+    final_truth_class_counts = Counter(
+        row.get("truth_class", "") for row in final_truth_rows
+    )
+    return {
+        "label": label,
+        "source": str(source),
+        "rows": str(len(rows)),
+        "records": str(len(record_keys)),
+        "prefix_rows": str(side_counts.get("prefix", 0)),
+        "suffix_rows": str(side_counts.get("suffix", 0)),
+        "final_step_rows": str(len(final_steps)),
+        "global_pass_rows": str(novelty_counts.get("global_pass", 0)),
+        "local_pass_rows": str(novelty_counts.get("local_pass", 0)),
+        "source_local_pass_rows": str(novelty_counts.get("source_local_pass", 0)),
+        "raw_guaranteed_rows": str(raw_counts.get("guaranteed", 0)),
+        "raw_recounted_rows": str(raw_counts.get("recounted", 0)),
+        "raw_not_required_rows": str(raw_counts.get("not_required", 0)),
+        "extension_bases_sum": str(sum_int(rows, "extension_bases")),
+        "final_record_extension_bases_sum": str(
+            sum_int(final_steps, "applied_total_extension_bases")
+        ),
+        "extension_bases_min": format_optional_float(min_float(rows, "extension_bases")),
+        "extension_bases_median": format_optional_float(
+            median_float(rows, "extension_bases")
+        ),
+        "extension_bases_max": format_optional_float(max_float(rows, "extension_bases")),
+        "sequence_after_bases_min": format_optional_float(
+            min_float(rows, "sequence_after_bases")
+        ),
+        "sequence_after_bases_median": format_optional_float(
+            median_float(rows, "sequence_after_bases")
+        ),
+        "sequence_after_bases_max": format_optional_float(
+            max_float(rows, "sequence_after_bases")
+        ),
+        "introduced_novel_fraction_min": format_optional_float(
+            min_float(rows, "introduced_novel_kmer_fraction")
+        ),
+        "introduced_novel_fraction_median": format_optional_float(
+            median_float(rows, "introduced_novel_kmer_fraction")
+        ),
+        "introduced_novel_fraction_max": format_optional_float(
+            max_float(rows, "introduced_novel_kmer_fraction")
+        ),
+        "source_bases_min": format_optional_float(min_float(rows, "source_bases")),
+        "source_bases_median": format_optional_float(median_float(rows, "source_bases")),
+        "source_bases_max": format_optional_float(max_float(rows, "source_bases")),
+        "source_min_bridge_support_min": format_optional_float(
+            min_float(rows, "source_min_bridge_support")
+        ),
+        "source_min_bridge_support_median": format_optional_float(
+            median_float(rows, "source_min_bridge_support")
+        ),
+        "source_min_bridge_support_max": format_optional_float(
+            max_float(rows, "source_min_bridge_support")
+        ),
+        "source_bridge_support_sum_min": format_optional_float(
+            min_float(rows, "source_bridge_support_sum")
+        ),
+        "source_bridge_support_sum_median": format_optional_float(
+            median_float(rows, "source_bridge_support_sum")
+        ),
+        "source_bridge_support_sum_max": format_optional_float(
+            max_float(rows, "source_bridge_support_sum")
+        ),
+        "source_mean_cov_min": format_optional_float(min_float(rows, "source_mean_cov")),
+        "source_mean_cov_median": format_optional_float(
+            median_float(rows, "source_mean_cov")
+        ),
+        "source_mean_cov_max": format_optional_float(max_float(rows, "source_mean_cov")),
+        "truth_evaluated_steps": str(len(truth_rows)),
+        "truth_supported_steps": str(truth_class_counts.get("truth_supported", 0)),
+        "truth_contained_steps": str(truth_status_counts.get("truth_contained", 0)),
+        "contains_truth_steps": str(truth_status_counts.get("contains_truth", 0)),
+        "truth_uncontained_steps": str(truth_class_counts.get("truth_uncontained", 0)),
+        "truth_uncontained_truth_kmer_supported_steps": str(
+            sum_bool(truth_rows, "truth_uncontained_truth_kmer_supported")
+        ),
+        "truth_uncontained_novel_steps": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                and parse_int(row.get("truth_novel_kmers", "0")) > 0
+                for row in truth_rows
+            )
+        ),
+        "final_step_truth_evaluated": str(len(final_truth_rows)),
+        "final_step_truth_supported": str(
+            final_truth_class_counts.get("truth_supported", 0)
+        ),
+        "final_step_truth_contained": str(
+            final_truth_status_counts.get("truth_contained", 0)
+        ),
+        "final_step_contains_truth": str(final_truth_status_counts.get("contains_truth", 0)),
+        "final_step_truth_uncontained": str(
+            final_truth_class_counts.get("truth_uncontained", 0)
+        ),
+        "final_step_truth_uncontained_truth_kmer_supported": str(
+            sum_bool(final_truth_rows, "truth_uncontained_truth_kmer_supported")
+        ),
+        "final_step_truth_uncontained_novel": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                and parse_int(row.get("truth_novel_kmers", "0")) > 0
+                for row in final_truth_rows
+            )
+        ),
+        "final_step_best_truth_kmer_coverage_min": format_optional_float(
+            min_float(final_truth_rows, "truth_best_truth_kmer_coverage")
+        ),
+        "final_step_best_truth_kmer_coverage_median": format_optional_float(
+            median_float(final_truth_rows, "truth_best_truth_kmer_coverage")
+        ),
+        "final_step_best_truth_kmer_coverage_max": format_optional_float(
+            max_float(final_truth_rows, "truth_best_truth_kmer_coverage")
+        ),
+        "final_step_best_truth_record_kmer_fraction_min": format_optional_float(
+            min_float(final_truth_rows, "truth_best_truth_record_kmer_fraction")
+        ),
+        "final_step_best_truth_record_kmer_fraction_median": format_optional_float(
+            median_float(final_truth_rows, "truth_best_truth_record_kmer_fraction")
+        ),
+        "final_step_best_truth_record_kmer_fraction_max": format_optional_float(
+            max_float(final_truth_rows, "truth_best_truth_record_kmer_fraction")
+        ),
+        "record_truth_coverage_delta_min": format_optional_float(
+            min_optional(record_coverage_deltas(rows))
+        ),
+        "record_truth_coverage_delta_median": format_optional_float(
+            median_optional(record_coverage_deltas(rows))
+        ),
+        "record_truth_coverage_delta_max": format_optional_float(
+            max_optional(record_coverage_deltas(rows))
+        ),
+    }
+
+
+def record_coverage_deltas(rows: list[dict[str, str]]) -> list[float]:
+    groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        groups[(row.get("record_idx", ""), row.get("component_id", ""))].append(row)
+    deltas = []
+    for group_rows in groups.values():
+        labeled = [
+            row
+            for row in sorted(group_rows, key=lambda row: parse_int(row.get("step", "0")))
+            if row.get("truth_best_truth_kmer_coverage") != ""
+        ]
+        if len(labeled) < 2:
+            continue
+        first = parse_float(labeled[0].get("truth_best_truth_kmer_coverage", "0"))
+        final = parse_float(labeled[-1].get("truth_best_truth_kmer_coverage", "0"))
+        deltas.append(final - first)
+    return deltas
+
+
+def write_records(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = ["applied_id", "label", "source"] + original_fields(rows) + TRUTH_FIELDS
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fieldnames})
+
+
+def original_fields(rows: list[dict[str, str]]) -> list[str]:
+    skipped = {"applied_id", "label", "source", *TRUTH_FIELDS}
+    fields: list[str] = []
+    for row in rows:
+        for field in row:
+            if field not in skipped and field not in fields:
+                fields.append(field)
+    return fields
+
+
+def write_applied_fasta(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for row in rows:
+            seq = row.get("sequence_after", "")
+            if not seq:
+                continue
+            header = [
+                row["applied_id"],
+                f"label={row['label']}",
+                f"record_idx={row.get('record_idx', '')}",
+                f"component_id={row.get('component_id', '')}",
+                f"step={row.get('step', '')}",
+                f"side={row.get('side', '')}",
+                f"extension_bases={row.get('extension_bases', '')}",
+                f"applied_total_extension_bases={row.get('applied_total_extension_bases', '')}",
+                f"applied_is_final_step={row.get('applied_is_final_step', '')}",
+                f"novelty_status={row.get('novelty_status', '')}",
+                f"raw_status={row.get('raw_status', '')}",
+                f"introduced_novel_kmer_fraction={row.get('introduced_novel_kmer_fraction', '')}",
+                f"source_bridge_support_sum={row.get('source_bridge_support_sum', '')}",
+                f"source_mean_cov={row.get('source_mean_cov', '')}",
+            ]
+            handle.write(">" + " ".join(header) + "\n")
+            for start in range(0, len(seq), 80):
+                handle.write(seq[start : start + 80] + "\n")
+
+
+def safe_id(value: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
+    return safe or "readterm"
+
+
+def sum_int(rows: list[dict[str, str]], field: str) -> int:
+    return sum(parse_int(row.get(field, "0")) for row in rows)
+
+
+def sum_bool(rows: list[dict[str, str]], field: str) -> int:
+    return sum(parse_bool(row.get(field, "")) for row in rows)
+
+
+def float_values(rows: list[dict[str, str]], field: str) -> list[float]:
+    values = []
+    for row in rows:
+        text = row.get(field, "")
+        if text == "":
+            continue
+        values.append(float(text))
+    return values
+
+
+def min_float(rows: list[dict[str, str]], field: str) -> float | None:
+    return min_optional(float_values(rows, field))
+
+
+def median_float(rows: list[dict[str, str]], field: str) -> float | None:
+    return median_optional(float_values(rows, field))
+
+
+def max_float(rows: list[dict[str, str]], field: str) -> float | None:
+    return max_optional(float_values(rows, field))
+
+
+def min_optional(values: list[float]) -> float | None:
+    return min(values) if values else None
+
+
+def median_optional(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def max_optional(values: list[float]) -> float | None:
+    return max(values) if values else None
+
+
+def parse_int(text: str) -> int:
+    if text == "":
+        return 0
+    return int(float(text))
+
+
+def parse_float(text: str) -> float:
+    if text == "":
+        return 0.0
+    return float(text)
+
+
+def parse_bool(text: str) -> bool:
+    return text in {"1", "true", "True", "yes", "Y"}
+
+
+def format_optional_float(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.6f}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
