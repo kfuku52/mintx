@@ -508,6 +508,16 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-min-source-bridge-support-sum",
+        type=int,
+        default=-1,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-min-source-mean-cov",
+        type=float,
+        default=-1.0,
+    )
     parser.add_argument("--mintx-component-read-terminal-extend-max-iters", type=int, default=20)
     parser.add_argument(
         "--mintx-component-read-terminal-extend-max-add-per-side",
@@ -1189,6 +1199,10 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 ),
                 "--component-read-terminal-extend-min-source-mean-cov",
                 str(args.mintx_component_read_terminal_extend_min_source_mean_cov),
+                "--component-read-terminal-extend-suffix-min-source-bridge-support-sum="
+                f"{args.mintx_component_read_terminal_extend_suffix_min_source_bridge_support_sum}",
+                "--component-read-terminal-extend-suffix-min-source-mean-cov="
+                f"{args.mintx_component_read_terminal_extend_suffix_min_source_mean_cov}",
                 "--component-read-terminal-extend-max-iters",
                 str(args.mintx_component_read_terminal_extend_max_iters),
                 "--component-read-terminal-extend-max-add-per-side",
