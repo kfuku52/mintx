@@ -12283,6 +12283,13 @@ struct ComponentInternalDeleteEvidence {
     best_segment_target_shared_kmers: usize,
     best_segment_component_unique_fraction: f64,
     best_segment_target_shared_fraction: f64,
+    best_segment_unitigs: usize,
+    best_segment_left_pair_support: u64,
+    best_segment_right_pair_support: u64,
+    best_segment_min_pair_support: u64,
+    best_segment_pair_support_sum: u64,
+    best_skip_pair_support: u64,
+    skip_to_segment_pair_support_ratio: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -12953,9 +12960,15 @@ fn component_junction_evidence_for_unitigs(
 fn component_internal_delete_evidence(
     records: &[PathSequenceRecord],
     fits: &[ComponentFitRecord],
+    unitigs: &[Unitig],
+    pair_links: &HashMap<(usize, usize), u32>,
     k: usize,
 ) -> Vec<ComponentInternalDeleteEvidence> {
     let mut evidence = vec![ComponentInternalDeleteEvidence::default(); records.len()];
+    let record_infos = records
+        .iter()
+        .map(|record| boundary_join_record_info(record, unitigs, k))
+        .collect::<Vec<_>>();
     let record_kmers = records
         .iter()
         .map(|record| canonical_kmer_set(&record.seq, k))
@@ -13025,6 +13038,21 @@ fn component_internal_delete_evidence(
                 item.best_segment_component_unique_fraction =
                     segment_evidence.component_unique_fraction;
                 item.best_segment_target_shared_fraction = segment_evidence.target_shared_fraction;
+                let pair_evidence = component_internal_delete_segment_pair_evidence(
+                    record_infos.get(source_idx),
+                    pair_links,
+                    prefix_bases,
+                    suffix_bases,
+                    source.seq.len(),
+                );
+                item.best_segment_unitigs = pair_evidence.segment_unitigs;
+                item.best_segment_left_pair_support = pair_evidence.left_pair_support;
+                item.best_segment_right_pair_support = pair_evidence.right_pair_support;
+                item.best_segment_min_pair_support = pair_evidence.min_pair_support;
+                item.best_segment_pair_support_sum = pair_evidence.pair_support_sum;
+                item.best_skip_pair_support = pair_evidence.skip_pair_support;
+                item.skip_to_segment_pair_support_ratio =
+                    pair_evidence.skip_to_segment_pair_support_ratio;
             }
         }
     }
@@ -13090,6 +13118,88 @@ fn component_internal_delete_segment_kmer_evidence(
         component_unique_fraction: component_unique_kmers as f64 / segment_kmers as f64,
         target_shared_fraction: target_shared_kmers as f64 / segment_kmers as f64,
     }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct ComponentInternalDeleteSegmentPairEvidence {
+    segment_unitigs: usize,
+    left_pair_support: u64,
+    right_pair_support: u64,
+    min_pair_support: u64,
+    pair_support_sum: u64,
+    skip_pair_support: u64,
+    skip_to_segment_pair_support_ratio: f64,
+}
+
+fn component_internal_delete_segment_pair_evidence(
+    source_info: Option<&BoundaryJoinRecordInfo>,
+    pair_links: &HashMap<(usize, usize), u32>,
+    prefix_bases: usize,
+    suffix_bases: usize,
+    source_len: usize,
+) -> ComponentInternalDeleteSegmentPairEvidence {
+    let Some(source_info) = source_info else {
+        return ComponentInternalDeleteSegmentPairEvidence::default();
+    };
+    let segment_end = source_len.saturating_sub(suffix_bases);
+    if prefix_bases >= segment_end {
+        return ComponentInternalDeleteSegmentPairEvidence::default();
+    }
+    let left_unitigs = boundary_join_unitigs_before_cut(source_info, prefix_bases);
+    let segment_unitigs =
+        component_internal_delete_segment_unitigs(source_info, prefix_bases, segment_end);
+    let right_unitigs = boundary_join_unitigs_after_cut(source_info, segment_end);
+    if segment_unitigs.is_empty() {
+        return ComponentInternalDeleteSegmentPairEvidence {
+            skip_pair_support: path_sequence_cross_pair_support(
+                &left_unitigs,
+                &right_unitigs,
+                Some(pair_links),
+            ),
+            ..ComponentInternalDeleteSegmentPairEvidence::default()
+        };
+    }
+    let left_pair_support =
+        path_sequence_cross_pair_support(&left_unitigs, &segment_unitigs, Some(pair_links));
+    let right_pair_support =
+        path_sequence_cross_pair_support(&segment_unitigs, &right_unitigs, Some(pair_links));
+    let pair_support_sum = left_pair_support.saturating_add(right_pair_support);
+    let min_pair_support = if left_unitigs.is_empty() || right_unitigs.is_empty() {
+        0
+    } else {
+        left_pair_support.min(right_pair_support)
+    };
+    let skip_pair_support =
+        path_sequence_cross_pair_support(&left_unitigs, &right_unitigs, Some(pair_links));
+    ComponentInternalDeleteSegmentPairEvidence {
+        segment_unitigs: segment_unitigs.len(),
+        left_pair_support,
+        right_pair_support,
+        min_pair_support,
+        pair_support_sum,
+        skip_pair_support,
+        skip_to_segment_pair_support_ratio: ratio_with_epsilon(
+            skip_pair_support as f64,
+            pair_support_sum as f64,
+        ),
+    }
+}
+
+fn component_internal_delete_segment_unitigs(
+    info: &BoundaryJoinRecordInfo,
+    segment_start: usize,
+    segment_end: usize,
+) -> Vec<usize> {
+    let mut unitigs = Vec::new();
+    for coord in &info.coords {
+        if coord.end <= segment_start || coord.start >= segment_end {
+            continue;
+        }
+        if !unitigs.contains(&coord.unitig_id) {
+            unitigs.push(coord.unitig_id);
+        }
+    }
+    unitigs
 }
 
 fn exact_internal_delete_relation(
@@ -13246,16 +13356,18 @@ fn write_component_confidence_tsv(
     path: &Path,
     records: &[PathSequenceRecord],
     fits: &[ComponentFitRecord],
+    unitigs: &[Unitig],
     pair_links: &HashMap<(usize, usize), u32>,
     k: usize,
 ) -> Result<()> {
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     let mut writer = BufWriter::new(file);
-    let internal_delete_evidence = component_internal_delete_evidence(records, fits, k);
+    let internal_delete_evidence =
+        component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
     writeln!(
         writer,
-        "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tjunction_edges\tdirect_junction_pair_support_sum\tmin_direct_junction_pair_support\tzero_direct_junction_pair_edges\tlow_direct_junction_pair_edges\tspanning_junction_pair_support_sum\tmin_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\tlow_spanning_junction_pair_edges\texact_internal_delete_sources\tmax_exact_internal_delete_bases\tbest_exact_internal_delete_anchor_bases\tbest_exact_internal_delete_source_len\tbest_exact_internal_delete_source_abundance\tbest_exact_internal_delete_source_abundance_fraction\texact_internal_delete_abundance_ratio\texact_internal_delete_abundance_fraction_ratio\tbest_exact_internal_delete_segment_kmers\tbest_exact_internal_delete_segment_component_unique_kmers\tbest_exact_internal_delete_segment_component_shared_kmers\tbest_exact_internal_delete_segment_target_shared_kmers\tbest_exact_internal_delete_segment_component_unique_fraction\tbest_exact_internal_delete_segment_target_shared_fraction\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
+        "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tjunction_edges\tdirect_junction_pair_support_sum\tmin_direct_junction_pair_support\tzero_direct_junction_pair_edges\tlow_direct_junction_pair_edges\tspanning_junction_pair_support_sum\tmin_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\tlow_spanning_junction_pair_edges\texact_internal_delete_sources\tmax_exact_internal_delete_bases\tbest_exact_internal_delete_anchor_bases\tbest_exact_internal_delete_source_len\tbest_exact_internal_delete_source_abundance\tbest_exact_internal_delete_source_abundance_fraction\texact_internal_delete_abundance_ratio\texact_internal_delete_abundance_fraction_ratio\tbest_exact_internal_delete_segment_kmers\tbest_exact_internal_delete_segment_component_unique_kmers\tbest_exact_internal_delete_segment_component_shared_kmers\tbest_exact_internal_delete_segment_target_shared_kmers\tbest_exact_internal_delete_segment_component_unique_fraction\tbest_exact_internal_delete_segment_target_shared_fraction\tbest_exact_internal_delete_segment_unitigs\tbest_exact_internal_delete_segment_left_pair_support\tbest_exact_internal_delete_segment_right_pair_support\tbest_exact_internal_delete_segment_min_pair_support\tbest_exact_internal_delete_segment_pair_support_sum\tbest_exact_internal_delete_skip_pair_support\texact_internal_delete_skip_to_segment_pair_support_ratio\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
     )?;
     for (idx, (record, fit)) in records.iter().zip(fits.iter().copied()).enumerate() {
         write_component_confidence_row(
@@ -13287,7 +13399,7 @@ fn write_component_confidence_row<W: Write>(
     let safe_path = record.path.replace('\t', " ");
     writeln!(
         writer,
-        "MinTx_cp{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
+        "MinTx_cp{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
         idx + 1,
         component_confidence_tier_name(tier),
         component_confidence_score(record, fit, pair_evidence),
@@ -13331,6 +13443,13 @@ fn write_component_confidence_row<W: Write>(
         internal_delete_evidence.best_segment_target_shared_kmers,
         internal_delete_evidence.best_segment_component_unique_fraction,
         internal_delete_evidence.best_segment_target_shared_fraction,
+        internal_delete_evidence.best_segment_unitigs,
+        internal_delete_evidence.best_segment_left_pair_support,
+        internal_delete_evidence.best_segment_right_pair_support,
+        internal_delete_evidence.best_segment_min_pair_support,
+        internal_delete_evidence.best_segment_pair_support_sum,
+        internal_delete_evidence.best_skip_pair_support,
+        internal_delete_evidence.skip_to_segment_pair_support_ratio,
         path_sequence_mean_cov(record),
         fit.abundance,
         fit.abundance_fraction,
@@ -13346,10 +13465,12 @@ fn write_component_tier_fastas(
     prefix: &Path,
     records: &[PathSequenceRecord],
     fits: &[ComponentFitRecord],
+    unitigs: &[Unitig],
     pair_links: &HashMap<(usize, usize), u32>,
     k: usize,
 ) -> Result<()> {
-    let internal_delete_evidence = component_internal_delete_evidence(records, fits, k);
+    let internal_delete_evidence =
+        component_internal_delete_evidence(records, fits, unitigs, pair_links, k);
     for tier in [
         ComponentConfidenceTier::Hard,
         ComponentConfidenceTier::Normal,
@@ -13408,7 +13529,7 @@ fn write_component_tier_fasta<W: Write>(
         };
         writeln!(
             writer,
-            ">MinTx_cp{} tier={} score={:.6} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} graph_fill_fraction={:.6} min_bridge_support={} bridge_support_sum={} bridge_support_density={:.6} pair_consistency_support={} pair_consistency_rate={:.6} long_pair_support={} long_pair_rate={:.6} junction_edges={} direct_junction_pair_support_sum={} min_direct_junction_pair_support={} zero_direct_junction_pair_edges={} low_direct_junction_pair_edges={} spanning_junction_pair_support_sum={} min_spanning_junction_pair_support={} zero_spanning_junction_pair_edges={} low_spanning_junction_pair_edges={} exact_internal_delete_sources={} max_exact_internal_delete_bases={} best_exact_internal_delete_anchor_bases={} best_exact_internal_delete_source_len={} best_exact_internal_delete_source_abundance={:.6} best_exact_internal_delete_source_abundance_fraction={:.6} exact_internal_delete_abundance_ratio={:.6} exact_internal_delete_abundance_fraction_ratio={:.6} best_exact_internal_delete_segment_kmers={} best_exact_internal_delete_segment_component_unique_kmers={} best_exact_internal_delete_segment_component_shared_kmers={} best_exact_internal_delete_segment_target_shared_kmers={} best_exact_internal_delete_segment_component_unique_fraction={:.6} best_exact_internal_delete_segment_target_shared_fraction={:.6} mean_cov={:.2} fit_abundance={:.6} fit_abundance_fraction={:.6} fit_predicted_mean_cov={:.6} fit_residual_fraction={:.6} patch_class={} path={}",
+            ">MinTx_cp{} tier={} score={:.6} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} graph_fill_fraction={:.6} min_bridge_support={} bridge_support_sum={} bridge_support_density={:.6} pair_consistency_support={} pair_consistency_rate={:.6} long_pair_support={} long_pair_rate={:.6} junction_edges={} direct_junction_pair_support_sum={} min_direct_junction_pair_support={} zero_direct_junction_pair_edges={} low_direct_junction_pair_edges={} spanning_junction_pair_support_sum={} min_spanning_junction_pair_support={} zero_spanning_junction_pair_edges={} low_spanning_junction_pair_edges={} exact_internal_delete_sources={} max_exact_internal_delete_bases={} best_exact_internal_delete_anchor_bases={} best_exact_internal_delete_source_len={} best_exact_internal_delete_source_abundance={:.6} best_exact_internal_delete_source_abundance_fraction={:.6} exact_internal_delete_abundance_ratio={:.6} exact_internal_delete_abundance_fraction_ratio={:.6} best_exact_internal_delete_segment_kmers={} best_exact_internal_delete_segment_component_unique_kmers={} best_exact_internal_delete_segment_component_shared_kmers={} best_exact_internal_delete_segment_target_shared_kmers={} best_exact_internal_delete_segment_component_unique_fraction={:.6} best_exact_internal_delete_segment_target_shared_fraction={:.6} best_exact_internal_delete_segment_unitigs={} best_exact_internal_delete_segment_left_pair_support={} best_exact_internal_delete_segment_right_pair_support={} best_exact_internal_delete_segment_min_pair_support={} best_exact_internal_delete_segment_pair_support_sum={} best_exact_internal_delete_skip_pair_support={} exact_internal_delete_skip_to_segment_pair_support_ratio={:.6} mean_cov={:.2} fit_abundance={:.6} fit_abundance_fraction={:.6} fit_predicted_mean_cov={:.6} fit_residual_fraction={:.6} patch_class={} path={}",
             idx + 1,
             component_confidence_tier_name(tier),
             component_confidence_score(record, fit, pair_evidence),
@@ -13452,6 +13573,13 @@ fn write_component_tier_fasta<W: Write>(
             internal_delete.best_segment_target_shared_kmers,
             internal_delete.best_segment_component_unique_fraction,
             internal_delete.best_segment_target_shared_fraction,
+            internal_delete.best_segment_unitigs,
+            internal_delete.best_segment_left_pair_support,
+            internal_delete.best_segment_right_pair_support,
+            internal_delete.best_segment_min_pair_support,
+            internal_delete.best_segment_pair_support_sum,
+            internal_delete.best_skip_pair_support,
+            internal_delete.skip_to_segment_pair_support_ratio,
             path_sequence_mean_cov(record),
             fit.abundance,
             fit.abundance_fraction,
@@ -23649,12 +23777,12 @@ fn write_component_paths(
     write_timings.write_fasta_ms = elapsed_ms(step_start);
     let step_start = Instant::now();
     if let Some(path) = config.confidence_path {
-        write_component_confidence_tsv(path, &records, &fit_records, pair_links, k)?;
+        write_component_confidence_tsv(path, &records, &fit_records, unitigs, pair_links, k)?;
     }
     write_timings.write_confidence_ms = elapsed_ms(step_start);
     let step_start = Instant::now();
     if let Some(prefix) = config.tier_prefix {
-        write_component_tier_fastas(prefix, &records, &fit_records, pair_links, k)?;
+        write_component_tier_fastas(prefix, &records, &fit_records, unitigs, pair_links, k)?;
     }
     write_timings.write_tier_fastas_ms = elapsed_ms(step_start);
     let step_start = Instant::now();
@@ -24484,8 +24612,12 @@ mod tests {
         source_seq.extend(vec![b'T'; 50]);
         let mut target_seq = vec![b'A'; 50];
         target_seq.extend(vec![b'T'; 50]);
-        let source = test_path_sequence_record(3, &source_seq, "source");
-        let target = test_path_sequence_record(3, &target_seq, "target");
+        let mut source = test_path_sequence_record(3, &source_seq, "source");
+        source.unitig_path = vec![0, 1, 2];
+        source.unitigs = 3;
+        let mut target = test_path_sequence_record(3, &target_seq, "target");
+        target.unitig_path = vec![0, 2];
+        target.unitigs = 2;
         let other_component = test_path_sequence_record(4, &source_seq, "other_component");
         let fits = [
             ComponentFitRecord {
@@ -24507,9 +24639,23 @@ mod tests {
                 residual_fraction: 0.01,
             },
         ];
+        let unitigs = vec![
+            seq_unitig(&vec![b'A'; 50], 3, 10.0),
+            seq_unitig(&vec![b'C'; 120], 3, 10.0),
+            seq_unitig(&vec![b'T'; 50], 3, 10.0),
+        ];
+        let mut pair_links = HashMap::new();
+        pair_links.insert((0, 1), 5);
+        pair_links.insert((1, 2), 7);
+        pair_links.insert((0, 2), 2);
 
-        let evidence =
-            component_internal_delete_evidence(&[source, target, other_component], &fits, 3);
+        let evidence = component_internal_delete_evidence(
+            &[source, target, other_component],
+            &fits,
+            &unitigs,
+            &pair_links,
+            3,
+        );
 
         assert_eq!(evidence[1].source_records, 1);
         assert_eq!(evidence[1].max_deleted_bases, 120);
@@ -24521,6 +24667,13 @@ mod tests {
         assert_eq!(evidence[1].best_segment_target_shared_kmers, 0);
         assert!((evidence[1].best_segment_component_unique_fraction - 1.0).abs() < 1e-6);
         assert!((evidence[1].best_segment_target_shared_fraction - 0.0).abs() < 1e-6);
+        assert_eq!(evidence[1].best_segment_unitigs, 1);
+        assert_eq!(evidence[1].best_segment_left_pair_support, 5);
+        assert_eq!(evidence[1].best_segment_right_pair_support, 7);
+        assert_eq!(evidence[1].best_segment_min_pair_support, 5);
+        assert_eq!(evidence[1].best_segment_pair_support_sum, 12);
+        assert_eq!(evidence[1].best_skip_pair_support, 2);
+        assert!((evidence[1].skip_to_segment_pair_support_ratio - (2.0 / 12.0)).abs() < 1e-6);
         assert!((evidence[1].abundance_ratio - 0.1).abs() < 1e-6);
         assert!((evidence[1].abundance_fraction_ratio - 0.25).abs() < 1e-6);
         assert_eq!(evidence[0].source_records, 0);

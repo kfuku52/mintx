@@ -149,6 +149,27 @@ def diagnose_row(
         "best_exact_internal_delete_segment_target_shared_fraction": row.get(
             "best_exact_internal_delete_segment_target_shared_fraction", ""
         ),
+        "best_exact_internal_delete_segment_unitigs": row.get(
+            "best_exact_internal_delete_segment_unitigs", ""
+        ),
+        "best_exact_internal_delete_segment_left_pair_support": row.get(
+            "best_exact_internal_delete_segment_left_pair_support", ""
+        ),
+        "best_exact_internal_delete_segment_right_pair_support": row.get(
+            "best_exact_internal_delete_segment_right_pair_support", ""
+        ),
+        "best_exact_internal_delete_segment_min_pair_support": row.get(
+            "best_exact_internal_delete_segment_min_pair_support", ""
+        ),
+        "best_exact_internal_delete_segment_pair_support_sum": row.get(
+            "best_exact_internal_delete_segment_pair_support_sum", ""
+        ),
+        "best_exact_internal_delete_skip_pair_support": row.get(
+            "best_exact_internal_delete_skip_pair_support", ""
+        ),
+        "exact_internal_delete_skip_to_segment_pair_support_ratio": row.get(
+            "exact_internal_delete_skip_to_segment_pair_support_ratio", ""
+        ),
         "mean_cov": row.get("mean_cov", ""),
         "truth_kmer_precision": row.get("truth_truth_kmer_precision", ""),
         "best_truth_kmer_coverage": row.get("truth_best_truth_kmer_coverage", ""),
@@ -836,6 +857,51 @@ def structural_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]],
                         <= max_target_shared_fraction,
                     )
                 )
+            for min_segment_support in [1.0, 5.0, 10.0, 20.0, 50.0]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+deleted_segment_min_pair_support>={min_segment_support}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, min_segment_support=min_segment_support: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(
+                            row.get("best_exact_internal_delete_segment_min_pair_support")
+                        )
+                        >= min_segment_support,
+                    )
+                )
+                for max_skip_ratio in [0.0, 0.01, 0.05, 0.1, 0.2, 0.5, 1.0]:
+                    name = (
+                        f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                        f"+deleted_segment_min_pair_support>={min_segment_support}"
+                        f"+skip_to_segment_pair_support_ratio<={max_skip_ratio}"
+                    )
+                    candidates.append(
+                        (
+                            name,
+                            lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, min_segment_support=min_segment_support, max_skip_ratio=max_skip_ratio: tier_matches(
+                                row, tiers
+                            )
+                            and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                            >= min_deleted_bases
+                            and numeric_or_zero(
+                                row.get("best_exact_internal_delete_segment_min_pair_support")
+                            )
+                            >= min_segment_support
+                            and numeric_or_zero(
+                                row.get(
+                                    "exact_internal_delete_skip_to_segment_pair_support_ratio"
+                                )
+                            )
+                            <= max_skip_ratio,
+                        )
+                    )
     for patch_class in ["graph_delete", "internal_merge", "junction_delete", "record_delete"]:
         name = f"patch_class={patch_class}"
         candidates.append(
@@ -926,6 +992,13 @@ def diagnostic_fields() -> list[str]:
         "best_exact_internal_delete_segment_target_shared_kmers",
         "best_exact_internal_delete_segment_component_unique_fraction",
         "best_exact_internal_delete_segment_target_shared_fraction",
+        "best_exact_internal_delete_segment_unitigs",
+        "best_exact_internal_delete_segment_left_pair_support",
+        "best_exact_internal_delete_segment_right_pair_support",
+        "best_exact_internal_delete_segment_min_pair_support",
+        "best_exact_internal_delete_segment_pair_support_sum",
+        "best_exact_internal_delete_skip_pair_support",
+        "exact_internal_delete_skip_to_segment_pair_support_ratio",
         "mean_cov",
         "truth_kmer_precision",
         "best_truth_kmer_coverage",
