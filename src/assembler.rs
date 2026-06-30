@@ -16066,6 +16066,17 @@ struct BoundaryJoinCandidateDiagnostic {
     status: BoundaryJoinCandidateStatus,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct BoundaryJoinExistingRecordEffect {
+    same_component_records: usize,
+    max_shared_bases: usize,
+    max_shared_fraction: f64,
+    prefix_bases: usize,
+    suffix_bases: usize,
+    prefix_suffix_span_bases: usize,
+    prefix_suffix_overlap_bases: usize,
+}
+
 #[derive(Debug, Clone)]
 struct BoundaryJoinPatchResult {
     patches: Vec<PathSequenceRecord>,
@@ -16581,6 +16592,131 @@ fn annotate_boundary_join_candidate_evidence(
         candidate.cross_pair_support_max,
         candidate.cross_pair_support_sum
     );
+}
+
+fn boundary_join_existing_record_effect(
+    record: &PathSequenceRecord,
+    existing_records: &[PathSequenceRecord],
+) -> BoundaryJoinExistingRecordEffect {
+    let same_component = existing_records
+        .iter()
+        .filter(|existing| existing.component_id == record.component_id)
+        .collect::<Vec<_>>();
+    let mut effect = BoundaryJoinExistingRecordEffect {
+        same_component_records: same_component.len(),
+        ..BoundaryJoinExistingRecordEffect::default()
+    };
+    if record.seq.is_empty() || same_component.is_empty() {
+        return effect;
+    }
+
+    for existing in same_component {
+        effect.max_shared_bases = effect
+            .max_shared_bases
+            .max(longest_shared_substring_bases(&record.seq, &existing.seq));
+        effect.prefix_bases = effect
+            .prefix_bases
+            .max(longest_boundary_join_end_contained_bases(
+                &record.seq,
+                &existing.seq,
+                true,
+            ));
+        effect.suffix_bases = effect
+            .suffix_bases
+            .max(longest_boundary_join_end_contained_bases(
+                &record.seq,
+                &existing.seq,
+                false,
+            ));
+    }
+    effect.max_shared_fraction = effect.max_shared_bases as f64 / record.seq.len() as f64;
+    effect.prefix_suffix_span_bases = effect
+        .prefix_bases
+        .saturating_add(effect.suffix_bases)
+        .min(record.seq.len());
+    effect.prefix_suffix_overlap_bases = effect
+        .prefix_bases
+        .saturating_add(effect.suffix_bases)
+        .saturating_sub(record.seq.len());
+    effect
+}
+
+fn longest_boundary_join_end_contained_bases(
+    candidate: &[u8],
+    existing: &[u8],
+    prefix: bool,
+) -> usize {
+    let max_len = candidate.len().min(existing.len());
+    for len in (1..=max_len).rev() {
+        let segment = if prefix {
+            &candidate[..len]
+        } else {
+            &candidate[candidate.len() - len..]
+        };
+        if sequence_contains(existing, segment) {
+            return len;
+        }
+    }
+    0
+}
+
+fn longest_shared_substring_bases(left: &[u8], right: &[u8]) -> usize {
+    if left.is_empty() || right.is_empty() {
+        return 0;
+    }
+    let (short, long) = if left.len() <= right.len() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    let mut previous = vec![0_usize; short.len() + 1];
+    let mut best = 0_usize;
+    for &long_base in long {
+        let mut current = vec![0_usize; short.len() + 1];
+        for (idx, &short_base) in short.iter().enumerate() {
+            if short_base == long_base {
+                let shared = previous[idx].saturating_add(1);
+                current[idx + 1] = shared;
+                best = best.max(shared);
+            }
+        }
+        previous = current;
+    }
+    best
+}
+
+fn annotate_boundary_join_effect_diagnostic(
+    record: &mut PathSequenceRecord,
+    effect: BoundaryJoinExistingRecordEffect,
+) {
+    record.path = format!(
+        "{}|boundary_join_effect:effect_same_component_records={},effect_max_shared_bases={},effect_max_shared_fraction={:.6},effect_prefix_bases={},effect_suffix_bases={},effect_prefix_suffix_span_bases={},effect_prefix_suffix_overlap_bases={}",
+        record.path,
+        effect.same_component_records,
+        effect.max_shared_bases,
+        effect.max_shared_fraction,
+        effect.prefix_bases,
+        effect.suffix_bases,
+        effect.prefix_suffix_span_bases,
+        effect.prefix_suffix_overlap_bases
+    );
+}
+
+fn annotate_boundary_join_candidate_effects(
+    diagnostics: &mut [BoundaryJoinCandidateDiagnostic],
+    candidates: &[PathSequenceRecord],
+    existing_records: &[PathSequenceRecord],
+) {
+    for candidate in candidates {
+        let effect = boundary_join_existing_record_effect(candidate, existing_records);
+        for diagnostic in diagnostics.iter_mut() {
+            if diagnostic.status == BoundaryJoinCandidateStatus::Selected
+                && diagnostic.record.seq == candidate.seq
+            {
+                annotate_boundary_join_effect_diagnostic(&mut diagnostic.record, effect);
+            }
+        }
+    }
 }
 
 fn update_boundary_join_candidate_statuses(
@@ -22712,6 +22848,13 @@ fn write_component_paths(
                     Vec::new()
                 };
                 let previous_records = records.clone();
+                if config.boundary_join_candidates_path.is_some() {
+                    annotate_boundary_join_candidate_effects(
+                        &mut boundary_join_candidate_diagnostics,
+                        &group,
+                        &previous_records,
+                    );
+                }
                 let rescue_group = group
                     .iter()
                     .filter(|record| {
@@ -30783,6 +30926,51 @@ mod tests {
         assert!(text.contains(
             "rescue_reason=graph_fill_absent;min_bridge_support_above_max;bridge_support_sum_below_min;abundance_fraction_below_min;score_below_min"
         ));
+    }
+
+    #[test]
+    fn boundary_join_candidate_effect_reports_existing_record_overlap() {
+        let candidate = test_path_sequence_record(0, b"AAAACCCCGGGGTTTT", "candidate");
+        let existing = vec![
+            test_path_sequence_record(0, b"AAAACCCC", "prefix"),
+            test_path_sequence_record(0, b"GGGGTTTT", "suffix"),
+            test_path_sequence_record(1, b"AAAACCCCGGGGTTTT", "other_component"),
+        ];
+
+        let effect = boundary_join_existing_record_effect(&candidate, &existing);
+
+        assert_eq!(effect.same_component_records, 2);
+        assert_eq!(effect.max_shared_bases, 8);
+        assert_eq!(effect.prefix_bases, 8);
+        assert_eq!(effect.suffix_bases, 8);
+        assert_eq!(effect.prefix_suffix_span_bases, 16);
+        assert_eq!(effect.prefix_suffix_overlap_bases, 0);
+        assert!((effect.max_shared_fraction - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn boundary_join_candidate_diagnostics_write_effect() {
+        let candidate = test_path_sequence_record(0, b"AAAACCCCGGGGTTTT", "candidate");
+        let existing = vec![
+            test_path_sequence_record(0, b"AAAACCCC", "prefix"),
+            test_path_sequence_record(0, b"GGGGTTTT", "suffix"),
+        ];
+        let mut diagnostics = vec![BoundaryJoinCandidateDiagnostic {
+            record: candidate.clone(),
+            status: BoundaryJoinCandidateStatus::Selected,
+        }];
+
+        annotate_boundary_join_candidate_effects(&mut diagnostics, &[candidate], &existing);
+        let mut out = Vec::new();
+        write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
+        let text = String::from_utf8(out).unwrap();
+
+        assert!(text.contains("boundary_join_candidate_status=selected"));
+        assert!(text.contains("effect_same_component_records=2"));
+        assert!(text.contains("effect_max_shared_bases=8"));
+        assert!(text.contains("effect_max_shared_fraction=0.500000"));
+        assert!(text.contains("effect_prefix_bases=8"));
+        assert!(text.contains("effect_suffix_bases=8"));
     }
 
     #[test]

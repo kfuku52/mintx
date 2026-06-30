@@ -26,7 +26,12 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                 "AAAA\n"
                 ">bj2 len=90 path=b|boundary_join:novel=1,pair_frac=1.0,long_frac=2.5|"
                 "boundary_join_evidence:fit=0.1,abundance=2,abundance_fraction=0.05,"
-                "score=7,cross_max=4,cross_sum=5|boundary_join_candidate_status=no_containment_rejected\n"
+                "score=7,cross_max=4,cross_sum=5|boundary_join_effect:"
+                "effect_same_component_records=3,effect_max_shared_bases=72,"
+                "effect_max_shared_fraction=0.8,effect_prefix_bases=50,"
+                "effect_suffix_bases=40,effect_prefix_suffix_span_bases=90,"
+                "effect_prefix_suffix_overlap_bases=0|"
+                "boundary_join_candidate_status=no_containment_rejected\n"
                 "CCCC\n"
                 ">bj3 len=80 bridge_edges=2 graph_fill_edges=0 path=c|"
                 "boundary_join_rescue:rescue_eligible=false,"
@@ -92,6 +97,10 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             self.assertEqual(parsed["bj2"]["status_class"], "rejected")
             self.assertEqual(parsed["bj2"]["truth_status"], "uncontained")
             self.assertEqual(parsed["bj2"]["truth_class"], "truth_uncontained")
+            self.assertEqual(parsed["bj2"]["effect_same_component_records"], "3")
+            self.assertEqual(parsed["bj2"]["effect_max_shared_bases"], "72")
+            self.assertEqual(parsed["bj2"]["effect_max_shared_fraction"], "0.8")
+            self.assertEqual(parsed["bj2"]["effect_prefix_suffix_span_bases"], "90")
             self.assertEqual(parsed["bj3"]["rescue_eligible"], "false")
             self.assertEqual(
                 parsed["bj3"]["rescue_reason"],

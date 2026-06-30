@@ -105,6 +105,13 @@ RECORD_FIELDS = [
     "graph_fill_edges",
     "min_bridge_support",
     "bridge_support_sum",
+    "effect_same_component_records",
+    "effect_max_shared_bases",
+    "effect_max_shared_fraction",
+    "effect_prefix_bases",
+    "effect_suffix_bases",
+    "effect_prefix_suffix_span_bases",
+    "effect_prefix_suffix_overlap_bases",
 ]
 
 
