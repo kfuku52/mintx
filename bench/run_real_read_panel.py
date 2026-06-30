@@ -259,6 +259,12 @@ def main() -> int:
         default=0,
         help="Forward the post-read-terminal prefix-graft patch cap.",
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
+        type=int,
+        default=0,
+        help="Forward the post-read-terminal prefix-graft source-replacement gate.",
+    )
     parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="bucket")
     parser.add_argument("--k", type=int, default=25)
     parser.add_argument("--min-count", type=int, default=4)
@@ -628,6 +634,8 @@ def build_compare_cmd(
         str(args.mintx_component_read_terminal_post_prefix_graft_min_added_bases),
         "--mintx-component-read-terminal-post-prefix-graft-max-patches",
         str(args.mintx_component_read_terminal_post_prefix_graft_max_patches),
+        "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
+        str(args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources),
     ]
     if args.mintx_output == "component":
         cmd.append("--mintx-component-paths")

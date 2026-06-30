@@ -82,6 +82,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "--bowtie2-build",
                     "/opt/mintx-bench/bin/bowtie2-build",
                     "--per-record-details",
+                    "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
+                    "2",
                     "--dry-run",
                 ],
                 check=True,
@@ -99,6 +101,10 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("prepare_real_transcriptome.py", commands[0]["command"])
             self.assertIn("compare.py", commands[-1]["command"])
             self.assertIn("--per-record-details", commands[-1]["command"])
+            self.assertIn(
+                "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources 2",
+                commands[-1]["command"],
+            )
             self.assertIn("--read-remap", commands[-1]["command"])
             self.assertIn("--bowtie2 /opt/mintx-bench/bin/bowtie2", commands[-1]["command"])
             self.assertIn(

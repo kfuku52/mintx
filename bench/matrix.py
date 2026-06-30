@@ -160,6 +160,12 @@ def main() -> int:
         help="maximum post-read-terminal prefix-graft patches",
     )
     parser.add_argument(
+        "--component-read-terminal-post-prefix-graft-min-replaced-sources",
+        type=int,
+        default=0,
+        help="minimum newly replaced prefix/suffix source records per post-read-terminal prefix-graft patch",
+    )
+    parser.add_argument(
         "--path-mode",
         choices=[
             "greedy",
@@ -895,6 +901,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(args.component_read_terminal_post_prefix_graft_min_added_bases),
             "--component-read-terminal-post-prefix-graft-max-patches",
             str(args.component_read_terminal_post_prefix_graft_max_patches),
+            "--component-read-terminal-post-prefix-graft-min-replaced-sources",
+            str(args.component_read_terminal_post_prefix_graft_min_replaced_sources),
         ]
     )
     cmd.extend(["--path-mode", args.path_mode])
@@ -1367,9 +1375,11 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_post_prefix_graft_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
         "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
+        "report_component_path_read_terminal_post_prefix_graft_replacement_filtered_candidates",
         "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
         "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
         "report_component_path_read_terminal_post_prefix_graft_max_patches",
+        "report_component_path_read_terminal_post_prefix_graft_min_replaced_sources",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",
