@@ -548,6 +548,11 @@ def main() -> int:
         default=0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction",
         type=float,
         default=0.0,
@@ -1236,6 +1241,10 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_read_terminal_extend_max_add_per_side),
                 "--component-read-terminal-extend-suffix-max-add-per-side",
                 str(args.mintx_component_read_terminal_extend_suffix_max_add_per_side),
+                "--component-read-terminal-extend-prefix-max-same-component-shared-fraction",
+                str(
+                    args.mintx_component_read_terminal_extend_prefix_max_same_component_shared_fraction
+                ),
                 "--component-read-terminal-extend-suffix-max-same-component-shared-fraction",
                 str(
                     args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction
@@ -2289,6 +2298,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_read_terminal_extend_preset",
             "report_component_read_terminal_extend_select",
             "report_component_read_terminal_extend_singleton_require_source_local",
+            "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
             "report_component_auto_degraded_preflight_solid_distinct_ratio",
@@ -3178,6 +3188,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_read_terminal_extend_preset",
         "report_component_read_terminal_extend_select",
         "report_component_read_terminal_extend_singleton_require_source_local",
+        "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",
         "report_multimin_min_counts",
