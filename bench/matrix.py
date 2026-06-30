@@ -349,6 +349,14 @@ def main() -> int:
     parser.add_argument("--component-prune-low-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--component-prune-high-fit-residual-fraction", type=float, default=0.0)
     parser.add_argument("--component-prune-fit-soft-only", action="store_true")
+    parser.add_argument("--component-prune-exact-delete-min-deleted-bases", type=int, default=0)
+    parser.add_argument("--component-prune-exact-delete-max-source-targets", type=int, default=0)
+    parser.add_argument(
+        "--component-prune-exact-delete-max-abundance-fraction-ratio",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--component-prune-exact-delete-soft-normal-only", action="store_true")
     args = parser.parse_args()
 
     outdir = Path(args.outdir)
@@ -1163,6 +1171,17 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
                 if args.component_prune_fit_soft_only
                 else []
             ),
+            "--component-prune-exact-delete-min-deleted-bases",
+            str(args.component_prune_exact_delete_min_deleted_bases),
+            "--component-prune-exact-delete-max-source-targets",
+            str(args.component_prune_exact_delete_max_source_targets),
+            "--component-prune-exact-delete-max-abundance-fraction-ratio",
+            str(args.component_prune_exact_delete_max_abundance_fraction_ratio),
+            *(
+                ["--component-prune-exact-delete-soft-normal-only"]
+                if args.component_prune_exact_delete_soft_normal_only
+                else []
+            ),
         ]
     )
     return cmd
@@ -1564,6 +1583,13 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_pruned_pair_inconsistent_paths",
         "report_component_path_pruned_low_residual_coverage_paths",
         "report_component_path_pruned_low_fit_abundance_paths",
+        "report_component_path_exact_delete_prune_min_deleted_bases",
+        "report_component_path_exact_delete_prune_max_source_targets",
+        "report_component_path_exact_delete_prune_max_abundance_fraction_ratio",
+        "report_component_path_exact_delete_prune_soft_normal_only",
+        "report_component_path_exact_delete_pruned_paths",
+        "report_component_path_exact_delete_prune_protected_paths",
+        "report_component_path_exact_delete_prune_tier_protected_paths",
         "report_component_path_selected_paths",
         "report_component_path_beam",
         "report_component_paths_per_component",

@@ -98,6 +98,14 @@ def main() -> int:
     parser.add_argument("--component-prune-low-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--component-prune-high-fit-residual-fraction", type=float, default=0.0)
     parser.add_argument("--component-prune-fit-soft-only", action="store_true")
+    parser.add_argument("--component-prune-exact-delete-min-deleted-bases", type=int, default=0)
+    parser.add_argument("--component-prune-exact-delete-max-source-targets", type=int, default=0)
+    parser.add_argument(
+        "--component-prune-exact-delete-max-abundance-fraction-ratio",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--component-prune-exact-delete-soft-normal-only", action="store_true")
     parser.add_argument("--component-stitch-overlap-bases", type=int, default=16)
     parser.add_argument("--component-contained-trim-bases", type=int, default=4)
     parser.add_argument("--component-near-duplicate-max-diffs", type=int, default=1)
@@ -427,6 +435,18 @@ def main() -> int:
         "adaptive_component_prune_low_fit_abundance_fraction": f"{args.component_prune_low_fit_abundance_fraction:.12g}",
         "adaptive_component_prune_high_fit_residual_fraction": f"{args.component_prune_high_fit_residual_fraction:.12g}",
         "adaptive_component_prune_fit_soft_only": str(args.component_prune_fit_soft_only).lower(),
+        "adaptive_component_prune_exact_delete_min_deleted_bases": str(
+            args.component_prune_exact_delete_min_deleted_bases
+        ),
+        "adaptive_component_prune_exact_delete_max_source_targets": str(
+            args.component_prune_exact_delete_max_source_targets
+        ),
+        "adaptive_component_prune_exact_delete_max_abundance_fraction_ratio": (
+            f"{args.component_prune_exact_delete_max_abundance_fraction_ratio:.12g}"
+        ),
+        "adaptive_component_prune_exact_delete_soft_normal_only": str(
+            args.component_prune_exact_delete_soft_normal_only
+        ).lower(),
         "adaptive_component_stitch_overlap_bases": str(args.component_stitch_overlap_bases),
         "adaptive_component_contained_trim_bases": str(args.component_contained_trim_bases),
         "adaptive_component_near_duplicate_max_diffs": str(args.component_near_duplicate_max_diffs),
@@ -1090,6 +1110,17 @@ def final_variant_cmd(
             "--component-prune-high-fit-residual-fraction",
             f"{args.component_prune_high_fit_residual_fraction:.12g}",
             *(["--component-prune-fit-soft-only"] if args.component_prune_fit_soft_only else []),
+            "--component-prune-exact-delete-min-deleted-bases",
+            str(args.component_prune_exact_delete_min_deleted_bases),
+            "--component-prune-exact-delete-max-source-targets",
+            str(args.component_prune_exact_delete_max_source_targets),
+            "--component-prune-exact-delete-max-abundance-fraction-ratio",
+            f"{args.component_prune_exact_delete_max_abundance_fraction_ratio:.12g}",
+            *(
+                ["--component-prune-exact-delete-soft-normal-only"]
+                if args.component_prune_exact_delete_soft_normal_only
+                else []
+            ),
             "--component-stitch-overlap-bases",
             str(args.component_stitch_overlap_bases),
             "--component-contained-trim-bases",

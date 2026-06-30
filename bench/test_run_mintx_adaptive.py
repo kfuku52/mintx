@@ -118,6 +118,10 @@ def command_args(**overrides) -> argparse.Namespace:
         component_prune_low_fit_abundance_fraction=0.0,
         component_prune_high_fit_residual_fraction=0.0,
         component_prune_fit_soft_only=False,
+        component_prune_exact_delete_min_deleted_bases=0,
+        component_prune_exact_delete_max_source_targets=0,
+        component_prune_exact_delete_max_abundance_fraction_ratio=0.0,
+        component_prune_exact_delete_soft_normal_only=False,
         component_stitch_overlap_bases=16,
         component_contained_trim_bases=4,
         component_near_duplicate_max_diffs=1,
@@ -248,6 +252,31 @@ class RunMintxAdaptiveSelectorTest(unittest.TestCase):
 
         flag_idx = cmd.index("--component-read-kmer-cover-external-pair-bonus-weight")
         self.assertEqual(cmd[flag_idx + 1], "15")
+
+    def test_component_exact_delete_prune_is_forwarded(self) -> None:
+        module = load_module()
+        args = command_args(
+            component_prune_exact_delete_min_deleted_bases=240,
+            component_prune_exact_delete_max_source_targets=1,
+            component_prune_exact_delete_max_abundance_fraction_ratio=0.001,
+            component_prune_exact_delete_soft_normal_only=True,
+        )
+
+        cmd = module.final_variant_cmd(
+            args,
+            Path("out"),
+            module.LOW_DEPTH_VARIANT,
+            "coverage",
+            2,
+        )
+
+        min_deleted_idx = cmd.index("--component-prune-exact-delete-min-deleted-bases")
+        self.assertEqual(cmd[min_deleted_idx + 1], "240")
+        max_targets_idx = cmd.index("--component-prune-exact-delete-max-source-targets")
+        self.assertEqual(cmd[max_targets_idx + 1], "1")
+        ratio_idx = cmd.index("--component-prune-exact-delete-max-abundance-fraction-ratio")
+        self.assertEqual(cmd[ratio_idx + 1], "0.001")
+        self.assertIn("--component-prune-exact-delete-soft-normal-only", cmd)
 
     def test_path_noncompatible_pair_gate_is_forwarded(self) -> None:
         module = load_module()

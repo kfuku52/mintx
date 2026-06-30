@@ -500,6 +500,14 @@ def main() -> int:
     parser.add_argument("--mintx-component-prune-low-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-component-prune-high-fit-residual-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-component-prune-fit-soft-only", action="store_true")
+    parser.add_argument("--mintx-component-prune-exact-delete-min-deleted-bases", type=int, default=0)
+    parser.add_argument("--mintx-component-prune-exact-delete-max-source-targets", type=int, default=0)
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-max-abundance-fraction-ratio",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--mintx-component-prune-exact-delete-soft-normal-only", action="store_true")
     parser.add_argument(
         "--mintx-component-compact-preset",
         choices=["manual", "d001237-density"],
@@ -1147,6 +1155,17 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-prune-high-fit-residual-fraction",
                 str(args.mintx_component_prune_high_fit_residual_fraction),
                 *(["--component-prune-fit-soft-only"] if args.mintx_component_prune_fit_soft_only else []),
+                "--component-prune-exact-delete-min-deleted-bases",
+                str(args.mintx_component_prune_exact_delete_min_deleted_bases),
+                "--component-prune-exact-delete-max-source-targets",
+                str(args.mintx_component_prune_exact_delete_max_source_targets),
+                "--component-prune-exact-delete-max-abundance-fraction-ratio",
+                str(args.mintx_component_prune_exact_delete_max_abundance_fraction_ratio),
+                *(
+                    ["--component-prune-exact-delete-soft-normal-only"]
+                    if args.mintx_component_prune_exact_delete_soft_normal_only
+                    else []
+                ),
                 "--component-prune-short-single-max-edges",
                 str(args.mintx_component_prune_short_single_max_edges),
                 "--component-prune-short-single-max-bases",
@@ -1395,6 +1414,17 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-prune-high-fit-residual-fraction",
                 str(args.mintx_component_prune_high_fit_residual_fraction),
                 *(["--component-prune-fit-soft-only"] if args.mintx_component_prune_fit_soft_only else []),
+                "--component-prune-exact-delete-min-deleted-bases",
+                str(args.mintx_component_prune_exact_delete_min_deleted_bases),
+                "--component-prune-exact-delete-max-source-targets",
+                str(args.mintx_component_prune_exact_delete_max_source_targets),
+                "--component-prune-exact-delete-max-abundance-fraction-ratio",
+                str(args.mintx_component_prune_exact_delete_max_abundance_fraction_ratio),
+                *(
+                    ["--component-prune-exact-delete-soft-normal-only"]
+                    if args.mintx_component_prune_exact_delete_soft_normal_only
+                    else []
+                ),
                 "--component-compact-preset",
                 args.mintx_component_compact_preset,
                 "--component-stitch-overlap-bases",
@@ -2224,6 +2254,10 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_adaptive_component_prune_low_fit_abundance_fraction",
             "report_adaptive_component_prune_high_fit_residual_fraction",
             "report_adaptive_component_prune_fit_soft_only",
+            "report_adaptive_component_prune_exact_delete_min_deleted_bases",
+            "report_adaptive_component_prune_exact_delete_max_source_targets",
+            "report_adaptive_component_prune_exact_delete_max_abundance_fraction_ratio",
+            "report_adaptive_component_prune_exact_delete_soft_normal_only",
             "report_adaptive_component_stitch_overlap_bases",
             "report_adaptive_component_contained_trim_bases",
             "report_adaptive_component_near_duplicate_max_diffs",
@@ -2289,6 +2323,13 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_fit_prune_protected_paths",
             "report_component_path_fit_prune_tier_protected_paths",
             "report_component_path_fit_prune_soft_only",
+            "report_component_path_exact_delete_prune_min_deleted_bases",
+            "report_component_path_exact_delete_prune_max_source_targets",
+            "report_component_path_exact_delete_prune_max_abundance_fraction_ratio",
+            "report_component_path_exact_delete_prune_soft_normal_only",
+            "report_component_path_exact_delete_pruned_paths",
+            "report_component_path_exact_delete_prune_protected_paths",
+            "report_component_path_exact_delete_prune_tier_protected_paths",
             "report_component_path_fit_abundance_sum",
             "report_component_path_fit_zero_abundance_paths",
             "report_component_path_fit_abundance_fraction_median",
@@ -2681,6 +2722,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_adaptive_component_prune_low_fit_abundance_fraction",
         "report_adaptive_component_prune_high_fit_residual_fraction",
         "report_adaptive_component_prune_fit_soft_only",
+        "report_adaptive_component_prune_exact_delete_min_deleted_bases",
+        "report_adaptive_component_prune_exact_delete_max_source_targets",
+        "report_adaptive_component_prune_exact_delete_max_abundance_fraction_ratio",
+        "report_adaptive_component_prune_exact_delete_soft_normal_only",
         "report_adaptive_component_stitch_overlap_bases",
         "report_adaptive_component_contained_trim_bases",
         "report_adaptive_component_near_duplicate_max_diffs",
@@ -2742,6 +2787,13 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_fit_prune_protected_paths",
         "report_component_path_fit_prune_tier_protected_paths",
         "report_component_path_fit_prune_soft_only",
+        "report_component_path_exact_delete_prune_min_deleted_bases",
+        "report_component_path_exact_delete_prune_max_source_targets",
+        "report_component_path_exact_delete_prune_max_abundance_fraction_ratio",
+        "report_component_path_exact_delete_prune_soft_normal_only",
+        "report_component_path_exact_delete_pruned_paths",
+        "report_component_path_exact_delete_prune_protected_paths",
+        "report_component_path_exact_delete_prune_tier_protected_paths",
         "report_component_path_fit_abundance_sum",
         "report_component_path_fit_zero_abundance_paths",
         "report_component_path_fit_abundance_fraction_median",
