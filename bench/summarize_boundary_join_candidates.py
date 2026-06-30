@@ -147,7 +147,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--per-record",
-        help="optional evaluate_sim.py --per-record-out TSV for candidate truth labels",
+        action="append",
+        default=[],
+        help=(
+            "optional evaluate_sim.py --per-record-out TSV for candidate truth labels; "
+            "may be repeated and may use LABEL=PATH for label-specific joins"
+        ),
     )
     args = parser.parse_args()
 
@@ -159,7 +164,7 @@ def main() -> int:
         grouped_records.append((label, path, records))
         all_records.extend(records)
     if args.per_record:
-        annotate_truth_records(all_records, read_per_record_truth(Path(args.per_record)))
+        annotate_truth_records(all_records, read_per_record_truth_specs(args.per_record))
 
     thresholds = selected_thresholds(args, all_records)
     write_summary(Path(args.out), grouped_records, thresholds)
@@ -225,18 +230,35 @@ def truth_class(status: str) -> str:
     return "unknown"
 
 
-def read_per_record_truth(path: Path) -> dict[str, dict[str, str]]:
+def read_per_record_truth(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
-        return {
-            row.get("record", ""): row
-            for row in csv.DictReader(handle, delimiter="\t")
-        }
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def read_per_record_truth_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        for row in read_per_record_truth(path):
+            record_id = row.get("record", "")
+            if not record_id:
+                continue
+            label_index[(label, record_id)] = row
+            if record_id in record_index:
+                record_index[record_id] = None
+            else:
+                record_index[record_id] = row
+    return label_index, record_index
 
 
 def annotate_truth_records(
     records: list[dict[str, str]],
-    truth_rows: dict[str, dict[str, str]],
+    truth_rows: tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]],
 ) -> None:
+    label_index, record_index = truth_rows
     passthrough_fields = [
         "truth_kmer_precision",
         "best_truth_kmer_coverage",
@@ -245,7 +267,10 @@ def annotate_truth_records(
         "uncontained_truth_kmer_supported",
     ]
     for record in records:
-        truth = truth_rows.get(record["record"])
+        record_id = record["record"]
+        truth = label_index.get((record.get("label", ""), record_id))
+        if truth is None:
+            truth = record_index.get(record_id)
         if truth is None:
             continue
         status = truth.get("status", "")

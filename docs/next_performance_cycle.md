@@ -282,6 +282,8 @@ The boundary-join effect-overlap rescue guard is now implemented as opt-in `--co
 
 The analyzer now supports mixed compound gates such as `bridge_support_sum=1000+effect_prefix_suffix_overlap_fraction<=0.25`, so the next rescue-calibration cycle can rank support floors and effect ceilings together instead of hand-comparing separate gate rows. In `work/boundary-effect-mixed-compound-cycle-*`, the mixed gate keeps the same `2/2` truth-supported seed47 rows and drops the same `2/2` truth-uncontained rows as `effect_prefix_suffix_overlap_fraction<=0.25`; the existing broader records panel cannot score this field because it predates effect diagnostics. The next implementation/benchmark target is therefore a broader effect-diagnostic candidate replay, not default promotion.
 
+The boundary candidate summarizer now accepts repeated label-specific `--per-record LABEL=PATH` truth joins. `work/boundary-effect-labeled-summary-cycle-*` uses that to summarize seed43/47 effect FASTAs and their matching truth records in one command, preserving the distinction between same-named records across seeds. The resulting analyzer run again recommends the `effect_prefix_suffix_overlap_fraction<=0.25` row (`2/2` truth-supported kept, `2/2` truth-uncontained dropped). Use this route for the broader effect-diagnostic candidate replay so the next decision is based on directly labeled records instead of manual truth copy.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

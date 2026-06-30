@@ -109,6 +109,62 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             self.assertEqual(parsed["bj3"]["bridge_edges"], "2")
             self.assertEqual(parsed["bj3"]["graph_fill_edges"], "0")
 
+    def test_label_specific_per_record_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed43_candidates = root / "seed43.fa"
+            seed47_candidates = root / "seed47.fa"
+            seed43_candidates.write_text(
+                ">bj1 len=100 boundary_join_evidence:abundance_fraction=0.2|"
+                "boundary_join_candidate_status=no_containment_rejected\nAAAA\n"
+            )
+            seed47_candidates.write_text(
+                ">bj1 len=100 boundary_join_evidence:abundance_fraction=0.3|"
+                "boundary_join_candidate_status=rescued\nCCCC\n"
+            )
+            seed43_truth = root / "seed43.per_record.tsv"
+            seed47_truth = root / "seed47.per_record.tsv"
+            seed43_truth.write_text(
+                "record\tstatus\ttruth_kmer_precision\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\n"
+                "bj1\tuncontained\t1.0\t0.6\t0.9\t0\t1\n"
+            )
+            seed47_truth.write_text(
+                "record\tstatus\ttruth_kmer_precision\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\n"
+                "bj1\ttruth_contained\t1.0\t1.0\t1.0\t0\t0\n"
+            )
+            summary = root / "summary.tsv"
+            records = root / "records.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"seed43={seed43_candidates}",
+                    f"seed47={seed47_candidates}",
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(records),
+                    "--per-record",
+                    f"seed43={seed43_truth}",
+                    "--per-record",
+                    f"seed47={seed47_truth}",
+                    "--threshold",
+                    "0",
+                ],
+                check=True,
+            )
+
+            parsed = {(row["label"], row["record"]): row for row in read_tsv(records)}
+            self.assertEqual(parsed[("seed43", "bj1")]["truth_status"], "uncontained")
+            self.assertEqual(parsed[("seed43", "bj1")]["truth_class"], "truth_uncontained")
+            self.assertEqual(parsed[("seed47", "bj1")]["truth_status"], "truth_contained")
+            self.assertEqual(parsed[("seed47", "bj1")]["truth_class"], "truth_supported")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
