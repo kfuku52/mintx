@@ -36,6 +36,19 @@ def mintx_component_boundary_join_candidates_args(
     return ["--component-boundary-join-candidates", str(path)]
 
 
+def mintx_component_read_terminal_candidates_args(
+    value: str | None, outdir: Path, stem: str
+) -> list[str]:
+    if not value:
+        return []
+    path = (
+        outdir / f"{stem}.component_read_terminal_candidates.tsv"
+        if value == "auto"
+        else Path(value)
+    )
+    return ["--component-read-terminal-candidates", str(path)]
+
+
 def mintx_component_boundary_join_candidates_path(
     value: str | None, outdir: Path, stem: str
 ) -> Path | None:
@@ -473,6 +486,7 @@ def main() -> int:
         type=int,
         default=1000,
     )
+    parser.add_argument("--mintx-component-read-terminal-candidates")
     parser.add_argument(
         "--mintx-component-output-mode",
         choices=["ranked", "read-kmer-cover"],
@@ -1132,6 +1146,9 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_read_terminal_extend_max_iters),
                 "--component-read-terminal-extend-max-add-per-side",
                 str(args.mintx_component_read_terminal_extend_max_add_per_side),
+                *mintx_component_read_terminal_candidates_args(
+                    args.mintx_component_read_terminal_candidates, outdir, "mintx"
+                ),
                 "--component-output-mode",
                 args.mintx_component_output_mode,
                 "--component-max-output-bases",
