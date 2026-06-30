@@ -564,6 +564,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.12)]
     pub component_read_terminal_extend_min_novel_kmer_fraction: f64,
 
+    /// Optional local novelty rescue threshold over extension-introduced terminal k-mers. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_read_terminal_extend_min_local_novel_kmer_fraction: f64,
+
     /// Maximum iterative read-supported extension steps per final component record.
     #[arg(long, default_value_t = 20)]
     pub component_read_terminal_extend_max_iters: usize,
@@ -1551,11 +1555,13 @@ struct ComponentPathStats {
     read_terminal_preflight_prefix_raw_supported_candidates: usize,
     read_terminal_preflight_prefix_raw_rejected_candidates: usize,
     read_terminal_preflight_prefix_novelty_rejected_candidates: usize,
+    read_terminal_preflight_prefix_local_novelty_rescued_candidates: usize,
     read_terminal_preflight_prefix_accepted_candidates: usize,
     read_terminal_preflight_suffix_candidates: usize,
     read_terminal_preflight_suffix_raw_supported_candidates: usize,
     read_terminal_preflight_suffix_raw_rejected_candidates: usize,
     read_terminal_preflight_suffix_novelty_rejected_candidates: usize,
+    read_terminal_preflight_suffix_local_novelty_rescued_candidates: usize,
     read_terminal_preflight_suffix_accepted_candidates: usize,
     read_terminal_extension_direction: ReadTerminalExtendDirection,
     read_terminal_extension_k: usize,
@@ -1565,6 +1571,7 @@ struct ComponentPathStats {
     read_terminal_extension_suffix_min_support: usize,
     read_terminal_extension_min_raw_kmer_count: u32,
     read_terminal_extension_min_novel_kmer_fraction: f64,
+    read_terminal_extension_min_local_novel_kmer_fraction: f64,
     read_terminal_extension_max_iters: usize,
     read_terminal_extension_max_add_per_side: usize,
     short_single_filtered_paths: usize,
@@ -1846,6 +1853,7 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_suffix_min_support: usize,
     read_terminal_extend_min_raw_kmer_count: u32,
     read_terminal_extend_min_novel_kmer_fraction: f64,
+    read_terminal_extend_min_local_novel_kmer_fraction: f64,
     read_terminal_extend_max_iters: usize,
     read_terminal_extend_max_add_per_side: usize,
     read_terminal_candidates_path: Option<&'a Path>,
@@ -2622,6 +2630,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_read_terminal_extend_min_raw_kmer_count,
                     read_terminal_extend_min_novel_kmer_fraction: args
                         .component_read_terminal_extend_min_novel_kmer_fraction,
+                    read_terminal_extend_min_local_novel_kmer_fraction: args
+                        .component_read_terminal_extend_min_local_novel_kmer_fraction,
                     read_terminal_extend_max_iters: args.component_read_terminal_extend_max_iters,
                     read_terminal_extend_max_add_per_side: args
                         .component_read_terminal_extend_max_add_per_side,
@@ -3135,6 +3145,16 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
         {
             bail!(
                 "--component-read-terminal-extend-min-novel-kmer-fraction must be finite and in [0, 1]"
+            );
+        }
+        if !args
+            .component_read_terminal_extend_min_local_novel_kmer_fraction
+            .is_finite()
+            || !(0.0..=1.0)
+                .contains(&args.component_read_terminal_extend_min_local_novel_kmer_fraction)
+        {
+            bail!(
+                "--component-read-terminal-extend-min-local-novel-kmer-fraction must be finite and in [0, 1]"
             );
         }
     }
@@ -5717,6 +5737,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_read_terminal_preflight_prefix_local_novelty_rescued_candidates\t{}",
+            paths.read_terminal_preflight_prefix_local_novelty_rescued_candidates
+        )?;
+        writeln!(
+            writer,
             "component_path_read_terminal_preflight_prefix_accepted_candidates\t{}",
             paths.read_terminal_preflight_prefix_accepted_candidates
         )?;
@@ -5739,6 +5764,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_preflight_suffix_novelty_rejected_candidates\t{}",
             paths.read_terminal_preflight_suffix_novelty_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_suffix_local_novelty_rescued_candidates\t{}",
+            paths.read_terminal_preflight_suffix_local_novelty_rescued_candidates
         )?;
         writeln!(
             writer,
@@ -5784,6 +5814,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extend_min_novel_kmer_fraction\t{}",
             paths.read_terminal_extension_min_novel_kmer_fraction
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_extend_min_local_novel_kmer_fraction\t{}",
+            paths.read_terminal_extension_min_local_novel_kmer_fraction
         )?;
         writeln!(
             writer,
@@ -15510,11 +15545,13 @@ struct PathSequenceReadTerminalExtendStats {
     preflight_prefix_raw_supported_candidates: usize,
     preflight_prefix_raw_rejected_candidates: usize,
     preflight_prefix_novelty_rejected_candidates: usize,
+    preflight_prefix_local_novelty_rescued_candidates: usize,
     preflight_prefix_accepted_candidates: usize,
     preflight_suffix_candidates: usize,
     preflight_suffix_raw_supported_candidates: usize,
     preflight_suffix_raw_rejected_candidates: usize,
     preflight_suffix_novelty_rejected_candidates: usize,
+    preflight_suffix_local_novelty_rescued_candidates: usize,
     preflight_suffix_accepted_candidates: usize,
 }
 
@@ -15626,6 +15663,7 @@ struct ReadTerminalExtendConfig<'a> {
     suffix_min_support: usize,
     min_raw_kmer_count: u32,
     min_novel_kmer_fraction: f64,
+    min_local_novel_kmer_fraction: f64,
     max_iters: usize,
     max_add_per_side: usize,
     direction: ReadTerminalExtendDirection,
@@ -15671,6 +15709,30 @@ struct ReadTerminalPreflightCandidate {
     conflicts: usize,
     extension: Vec<u8>,
     raw_guaranteed: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ReadTerminalNoveltyStats {
+    final_fraction: f64,
+    introduced_kmers: usize,
+    introduced_novel_kmers: usize,
+    introduced_fraction: f64,
+}
+
+#[derive(Clone, Copy)]
+struct ReadTerminalNoveltyDecision {
+    passes: bool,
+    local_rescue: bool,
+    status: &'static str,
+}
+
+struct ReadTerminalCandidateTsvRow {
+    candidate: ReadTerminalPreflightCandidate,
+    trimmed_extension: Vec<u8>,
+    raw_status: &'static str,
+    novelty_status: &'static str,
+    status: &'static str,
+    novelty: ReadTerminalNoveltyStats,
 }
 
 fn extend_path_sequence_prefixes_with_reads(
@@ -16013,13 +16075,7 @@ fn summarize_read_terminal_preflight_candidates(
     } else {
         Vec::new()
     };
-    let mut candidate_rows = Vec::<(
-        ReadTerminalPreflightCandidate,
-        Vec<u8>,
-        &'static str,
-        &'static str,
-        f64,
-    )>::new();
+    let mut candidate_rows = Vec::<ReadTerminalCandidateTsvRow>::new();
     for candidate in candidate_extensions {
         let record = &records[candidate.record_idx];
         let raw_status = if config.min_raw_kmer_count <= 1 {
@@ -16054,7 +16110,14 @@ fn summarize_read_terminal_preflight_candidates(
             } else {
                 stats.preflight_suffix_raw_rejected_candidates += 1;
             }
-            candidate_rows.push((candidate, trimmed, raw_status, "raw_rejected", 0.0));
+            candidate_rows.push(ReadTerminalCandidateTsvRow {
+                candidate,
+                trimmed_extension: trimmed,
+                raw_status,
+                novelty_status: "not_evaluated",
+                status: "raw_rejected",
+                novelty: ReadTerminalNoveltyStats::default(),
+            });
             continue;
         }
         if candidate.prefix {
@@ -16062,39 +16125,53 @@ fn summarize_read_terminal_preflight_candidates(
         } else {
             stats.preflight_suffix_raw_supported_candidates += 1;
         }
-        let novelty_fraction = terminal_extension_novel_kmer_fraction(
-            &record.seq,
-            &trimmed,
-            config.k,
-            candidate.prefix,
+        let novelty =
+            terminal_extension_novelty_stats(&record.seq, &trimmed, config.k, candidate.prefix);
+        let novelty_decision = read_terminal_extension_novelty_decision(
+            novelty,
+            config.min_novel_kmer_fraction,
+            config.min_local_novel_kmer_fraction,
         );
-        if config.min_novel_kmer_fraction <= 0.0
-            || novelty_fraction >= config.min_novel_kmer_fraction
-        {
+        if novelty_decision.passes {
             if candidate.prefix {
                 stats.preflight_prefix_accepted_candidates += 1;
+                if novelty_decision.local_rescue {
+                    stats.preflight_prefix_local_novelty_rescued_candidates += 1;
+                }
             } else {
                 stats.preflight_suffix_accepted_candidates += 1;
+                if novelty_decision.local_rescue {
+                    stats.preflight_suffix_local_novelty_rescued_candidates += 1;
+                }
             }
-            candidate_rows.push((candidate, trimmed, raw_status, "accepted", novelty_fraction));
+            candidate_rows.push(ReadTerminalCandidateTsvRow {
+                candidate,
+                trimmed_extension: trimmed,
+                raw_status,
+                novelty_status: novelty_decision.status,
+                status: "accepted",
+                novelty,
+            });
         } else if candidate.prefix {
             stats.preflight_prefix_novelty_rejected_candidates += 1;
-            candidate_rows.push((
+            candidate_rows.push(ReadTerminalCandidateTsvRow {
                 candidate,
-                trimmed,
+                trimmed_extension: trimmed,
                 raw_status,
-                "novelty_rejected",
-                novelty_fraction,
-            ));
+                novelty_status: novelty_decision.status,
+                status: "novelty_rejected",
+                novelty,
+            });
         } else {
             stats.preflight_suffix_novelty_rejected_candidates += 1;
-            candidate_rows.push((
+            candidate_rows.push(ReadTerminalCandidateTsvRow {
                 candidate,
-                trimmed,
+                trimmed_extension: trimmed,
                 raw_status,
-                "novelty_rejected",
-                novelty_fraction,
-            ));
+                novelty_status: novelty_decision.status,
+                status: "novelty_rejected",
+                novelty,
+            });
         }
     }
     if let Some(path) = config.candidate_path {
@@ -16129,25 +16206,29 @@ fn write_empty_read_terminal_candidate_tsv(path: &Path) -> Result<()> {
 fn write_read_terminal_candidate_tsv(
     path: &Path,
     records: &[PathSequenceRecord],
-    rows: &[(
-        ReadTerminalPreflightCandidate,
-        Vec<u8>,
-        &'static str,
-        &'static str,
-        f64,
-    )],
+    rows: &[ReadTerminalCandidateTsvRow],
 ) -> Result<()> {
     let mut writer = BufWriter::new(File::create(path)?);
     write_read_terminal_candidate_tsv_header(&mut writer)?;
-    for (candidate, trimmed_extension, raw_status, status, novelty_fraction) in rows {
+    for row in rows {
+        let candidate = &row.candidate;
         let record = &records[candidate.record_idx];
         let raw_trimmed_bases = candidate
             .extension
             .len()
-            .saturating_sub(trimmed_extension.len());
+            .saturating_sub(row.trimmed_extension.len());
+        let mut candidate_sequence =
+            Vec::with_capacity(record.seq.len() + row.trimmed_extension.len());
+        if candidate.prefix {
+            candidate_sequence.extend_from_slice(&row.trimmed_extension);
+            candidate_sequence.extend_from_slice(&record.seq);
+        } else {
+            candidate_sequence.extend_from_slice(&record.seq);
+            candidate_sequence.extend_from_slice(&row.trimmed_extension);
+        }
         writeln!(
             writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}",
             candidate.record_idx,
             sanitize_tsv_field(&record.path),
             record.component_id,
@@ -16156,12 +16237,17 @@ fn write_read_terminal_candidate_tsv(
             candidate.support,
             candidate.conflicts,
             candidate.extension.len(),
-            trimmed_extension.len(),
+            row.trimmed_extension.len(),
             raw_trimmed_bases,
-            raw_status,
-            novelty_fraction,
-            status,
-            String::from_utf8_lossy(trimmed_extension),
+            row.raw_status,
+            row.novelty.final_fraction,
+            row.novelty.introduced_kmers,
+            row.novelty.introduced_novel_kmers,
+            row.novelty.introduced_fraction,
+            row.novelty_status,
+            row.status,
+            String::from_utf8_lossy(&row.trimmed_extension),
+            String::from_utf8_lossy(&candidate_sequence),
         )?;
     }
     Ok(())
@@ -16170,7 +16256,7 @@ fn write_read_terminal_candidate_tsv(
 fn write_read_terminal_candidate_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tstatus\textension_sequence"
+        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence"
     )?;
     Ok(())
 }
@@ -16426,6 +16512,7 @@ fn raw_read_kmer_count(raw_kmer_counts: &[(u64, u32)], kmer: u64) -> u32 {
         .unwrap_or(0)
 }
 
+#[cfg(test)]
 fn terminal_extension_passes_novel_kmer_fraction(
     seq: &[u8],
     extension: &[u8],
@@ -16436,17 +16523,17 @@ fn terminal_extension_passes_novel_kmer_fraction(
     if min_fraction <= 0.0 {
         return true;
     }
-    terminal_extension_novel_kmer_fraction(seq, extension, k, prefix) >= min_fraction
+    terminal_extension_novelty_stats(seq, extension, k, prefix).final_fraction >= min_fraction
 }
 
-fn terminal_extension_novel_kmer_fraction(
+fn terminal_extension_novelty_stats(
     seq: &[u8],
     extension: &[u8],
     k: usize,
     prefix: bool,
-) -> f64 {
+) -> ReadTerminalNoveltyStats {
     if extension.is_empty() || k == 0 {
-        return 0.0;
+        return ReadTerminalNoveltyStats::default();
     }
     let original = canonical_kmer_set(seq, k);
     let mut combined = Vec::with_capacity(seq.len() + extension.len());
@@ -16458,14 +16545,73 @@ fn terminal_extension_novel_kmer_fraction(
         combined.extend_from_slice(extension);
     }
     let extended = canonical_kmer_set(&combined, k);
-    if extended.is_empty() {
-        return 0.0;
-    }
-    let novel = extended
+    let final_novel = extended
         .iter()
         .filter(|kmer| !original.contains(kmer))
         .count();
-    novel as f64 / extended.len() as f64
+    let final_fraction = if extended.is_empty() {
+        0.0
+    } else {
+        final_novel as f64 / extended.len() as f64
+    };
+    let mut introduced = HashSet::<u64>::new();
+    if prefix {
+        collect_prefix_extension_kmers(extension, seq, k, &mut introduced);
+    } else {
+        collect_suffix_extension_kmers(seq, extension, k, &mut introduced);
+    }
+    let introduced_novel_kmers = introduced
+        .iter()
+        .filter(|kmer| !original.contains(kmer))
+        .count();
+    let introduced_kmers = introduced.len();
+    let introduced_fraction = if introduced_kmers == 0 {
+        0.0
+    } else {
+        introduced_novel_kmers as f64 / introduced_kmers as f64
+    };
+    ReadTerminalNoveltyStats {
+        final_fraction,
+        introduced_kmers,
+        introduced_novel_kmers,
+        introduced_fraction,
+    }
+}
+
+fn read_terminal_extension_novelty_decision(
+    novelty: ReadTerminalNoveltyStats,
+    min_final_fraction: f64,
+    min_local_fraction: f64,
+) -> ReadTerminalNoveltyDecision {
+    if min_final_fraction <= 0.0 {
+        return ReadTerminalNoveltyDecision {
+            passes: true,
+            local_rescue: false,
+            status: "not_required",
+        };
+    }
+    if novelty.final_fraction >= min_final_fraction {
+        return ReadTerminalNoveltyDecision {
+            passes: true,
+            local_rescue: false,
+            status: "global_pass",
+        };
+    }
+    if min_local_fraction > 0.0
+        && novelty.introduced_kmers > 0
+        && novelty.introduced_fraction >= min_local_fraction
+    {
+        return ReadTerminalNoveltyDecision {
+            passes: true,
+            local_rescue: true,
+            status: "local_pass",
+        };
+    }
+    ReadTerminalNoveltyDecision {
+        passes: false,
+        local_rescue: false,
+        status: "rejected",
+    }
 }
 
 fn canonical_kmer_set(seq: &[u8], k: usize) -> HashSet<u64> {
@@ -16517,13 +16663,14 @@ fn best_read_prefix_extension(
                 config.min_raw_kmer_count,
             );
         }
-        if !terminal_extension_passes_novel_kmer_fraction(
-            seq,
-            &extension,
-            config.k,
+        let novelty = terminal_extension_novelty_stats(seq, &extension, config.k, true);
+        if !read_terminal_extension_novelty_decision(
+            novelty,
             config.min_novel_kmer_fraction,
-            true,
-        ) {
+            config.min_local_novel_kmer_fraction,
+        )
+        .passes
+        {
             continue;
         }
         if !extension.is_empty() {
@@ -16572,13 +16719,14 @@ fn best_read_suffix_extension(
                 config.min_raw_kmer_count,
             );
         }
-        if !terminal_extension_passes_novel_kmer_fraction(
-            seq,
-            &extension,
-            config.k,
+        let novelty = terminal_extension_novelty_stats(seq, &extension, config.k, false);
+        if !read_terminal_extension_novelty_decision(
+            novelty,
             config.min_novel_kmer_fraction,
-            false,
-        ) {
+            config.min_local_novel_kmer_fraction,
+        )
+        .passes
+        {
             continue;
         }
         if !extension.is_empty() {
@@ -24920,6 +25068,8 @@ fn write_component_paths(
                 suffix_min_support: config.read_terminal_extend_suffix_min_support,
                 min_raw_kmer_count: config.read_terminal_extend_min_raw_kmer_count,
                 min_novel_kmer_fraction: config.read_terminal_extend_min_novel_kmer_fraction,
+                min_local_novel_kmer_fraction: config
+                    .read_terminal_extend_min_local_novel_kmer_fraction,
                 max_iters: config.read_terminal_extend_max_iters,
                 max_add_per_side: config.read_terminal_extend_max_add_per_side,
                 direction: config.read_terminal_extend_direction,
@@ -25037,6 +25187,8 @@ fn write_component_paths(
             .preflight_prefix_raw_rejected_candidates,
         read_terminal_preflight_prefix_novelty_rejected_candidates: read_terminal_extend_stats
             .preflight_prefix_novelty_rejected_candidates,
+        read_terminal_preflight_prefix_local_novelty_rescued_candidates: read_terminal_extend_stats
+            .preflight_prefix_local_novelty_rescued_candidates,
         read_terminal_preflight_prefix_accepted_candidates: read_terminal_extend_stats
             .preflight_prefix_accepted_candidates,
         read_terminal_preflight_suffix_candidates: read_terminal_extend_stats
@@ -25047,6 +25199,8 @@ fn write_component_paths(
             .preflight_suffix_raw_rejected_candidates,
         read_terminal_preflight_suffix_novelty_rejected_candidates: read_terminal_extend_stats
             .preflight_suffix_novelty_rejected_candidates,
+        read_terminal_preflight_suffix_local_novelty_rescued_candidates: read_terminal_extend_stats
+            .preflight_suffix_local_novelty_rescued_candidates,
         read_terminal_preflight_suffix_accepted_candidates: read_terminal_extend_stats
             .preflight_suffix_accepted_candidates,
         read_terminal_extension_direction: config.read_terminal_extend_direction,
@@ -25058,6 +25212,8 @@ fn write_component_paths(
         read_terminal_extension_min_raw_kmer_count: config.read_terminal_extend_min_raw_kmer_count,
         read_terminal_extension_min_novel_kmer_fraction: config
             .read_terminal_extend_min_novel_kmer_fraction,
+        read_terminal_extension_min_local_novel_kmer_fraction: config
+            .read_terminal_extend_min_local_novel_kmer_fraction,
         read_terminal_extension_max_iters: config.read_terminal_extend_max_iters,
         read_terminal_extension_max_add_per_side: config.read_terminal_extend_max_add_per_side,
         short_single_filtered_paths,
@@ -26297,6 +26453,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26329,6 +26486,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26361,6 +26519,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 3,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26398,6 +26557,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26434,6 +26594,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.24,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26486,6 +26647,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.5,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26497,6 +26659,44 @@ mod tests {
 
         remove_file(fastq).unwrap();
         assert!(!has_candidate);
+    }
+
+    #[test]
+    fn read_terminal_preflight_local_novelty_can_rescue_low_global_fraction() {
+        let fastq = write_test_fastq(
+            "read-terminal-preflight-local-novel",
+            &[&b"AAACCC"[..], &b"AAACCC"[..]],
+        );
+        let records = vec![test_path_sequence_record(0, b"CCCGGGAAATTT", "record")];
+        let config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 2,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 2,
+            min_novel_kmer_fraction: 0.5,
+            min_local_novel_kmer_fraction: 0.6,
+            max_iters: 4,
+            max_add_per_side: 20,
+            direction: ReadTerminalExtendDirection::Prefix,
+            apply_extensions: true,
+            candidate_path: None,
+        };
+
+        let has_candidate = read_terminal_extension_has_candidate(&records, config).unwrap();
+        let stats = read_terminal_extension_preflight(&records, config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert!(has_candidate);
+        assert_eq!(stats.preflight_prefix_candidates, 1);
+        assert_eq!(stats.preflight_prefix_local_novelty_rescued_candidates, 1);
+        assert_eq!(stats.preflight_prefix_novelty_rejected_candidates, 0);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 1);
     }
 
     #[test]
@@ -26527,6 +26727,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.5,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26550,8 +26751,13 @@ mod tests {
         assert_eq!(fields[3], "prefix");
         assert_eq!(fields[5], "2");
         assert_eq!(fields[10], "guaranteed");
-        assert_eq!(fields[12], "novelty_rejected");
-        assert_eq!(fields[13], "AAA");
+        assert_eq!(fields[12], "3");
+        assert_eq!(fields[13], "2");
+        assert_eq!(fields[14], "0.666667");
+        assert_eq!(fields[15], "rejected");
+        assert_eq!(fields[16], "novelty_rejected");
+        assert_eq!(fields[17], "AAA");
+        assert_eq!(fields[18], "AAACCCGGGAAATTT");
     }
 
     #[test]
@@ -26573,6 +26779,7 @@ mod tests {
             suffix_min_support: 2,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Suffix,
@@ -26612,6 +26819,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26648,6 +26856,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Prefix,
@@ -26681,6 +26890,7 @@ mod tests {
             suffix_min_support: 0,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Suffix,
@@ -26714,6 +26924,7 @@ mod tests {
             suffix_min_support: 2,
             min_raw_kmer_count: 2,
             min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
             max_iters: 4,
             max_add_per_side: 20,
             direction: ReadTerminalExtendDirection::Suffix,
@@ -26739,6 +26950,12 @@ mod tests {
             0.01,
             true,
         ));
+        let novelty = terminal_extension_novelty_stats(b"CCCGGGAAATTT", b"AAA", 3, true);
+        let rejected = read_terminal_extension_novelty_decision(novelty, 0.5, 0.0);
+        let rescued = read_terminal_extension_novelty_decision(novelty, 0.5, 0.6);
+        assert!(!rejected.passes);
+        assert!(rescued.passes);
+        assert!(rescued.local_rescue);
     }
 
     #[test]
@@ -35464,6 +35681,7 @@ mod tests {
             component_read_terminal_extend_suffix_min_support: 2,
             component_read_terminal_extend_min_raw_kmer_count: 2,
             component_read_terminal_extend_min_novel_kmer_fraction: 0.12,
+            component_read_terminal_extend_min_local_novel_kmer_fraction: 0.0,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_output_mode: ComponentOutputMode::Ranked,
@@ -35726,6 +35944,7 @@ mod tests {
             component_read_terminal_extend_suffix_min_support: 2,
             component_read_terminal_extend_min_raw_kmer_count: 2,
             component_read_terminal_extend_min_novel_kmer_fraction: 0.12,
+            component_read_terminal_extend_min_local_novel_kmer_fraction: 0.0,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_output_mode: ComponentOutputMode::Ranked,
@@ -36002,6 +36221,7 @@ mod tests {
             component_read_terminal_extend_suffix_min_support: 2,
             component_read_terminal_extend_min_raw_kmer_count: 2,
             component_read_terminal_extend_min_novel_kmer_fraction: 0.12,
+            component_read_terminal_extend_min_local_novel_kmer_fraction: 0.0,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_output_mode: ComponentOutputMode::Ranked,

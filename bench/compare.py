@@ -480,6 +480,11 @@ def main() -> int:
         type=float,
         default=0.12,
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-min-local-novel-kmer-fraction",
+        type=float,
+        default=0.0,
+    )
     parser.add_argument("--mintx-component-read-terminal-extend-max-iters", type=int, default=20)
     parser.add_argument(
         "--mintx-component-read-terminal-extend-max-add-per-side",
@@ -1142,6 +1147,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_read_terminal_extend_min_raw_kmer_count),
                 "--component-read-terminal-extend-min-novel-kmer-fraction",
                 str(args.mintx_component_read_terminal_extend_min_novel_kmer_fraction),
+                "--component-read-terminal-extend-min-local-novel-kmer-fraction",
+                str(args.mintx_component_read_terminal_extend_min_local_novel_kmer_fraction),
                 "--component-read-terminal-extend-max-iters",
                 str(args.mintx_component_read_terminal_extend_max_iters),
                 "--component-read-terminal-extend-max-add-per-side",
