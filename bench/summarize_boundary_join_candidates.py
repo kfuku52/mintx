@@ -15,6 +15,8 @@ from pathlib import Path
 HEADER_FIELD_RE = re.compile(r"(?:^|[|,\s:])([A-Za-z_][A-Za-z0-9_]*)=([^|,\s]+)")
 POSITIVE_STATUSES = {"accepted", "rescued", "selected"}
 REJECTED_STATUSES = {"fit_rejected", "selection_rejected", "no_containment_rejected"}
+TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
+TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
 KNOWN_STATUSES = [
     "accepted",
     "rescued",
@@ -49,6 +51,24 @@ SUMMARY_FIELDS = [
     "min_abundance_fraction",
     "median_abundance_fraction",
     "max_abundance_fraction",
+    "truth_evaluated_records",
+    "kept_truth_evaluated_records",
+    "dropped_truth_evaluated_records",
+    "truth_supported_records",
+    "kept_truth_supported_records",
+    "dropped_truth_supported_records",
+    "truth_supported_recall",
+    "truth_contained_records",
+    "kept_truth_contained_records",
+    "dropped_truth_contained_records",
+    "truth_contained_recall",
+    "truth_uncontained_records",
+    "kept_truth_uncontained_records",
+    "dropped_truth_uncontained_records",
+    "truth_uncontained_drop_rate",
+    "truth_unknown_records",
+    "kept_truth_unknown_records",
+    "dropped_truth_unknown_records",
 ] + [
     f"{status}_{suffix}"
     for status in STATUS_COUNT_STATUSES
@@ -62,6 +82,13 @@ RECORD_FIELDS = [
     "record",
     "status",
     "status_class",
+    "truth_status",
+    "truth_class",
+    "truth_kmer_precision",
+    "best_truth_kmer_coverage",
+    "best_truth_record_kmer_fraction",
+    "novel_kmers",
+    "uncontained_truth_kmer_supported",
     "abundance_fraction",
     "abundance",
     "fit",
@@ -107,6 +134,10 @@ def main() -> int:
         action="store_true",
         help="also evaluate each abundance_fraction value observed in the input FASTA files",
     )
+    parser.add_argument(
+        "--per-record",
+        help="optional evaluate_sim.py --per-record-out TSV for candidate truth labels",
+    )
     args = parser.parse_args()
 
     grouped_records = []
@@ -116,6 +147,8 @@ def main() -> int:
         records = read_candidate_fasta(path, label)
         grouped_records.append((label, path, records))
         all_records.extend(records)
+    if args.per_record:
+        annotate_truth_records(all_records, read_per_record_truth(Path(args.per_record)))
 
     thresholds = selected_thresholds(args, all_records)
     write_summary(Path(args.out), grouped_records, thresholds)
@@ -159,6 +192,8 @@ def record_from_header(header: str, label: str, path: Path) -> dict[str, str]:
         status = "unknown"
     record["status"] = status
     record["status_class"] = status_class(status)
+    record["truth_status"] = ""
+    record["truth_class"] = "unknown"
     record["abundance_fraction"] = format_float(float_field(record, "abundance_fraction"))
     return record
 
@@ -169,6 +204,44 @@ def status_class(status: str) -> str:
     if status in REJECTED_STATUSES:
         return "rejected"
     return "unknown"
+
+
+def truth_class(status: str) -> str:
+    if status in TRUTH_SUPPORTED_STATUSES:
+        return "truth_supported"
+    if status in TRUTH_UNCONTAINED_STATUSES:
+        return "truth_uncontained"
+    return "unknown"
+
+
+def read_per_record_truth(path: Path) -> dict[str, dict[str, str]]:
+    with path.open(newline="") as handle:
+        return {
+            row.get("record", ""): row
+            for row in csv.DictReader(handle, delimiter="\t")
+        }
+
+
+def annotate_truth_records(
+    records: list[dict[str, str]],
+    truth_rows: dict[str, dict[str, str]],
+) -> None:
+    passthrough_fields = [
+        "truth_kmer_precision",
+        "best_truth_kmer_coverage",
+        "best_truth_record_kmer_fraction",
+        "novel_kmers",
+        "uncontained_truth_kmer_supported",
+    ]
+    for record in records:
+        truth = truth_rows.get(record["record"])
+        if truth is None:
+            continue
+        status = truth.get("status", "")
+        record["truth_status"] = status
+        record["truth_class"] = truth_class(status)
+        for field in passthrough_fields:
+            record[field] = truth.get(field, "")
 
 
 def selected_thresholds(args: argparse.Namespace, records: list[dict[str, str]]) -> list[float]:
@@ -209,6 +282,28 @@ def summary_row(
     unknown = [record for record in records if record["status_class"] == "unknown"]
     kept_positives = [record for record in kept if record["status_class"] == "positive"]
     dropped_rejected = [record for record in dropped if record["status_class"] == "rejected"]
+    truth_evaluated = [record for record in records if record.get("truth_status")]
+    kept_truth_evaluated = [record for record in kept if record.get("truth_status")]
+    truth_supported = [
+        record for record in records if record.get("truth_class") == "truth_supported"
+    ]
+    kept_truth_supported = [
+        record for record in kept if record.get("truth_class") == "truth_supported"
+    ]
+    truth_contained = [
+        record for record in records if record.get("truth_status") == "truth_contained"
+    ]
+    kept_truth_contained = [
+        record for record in kept if record.get("truth_status") == "truth_contained"
+    ]
+    truth_uncontained = [
+        record for record in records if record.get("truth_class") == "truth_uncontained"
+    ]
+    dropped_truth_uncontained = [
+        record for record in dropped if record.get("truth_class") == "truth_uncontained"
+    ]
+    truth_unknown = [record for record in records if record.get("truth_class") == "unknown"]
+    kept_truth_unknown = [record for record in kept if record.get("truth_class") == "unknown"]
     abundance_values = [float_field(record, "abundance_fraction") for record in records]
     row = {
         "label": label,
@@ -237,6 +332,28 @@ def summary_row(
         if abundance_values
         else "",
         "max_abundance_fraction": format_float(max(abundance_values)) if abundance_values else "",
+        "truth_evaluated_records": str(len(truth_evaluated)),
+        "kept_truth_evaluated_records": str(len(kept_truth_evaluated)),
+        "dropped_truth_evaluated_records": str(len(truth_evaluated) - len(kept_truth_evaluated)),
+        "truth_supported_records": str(len(truth_supported)),
+        "kept_truth_supported_records": str(len(kept_truth_supported)),
+        "dropped_truth_supported_records": str(len(truth_supported) - len(kept_truth_supported)),
+        "truth_supported_recall": format_ratio(len(kept_truth_supported), len(truth_supported)),
+        "truth_contained_records": str(len(truth_contained)),
+        "kept_truth_contained_records": str(len(kept_truth_contained)),
+        "dropped_truth_contained_records": str(len(truth_contained) - len(kept_truth_contained)),
+        "truth_contained_recall": format_ratio(len(kept_truth_contained), len(truth_contained)),
+        "truth_uncontained_records": str(len(truth_uncontained)),
+        "kept_truth_uncontained_records": str(
+            len(truth_uncontained) - len(dropped_truth_uncontained)
+        ),
+        "dropped_truth_uncontained_records": str(len(dropped_truth_uncontained)),
+        "truth_uncontained_drop_rate": format_ratio(
+            len(dropped_truth_uncontained), len(truth_uncontained)
+        ),
+        "truth_unknown_records": str(len(truth_unknown)),
+        "kept_truth_unknown_records": str(len(kept_truth_unknown)),
+        "dropped_truth_unknown_records": str(len(truth_unknown) - len(kept_truth_unknown)),
     }
     status_totals = Counter(record["status"] for record in records)
     kept_totals = Counter(record["status"] for record in kept)

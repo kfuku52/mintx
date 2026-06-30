@@ -31,6 +31,15 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                 ">bj3 len=80 path=c|boundary_join_candidate_status=fit_rejected\n"
                 "GGGG\n"
             )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tstatus\ttruth_kmer_precision\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\n"
+                "bj1\ttruth_contained\t1.0\t1.0\t1.0\t0\t0\n"
+                "bj2\tuncontained\t0.8\t0.2\t0.8\t3\t0\n"
+                "bj3\tuncontained\t0.0\t0.0\t0.0\t10\t0\n"
+            )
             summary = root / "summary.tsv"
             records = root / "records.tsv"
 
@@ -43,6 +52,8 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                     str(summary),
                     "--records-out",
                     str(records),
+                    "--per-record",
+                    str(per_record),
                     "--threshold",
                     "0",
                     "--threshold",
@@ -61,13 +72,23 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             self.assertEqual(rows["0.1"]["rejected_drop_rate"], "1")
             self.assertEqual(rows["0.1"]["accepted_kept"], "1")
             self.assertEqual(rows["0.1"]["fit_rejected_dropped"], "1")
+            self.assertEqual(rows["0.1"]["truth_supported_records"], "1")
+            self.assertEqual(rows["0.1"]["kept_truth_supported_records"], "1")
+            self.assertEqual(rows["0.1"]["truth_supported_recall"], "1")
+            self.assertEqual(rows["0.1"]["truth_uncontained_records"], "2")
+            self.assertEqual(rows["0.1"]["dropped_truth_uncontained_records"], "2")
+            self.assertEqual(rows["0.1"]["truth_uncontained_drop_rate"], "1")
 
             parsed = {row["record"]: row for row in read_tsv(records)}
             self.assertEqual(parsed["bj1"]["status"], "accepted")
             self.assertEqual(parsed["bj1"]["status_class"], "positive")
+            self.assertEqual(parsed["bj1"]["truth_status"], "truth_contained")
+            self.assertEqual(parsed["bj1"]["truth_class"], "truth_supported")
             self.assertEqual(parsed["bj1"]["abundance_fraction"], "0.5")
             self.assertEqual(parsed["bj1"]["fit"], "0.2")
             self.assertEqual(parsed["bj2"]["status_class"], "rejected")
+            self.assertEqual(parsed["bj2"]["truth_status"], "uncontained")
+            self.assertEqual(parsed["bj2"]["truth_class"], "truth_uncontained")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

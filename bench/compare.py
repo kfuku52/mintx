@@ -1794,6 +1794,11 @@ def run_boundary_join_candidate_sweep(
         "boundary_join_candidate_sweep_status": "",
         "boundary_join_candidate_sweep": str(sweep_path),
         "boundary_join_candidate_sweep_candidates": str(candidate_path or ""),
+        "boundary_join_candidate_sweep_truth_status": "",
+        "boundary_join_candidate_sweep_truth_eval": "",
+        "boundary_join_candidate_sweep_truth_per_record": "",
+        "boundary_join_candidate_sweep_truth_log": "",
+        "boundary_join_candidate_sweep_truth_command": "",
         "boundary_join_candidate_sweep_log": str(log_path),
         "boundary_join_candidate_sweep_command": "",
     }
@@ -1801,6 +1806,13 @@ def run_boundary_join_candidate_sweep(
         result["boundary_join_candidate_sweep_status"] = "missing_candidates"
         log_path.write_text(f"missing boundary-join candidate FASTA: {candidate_path}\n")
         return result
+
+    per_record_path = None
+    if args.truth:
+        truth_result = run_boundary_join_candidate_truth_eval(args, run_dir, candidate_path)
+        result.update(truth_result)
+        if truth_result.get("boundary_join_candidate_sweep_truth_status") == "ok":
+            per_record_path = Path(truth_result["boundary_join_candidate_sweep_truth_per_record"])
 
     cmd = [
         "python3",
@@ -1813,6 +1825,8 @@ def run_boundary_join_candidate_sweep(
         "--threshold",
         str(args.mintx_component_boundary_join_min_local_fit_abundance_fraction),
     ]
+    if per_record_path is not None:
+        cmd.extend(["--per-record", str(per_record_path)])
     if args.mintx_component_boundary_join_candidate_sweep_observed:
         cmd.append("--include-observed-thresholds")
     result["boundary_join_candidate_sweep_command"] = " ".join(cmd)
@@ -1831,6 +1845,46 @@ def run_boundary_join_candidate_sweep(
             args.mintx_component_boundary_join_min_local_fit_abundance_fraction,
         )
     )
+    return result
+
+
+def run_boundary_join_candidate_truth_eval(
+    args: argparse.Namespace,
+    run_dir: Path,
+    candidate_path: Path,
+) -> dict[str, str]:
+    eval_path = run_dir / "mintx.component_boundary_join_candidates.eval.tsv"
+    per_record_path = run_dir / "mintx.component_boundary_join_candidates.per_record.tsv"
+    log_path = run_dir / "mintx.component_boundary_join_candidates.evaluate_sim.log"
+    cmd = [
+        "python3",
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(candidate_path),
+        "--out",
+        str(eval_path),
+        "--per-record-out",
+        str(per_record_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    result = {
+        "boundary_join_candidate_sweep_truth_status": "",
+        "boundary_join_candidate_sweep_truth_eval": str(eval_path),
+        "boundary_join_candidate_sweep_truth_per_record": str(per_record_path),
+        "boundary_join_candidate_sweep_truth_log": str(log_path),
+        "boundary_join_candidate_sweep_truth_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["boundary_join_candidate_sweep_truth_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["boundary_join_candidate_sweep_truth_status"] = "ok"
     return result
 
 
@@ -1861,6 +1915,19 @@ def boundary_join_candidate_sweep_gate_metrics(
         ("dropped_rejected_records", "gate_dropped_rejected_records"),
         ("rejected_drop_rate", "gate_rejected_drop_rate"),
         ("unknown_records", "gate_unknown_records"),
+        ("truth_evaluated_records", "gate_truth_evaluated_records"),
+        ("truth_supported_records", "gate_truth_supported_records"),
+        ("kept_truth_supported_records", "gate_kept_truth_supported_records"),
+        ("dropped_truth_supported_records", "gate_dropped_truth_supported_records"),
+        ("truth_supported_recall", "gate_truth_supported_recall"),
+        ("truth_contained_records", "gate_truth_contained_records"),
+        ("kept_truth_contained_records", "gate_kept_truth_contained_records"),
+        ("dropped_truth_contained_records", "gate_dropped_truth_contained_records"),
+        ("truth_contained_recall", "gate_truth_contained_recall"),
+        ("truth_uncontained_records", "gate_truth_uncontained_records"),
+        ("kept_truth_uncontained_records", "gate_kept_truth_uncontained_records"),
+        ("dropped_truth_uncontained_records", "gate_dropped_truth_uncontained_records"),
+        ("truth_uncontained_drop_rate", "gate_truth_uncontained_drop_rate"),
     ]:
         result[f"boundary_join_candidate_sweep_{target_key}"] = gate_row.get(source_key, "")
     return result
@@ -2339,6 +2406,9 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "boundary_join_candidate_sweep_status",
             "boundary_join_candidate_sweep",
             "boundary_join_candidate_sweep_candidates",
+            "boundary_join_candidate_sweep_truth_status",
+            "boundary_join_candidate_sweep_truth_eval",
+            "boundary_join_candidate_sweep_truth_per_record",
             "boundary_join_candidate_sweep_gate_threshold",
             "boundary_join_candidate_sweep_gate_records",
             "boundary_join_candidate_sweep_gate_kept_records",
@@ -2352,6 +2422,21 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "boundary_join_candidate_sweep_gate_dropped_rejected_records",
             "boundary_join_candidate_sweep_gate_rejected_drop_rate",
             "boundary_join_candidate_sweep_gate_unknown_records",
+            "boundary_join_candidate_sweep_gate_truth_evaluated_records",
+            "boundary_join_candidate_sweep_gate_truth_supported_records",
+            "boundary_join_candidate_sweep_gate_kept_truth_supported_records",
+            "boundary_join_candidate_sweep_gate_dropped_truth_supported_records",
+            "boundary_join_candidate_sweep_gate_truth_supported_recall",
+            "boundary_join_candidate_sweep_gate_truth_contained_records",
+            "boundary_join_candidate_sweep_gate_kept_truth_contained_records",
+            "boundary_join_candidate_sweep_gate_dropped_truth_contained_records",
+            "boundary_join_candidate_sweep_gate_truth_contained_recall",
+            "boundary_join_candidate_sweep_gate_truth_uncontained_records",
+            "boundary_join_candidate_sweep_gate_kept_truth_uncontained_records",
+            "boundary_join_candidate_sweep_gate_dropped_truth_uncontained_records",
+            "boundary_join_candidate_sweep_gate_truth_uncontained_drop_rate",
+            "boundary_join_candidate_sweep_truth_log",
+            "boundary_join_candidate_sweep_truth_command",
             "boundary_join_candidate_sweep_log",
             "boundary_join_candidate_sweep_command",
             "report_component_path_internal_merge_patch_candidates",
@@ -2747,6 +2832,19 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "boundary_join_candidate_sweep_gate_dropped_rejected_records",
         "boundary_join_candidate_sweep_gate_rejected_drop_rate",
         "boundary_join_candidate_sweep_gate_unknown_records",
+        "boundary_join_candidate_sweep_gate_truth_evaluated_records",
+        "boundary_join_candidate_sweep_gate_truth_supported_records",
+        "boundary_join_candidate_sweep_gate_kept_truth_supported_records",
+        "boundary_join_candidate_sweep_gate_dropped_truth_supported_records",
+        "boundary_join_candidate_sweep_gate_truth_supported_recall",
+        "boundary_join_candidate_sweep_gate_truth_contained_records",
+        "boundary_join_candidate_sweep_gate_kept_truth_contained_records",
+        "boundary_join_candidate_sweep_gate_dropped_truth_contained_records",
+        "boundary_join_candidate_sweep_gate_truth_contained_recall",
+        "boundary_join_candidate_sweep_gate_truth_uncontained_records",
+        "boundary_join_candidate_sweep_gate_kept_truth_uncontained_records",
+        "boundary_join_candidate_sweep_gate_dropped_truth_uncontained_records",
+        "boundary_join_candidate_sweep_gate_truth_uncontained_drop_rate",
         "report_component_path_internal_merge_patch_candidates",
         "report_component_path_internal_merge_patch_paths",
         "report_component_path_internal_merge_patch_min_overlap_bases",
@@ -2930,6 +3028,11 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "boundary_join_candidate_sweep_status",
         "boundary_join_candidate_sweep",
         "boundary_join_candidate_sweep_candidates",
+        "boundary_join_candidate_sweep_truth_status",
+        "boundary_join_candidate_sweep_truth_eval",
+        "boundary_join_candidate_sweep_truth_per_record",
+        "boundary_join_candidate_sweep_truth_log",
+        "boundary_join_candidate_sweep_truth_command",
         "boundary_join_candidate_sweep_log",
         "boundary_join_candidate_sweep_command",
         "remap_bowtie2",
