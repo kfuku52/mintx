@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Summarize MinTx report counter sums across wide compare/panel summary groups."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+from pathlib import Path
+
+
+FIELDNAMES = [
+    "group",
+    "metric",
+    "metric_column",
+    "passes_min_sum",
+    "rows",
+    "numeric_rows",
+    "nonzero_rows",
+    "sum",
+    "mean",
+    "min",
+    "max",
+    "summary_filters",
+    "source_paths",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        type=Path,
+        required=True,
+        help="wide compare/panel summary TSV; may be repeated",
+    )
+    parser.add_argument(
+        "--metric",
+        required=True,
+        help="report metric to sum; unprefixed names resolve to report_<metric>",
+    )
+    parser.add_argument(
+        "--group-by",
+        action="append",
+        default=[],
+        help="column used to group rows; may be repeated; no groups means all rows",
+    )
+    parser.add_argument(
+        "--filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="keep only rows with this exact value; may be repeated",
+    )
+    parser.add_argument(
+        "--min-sum",
+        type=float,
+        default=0.0,
+        help="mark a group as passing when its metric sum is at least this value",
+    )
+    parser.add_argument(
+        "--passing-only",
+        action="store_true",
+        help="emit only groups whose metric sum reaches --min-sum",
+    )
+    parser.add_argument("--out", "-o", type=Path, required=True)
+    args = parser.parse_args()
+
+    if not math.isfinite(args.min_sum):
+        raise SystemExit("--min-sum must be finite")
+
+    rows, headers_by_path = read_inputs(args.summary)
+    filters = parse_filters(args.filter)
+    validate_columns(headers_by_path, args.group_by, filters)
+    metric_column = resolve_metric_column(args.metric, headers_by_path)
+    filtered = [row for row in rows if row_matches_filters(row, filters)]
+    out_rows = summarize_groups(
+        filtered,
+        metric=args.metric,
+        metric_column=metric_column,
+        group_by=args.group_by,
+        min_sum=args.min_sum,
+    )
+    if args.passing_only:
+        out_rows = [row for row in out_rows if row["passes_min_sum"] == "true"]
+    write_tsv(args.out, out_rows)
+    print(args.out)
+    return 0
+
+
+def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, list[str]]]:
+    rows: list[dict[str, str]] = []
+    headers_by_path: dict[Path, list[str]] = {}
+    for path in paths:
+        with path.open(newline="") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            headers = list(reader.fieldnames or [])
+            headers_by_path[path] = headers
+            for row in reader:
+                item = dict(row)
+                item["_source_path"] = str(path)
+                rows.append(item)
+    return rows, headers_by_path
+
+
+def parse_filters(items: list[str]) -> dict[str, str]:
+    filters: dict[str, str] = {}
+    for item in items:
+        if "=" not in item:
+            raise SystemExit(f"expected KEY=VALUE for --filter, got {item!r}")
+        key, value = item.split("=", 1)
+        if not key:
+            raise SystemExit(f"empty key in --filter {item!r}")
+        filters[key] = value
+    return filters
+
+
+def validate_columns(
+    headers_by_path: dict[Path, list[str]],
+    group_by: list[str],
+    filters: dict[str, str],
+) -> None:
+    required = [*group_by, *filters]
+    for path, headers in headers_by_path.items():
+        missing = [column for column in required if column not in headers]
+        if missing:
+            raise SystemExit(f"{path} is missing required columns: {', '.join(missing)}")
+
+
+def resolve_metric_column(metric: str, headers_by_path: dict[Path, list[str]]) -> str:
+    header_sets = [set(headers) for headers in headers_by_path.values()]
+    candidates = [metric]
+    if not metric.startswith("report_"):
+        candidates.append(f"report_{metric}")
+    for candidate in candidates:
+        if all(candidate in headers for headers in header_sets):
+            return candidate
+    available = ", ".join(candidates)
+    raise SystemExit(f"metric column not found in every summary: {available}")
+
+
+def row_matches_filters(row: dict[str, str], filters: dict[str, str]) -> bool:
+    return all(row.get(key, "") == value for key, value in filters.items())
+
+
+def summarize_groups(
+    rows: list[dict[str, str]],
+    metric: str,
+    metric_column: str,
+    group_by: list[str],
+    min_sum: float,
+) -> list[dict[str, str]]:
+    grouped: dict[tuple[str, ...], list[dict[str, str]]] = {}
+    for row in rows:
+        key = tuple(row.get(column, "") for column in group_by)
+        grouped.setdefault(key, []).append(row)
+
+    out_rows = [
+        summarize_group(key, group_rows, metric, metric_column, group_by, min_sum)
+        for key, group_rows in grouped.items()
+    ]
+    return sorted(out_rows, key=rank_key)
+
+
+def summarize_group(
+    key: tuple[str, ...],
+    rows: list[dict[str, str]],
+    metric: str,
+    metric_column: str,
+    group_by: list[str],
+    min_sum: float,
+) -> dict[str, str]:
+    values = [
+        value
+        for value in (parse_float(row.get(metric_column, "")) for row in rows)
+        if value is not None
+    ]
+    total = sum(values)
+    nonzero = sum(1 for value in values if abs(value) > 0.0)
+    group = (
+        ",".join(f"{column}={value}" for column, value in zip(group_by, key))
+        if group_by
+        else "all"
+    )
+    source_paths = sorted({row["_source_path"] for row in rows})
+    return {
+        "group": group,
+        "metric": metric,
+        "metric_column": metric_column,
+        "passes_min_sum": str(total + 1e-12 >= min_sum).lower(),
+        "rows": str(len(rows)),
+        "numeric_rows": str(len(values)),
+        "nonzero_rows": str(nonzero),
+        "sum": format_number(total),
+        "mean": format_number(total / len(values) if values else math.nan),
+        "min": format_number(min(values) if values else math.nan),
+        "max": format_number(max(values) if values else math.nan),
+        "summary_filters": " ".join(
+            f"--variant-delta-summary-filter {column}={value}"
+            for column, value in zip(group_by, key)
+        ),
+        "source_paths": ",".join(source_paths),
+    }
+
+
+def rank_key(row: dict[str, str]) -> tuple[int, float, str]:
+    passes_rank = 0 if row["passes_min_sum"] == "true" else 1
+    total = parse_float(row["sum"])
+    return (passes_rank, -(total if total is not None else float("-inf")), row["group"])
+
+
+def parse_float(value: str | None) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(value)
+    except ValueError:
+        return None
+    if not math.isfinite(parsed):
+        return None
+    return parsed
+
+
+def format_number(value: float) -> str:
+    if math.isnan(value):
+        return ""
+    return f"{value:.12g}"
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

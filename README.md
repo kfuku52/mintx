@@ -127,7 +127,9 @@ before it can pass. For strict no-regression acceptance gates, pass
 `--variant-delta-require-new-report KEY=VALUE`; add repeated
 `--variant-delta-require-new-report-sum KEY>=VALUE` when the gate must prove
 that a non-default report counter actually fired rather than only matching a
-configuration field. When adding `--read-remap`, pass `--bowtie2` and
+configuration field. Use `bench/summarize_mintx_report_sum_groups.py` on a wide
+`summary.tsv` or `panel_summary.tsv` first to find species/scenario filter groups
+whose candidate report counters are nonzero. When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
 truth before running comparisons, so a fresh outdir fails early with a clear
