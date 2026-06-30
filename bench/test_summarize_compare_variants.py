@@ -167,8 +167,67 @@ class SummarizeCompareVariantsTest(unittest.TestCase):
             self.assertEqual(allowed_rows[("mintx_multimin", "subset")]["passes_thresholds"], "true")
             self.assertEqual(allowed_rows[("mintx_multimin", "subset")]["recommended"], "true")
 
+    def test_report_sum_requirement_rejects_noop_variant(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    row("7", "base", "0.90", "10.0", "1000", "0", read_terminal_paths="0"),
+                    row("7", "noop", "0.90", "9.0", "900", "0", read_terminal_paths="0"),
+                    row("7", "active", "0.90", "9.5", "950", "0", read_terminal_paths="2"),
+                    row("11", "base", "1.00", "20.0", "2000", "0", read_terminal_paths="0"),
+                    row("11", "noop", "1.00", "19.0", "1900", "0", read_terminal_paths="0"),
+                    row("11", "active", "1.00", "18.0", "1800", "0", read_terminal_paths="3"),
+                ],
+            )
+            out = root / "variant_summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--baseline-variant",
+                    "base",
+                    "--require-report-sum",
+                    "component_path_read_terminal_extended_paths>=1",
+                ],
+                check=True,
+            )
 
-def row(seed: str, variant: str, recall: str, seconds: str, rss: str, uncontained: str) -> dict[str, str]:
+            rows = {(item["tool"], item["compare_variant"]): item for item in read_tsv(out)}
+            active = rows[("mintx_multimin", "active")]
+            self.assertEqual(active["passes_thresholds"], "true")
+            self.assertEqual(active["recommended"], "true")
+            self.assertEqual(
+                active["required_report_sums"],
+                "report_component_path_read_terminal_extended_paths=5>=1",
+            )
+
+            noop = rows[("mintx_multimin", "noop")]
+            self.assertEqual(noop["passes_thresholds"], "false")
+            self.assertEqual(noop["recommended"], "false")
+            self.assertIn("report_sum_requirement", noop["selection_reason"])
+            self.assertEqual(
+                noop["failed_report_sum_requirements"],
+                "report_component_path_read_terminal_extended_paths>=1",
+            )
+
+
+def row(
+    seed: str,
+    variant: str,
+    recall: str,
+    seconds: str,
+    rss: str,
+    uncontained: str,
+    *,
+    read_terminal_paths: str = "",
+) -> dict[str, str]:
     return {
         "panel_id": "arabidopsis",
         "provider": "ensembl",
@@ -184,6 +243,7 @@ def row(seed: str, variant: str, recall: str, seconds: str, rss: str, uncontaine
         "eval_full_interval_or_truth_contained_recall": recall,
         "eval_kmer_precision": "1.0",
         "eval_uncontained_contigs": uncontained,
+        "report_component_path_read_terminal_extended_paths": read_terminal_paths,
     }
 
 

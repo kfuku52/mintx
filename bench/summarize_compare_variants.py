@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
 import statistics
 from pathlib import Path
 
@@ -109,6 +110,9 @@ BASE_FIELDS = [
     "missing_baseline_groups",
     "missing_variant_groups",
     "passes_thresholds",
+    "required_report_sums",
+    "required_report_sums_pass",
+    "failed_report_sum_requirements",
     "source_paths",
 ]
 
@@ -157,6 +161,16 @@ def main() -> int:
         help="additional numeric metric column to summarize; may be repeated",
     )
     parser.add_argument(
+        "--require-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help=(
+            "require a candidate variant's report metric sum to reach VALUE; "
+            "unprefixed names resolve to report_KEY"
+        ),
+    )
+    parser.add_argument(
         "--include-all-numeric",
         action="store_true",
         help="summarize every numeric column, not only preferred metrics plus --metric",
@@ -174,7 +188,15 @@ def main() -> int:
     rows = read_inputs(args.summary)
     if not rows:
         raise SystemExit("no input rows")
-    metrics = select_metrics(rows, args.metric, args.include_all_numeric)
+    args.required_report_sums = resolve_report_sum_requirements(
+        rows,
+        parse_minimum_sum_requirements(args.require_report_sum),
+    )
+    metrics = select_metrics(
+        rows,
+        [*args.metric, *[metric for metric, _ in args.required_report_sums]],
+        args.include_all_numeric,
+    )
     quality_metric = select_quality_metric(metrics, args.quality_metric)
     summary_rows = summarize_variants(rows, metrics, quality_metric, args)
     write_tsv(args.out, summary_rows, metrics)
@@ -223,6 +245,46 @@ def select_quality_metric(metrics: list[str], requested: str) -> str:
         if metric in metric_set:
             return metric
     return ""
+
+
+def parse_minimum_sum_requirements(items: list[str]) -> list[tuple[str, float]]:
+    parsed: list[tuple[str, float]] = []
+    for item in items:
+        if ">=" not in item:
+            raise SystemExit(f"expected KEY>=VALUE for --require-report-sum, got {item!r}")
+        key, value_text = item.split(">=", 1)
+        if not key:
+            raise SystemExit(f"empty key in --require-report-sum {item!r}")
+        try:
+            value = float(value_text)
+        except ValueError as exc:
+            raise SystemExit(f"invalid numeric value in --require-report-sum {item!r}") from exc
+        if not math.isfinite(value):
+            raise SystemExit(f"non-finite value in --require-report-sum {item!r}")
+        parsed.append((key, value))
+    return parsed
+
+
+def resolve_report_sum_requirements(
+    rows: list[dict[str, str]],
+    requirements: list[tuple[str, float]],
+) -> list[tuple[str, float]]:
+    headers = {key for row in rows for key in row}
+    resolved: list[tuple[str, float]] = []
+    for key, value in requirements:
+        candidates = [key]
+        if not key.startswith("report_"):
+            candidates.append(f"report_{key}")
+        for candidate in candidates:
+            if candidate in headers:
+                resolved.append((candidate, value))
+                break
+        else:
+            raise SystemExit(
+                f"report metric column not found for --require-report-sum {key!r}; "
+                f"tried {', '.join(candidates)}"
+            )
+    return resolved
 
 
 def summarize_variants(
@@ -330,6 +392,12 @@ def summarize_tool_variant(
     }
     for metric in metrics:
         add_metric_summary(row, metric, ok_groups, paired)
+    add_required_report_sums(
+        row,
+        ok_groups,
+        args.required_report_sums,
+        is_baseline=variant == args.baseline_variant,
+    )
     row["passes_thresholds"] = str(passes_thresholds(row, quality_metric, args)).lower()
     return row
 
@@ -379,6 +447,8 @@ def passes_thresholds(row: dict[str, str], quality_metric: str, args: argparse.N
         return False
     rss_ratio = parse_float(row.get("mean_ratio_peak_rss_bytes"))
     if args.max_rss_ratio > 0.0 and rss_ratio is not None and rss_ratio > args.max_rss_ratio:
+        return False
+    if row.get("required_report_sums_pass") == "false":
         return False
     return True
 
@@ -463,9 +533,35 @@ def threshold_reasons(
         args.max_rss_ratio,
     ):
         reasons.append("rss_ratio")
+    if row.get("required_report_sums_pass") == "false":
+        reasons.append("report_sum_requirement")
     if row.get("passes_thresholds") == "false" and not reasons:
         reasons.append("threshold_failed")
     return reasons
+
+
+def add_required_report_sums(
+    row: dict[str, str],
+    groups: list[dict[str, object]],
+    requirements: list[tuple[str, float]],
+    *,
+    is_baseline: bool,
+) -> None:
+    if not requirements:
+        row["required_report_sums"] = ""
+        row["required_report_sums_pass"] = ""
+        row["failed_report_sum_requirements"] = ""
+        return
+    summaries: list[str] = []
+    failed: list[str] = []
+    for metric, minimum in requirements:
+        total = sum(object_values(groups, metric))
+        summaries.append(f"{metric}={format_number(total)}>={format_number(minimum)}")
+        if total < minimum:
+            failed.append(f"{metric}>={format_number(minimum)}")
+    row["required_report_sums"] = ";".join(summaries)
+    row["required_report_sums_pass"] = "true" if is_baseline or not failed else "false"
+    row["failed_report_sum_requirements"] = "" if is_baseline else ",".join(failed)
 
 
 def below(row: dict[str, str], field: str, threshold: float) -> bool:
