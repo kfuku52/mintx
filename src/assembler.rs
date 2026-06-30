@@ -15843,6 +15843,8 @@ struct ReadTerminalAppliedTsvRow {
     source_min_bridge_support: u32,
     source_bridge_support_sum: u32,
     source_mean_cov: f64,
+    component_novelty: ReadTerminalNoveltyStats,
+    context: ReadTerminalCandidateContextStats,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -15915,6 +15917,17 @@ fn extend_path_sequence_prefixes_with_reads(
         }
         return Ok((records, stats));
     }
+    let collect_applied_rows = config.applied_path.is_some();
+    let context_records = if collect_applied_rows {
+        records.clone()
+    } else {
+        Vec::new()
+    };
+    let component_kmers = if collect_applied_rows {
+        component_record_kmer_sets(&records, config.k)
+    } else {
+        HashMap::new()
+    };
     let mut extended_records = Vec::with_capacity(records.len());
     let mut applied_rows = Vec::<ReadTerminalAppliedTsvRow>::new();
     for (record_idx, mut record) in records.into_iter().enumerate() {
@@ -15937,17 +15950,22 @@ fn extend_path_sequence_prefixes_with_reads(
                         seq.extend_from_slice(&record.seq);
                         record.seq = seq;
                         let sequence_after = record.seq.clone();
-                        applied_rows.push(read_terminal_applied_tsv_row(
-                            record_idx,
-                            record_path,
-                            &record,
-                            steps + 1,
-                            source_bases,
-                            added_prefix,
-                            added_suffix,
-                            applied,
-                            sequence_after,
-                        ));
+                        if collect_applied_rows {
+                            applied_rows.push(read_terminal_applied_tsv_row(
+                                &context_records,
+                                &component_kmers,
+                                config.k,
+                                record_idx,
+                                record_path,
+                                &record,
+                                steps + 1,
+                                source_bases,
+                                added_prefix,
+                                added_suffix,
+                                applied,
+                                sequence_after,
+                            ));
+                        }
                         added_prefix += extension_bases;
                         steps += 1;
                         changed = true;
@@ -15965,17 +15983,22 @@ fn extend_path_sequence_prefixes_with_reads(
                         let record_path = record.path.clone();
                         record.seq.extend_from_slice(&applied.extension);
                         let sequence_after = record.seq.clone();
-                        applied_rows.push(read_terminal_applied_tsv_row(
-                            record_idx,
-                            record_path,
-                            &record,
-                            steps + 1,
-                            source_bases,
-                            added_prefix,
-                            added_suffix,
-                            applied,
-                            sequence_after,
-                        ));
+                        if collect_applied_rows {
+                            applied_rows.push(read_terminal_applied_tsv_row(
+                                &context_records,
+                                &component_kmers,
+                                config.k,
+                                record_idx,
+                                record_path,
+                                &record,
+                                steps + 1,
+                                source_bases,
+                                added_prefix,
+                                added_suffix,
+                                applied,
+                                sequence_after,
+                            ));
+                        }
                         added_suffix += extension_bases;
                         steps += 1;
                         changed = true;
@@ -16009,6 +16032,9 @@ fn extend_path_sequence_prefixes_with_reads(
 }
 
 fn read_terminal_applied_tsv_row(
+    context_records: &[PathSequenceRecord],
+    component_kmers: &HashMap<usize, HashSet<u64>>,
+    k: usize,
     record_idx: usize,
     record_path: String,
     record: &PathSequenceRecord,
@@ -16019,6 +16045,32 @@ fn read_terminal_applied_tsv_row(
     extension: ReadTerminalAppliedExtension,
     sequence_after: Vec<u8>,
 ) -> ReadTerminalAppliedTsvRow {
+    let source_seq = if extension.prefix {
+        sequence_after
+            .get(extension.extension.len()..)
+            .unwrap_or(&[])
+    } else {
+        sequence_after.get(..source_bases).unwrap_or(&[])
+    };
+    let component_novelty = component_kmers
+        .get(&record.component_id)
+        .map(|kmers| {
+            terminal_extension_novelty_stats_against(
+                source_seq,
+                &extension.extension,
+                k,
+                extension.prefix,
+                kmers,
+            )
+        })
+        .unwrap_or_default();
+    let context = read_terminal_candidate_context_stats(
+        context_records,
+        record_idx,
+        &sequence_after,
+        &extension.extension,
+        extension.prefix,
+    );
     ReadTerminalAppliedTsvRow {
         record_idx,
         record_path,
@@ -16039,6 +16091,8 @@ fn read_terminal_applied_tsv_row(
         source_min_bridge_support: record.min_bridge_support,
         source_bridge_support_sum: record.bridge_support_sum,
         source_mean_cov: path_sequence_mean_cov(record),
+        component_novelty,
+        context,
     }
 }
 
@@ -16453,7 +16507,7 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
         let extension = &row.extension;
         writeln!(
             writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}",
             row.record_idx,
             sanitize_tsv_field(&row.record_path),
             row.component_id,
@@ -16483,6 +16537,21 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
             row.source_min_bridge_support,
             row.source_bridge_support_sum,
             row.source_mean_cov,
+            row.component_novelty.final_fraction,
+            row.component_novelty.introduced_kmers,
+            row.component_novelty.introduced_novel_kmers,
+            row.component_novelty.introduced_fraction,
+            row.context.same_component_records,
+            row.context.contains_same_component_records,
+            row.context.contains_same_component_bases,
+            row.context.contained_by_same_component_records,
+            row.context.contained_by_same_component_bases,
+            row.context.max_shared_bases,
+            row.context.max_shared_fraction,
+            row.context.terminal_shared_bases,
+            row.context.terminal_shared_fraction,
+            row.context.extension_shared_bases,
+            row.context.extension_shared_fraction,
             String::from_utf8_lossy(&extension.extension),
             String::from_utf8_lossy(&row.sequence_after),
         )?;
@@ -16493,7 +16562,7 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
 fn write_read_terminal_applied_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\textension_sequence\tsequence_after"
+        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after"
     )?;
     Ok(())
 }
@@ -27413,7 +27482,10 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let records = vec![test_path_sequence_record(0, b"CCCGGG", "record")];
+        let records = vec![
+            test_path_sequence_record(0, b"CCCGGG", "record"),
+            test_path_sequence_record(0, b"AAACCCGGGTT", "same_component_container"),
+        ];
         let config = ReadTerminalExtendConfig {
             left: fastq.as_path(),
             right: None,
@@ -27450,7 +27522,7 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert!(rows[0].contains("record_idx\trecord_path\tcomponent_id\tstep\tside"));
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 31);
+        assert_eq!(fields.len(), 46);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "1");
@@ -27462,8 +27534,22 @@ mod tests {
         assert_eq!(fields[16], "not_required");
         assert_eq!(fields[26], "0");
         assert_eq!(fields[28], "1.000000");
-        assert_eq!(fields[29], "AAA");
-        assert_eq!(fields[30], "AAACCCGGG");
+        assert_eq!(fields[29], "0.000000");
+        assert_eq!(fields[30], "3");
+        assert_eq!(fields[31], "0");
+        assert_eq!(fields[32], "0.000000");
+        assert_eq!(fields[33], "1");
+        assert_eq!(fields[34], "0");
+        assert_eq!(fields[36], "1");
+        assert_eq!(fields[37], "11");
+        assert_eq!(fields[38], "9");
+        assert_eq!(fields[39], "1.000000");
+        assert_eq!(fields[40], "9");
+        assert_eq!(fields[41], "1.000000");
+        assert_eq!(fields[42], "3");
+        assert_eq!(fields[43], "1.000000");
+        assert_eq!(fields[44], "AAA");
+        assert_eq!(fields[45], "AAACCCGGG");
     }
 
     #[test]

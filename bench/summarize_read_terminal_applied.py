@@ -37,6 +37,16 @@ SUMMARY_FIELDS = [
     "sequence_after_bases_min",
     "sequence_after_bases_median",
     "sequence_after_bases_max",
+    "component_introduced_novel_fraction_min",
+    "component_introduced_novel_fraction_median",
+    "component_introduced_novel_fraction_max",
+    "sequence_after_contains_same_component_rows",
+    "sequence_after_contained_by_same_component_rows",
+    "final_step_sequence_after_contains_same_component_rows",
+    "final_step_sequence_after_contained_by_same_component_rows",
+    "final_step_sequence_after_max_same_component_shared_fraction_median",
+    "final_step_sequence_after_terminal_same_component_shared_fraction_median",
+    "final_step_extension_same_component_shared_fraction_median",
     "introduced_novel_fraction_min",
     "introduced_novel_fraction_median",
     "introduced_novel_fraction_max",
@@ -460,6 +470,52 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         "sequence_after_bases_max": format_optional_float(
             max_float(rows, "sequence_after_bases")
         ),
+        "component_introduced_novel_fraction_min": format_optional_float(
+            min_float(rows, "component_introduced_novel_kmer_fraction")
+        ),
+        "component_introduced_novel_fraction_median": format_optional_float(
+            median_float(rows, "component_introduced_novel_kmer_fraction")
+        ),
+        "component_introduced_novel_fraction_max": format_optional_float(
+            max_float(rows, "component_introduced_novel_kmer_fraction")
+        ),
+        "sequence_after_contains_same_component_rows": str(
+            sum(
+                parse_int(row.get("sequence_after_contains_same_component_records", "0"))
+                > 0
+                for row in rows
+            )
+        ),
+        "sequence_after_contained_by_same_component_rows": str(
+            sum(
+                parse_int(row.get("sequence_after_contained_by_same_component_records", "0"))
+                > 0
+                for row in rows
+            )
+        ),
+        "final_step_sequence_after_contains_same_component_rows": str(
+            sum(
+                parse_int(row.get("sequence_after_contains_same_component_records", "0"))
+                > 0
+                for row in final_steps
+            )
+        ),
+        "final_step_sequence_after_contained_by_same_component_rows": str(
+            sum(
+                parse_int(row.get("sequence_after_contained_by_same_component_records", "0"))
+                > 0
+                for row in final_steps
+            )
+        ),
+        "final_step_sequence_after_max_same_component_shared_fraction_median": format_optional_float(
+            median_float(final_steps, "sequence_after_max_same_component_shared_fraction")
+        ),
+        "final_step_sequence_after_terminal_same_component_shared_fraction_median": format_optional_float(
+            median_float(final_steps, "sequence_after_terminal_same_component_shared_fraction")
+        ),
+        "final_step_extension_same_component_shared_fraction_median": format_optional_float(
+            median_float(final_steps, "extension_same_component_shared_fraction")
+        ),
         "introduced_novel_fraction_min": format_optional_float(
             min_float(rows, "introduced_novel_kmer_fraction")
         ),
@@ -658,6 +714,10 @@ def write_applied_fasta(path: Path, rows: list[dict[str, str]]) -> None:
                 f"novelty_status={row.get('novelty_status', '')}",
                 f"raw_status={row.get('raw_status', '')}",
                 f"introduced_novel_kmer_fraction={row.get('introduced_novel_kmer_fraction', '')}",
+                f"component_introduced_novel_kmer_fraction={row.get('component_introduced_novel_kmer_fraction', '')}",
+                f"sequence_after_contained_by_same_component_records={row.get('sequence_after_contained_by_same_component_records', '')}",
+                f"sequence_after_terminal_same_component_shared_fraction={row.get('sequence_after_terminal_same_component_shared_fraction', '')}",
+                f"extension_same_component_shared_fraction={row.get('extension_same_component_shared_fraction', '')}",
                 f"source_bridge_support_sum={row.get('source_bridge_support_sum', '')}",
                 f"source_mean_cov={row.get('source_mean_cov', '')}",
                 f"missing_truth_side={row.get('missing_truth_side', '')}",
