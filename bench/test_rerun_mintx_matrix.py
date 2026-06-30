@@ -172,9 +172,86 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[-1], flag)
 
+    def test_boundary_candidate_summary_uses_label_specific_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_matrix(
+                root / "base-43" / "matrix.tsv",
+                command_for(
+                    root / "base-43",
+                    candidate_header=(
+                        ">MinTx_bj1 len=100 boundary_join_evidence:abundance_fraction=0.2|"
+                        "boundary_join_candidate_status=no_containment_rejected\nAAAA\n"
+                    ),
+                ),
+            )
+            write_matrix(
+                root / "base-47" / "matrix.tsv",
+                command_for(
+                    root / "base-47",
+                    candidate_header=(
+                        ">MinTx_bj1 len=100 boundary_join_evidence:abundance_fraction=0.4|"
+                        "boundary_join_candidate_status=rescued\nCCCC\n"
+                    ),
+                ),
+            )
+            write_per_record_truth(root / "truth-43.tsv", "MinTx_bj1", "uncontained")
+            write_per_record_truth(root / "truth-47.tsv", "MinTx_bj1", "truth_contained")
+            out = root / "summary.tsv"
+            candidate_summary = root / "candidate_summary.tsv"
+            candidate_records = root / "candidate_records.tsv"
 
-def command_for(run_root: Path, extra_args: list[str] | None = None) -> str:
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seeds",
+                    "43,47",
+                    "--out",
+                    str(out),
+                    "--boundary-candidate-summary-out",
+                    str(candidate_summary),
+                    "--boundary-candidate-records-out",
+                    str(candidate_records),
+                    "--boundary-candidate-per-record-pattern",
+                    str(root / "truth-{seed}.tsv"),
+                    "--boundary-candidate-thresholds",
+                    "0",
+                ],
+                check=True,
+            )
+
+            parsed = {(row["label"], row["record"]): row for row in read_tsv(candidate_records)}
+            self.assertEqual(parsed[("seed43", "MinTx_bj1")]["truth_status"], "uncontained")
+            self.assertEqual(parsed[("seed43", "MinTx_bj1")]["truth_class"], "truth_uncontained")
+            self.assertEqual(parsed[("seed47", "MinTx_bj1")]["truth_status"], "truth_contained")
+            self.assertEqual(parsed[("seed47", "MinTx_bj1")]["truth_class"], "truth_supported")
+
+
+def command_for(
+    run_root: Path,
+    extra_args: list[str] | None = None,
+    candidate_header: str | None = None,
+) -> str:
     report = run_root / "bucket" / "mintx.report.tsv"
+    if candidate_header is not None:
+        candidate = run_root / "bucket" / "mintx.component_boundary_join_candidates.fa"
+        code = (
+            "from pathlib import Path; import sys; "
+            "report=Path(sys.argv[-2]); candidate=Path(sys.argv[-1]); "
+            "report.parent.mkdir(parents=True, exist_ok=True); "
+            "candidate.parent.mkdir(parents=True, exist_ok=True); "
+            "report.write_text('metric\\tvalue\\nphase_total_ms\\t7\\n'); "
+            f"candidate.write_text({candidate_header!r}); "
+            "print('wrote', report, candidate)"
+        )
+        return shlex.join(
+            [sys.executable, "-c", code, *(extra_args or []), str(report), str(candidate)]
+        )
     code = (
         "from pathlib import Path; import sys; "
         "p=Path(sys.argv[-1]); p.parent.mkdir(parents=True, exist_ok=True); "
@@ -189,6 +266,35 @@ def write_matrix(path: Path, command: str) -> None:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=["variant", "command"])
         writer.writeheader()
         writer.writerow({"variant": "bucket", "command": command})
+
+
+def write_per_record_truth(path: Path, record: str, status: str) -> None:
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            delimiter="\t",
+            fieldnames=[
+                "record",
+                "status",
+                "truth_kmer_precision",
+                "best_truth_kmer_coverage",
+                "best_truth_record_kmer_fraction",
+                "novel_kmers",
+                "uncontained_truth_kmer_supported",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "record": record,
+                "status": status,
+                "truth_kmer_precision": "1",
+                "best_truth_kmer_coverage": "1",
+                "best_truth_record_kmer_fraction": "1",
+                "novel_kmers": "0",
+                "uncontained_truth_kmer_supported": "0",
+            }
+        )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

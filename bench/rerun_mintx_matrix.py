@@ -74,13 +74,45 @@ def main() -> int:
         metavar="ARG",
         help="append one command-line argument before rerunning; useful for valueless flags; may be repeated",
     )
+    parser.add_argument(
+        "--boundary-candidate-summary-out",
+        type=Path,
+        help="optionally summarize rerun boundary-join candidate FASTAs to this TSV",
+    )
+    parser.add_argument(
+        "--boundary-candidate-records-out",
+        type=Path,
+        help="optional parsed boundary-join candidate records TSV for the summary",
+    )
+    parser.add_argument(
+        "--boundary-candidate-fasta-name",
+        default="mintx.component_boundary_join_candidates.fa",
+        help="candidate FASTA name under each rerun output directory",
+    )
+    parser.add_argument(
+        "--boundary-candidate-per-record-pattern",
+        help="optional evaluate_sim.py per-record truth pattern; may contain {seed}",
+    )
+    parser.add_argument(
+        "--boundary-candidate-label-pattern",
+        default="seed{seed}",
+        help="label pattern used for candidate FASTAs and per-record truth joins",
+    )
+    parser.add_argument(
+        "--boundary-candidate-thresholds",
+        help="optional comma-separated abundance thresholds passed to the candidate summarizer",
+    )
     args = parser.parse_args()
 
     seeds = parse_seed_args(args.seeds, args.seed)
     if not seeds:
         raise SystemExit("at least one seed is required via --seeds or --seed")
+    if args.boundary_candidate_records_out and not args.boundary_candidate_summary_out:
+        raise SystemExit("--boundary-candidate-records-out requires --boundary-candidate-summary-out")
 
     rows = rerun_matrix_commands(args, seeds)
+    if args.boundary_candidate_summary_out:
+        summarize_boundary_candidates(args, rows)
     write_tsv(args.out, rows)
     return 1 if any(row["status"] == "failed" for row in rows) else 0
 
@@ -268,6 +300,50 @@ def set_command_arg(command_args: list[str], flag: str, value: str) -> list[str]
     if not replaced:
         output.extend([flag, value])
     return output
+
+
+def summarize_boundary_candidates(args: argparse.Namespace, rows: list[dict[str, str]]) -> None:
+    candidate_specs = []
+    per_record_specs = []
+    for item in rows:
+        if item["status"] not in {"ok", "skipped"}:
+            continue
+        seed = item["seed"]
+        label = format_seed_pattern(args.boundary_candidate_label_pattern, seed)
+        run_dir = run_output_dir(Path(item["new_root"]), args.run_subdir)
+        candidate_path = run_dir / args.boundary_candidate_fasta_name
+        if not candidate_path.is_file():
+            raise SystemExit(f"missing boundary candidate FASTA for seed {seed}: {candidate_path}")
+        candidate_specs.append(f"{label}={candidate_path}")
+        if args.boundary_candidate_per_record_pattern:
+            per_record_path = expand_pattern(args.boundary_candidate_per_record_pattern, seed)
+            if not per_record_path.is_file():
+                raise SystemExit(f"missing boundary candidate truth TSV for seed {seed}: {per_record_path}")
+            per_record_specs.append(f"{label}={per_record_path}")
+    if not candidate_specs:
+        raise SystemExit("no successful or skipped rerun rows to summarize")
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_boundary_join_candidates.py")),
+        *candidate_specs,
+        "--out",
+        str(args.boundary_candidate_summary_out),
+    ]
+    if args.boundary_candidate_records_out:
+        cmd.extend(["--records-out", str(args.boundary_candidate_records_out)])
+    if args.boundary_candidate_thresholds:
+        cmd.extend(["--thresholds", args.boundary_candidate_thresholds])
+    for spec in per_record_specs:
+        cmd.extend(["--per-record", spec])
+    subprocess.run(cmd, check=True)
+
+
+def format_seed_pattern(pattern: str, seed: str) -> str:
+    try:
+        return pattern.format(seed=seed)
+    except KeyError as exc:
+        raise SystemExit(f"unknown format key in label pattern: {exc}") from exc
 
 
 def format_seconds(value: float) -> str:
