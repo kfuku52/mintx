@@ -121,6 +121,7 @@ def command_args(**overrides) -> argparse.Namespace:
         component_prune_exact_delete_min_deleted_bases=0,
         component_prune_exact_delete_max_source_targets=0,
         component_prune_exact_delete_max_abundance_fraction_ratio=0.0,
+        component_prune_exact_delete_max_target_unique_kmers=0,
         component_prune_exact_delete_soft_normal_only=False,
         component_stitch_overlap_bases=16,
         component_contained_trim_bases=4,
@@ -259,6 +260,7 @@ class RunMintxAdaptiveSelectorTest(unittest.TestCase):
             component_prune_exact_delete_min_deleted_bases=240,
             component_prune_exact_delete_max_source_targets=1,
             component_prune_exact_delete_max_abundance_fraction_ratio=0.001,
+            component_prune_exact_delete_max_target_unique_kmers=0,
             component_prune_exact_delete_soft_normal_only=True,
         )
 
@@ -276,6 +278,8 @@ class RunMintxAdaptiveSelectorTest(unittest.TestCase):
         self.assertEqual(cmd[max_targets_idx + 1], "1")
         ratio_idx = cmd.index("--component-prune-exact-delete-max-abundance-fraction-ratio")
         self.assertEqual(cmd[ratio_idx + 1], "0.001")
+        unique_idx = cmd.index("--component-prune-exact-delete-max-target-unique-kmers")
+        self.assertEqual(cmd[unique_idx + 1], "0")
         self.assertIn("--component-prune-exact-delete-soft-normal-only", cmd)
 
     def test_path_noncompatible_pair_gate_is_forwarded(self) -> None:

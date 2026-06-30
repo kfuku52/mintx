@@ -628,6 +628,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_exact_delete_max_abundance_fraction_ratio: f64,
 
+    /// Prune exact-delete target records only when they have at most this many k-mers absent from non-candidate records.
+    #[arg(long, default_value_t = 0)]
+    pub component_prune_exact_delete_max_target_unique_kmers: usize,
+
     /// Apply exact-delete source-group pruning only to soft or normal confidence-tier records.
     #[arg(long)]
     pub component_prune_exact_delete_soft_normal_only: bool,
@@ -1709,10 +1713,12 @@ struct ComponentPathStats {
     exact_delete_prune_min_deleted_bases: usize,
     exact_delete_prune_max_source_targets: usize,
     exact_delete_prune_max_abundance_fraction_ratio: f64,
+    exact_delete_prune_max_target_unique_kmers: usize,
     exact_delete_prune_soft_normal_only: bool,
     exact_delete_pruned_paths: usize,
     exact_delete_prune_protected_paths: usize,
     exact_delete_prune_tier_protected_paths: usize,
+    exact_delete_prune_unique_kmer_protected_paths: usize,
     fit_abundance_sum: f64,
     fit_zero_abundance_paths: usize,
     fit_abundance_fraction: ComponentRateSummary,
@@ -1772,6 +1778,7 @@ struct ComponentPathWriteConfig<'a> {
     prune_exact_delete_min_deleted_bases: usize,
     prune_exact_delete_max_source_targets: usize,
     prune_exact_delete_max_abundance_fraction_ratio: f64,
+    prune_exact_delete_max_target_unique_kmers: usize,
     prune_exact_delete_soft_normal_only: bool,
     stitch_overlap_bases: usize,
     contained_trim_bases: usize,
@@ -2520,6 +2527,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_exact_delete_max_source_targets,
                     prune_exact_delete_max_abundance_fraction_ratio: args
                         .component_prune_exact_delete_max_abundance_fraction_ratio,
+                    prune_exact_delete_max_target_unique_kmers: args
+                        .component_prune_exact_delete_max_target_unique_kmers,
                     prune_exact_delete_soft_normal_only: args
                         .component_prune_exact_delete_soft_normal_only,
                     stitch_overlap_bases: args.component_stitch_overlap_bases,
@@ -6707,6 +6716,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_exact_delete_prune_max_target_unique_kmers\t{}",
+            paths.exact_delete_prune_max_target_unique_kmers
+        )?;
+        writeln!(
+            writer,
             "component_path_exact_delete_prune_soft_normal_only\t{}",
             paths.exact_delete_prune_soft_normal_only
         )?;
@@ -6724,6 +6738,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_exact_delete_prune_tier_protected_paths\t{}",
             paths.exact_delete_prune_tier_protected_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_exact_delete_prune_unique_kmer_protected_paths\t{}",
+            paths.exact_delete_prune_unique_kmer_protected_paths
         )?;
         writeln!(
             writer,
@@ -12394,6 +12413,7 @@ struct ComponentExactDeletePruneStats {
     pruned_paths: usize,
     protected_paths: usize,
     tier_protected_paths: usize,
+    unique_kmer_protected_paths: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -14228,6 +14248,7 @@ fn filter_component_records_by_exact_delete_source_group(
     min_deleted_bases: usize,
     max_source_targets: usize,
     max_abundance_fraction_ratio: f64,
+    max_target_unique_kmers: usize,
     soft_normal_only: bool,
 ) -> (
     Vec<PathSequenceRecord>,
@@ -14259,6 +14280,22 @@ fn filter_component_records_by_exact_delete_source_group(
     }
     if !candidate_rejects.iter().any(|&reject| reject) {
         return (records, fits, stats);
+    }
+    if max_target_unique_kmers < usize::MAX {
+        let target_unique_kmers =
+            exact_delete_target_unique_kmer_counts(&records, &candidate_rejects, k);
+        for (idx, reject) in candidate_rejects.iter_mut().enumerate() {
+            if *reject
+                && target_unique_kmers.get(idx).copied().unwrap_or(0) > max_target_unique_kmers
+            {
+                *reject = false;
+                stats.unique_kmer_protected_paths =
+                    stats.unique_kmer_protected_paths.saturating_add(1);
+            }
+        }
+        if !candidate_rejects.iter().any(|&reject| reject) {
+            return (records, fits, stats);
+        }
     }
 
     let mut groups = HashMap::<usize, Vec<usize>>::new();
@@ -14305,6 +14342,33 @@ fn filter_component_records_by_exact_delete_source_group(
         .collect::<Vec<_>>();
     let retained_fits = component_fit_records(&retained, unitigs);
     (retained, retained_fits, stats)
+}
+
+fn exact_delete_target_unique_kmer_counts(
+    records: &[PathSequenceRecord],
+    candidate_rejects: &[bool],
+    k: usize,
+) -> Vec<usize> {
+    let mut support_kmers = HashSet::new();
+    for (idx, record) in records.iter().enumerate() {
+        if candidate_rejects.get(idx).copied().unwrap_or(false) {
+            continue;
+        }
+        add_canonical_kmers(&record.seq, k, &mut support_kmers);
+    }
+    records
+        .iter()
+        .zip(candidate_rejects.iter().copied())
+        .map(|(record, reject)| {
+            if !reject {
+                return 0;
+            }
+            canonical_kmer_set(&record.seq, k)
+                .iter()
+                .filter(|kmer| !support_kmers.contains(kmer))
+                .count()
+        })
+        .collect()
 }
 
 fn summarize_path_sequence_records(records: &[PathSequenceRecord]) -> PathListSummary {
@@ -24129,6 +24193,7 @@ fn write_component_paths(
             config.prune_exact_delete_min_deleted_bases,
             config.prune_exact_delete_max_source_targets,
             config.prune_exact_delete_max_abundance_fraction_ratio,
+            config.prune_exact_delete_max_target_unique_kmers,
             config.prune_exact_delete_soft_normal_only,
         );
     records = filtered_records;
@@ -24485,10 +24550,14 @@ fn write_component_paths(
         exact_delete_prune_max_source_targets: config.prune_exact_delete_max_source_targets,
         exact_delete_prune_max_abundance_fraction_ratio: config
             .prune_exact_delete_max_abundance_fraction_ratio,
+        exact_delete_prune_max_target_unique_kmers: config
+            .prune_exact_delete_max_target_unique_kmers,
         exact_delete_prune_soft_normal_only: config.prune_exact_delete_soft_normal_only,
         exact_delete_pruned_paths: exact_delete_prune_stats.pruned_paths,
         exact_delete_prune_protected_paths: exact_delete_prune_stats.protected_paths,
         exact_delete_prune_tier_protected_paths: exact_delete_prune_stats.tier_protected_paths,
+        exact_delete_prune_unique_kmer_protected_paths: exact_delete_prune_stats
+            .unique_kmer_protected_paths,
         fit_abundance_sum: fit_summary.abundance_sum,
         fit_zero_abundance_paths: fit_summary.zero_abundance_paths,
         fit_abundance_fraction: fit_summary.abundance_fraction,
@@ -25145,6 +25214,7 @@ mod tests {
                 240,
                 1,
                 0.01,
+                usize::MAX,
                 true,
             );
 
@@ -25154,6 +25224,58 @@ mod tests {
         assert_eq!(retained.len(), 1);
         assert_eq!(retained[0].path, "source");
         assert_eq!(retained_fits.len(), 1);
+    }
+
+    #[test]
+    fn component_exact_delete_source_group_prune_protects_target_unique_kmers() {
+        let mut source_seq = vec![b'A'; 50];
+        source_seq.extend(vec![b'C'; 240]);
+        source_seq.extend(vec![b'T'; 50]);
+        let mut target_seq = vec![b'A'; 50];
+        target_seq.extend(vec![b'T'; 50]);
+        let mut source = test_path_sequence_record(3, &source_seq, "source");
+        source.unitig_path = vec![0, 1, 2];
+        source.unitigs = 3;
+        let mut target = test_path_sequence_record(3, &target_seq, "target");
+        target.unitig_path = vec![0, 2];
+        target.unitigs = 2;
+        let fits = vec![
+            ComponentFitRecord {
+                abundance: 10.0,
+                abundance_fraction: 0.8,
+                predicted_mean_cov: 10.0,
+                residual_fraction: 0.05,
+            },
+            ComponentFitRecord {
+                abundance: 0.01,
+                abundance_fraction: 0.001,
+                predicted_mean_cov: 0.1,
+                residual_fraction: 0.95,
+            },
+        ];
+        let unitigs = vec![
+            seq_unitig(&vec![b'A'; 50], 25, 10.0),
+            seq_unitig(&vec![b'C'; 240], 25, 10.0),
+            seq_unitig(&vec![b'T'; 50], 25, 10.0),
+        ];
+
+        let (retained, _retained_fits, stats) =
+            filter_component_records_by_exact_delete_source_group(
+                vec![source, target],
+                fits,
+                &unitigs,
+                &HashMap::new(),
+                25,
+                240,
+                1,
+                0.01,
+                0,
+                true,
+            );
+
+        assert_eq!(stats.pruned_paths, 0);
+        assert_eq!(stats.unique_kmer_protected_paths, 1);
+        assert_eq!(retained.len(), 2);
     }
 
     #[test]
@@ -25204,6 +25326,7 @@ mod tests {
                 240,
                 1,
                 0.5,
+                usize::MAX,
                 true,
             );
 
@@ -34330,6 +34453,7 @@ mod tests {
             component_prune_exact_delete_min_deleted_bases: 0,
             component_prune_exact_delete_max_source_targets: 0,
             component_prune_exact_delete_max_abundance_fraction_ratio: 0.0,
+            component_prune_exact_delete_max_target_unique_kmers: 0,
             component_prune_exact_delete_soft_normal_only: false,
             component_prune_short_single_max_edges: 4,
             component_prune_short_single_max_bases: 0,
@@ -34589,6 +34713,7 @@ mod tests {
             component_prune_exact_delete_min_deleted_bases: 0,
             component_prune_exact_delete_max_source_targets: 0,
             component_prune_exact_delete_max_abundance_fraction_ratio: 0.0,
+            component_prune_exact_delete_max_target_unique_kmers: 0,
             component_prune_exact_delete_soft_normal_only: false,
             component_prune_short_single_max_edges: 4,
             component_prune_short_single_max_bases: 0,
@@ -34862,6 +34987,7 @@ mod tests {
             component_prune_exact_delete_min_deleted_bases: 0,
             component_prune_exact_delete_max_source_targets: 0,
             component_prune_exact_delete_max_abundance_fraction_ratio: 0.0,
+            component_prune_exact_delete_max_target_unique_kmers: 0,
             component_prune_exact_delete_soft_normal_only: false,
             component_prune_short_single_max_edges: 4,
             component_prune_short_single_max_bases: 0,

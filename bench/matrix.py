@@ -356,6 +356,7 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument("--component-prune-exact-delete-max-target-unique-kmers", type=int, default=0)
     parser.add_argument("--component-prune-exact-delete-soft-normal-only", action="store_true")
     args = parser.parse_args()
 
@@ -1177,6 +1178,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(args.component_prune_exact_delete_max_source_targets),
             "--component-prune-exact-delete-max-abundance-fraction-ratio",
             str(args.component_prune_exact_delete_max_abundance_fraction_ratio),
+            "--component-prune-exact-delete-max-target-unique-kmers",
+            str(args.component_prune_exact_delete_max_target_unique_kmers),
             *(
                 ["--component-prune-exact-delete-soft-normal-only"]
                 if args.component_prune_exact_delete_soft_normal_only
@@ -1586,10 +1589,12 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_exact_delete_prune_min_deleted_bases",
         "report_component_path_exact_delete_prune_max_source_targets",
         "report_component_path_exact_delete_prune_max_abundance_fraction_ratio",
+        "report_component_path_exact_delete_prune_max_target_unique_kmers",
         "report_component_path_exact_delete_prune_soft_normal_only",
         "report_component_path_exact_delete_pruned_paths",
         "report_component_path_exact_delete_prune_protected_paths",
         "report_component_path_exact_delete_prune_tier_protected_paths",
+        "report_component_path_exact_delete_prune_unique_kmer_protected_paths",
         "report_component_path_selected_paths",
         "report_component_path_beam",
         "report_component_paths_per_component",

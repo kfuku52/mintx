@@ -105,6 +105,7 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument("--component-prune-exact-delete-max-target-unique-kmers", type=int, default=0)
     parser.add_argument("--component-prune-exact-delete-soft-normal-only", action="store_true")
     parser.add_argument("--component-stitch-overlap-bases", type=int, default=16)
     parser.add_argument("--component-contained-trim-bases", type=int, default=4)
@@ -443,6 +444,9 @@ def main() -> int:
         ),
         "adaptive_component_prune_exact_delete_max_abundance_fraction_ratio": (
             f"{args.component_prune_exact_delete_max_abundance_fraction_ratio:.12g}"
+        ),
+        "adaptive_component_prune_exact_delete_max_target_unique_kmers": str(
+            args.component_prune_exact_delete_max_target_unique_kmers
         ),
         "adaptive_component_prune_exact_delete_soft_normal_only": str(
             args.component_prune_exact_delete_soft_normal_only
@@ -1116,6 +1120,8 @@ def final_variant_cmd(
             str(args.component_prune_exact_delete_max_source_targets),
             "--component-prune-exact-delete-max-abundance-fraction-ratio",
             f"{args.component_prune_exact_delete_max_abundance_fraction_ratio:.12g}",
+            "--component-prune-exact-delete-max-target-unique-kmers",
+            str(args.component_prune_exact_delete_max_target_unique_kmers),
             *(
                 ["--component-prune-exact-delete-soft-normal-only"]
                 if args.component_prune_exact_delete_soft_normal_only
