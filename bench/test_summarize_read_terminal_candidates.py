@@ -31,13 +31,18 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "candidate_contained_by_same_component_records\t"
                 "candidate_max_same_component_shared_fraction\t"
                 "candidate_terminal_same_component_shared_fraction\t"
-                "extension_same_component_shared_fraction\n"
+                "extension_same_component_shared_fraction\tsource_bases\t"
+                "source_component_anchor_parts\tsource_bridge_edges\t"
+                "source_graph_fill_fraction\tsource_bridge_support_sum\t"
+                "source_mean_cov\n"
                 "1\t0,1,2\t7\tprefix\t12\t4\t0\t9\t6\t3\tguaranteed\t"
                 "0.02\t5\t0\t0.0\tlocal_pass\taccepted\tAAACCC\t"
-                "AAACCCGG\t0.0\t1\t0\t0.75\t0.50\t1.0\n"
+                "AAACCCGG\t0.0\t1\t0\t0.75\t0.50\t1.0\t100\t2\t"
+                "3\t0.333333\t30\t4.5\n"
                 "2\t3,4\t7\tsuffix\t8\t2\t1\t7\t4\t3\trecounted\t"
                 "0.31\t4\t3\t0.75\trejected\tnovelty_rejected\tTTGG\t"
-                "CCAATT\t0.5\t0\t2\t0.25\t0.00\t0.2\n"
+                "CCAATT\t0.5\t0\t2\t0.25\t0.00\t0.2\t200\t1\t"
+                "1\t0.0\t5\t1.5\n"
             )
             per_record = root / "per_record.tsv"
             per_record.write_text(
@@ -112,6 +117,24 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 row["extension_same_component_shared_fraction_median"], "0.600000"
             )
             self.assertEqual(row["extension_same_component_shared_fraction_max"], "1.000000")
+            self.assertEqual(row["source_bases_min"], "100.000000")
+            self.assertEqual(row["source_bases_median"], "150.000000")
+            self.assertEqual(row["source_bases_max"], "200.000000")
+            self.assertEqual(row["source_component_anchor_parts_min"], "1.000000")
+            self.assertEqual(row["source_component_anchor_parts_median"], "1.500000")
+            self.assertEqual(row["source_component_anchor_parts_max"], "2.000000")
+            self.assertEqual(row["source_bridge_edges_min"], "1.000000")
+            self.assertEqual(row["source_bridge_edges_median"], "2.000000")
+            self.assertEqual(row["source_bridge_edges_max"], "3.000000")
+            self.assertEqual(row["source_graph_fill_fraction_min"], "0.000000")
+            self.assertEqual(row["source_graph_fill_fraction_median"], "0.166666")
+            self.assertEqual(row["source_graph_fill_fraction_max"], "0.333333")
+            self.assertEqual(row["source_bridge_support_sum_min"], "5.000000")
+            self.assertEqual(row["source_bridge_support_sum_median"], "17.500000")
+            self.assertEqual(row["source_bridge_support_sum_max"], "30.000000")
+            self.assertEqual(row["source_mean_cov_min"], "1.500000")
+            self.assertEqual(row["source_mean_cov_median"], "3.000000")
+            self.assertEqual(row["source_mean_cov_max"], "4.500000")
             self.assertEqual(row["truth_evaluated_records"], "2")
             self.assertEqual(row["truth_supported_records"], "1")
             self.assertEqual(row["truth_contained_records"], "1")

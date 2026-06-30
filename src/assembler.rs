@@ -16271,7 +16271,7 @@ fn write_read_terminal_candidate_tsv(
         );
         writeln!(
             writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}",
             candidate.record_idx,
             sanitize_tsv_field(&record.path),
             record.component_id,
@@ -16306,6 +16306,17 @@ fn write_read_terminal_candidate_tsv(
             context.terminal_shared_fraction,
             context.extension_shared_bases,
             context.extension_shared_fraction,
+            record.seq.len(),
+            record.unitigs,
+            record.parts,
+            record.component_anchor_parts,
+            record.junction_parts,
+            record.bridge_edges,
+            record.graph_fill_edges,
+            component_record_graph_fill_fraction(record),
+            record.min_bridge_support,
+            record.bridge_support_sum,
+            path_sequence_mean_cov(record),
         )?;
     }
     Ok(())
@@ -16314,7 +16325,7 @@ fn write_read_terminal_candidate_tsv(
 fn write_read_terminal_candidate_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction"
+        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction\tsource_bases\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov"
     )?;
     Ok(())
 }
@@ -26897,7 +26908,7 @@ mod tests {
             rows[0].contains("component_introduced_novel_kmer_fraction\tsame_component_records")
         );
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 34);
+        assert_eq!(fields.len(), 45);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "prefix");
@@ -26924,6 +26935,17 @@ mod tests {
         assert_eq!(fields[31], "0.400000");
         assert_eq!(fields[32], "3");
         assert_eq!(fields[33], "1.000000");
+        assert_eq!(fields[34], "12");
+        assert_eq!(fields[35], "1");
+        assert_eq!(fields[36], "1");
+        assert_eq!(fields[37], "1");
+        assert_eq!(fields[38], "0");
+        assert_eq!(fields[39], "0");
+        assert_eq!(fields[40], "0");
+        assert_eq!(fields[41], "0.000000");
+        assert_eq!(fields[42], "0");
+        assert_eq!(fields[43], "0");
+        assert_eq!(fields[44], "1.000000");
     }
 
     #[test]

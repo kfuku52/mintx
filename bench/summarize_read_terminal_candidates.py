@@ -54,6 +54,24 @@ SUMMARY_FIELDS = [
     "extension_same_component_shared_fraction_min",
     "extension_same_component_shared_fraction_median",
     "extension_same_component_shared_fraction_max",
+    "source_bases_min",
+    "source_bases_median",
+    "source_bases_max",
+    "source_component_anchor_parts_min",
+    "source_component_anchor_parts_median",
+    "source_component_anchor_parts_max",
+    "source_bridge_edges_min",
+    "source_bridge_edges_median",
+    "source_bridge_edges_max",
+    "source_graph_fill_fraction_min",
+    "source_graph_fill_fraction_median",
+    "source_graph_fill_fraction_max",
+    "source_bridge_support_sum_min",
+    "source_bridge_support_sum_median",
+    "source_bridge_support_sum_max",
+    "source_mean_cov_min",
+    "source_mean_cov_median",
+    "source_mean_cov_max",
     "truth_evaluated_records",
     "truth_supported_records",
     "truth_contained_records",
@@ -327,6 +345,50 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         "extension_same_component_shared_fraction_max": format_optional_float(
             max_float(rows, "extension_same_component_shared_fraction")
         ),
+        "source_bases_min": format_optional_float(min_float(rows, "source_bases")),
+        "source_bases_median": format_optional_float(median_float(rows, "source_bases")),
+        "source_bases_max": format_optional_float(max_float(rows, "source_bases")),
+        "source_component_anchor_parts_min": format_optional_float(
+            min_float(rows, "source_component_anchor_parts")
+        ),
+        "source_component_anchor_parts_median": format_optional_float(
+            median_float(rows, "source_component_anchor_parts")
+        ),
+        "source_component_anchor_parts_max": format_optional_float(
+            max_float(rows, "source_component_anchor_parts")
+        ),
+        "source_bridge_edges_min": format_optional_float(
+            min_float(rows, "source_bridge_edges")
+        ),
+        "source_bridge_edges_median": format_optional_float(
+            median_float(rows, "source_bridge_edges")
+        ),
+        "source_bridge_edges_max": format_optional_float(
+            max_float(rows, "source_bridge_edges")
+        ),
+        "source_graph_fill_fraction_min": format_optional_float(
+            min_float(rows, "source_graph_fill_fraction")
+        ),
+        "source_graph_fill_fraction_median": format_optional_float(
+            median_float(rows, "source_graph_fill_fraction")
+        ),
+        "source_graph_fill_fraction_max": format_optional_float(
+            max_float(rows, "source_graph_fill_fraction")
+        ),
+        "source_bridge_support_sum_min": format_optional_float(
+            min_float(rows, "source_bridge_support_sum")
+        ),
+        "source_bridge_support_sum_median": format_optional_float(
+            median_float(rows, "source_bridge_support_sum")
+        ),
+        "source_bridge_support_sum_max": format_optional_float(
+            max_float(rows, "source_bridge_support_sum")
+        ),
+        "source_mean_cov_min": format_optional_float(min_float(rows, "source_mean_cov")),
+        "source_mean_cov_median": format_optional_float(
+            median_float(rows, "source_mean_cov")
+        ),
+        "source_mean_cov_max": format_optional_float(max_float(rows, "source_mean_cov")),
         "truth_evaluated_records": str(len(truth_rows)),
         "truth_supported_records": str(truth_class_counts.get("truth_supported", 0)),
         "truth_contained_records": str(truth_status_counts.get("truth_contained", 0)),
@@ -401,6 +463,10 @@ def write_candidate_fasta(path: Path, rows: list[dict[str, str]]) -> None:
                 f"component_introduced_novel_kmer_fraction={row.get('component_introduced_novel_kmer_fraction', '')}",
                 f"candidate_terminal_same_component_shared_fraction={row.get('candidate_terminal_same_component_shared_fraction', '')}",
                 f"extension_same_component_shared_fraction={row.get('extension_same_component_shared_fraction', '')}",
+                f"source_bridge_edges={row.get('source_bridge_edges', '')}",
+                f"source_graph_fill_fraction={row.get('source_graph_fill_fraction', '')}",
+                f"source_bridge_support_sum={row.get('source_bridge_support_sum', '')}",
+                f"source_mean_cov={row.get('source_mean_cov', '')}",
             ]
             handle.write(">" + " ".join(header) + "\n")
             for start in range(0, len(seq), 80):
