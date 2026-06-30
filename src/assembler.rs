@@ -784,6 +784,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.10)]
     pub component_boundary_join_min_local_fit_improvement: f64,
 
+    /// Minimum local fitted-abundance fraction for boundary joins. Zero disables.
+    #[arg(long, default_value_t = 0.0)]
+    pub component_boundary_join_min_local_fit_abundance_fraction: f64,
+
     /// Minimum component-normalized pair-consistency fraction for boundary joins.
     #[arg(long, default_value_t = 1.20)]
     pub component_boundary_join_min_pair_consistency_fraction: f64,
@@ -1562,6 +1566,7 @@ struct ComponentPathStats {
     boundary_join_patch_max_exact_overlap: usize,
     boundary_join_patch_max_join_novel_kmers: usize,
     boundary_join_patch_min_local_fit_improvement: f64,
+    boundary_join_patch_min_local_fit_abundance_fraction: f64,
     boundary_join_patch_min_pair_consistency_fraction: f64,
     boundary_join_patch_min_long_pair_fraction: f64,
     boundary_join_patch_max_long_pair_fraction: f64,
@@ -1785,6 +1790,7 @@ struct ComponentPathWriteConfig<'a> {
     boundary_join_max_exact_overlap: usize,
     boundary_join_max_join_novel_kmers: usize,
     boundary_join_min_local_fit_improvement: f64,
+    boundary_join_min_local_fit_abundance_fraction: f64,
     boundary_join_min_pair_consistency_fraction: f64,
     boundary_join_min_long_pair_fraction: f64,
     boundary_join_max_long_pair_fraction: f64,
@@ -2545,6 +2551,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_boundary_join_max_join_novel_kmers,
                     boundary_join_min_local_fit_improvement: args
                         .component_boundary_join_min_local_fit_improvement,
+                    boundary_join_min_local_fit_abundance_fraction: args
+                        .component_boundary_join_min_local_fit_abundance_fraction,
                     boundary_join_min_pair_consistency_fraction: args
                         .component_boundary_join_min_pair_consistency_fraction,
                     boundary_join_min_long_pair_fraction: args
@@ -5923,6 +5931,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_boundary_join_patch_min_local_fit_improvement\t{:.6}",
             paths.boundary_join_patch_min_local_fit_improvement
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_patch_min_local_fit_abundance_fraction\t{:.6}",
+            paths.boundary_join_patch_min_local_fit_abundance_fraction
         )?;
         writeln!(
             writer,
@@ -12250,6 +12263,7 @@ struct PathSequenceBoundaryJoinPatchConfig {
     max_exact_overlap: usize,
     max_join_novel_kmers: usize,
     min_local_fit_improvement: f64,
+    min_local_fit_abundance_fraction: f64,
     min_pair_consistency_fraction: f64,
     min_long_pair_fraction: f64,
     max_long_pair_fraction: f64,
@@ -12295,6 +12309,7 @@ struct PathSequenceBoundaryJoinPatchStats {
     max_exact_overlap: usize,
     max_join_novel_kmers: usize,
     min_local_fit_improvement: f64,
+    min_local_fit_abundance_fraction: f64,
     min_pair_consistency_fraction: f64,
     min_long_pair_fraction: f64,
     max_long_pair_fraction: f64,
@@ -15980,11 +15995,20 @@ struct PathSequenceBoundaryJoinPatchCandidate {
     overlap: usize,
     join_novel_kmers: usize,
     local_fit_improvement: f64,
+    local_fit_abundance: f64,
+    local_fit_abundance_fraction: f64,
     pair_consistency_fraction: f64,
     long_pair_fraction: f64,
     cross_pair_support_max: u32,
     cross_pair_support_sum: u32,
     score: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct BoundaryJoinLocalFit {
+    improvement: f64,
+    candidate_abundance: f64,
+    candidate_abundance_fraction: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16159,6 +16183,7 @@ fn boundary_join_patch_records(
         max_exact_overlap: config.max_exact_overlap,
         max_join_novel_kmers: config.max_join_novel_kmers,
         min_local_fit_improvement: config.min_local_fit_improvement,
+        min_local_fit_abundance_fraction: config.min_local_fit_abundance_fraction,
         min_pair_consistency_fraction: config.min_pair_consistency_fraction,
         min_long_pair_fraction: config.min_long_pair_fraction,
         max_long_pair_fraction: config.max_long_pair_fraction,
@@ -16353,6 +16378,8 @@ fn boundary_join_patch_records(
                         overlap: item.overlap,
                         join_novel_kmers: item.join_novel_kmers,
                         local_fit_improvement: 0.0,
+                        local_fit_abundance: 0.0,
+                        local_fit_abundance_fraction: 0.0,
                         pair_consistency_fraction: pair_fraction,
                         long_pair_fraction: long_fraction,
                         cross_pair_support_max: cross.support_max,
@@ -16387,12 +16414,15 @@ fn boundary_join_patch_records(
     let mut diagnostics = Vec::new();
     let mut fit_passed = Vec::new();
     for mut candidate in candidates {
-        candidate.local_fit_improvement =
-            boundary_join_local_fit_improvement(&candidate, records, unitigs);
+        let local_fit = boundary_join_local_fit_improvement(&candidate, records, unitigs);
+        candidate.local_fit_improvement = local_fit.improvement;
+        candidate.local_fit_abundance = local_fit.candidate_abundance;
+        candidate.local_fit_abundance_fraction = local_fit.candidate_abundance_fraction;
         candidate.score = boundary_join_selection_score(&candidate);
         annotate_boundary_join_candidate_evidence(&mut candidate);
         let passes_fit = candidate.join_novel_kmers <= config.max_join_novel_kmers
             && candidate.local_fit_improvement >= config.min_local_fit_improvement
+            && candidate.local_fit_abundance_fraction >= config.min_local_fit_abundance_fraction
             && candidate.pair_consistency_fraction >= config.min_pair_consistency_fraction
             && candidate.long_pair_fraction >= config.min_long_pair_fraction
             && candidate.long_pair_fraction <= config.max_long_pair_fraction;
@@ -16476,9 +16506,11 @@ fn annotate_boundary_join_candidate_evidence(
     candidate: &mut PathSequenceBoundaryJoinPatchCandidate,
 ) {
     candidate.record.path = format!(
-        "{}|boundary_join_evidence:fit={:.6},score={:.6},cross_max={},cross_sum={}",
+        "{}|boundary_join_evidence:fit={:.6},abundance={:.6},abundance_fraction={:.6},score={:.6},cross_max={},cross_sum={}",
         candidate.record.path,
         candidate.local_fit_improvement,
+        candidate.local_fit_abundance,
+        candidate.local_fit_abundance_fraction,
         candidate.score,
         candidate.cross_pair_support_max,
         candidate.cross_pair_support_sum
@@ -17272,7 +17304,7 @@ fn boundary_join_local_fit_improvement(
     candidate: &PathSequenceBoundaryJoinPatchCandidate,
     records: &[PathSequenceRecord],
     unitigs: &[Unitig],
-) -> f64 {
+) -> BoundaryJoinLocalFit {
     let mut fit_records = records
         .iter()
         .enumerate()
@@ -17291,7 +17323,7 @@ fn boundary_join_local_fit_improvement(
     unitig_ids.sort_unstable();
     unitig_ids.dedup();
     if unitig_ids.is_empty() {
-        return 0.0;
+        return BoundaryJoinLocalFit::default();
     }
     let unitig_index = unitig_ids
         .iter()
@@ -17313,18 +17345,37 @@ fn boundary_join_local_fit_improvement(
     let Some(candidate_column) =
         boundary_join_unitig_column(&candidate.record.unitig_path, &unitig_index)
     else {
-        return 0.0;
+        return BoundaryJoinLocalFit::default();
     };
-    let (_baseline_abundances, baseline_error) =
+    let (baseline_abundances, baseline_error) =
         boundary_join_fit_nnls(&baseline_columns, &observed, &weights, None, 80);
     if baseline_error <= 1e-9 {
-        return 0.0;
+        return BoundaryJoinLocalFit::default();
     }
     let mut candidate_columns = baseline_columns;
     candidate_columns.push(candidate_column);
-    let (_abundances, candidate_error) =
+    let (abundances, candidate_error) =
         boundary_join_fit_nnls(&candidate_columns, &observed, &weights, None, 80);
-    ((baseline_error - candidate_error) / baseline_error).max(0.0)
+    let candidate_abundance = abundances.last().copied().unwrap_or(0.0);
+    let baseline_median = median_positive_f64(&baseline_abundances).unwrap_or(0.0);
+    BoundaryJoinLocalFit {
+        improvement: ((baseline_error - candidate_error) / baseline_error).max(0.0),
+        candidate_abundance,
+        candidate_abundance_fraction: safe_rate_fraction(candidate_abundance, baseline_median),
+    }
+}
+
+fn median_positive_f64(values: &[f64]) -> Option<f64> {
+    let mut positive = values
+        .iter()
+        .copied()
+        .filter(|value| *value > 0.0 && value.is_finite())
+        .collect::<Vec<_>>();
+    if positive.is_empty() {
+        return None;
+    }
+    positive.sort_by(f64::total_cmp);
+    Some(positive[positive.len() / 2])
 }
 
 fn boundary_join_unitig_column(
@@ -22139,6 +22190,7 @@ fn write_component_paths(
         max_exact_overlap: config.boundary_join_max_exact_overlap,
         max_join_novel_kmers: config.boundary_join_max_join_novel_kmers,
         min_local_fit_improvement: config.boundary_join_min_local_fit_improvement,
+        min_local_fit_abundance_fraction: config.boundary_join_min_local_fit_abundance_fraction,
         min_pair_consistency_fraction: config.boundary_join_min_pair_consistency_fraction,
         min_long_pair_fraction: config.boundary_join_min_long_pair_fraction,
         max_long_pair_fraction: config.boundary_join_max_long_pair_fraction,
@@ -22498,6 +22550,8 @@ fn write_component_paths(
                 max_exact_overlap: config.boundary_join_max_exact_overlap,
                 max_join_novel_kmers: config.boundary_join_max_join_novel_kmers,
                 min_local_fit_improvement: config.boundary_join_min_local_fit_improvement,
+                min_local_fit_abundance_fraction: config
+                    .boundary_join_min_local_fit_abundance_fraction,
                 min_pair_consistency_fraction: config.boundary_join_min_pair_consistency_fraction,
                 min_long_pair_fraction: config.boundary_join_min_long_pair_fraction,
                 max_long_pair_fraction: config.boundary_join_max_long_pair_fraction,
@@ -22948,6 +23002,8 @@ fn write_component_paths(
         boundary_join_patch_max_join_novel_kmers: boundary_join_patch_stats.max_join_novel_kmers,
         boundary_join_patch_min_local_fit_improvement: boundary_join_patch_stats
             .min_local_fit_improvement,
+        boundary_join_patch_min_local_fit_abundance_fraction: boundary_join_patch_stats
+            .min_local_fit_abundance_fraction,
         boundary_join_patch_min_pair_consistency_fraction: boundary_join_patch_stats
             .min_pair_consistency_fraction,
         boundary_join_patch_min_long_pair_fraction: boundary_join_patch_stats
@@ -30378,31 +30434,27 @@ mod tests {
             pair_links.insert((idx, idx + 1), 10);
         }
 
-        let result = boundary_join_patch_records(
-            &records,
-            &unitigs,
-            &pair_links,
-            k,
-            PathSequenceBoundaryJoinPatchConfig {
-                max_patches: 4,
-                min_prefix_bases: 9,
-                min_suffix_bases: 9,
-                min_output_bases: 18,
-                max_output_bases: 0,
-                max_exact_overlap: 0,
-                max_join_novel_kmers: usize::MAX,
-                min_local_fit_improvement: 0.0,
-                min_pair_consistency_fraction: 0.0,
-                min_long_pair_fraction: 0.0,
-                max_long_pair_fraction: 999.0,
-                min_cross_pair_support_max: 0,
-                max_candidates_per_pair: 8,
-                max_candidates_per_component: 20,
-                max_selected_per_component: 2,
-                collect_diagnostics: false,
-                collect_candidate_records: true,
-            },
-        );
+        let config = PathSequenceBoundaryJoinPatchConfig {
+            max_patches: 4,
+            min_prefix_bases: 9,
+            min_suffix_bases: 9,
+            min_output_bases: 18,
+            max_output_bases: 0,
+            max_exact_overlap: 0,
+            max_join_novel_kmers: usize::MAX,
+            min_local_fit_improvement: 0.0,
+            min_local_fit_abundance_fraction: 0.0,
+            min_pair_consistency_fraction: 0.0,
+            min_long_pair_fraction: 0.0,
+            max_long_pair_fraction: 999.0,
+            min_cross_pair_support_max: 0,
+            max_candidates_per_pair: 8,
+            max_candidates_per_component: 20,
+            max_selected_per_component: 2,
+            collect_diagnostics: false,
+            collect_candidate_records: true,
+        };
+        let result = boundary_join_patch_records(&records, &unitigs, &pair_links, k, config);
         let patches = result.patches;
         let stats = result.stats;
 
@@ -30415,6 +30467,25 @@ mod tests {
         assert!(patches
             .iter()
             .any(|record| record.path.contains("boundary_join:")));
+        assert!(patches
+            .iter()
+            .any(|record| record.path.contains("abundance_fraction=")));
+
+        let strict_result = boundary_join_patch_records(
+            &records,
+            &unitigs,
+            &pair_links,
+            k,
+            PathSequenceBoundaryJoinPatchConfig {
+                min_local_fit_abundance_fraction: f64::INFINITY,
+                ..config
+            },
+        );
+        assert_eq!(strict_result.patches.len(), 0);
+        assert!(strict_result
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.status == BoundaryJoinCandidateStatus::FitRejected));
     }
 
     #[test]
@@ -30490,6 +30561,7 @@ mod tests {
                 max_exact_overlap: 4,
                 max_join_novel_kmers: usize::MAX,
                 min_local_fit_improvement: 0.0,
+                min_local_fit_abundance_fraction: 0.0,
                 min_pair_consistency_fraction: 0.0,
                 min_long_pair_fraction: 0.0,
                 max_long_pair_fraction: 999.0,
@@ -30550,6 +30622,7 @@ mod tests {
 
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("boundary_join_candidate_status=selection_rejected"));
+        assert!(text.contains("boundary_join:test"));
         assert!(text.contains(">MinTx_bj1"));
     }
 
@@ -32464,6 +32537,7 @@ mod tests {
             component_boundary_join_max_exact_overlap: 80,
             component_boundary_join_max_join_novel_kmers: 0,
             component_boundary_join_min_local_fit_improvement: 0.10,
+            component_boundary_join_min_local_fit_abundance_fraction: 0.0,
             component_boundary_join_min_pair_consistency_fraction: 1.20,
             component_boundary_join_min_long_pair_fraction: 2.0,
             component_boundary_join_max_long_pair_fraction: 100.0,
@@ -32713,6 +32787,7 @@ mod tests {
             component_boundary_join_max_exact_overlap: 80,
             component_boundary_join_max_join_novel_kmers: 0,
             component_boundary_join_min_local_fit_improvement: 0.10,
+            component_boundary_join_min_local_fit_abundance_fraction: 0.0,
             component_boundary_join_min_pair_consistency_fraction: 1.20,
             component_boundary_join_min_long_pair_fraction: 2.0,
             component_boundary_join_max_long_pair_fraction: 100.0,
@@ -32976,6 +33051,7 @@ mod tests {
             component_boundary_join_max_exact_overlap: 80,
             component_boundary_join_max_join_novel_kmers: 0,
             component_boundary_join_min_local_fit_improvement: 0.10,
+            component_boundary_join_min_local_fit_abundance_fraction: 0.0,
             component_boundary_join_min_pair_consistency_fraction: 1.20,
             component_boundary_join_min_long_pair_fraction: 2.0,
             component_boundary_join_max_long_pair_fraction: 100.0,

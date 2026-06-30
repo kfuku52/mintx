@@ -277,6 +277,7 @@ def main() -> int:
     parser.add_argument("--component-singleton-chain-min-bridge-support-sum", type=int, default=0)
     parser.add_argument("--component-singleton-chain-max-patches", type=int, default=0)
     parser.add_argument("--component-boundary-join-max-patches", type=int, default=0)
+    parser.add_argument("--component-boundary-join-min-local-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--component-boundary-join-max-candidates-per-pair", type=int, default=32)
     parser.add_argument("--component-boundary-join-max-candidates-per-component", type=int, default=100)
     parser.add_argument("--component-boundary-join-max-selected-per-component", type=int, default=2)
@@ -812,6 +813,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(args.component_singleton_chain_max_patches),
             "--component-boundary-join-max-patches",
             str(args.component_boundary_join_max_patches),
+            "--component-boundary-join-min-local-fit-abundance-fraction",
+            str(args.component_boundary_join_min_local_fit_abundance_fraction),
             "--component-boundary-join-max-candidates-per-pair",
             str(args.component_boundary_join_max_candidates_per_pair),
             "--component-boundary-join-max-candidates-per-component",
@@ -1214,6 +1217,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_patch_max_exact_overlap",
         "report_component_path_boundary_join_patch_max_join_novel_kmers",
         "report_component_path_boundary_join_patch_min_local_fit_improvement",
+        "report_component_path_boundary_join_patch_min_local_fit_abundance_fraction",
         "report_component_path_boundary_join_patch_min_pair_consistency_fraction",
         "report_component_path_boundary_join_patch_min_long_pair_fraction",
         "report_component_path_boundary_join_patch_max_long_pair_fraction",

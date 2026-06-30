@@ -527,6 +527,7 @@ def main() -> int:
     parser.add_argument("--mintx-component-boundary-join-max-exact-overlap", type=int, default=80)
     parser.add_argument("--mintx-component-boundary-join-max-join-novel-kmers", type=int, default=0)
     parser.add_argument("--mintx-component-boundary-join-min-local-fit-improvement", type=float, default=0.10)
+    parser.add_argument("--mintx-component-boundary-join-min-local-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-component-boundary-join-min-pair-consistency-fraction", type=float, default=1.20)
     parser.add_argument("--mintx-component-boundary-join-min-long-pair-fraction", type=float, default=2.0)
     parser.add_argument("--mintx-component-boundary-join-max-long-pair-fraction", type=float, default=100.0)
@@ -1169,6 +1170,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_boundary_join_max_join_novel_kmers),
                 "--component-boundary-join-min-local-fit-improvement",
                 str(args.mintx_component_boundary_join_min_local_fit_improvement),
+                "--component-boundary-join-min-local-fit-abundance-fraction",
+                str(args.mintx_component_boundary_join_min_local_fit_abundance_fraction),
                 "--component-boundary-join-min-pair-consistency-fraction",
                 str(args.mintx_component_boundary_join_min_pair_consistency_fraction),
                 "--component-boundary-join-min-long-pair-fraction",
@@ -2169,6 +2172,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_boundary_join_patch_max_exact_overlap",
             "report_component_path_boundary_join_patch_max_join_novel_kmers",
             "report_component_path_boundary_join_patch_min_local_fit_improvement",
+            "report_component_path_boundary_join_patch_min_local_fit_abundance_fraction",
             "report_component_path_boundary_join_patch_min_pair_consistency_fraction",
             "report_component_path_boundary_join_patch_min_long_pair_fraction",
             "report_component_path_boundary_join_patch_max_long_pair_fraction",
