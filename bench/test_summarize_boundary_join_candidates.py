@@ -28,7 +28,10 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                 "boundary_join_evidence:fit=0.1,abundance=2,abundance_fraction=0.05,"
                 "score=7,cross_max=4,cross_sum=5|boundary_join_candidate_status=no_containment_rejected\n"
                 "CCCC\n"
-                ">bj3 len=80 path=c|boundary_join_candidate_status=fit_rejected\n"
+                ">bj3 len=80 bridge_edges=2 graph_fill_edges=0 path=c|"
+                "boundary_join_rescue:rescue_eligible=false,"
+                "rescue_reason=graph_fill_absent;score_below_min|"
+                "boundary_join_candidate_status=fit_rejected\n"
                 "GGGG\n"
             )
             per_record = root / "per_record.tsv"
@@ -89,6 +92,13 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             self.assertEqual(parsed["bj2"]["status_class"], "rejected")
             self.assertEqual(parsed["bj2"]["truth_status"], "uncontained")
             self.assertEqual(parsed["bj2"]["truth_class"], "truth_uncontained")
+            self.assertEqual(parsed["bj3"]["rescue_eligible"], "false")
+            self.assertEqual(
+                parsed["bj3"]["rescue_reason"],
+                "graph_fill_absent;score_below_min",
+            )
+            self.assertEqual(parsed["bj3"]["bridge_edges"], "2")
+            self.assertEqual(parsed["bj3"]["graph_fill_edges"], "0")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

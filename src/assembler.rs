@@ -16127,32 +16127,61 @@ fn boundary_join_rescues_nonconsolidating_patch(
     min_abundance_fraction: f64,
     max_min_bridge_support: u32,
 ) -> bool {
+    boundary_join_rescue_diagnostic(
+        record,
+        min_bridge_support_sum,
+        min_score,
+        min_abundance_fraction,
+        max_min_bridge_support,
+    )
+    .0
+}
+
+fn boundary_join_rescue_diagnostic(
+    record: &PathSequenceRecord,
+    min_bridge_support_sum: u32,
+    min_score: f64,
+    min_abundance_fraction: f64,
+    max_min_bridge_support: u32,
+) -> (bool, String) {
     let support_gate_enabled = min_bridge_support_sum > 0;
     let score_gate_enabled = min_score > 0.0;
     let abundance_gate_enabled = min_abundance_fraction > 0.0;
+    let mut reasons = Vec::new();
     if !support_gate_enabled && !score_gate_enabled && !abundance_gate_enabled {
-        return false;
+        reasons.push("no_rescue_gate_enabled");
     }
-    if record.graph_fill_edges == 0
-        || record.min_bridge_support == 0
-        || record.min_bridge_support > max_min_bridge_support
-    {
-        return false;
+    if record.graph_fill_edges == 0 {
+        reasons.push("graph_fill_absent");
+    }
+    if record.min_bridge_support == 0 {
+        reasons.push("min_bridge_support_zero");
+    }
+    if record.min_bridge_support > max_min_bridge_support {
+        reasons.push("min_bridge_support_above_max");
     }
     if support_gate_enabled && record.bridge_support_sum < min_bridge_support_sum {
-        return false;
+        reasons.push("bridge_support_sum_below_min");
     }
-    if abundance_gate_enabled
-        && !boundary_join_path_metric_f64(&record.path, "abundance_fraction")
-            .is_some_and(|abundance_fraction| abundance_fraction >= min_abundance_fraction)
-    {
-        return false;
+    if abundance_gate_enabled {
+        match boundary_join_path_metric_f64(&record.path, "abundance_fraction") {
+            Some(abundance_fraction) if abundance_fraction >= min_abundance_fraction => {}
+            Some(_) => reasons.push("abundance_fraction_below_min"),
+            None => reasons.push("abundance_fraction_missing"),
+        }
     }
     if score_gate_enabled {
-        return boundary_join_path_metric_f64(&record.path, "score")
-            .is_some_and(|score| score >= min_score);
+        match boundary_join_path_metric_f64(&record.path, "score") {
+            Some(score) if score >= min_score => {}
+            Some(_) => reasons.push("score_below_min"),
+            None => reasons.push("score_missing"),
+        }
     }
-    true
+    if reasons.is_empty() {
+        (true, "passed".to_string())
+    } else {
+        (false, reasons.join(";"))
+    }
 }
 
 fn boundary_join_path_metric_f64(path: &str, key: &str) -> Option<f64> {
@@ -16543,6 +16572,10 @@ fn update_boundary_join_candidate_statuses(
     accepted_sequences: &HashSet<Vec<u8>>,
     rescued_sequences: &HashSet<Vec<u8>>,
     rejected_sequences: &HashSet<Vec<u8>>,
+    rescue_min_bridge_support_sum: u32,
+    rescue_min_score: f64,
+    rescue_min_abundance_fraction: f64,
+    rescue_max_min_bridge_support: u32,
 ) {
     for diagnostic in diagnostics {
         if diagnostic.status != BoundaryJoinCandidateStatus::Selected {
@@ -16552,10 +16585,44 @@ fn update_boundary_join_candidate_statuses(
             diagnostic.status = BoundaryJoinCandidateStatus::Accepted;
         } else if rescued_sequences.contains(&diagnostic.record.seq) {
             diagnostic.status = BoundaryJoinCandidateStatus::Rescued;
+            annotate_boundary_join_rescue_diagnostic(
+                &mut diagnostic.record,
+                rescue_min_bridge_support_sum,
+                rescue_min_score,
+                rescue_min_abundance_fraction,
+                rescue_max_min_bridge_support,
+            );
         } else if rejected_sequences.contains(&diagnostic.record.seq) {
             diagnostic.status = BoundaryJoinCandidateStatus::NoContainmentRejected;
+            annotate_boundary_join_rescue_diagnostic(
+                &mut diagnostic.record,
+                rescue_min_bridge_support_sum,
+                rescue_min_score,
+                rescue_min_abundance_fraction,
+                rescue_max_min_bridge_support,
+            );
         }
     }
+}
+
+fn annotate_boundary_join_rescue_diagnostic(
+    record: &mut PathSequenceRecord,
+    min_bridge_support_sum: u32,
+    min_score: f64,
+    min_abundance_fraction: f64,
+    max_min_bridge_support: u32,
+) {
+    let (eligible, reason) = boundary_join_rescue_diagnostic(
+        record,
+        min_bridge_support_sum,
+        min_score,
+        min_abundance_fraction,
+        max_min_bridge_support,
+    );
+    record.path = format!(
+        "{}|boundary_join_rescue:rescue_eligible={},rescue_reason={}",
+        record.path, eligible, reason
+    );
 }
 
 fn boundary_join_pair_candidates<const COLLECT_STATS: bool>(
@@ -22687,6 +22754,10 @@ fn write_component_paths(
                 &accepted_patch_sequences,
                 &rescued_patch_sequences,
                 &rejected_patch_sequences,
+                config.boundary_join_rescue_min_bridge_support_sum,
+                config.boundary_join_rescue_min_score,
+                config.boundary_join_rescue_min_local_fit_abundance_fraction,
+                config.boundary_join_rescue_max_min_bridge_support,
             );
         }
         write_timings.boundary_join_containment_ms = elapsed_ms(containment_start);
@@ -30648,6 +30719,44 @@ mod tests {
         assert!(text.contains("boundary_join_candidate_status=selection_rejected"));
         assert!(text.contains("boundary_join:test"));
         assert!(text.contains(">MinTx_bj1"));
+    }
+
+    #[test]
+    fn boundary_join_candidate_diagnostics_report_rescue_reason() {
+        let mut record = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "boundary_join|boundary_join_evidence:fit=0.100000,abundance_fraction=0.050000,score=20.000000,cross_max=1,cross_sum=1",
+        );
+        record.graph_fill_edges = 0;
+        record.min_bridge_support = 2;
+        record.bridge_support_sum = 500;
+        let seq = record.seq.clone();
+        let mut diagnostics = vec![BoundaryJoinCandidateDiagnostic {
+            record,
+            status: BoundaryJoinCandidateStatus::Selected,
+        }];
+        let rejected_sequences = HashSet::from([seq]);
+
+        update_boundary_join_candidate_statuses(
+            &mut diagnostics,
+            &HashSet::new(),
+            &HashSet::new(),
+            &rejected_sequences,
+            1_000,
+            25.0,
+            0.1,
+            1,
+        );
+        let mut out = Vec::new();
+        write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
+
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("boundary_join_candidate_status=no_containment_rejected"));
+        assert!(text.contains("rescue_eligible=false"));
+        assert!(text.contains(
+            "rescue_reason=graph_fill_absent;min_bridge_support_above_max;bridge_support_sum_below_min;abundance_fraction_below_min;score_below_min"
+        ));
     }
 
     #[test]
