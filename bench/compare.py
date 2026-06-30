@@ -30,10 +30,38 @@ def mintx_path_approx_overlap_candidates_tsv_args(
 def mintx_component_boundary_join_candidates_args(
     value: str | None, outdir: Path, stem: str
 ) -> list[str]:
-    if not value:
+    path = mintx_component_boundary_join_candidates_path(value, outdir, stem)
+    if path is None:
         return []
-    path = outdir / f"{stem}.component_boundary_join_candidates.fa" if value == "auto" else Path(value)
     return ["--component-boundary-join-candidates", str(path)]
+
+
+def mintx_component_boundary_join_candidates_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_boundary_join_candidates.fa"
+    return Path(value)
+
+
+def mintx_component_boundary_join_candidate_output_value(args: argparse.Namespace) -> str | None:
+    if args.mintx_component_boundary_join_candidates:
+        return args.mintx_component_boundary_join_candidates
+    if args.mintx_component_boundary_join_candidate_sweep:
+        return "auto"
+    return None
+
+
+def mintx_component_boundary_join_candidate_sweep_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_boundary_join_candidate_sweep.tsv"
+    return Path(value)
 
 
 def main() -> int:
@@ -537,6 +565,25 @@ def main() -> int:
     parser.add_argument("--mintx-component-boundary-join-max-selected-per-component", type=int, default=2)
     parser.add_argument("--mintx-component-boundary-join-diagnostics", action="store_true")
     parser.add_argument("--mintx-component-boundary-join-candidates")
+    parser.add_argument(
+        "--mintx-component-boundary-join-candidate-sweep",
+        nargs="?",
+        const="auto",
+        help=(
+            "write an abundance-threshold sweep TSV from the boundary-join candidate FASTA; "
+            "use auto for mintx.component_boundary_join_candidate_sweep.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-boundary-join-candidate-sweep-thresholds",
+        default="0,0.01,0.05,0.1,0.2,0.5,1",
+        help="comma-separated abundance_fraction thresholds for the boundary-join candidate sweep",
+    )
+    parser.add_argument(
+        "--mintx-component-boundary-join-candidate-sweep-observed",
+        action="store_true",
+        help="include every observed abundance_fraction value in the boundary-join candidate sweep",
+    )
     parser.add_argument("--mintx-component-boundary-join-rescue-min-bridge-support-sum", type=int, default=0)
     parser.add_argument("--mintx-component-boundary-join-rescue-min-score", type=float, default=0.0)
     parser.add_argument("--mintx-component-boundary-join-rescue-max-min-bridge-support", type=int, default=1)
@@ -647,6 +694,8 @@ def main() -> int:
                 }[name]
                 row.update(prefix_keys(read_metric_tsv(run_dir / report_name), "report_"))
             if result.returncode == 0:
+                if name == "mintx":
+                    row.update(run_boundary_join_candidate_sweep(args, run_dir))
                 assembly = find_assembly_output(name, run_dir, args)
                 if assembly is not None:
                     row["assembly"] = str(assembly)
@@ -1192,7 +1241,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     else []
                 ),
                 *mintx_component_boundary_join_candidates_args(
-                    args.mintx_component_boundary_join_candidates,
+                    mintx_component_boundary_join_candidate_output_value(args),
                     outdir,
                     "mintx",
                 ),
@@ -1723,6 +1772,110 @@ def build_translig_command(args: argparse.Namespace, outdir: Path, executable: s
     return cmd
 
 
+def run_boundary_join_candidate_sweep(
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> dict[str, str]:
+    sweep_path = mintx_component_boundary_join_candidate_sweep_path(
+        args.mintx_component_boundary_join_candidate_sweep,
+        run_dir,
+        "mintx",
+    )
+    if sweep_path is None:
+        return {}
+
+    candidate_path = mintx_component_boundary_join_candidates_path(
+        mintx_component_boundary_join_candidate_output_value(args),
+        run_dir,
+        "mintx",
+    )
+    log_path = run_dir / "mintx.component_boundary_join_candidate_sweep.log"
+    result = {
+        "boundary_join_candidate_sweep_status": "",
+        "boundary_join_candidate_sweep": str(sweep_path),
+        "boundary_join_candidate_sweep_candidates": str(candidate_path or ""),
+        "boundary_join_candidate_sweep_log": str(log_path),
+        "boundary_join_candidate_sweep_command": "",
+    }
+    if candidate_path is None or not candidate_path.exists():
+        result["boundary_join_candidate_sweep_status"] = "missing_candidates"
+        log_path.write_text(f"missing boundary-join candidate FASTA: {candidate_path}\n")
+        return result
+
+    cmd = [
+        "python3",
+        str(Path(__file__).with_name("summarize_boundary_join_candidates.py")),
+        f"mintx={candidate_path}",
+        "--out",
+        str(sweep_path),
+        "--thresholds",
+        args.mintx_component_boundary_join_candidate_sweep_thresholds,
+        "--threshold",
+        str(args.mintx_component_boundary_join_min_local_fit_abundance_fraction),
+    ]
+    if args.mintx_component_boundary_join_candidate_sweep_observed:
+        cmd.append("--include-observed-thresholds")
+    result["boundary_join_candidate_sweep_command"] = " ".join(cmd)
+
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["boundary_join_candidate_sweep_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["boundary_join_candidate_sweep_status"] = "ok"
+    result.update(
+        boundary_join_candidate_sweep_gate_metrics(
+            sweep_path,
+            args.mintx_component_boundary_join_min_local_fit_abundance_fraction,
+        )
+    )
+    return result
+
+
+def boundary_join_candidate_sweep_gate_metrics(
+    path: Path,
+    threshold: float,
+) -> dict[str, str]:
+    result = {
+        "boundary_join_candidate_sweep_gate_threshold": format_number(threshold),
+    }
+    if not path.exists():
+        return result
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    gate_row = first_threshold_row(rows, threshold)
+    if gate_row is None:
+        return result
+    for source_key, target_key in [
+        ("records", "gate_records"),
+        ("kept_records", "gate_kept_records"),
+        ("dropped_records", "gate_dropped_records"),
+        ("positive_records", "gate_positive_records"),
+        ("kept_positive_records", "gate_kept_positive_records"),
+        ("dropped_positive_records", "gate_dropped_positive_records"),
+        ("positive_recall", "gate_positive_recall"),
+        ("rejected_records", "gate_rejected_records"),
+        ("kept_rejected_records", "gate_kept_rejected_records"),
+        ("dropped_rejected_records", "gate_dropped_rejected_records"),
+        ("rejected_drop_rate", "gate_rejected_drop_rate"),
+        ("unknown_records", "gate_unknown_records"),
+    ]:
+        result[f"boundary_join_candidate_sweep_{target_key}"] = gate_row.get(source_key, "")
+    return result
+
+
+def first_threshold_row(rows: list[dict[str, str]], threshold: float) -> dict[str, str] | None:
+    for row in rows:
+        raw_threshold = row.get("threshold")
+        if raw_threshold is None or not is_number(raw_threshold):
+            continue
+        if math.isclose(float(raw_threshold), threshold, rel_tol=0.0, abs_tol=1e-12):
+            return row
+    return None
+
+
 def run_read_remap(
     tool: str,
     assembly: Path,
@@ -2183,6 +2336,24 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_boundary_join_rescue_min_bridge_support_sum",
             "report_component_path_boundary_join_rescue_min_score",
             "report_component_path_boundary_join_rescue_max_min_bridge_support",
+            "boundary_join_candidate_sweep_status",
+            "boundary_join_candidate_sweep",
+            "boundary_join_candidate_sweep_candidates",
+            "boundary_join_candidate_sweep_gate_threshold",
+            "boundary_join_candidate_sweep_gate_records",
+            "boundary_join_candidate_sweep_gate_kept_records",
+            "boundary_join_candidate_sweep_gate_dropped_records",
+            "boundary_join_candidate_sweep_gate_positive_records",
+            "boundary_join_candidate_sweep_gate_kept_positive_records",
+            "boundary_join_candidate_sweep_gate_dropped_positive_records",
+            "boundary_join_candidate_sweep_gate_positive_recall",
+            "boundary_join_candidate_sweep_gate_rejected_records",
+            "boundary_join_candidate_sweep_gate_kept_rejected_records",
+            "boundary_join_candidate_sweep_gate_dropped_rejected_records",
+            "boundary_join_candidate_sweep_gate_rejected_drop_rate",
+            "boundary_join_candidate_sweep_gate_unknown_records",
+            "boundary_join_candidate_sweep_log",
+            "boundary_join_candidate_sweep_command",
             "report_component_path_internal_merge_patch_candidates",
             "report_component_path_internal_merge_patch_paths",
             "report_component_path_internal_merge_patch_min_overlap_bases",
@@ -2563,6 +2734,19 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_rescue_min_bridge_support_sum",
         "report_component_path_boundary_join_rescue_min_score",
         "report_component_path_boundary_join_rescue_max_min_bridge_support",
+        "boundary_join_candidate_sweep_gate_threshold",
+        "boundary_join_candidate_sweep_gate_records",
+        "boundary_join_candidate_sweep_gate_kept_records",
+        "boundary_join_candidate_sweep_gate_dropped_records",
+        "boundary_join_candidate_sweep_gate_positive_records",
+        "boundary_join_candidate_sweep_gate_kept_positive_records",
+        "boundary_join_candidate_sweep_gate_dropped_positive_records",
+        "boundary_join_candidate_sweep_gate_positive_recall",
+        "boundary_join_candidate_sweep_gate_rejected_records",
+        "boundary_join_candidate_sweep_gate_kept_rejected_records",
+        "boundary_join_candidate_sweep_gate_dropped_rejected_records",
+        "boundary_join_candidate_sweep_gate_rejected_drop_rate",
+        "boundary_join_candidate_sweep_gate_unknown_records",
         "report_component_path_internal_merge_patch_candidates",
         "report_component_path_internal_merge_patch_paths",
         "report_component_path_internal_merge_patch_min_overlap_bases",
@@ -2743,6 +2927,11 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_approx_overlap_compact_preselect",
         "report_component_path_preselect_approx_overlap_compacted_paths",
         "report_component_path_approx_overlap_compact_cross_pair_rejected_candidates",
+        "boundary_join_candidate_sweep_status",
+        "boundary_join_candidate_sweep",
+        "boundary_join_candidate_sweep_candidates",
+        "boundary_join_candidate_sweep_log",
+        "boundary_join_candidate_sweep_command",
         "remap_bowtie2",
         "remap_bowtie2_build",
         "remap_index_command",
