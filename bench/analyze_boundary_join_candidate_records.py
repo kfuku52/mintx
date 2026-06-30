@@ -7,6 +7,7 @@ import argparse
 import csv
 import statistics
 from collections import Counter, defaultdict
+from itertools import product
 from pathlib import Path
 
 
@@ -129,6 +130,15 @@ def main() -> int:
         default=[],
         help="numeric gate as FIELD=t1,t2,...; may be repeated",
     )
+    parser.add_argument(
+        "--compound-gate",
+        action="append",
+        default=[],
+        help=(
+            "AND gate as FIELD=t1,t2+FIELD=t3,t4; each threshold combination "
+            "is evaluated"
+        ),
+    )
     args = parser.parse_args()
 
     grouped_records = []
@@ -147,7 +157,8 @@ def main() -> int:
     write_summary(Path(args.out), grouped_records, group_columns, numeric_fields)
     if args.gates_out:
         gate_specs = parse_gate_specs(args.gate or DEFAULT_GATES)
-        write_gate_grid(Path(args.gates_out), grouped_records, gate_specs)
+        compound_specs = parse_compound_gate_specs(args.compound_gate)
+        write_gate_grid(Path(args.gates_out), grouped_records, gate_specs, compound_specs)
     return 0
 
 
@@ -271,10 +282,23 @@ def parse_gate_specs(raw_specs: list[str]) -> list[tuple[str, list[float]]]:
     return specs
 
 
+def parse_compound_gate_specs(
+    raw_specs: list[str],
+) -> list[list[tuple[str, list[float]]]]:
+    specs = []
+    for raw_spec in raw_specs:
+        parts = parse_gate_specs([part for part in raw_spec.split("+") if part])
+        if len(parts) < 2:
+            raise SystemExit(f"compound gate needs at least two FIELD=t1,t2 parts: {raw_spec}")
+        specs.append(parts)
+    return specs
+
+
 def write_gate_grid(
     path: Path,
     grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
     gate_specs: list[tuple[str, list[float]]],
+    compound_gate_specs: list[list[tuple[str, list[float]]]] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -284,6 +308,9 @@ def write_gate_grid(
             for field, thresholds in gate_specs:
                 for threshold in thresholds:
                     writer.writerow(gate_row(label, source, records, field, threshold))
+            for compound_spec in compound_gate_specs or []:
+                for fields, thresholds in compound_gate_grid(compound_spec):
+                    writer.writerow(compound_gate_row(label, source, records, fields, thresholds))
 
 
 def gate_row(
@@ -293,8 +320,62 @@ def gate_row(
     field: str,
     threshold: float,
 ) -> dict[str, str]:
-    kept = [record for record in records if float_field(record, field) >= threshold]
-    dropped = [record for record in records if float_field(record, field) < threshold]
+    return predicate_gate_row(
+        label,
+        source,
+        records,
+        field,
+        format_float(threshold),
+        lambda record: float_field(record, field) >= threshold,
+    )
+
+
+def compound_gate_grid(
+    spec: list[tuple[str, list[float]]],
+) -> list[tuple[list[str], tuple[float, ...]]]:
+    fields = [field for field, _thresholds in spec]
+    return [
+        (fields, thresholds)
+        for thresholds in product(*(thresholds for _field, thresholds in spec))
+    ]
+
+
+def compound_gate_row(
+    label: str,
+    source: Path,
+    records: list[dict[str, str]],
+    fields: list[str],
+    thresholds: tuple[float, ...],
+) -> dict[str, str]:
+    gate_field = "+".join(fields)
+    threshold_label = ";".join(
+        f"{field}>={format_float(threshold)}"
+        for field, threshold in zip(fields, thresholds, strict=True)
+    )
+    field_thresholds = list(zip(fields, thresholds, strict=True))
+    return predicate_gate_row(
+        label,
+        source,
+        records,
+        gate_field,
+        threshold_label,
+        lambda record: all(
+            float_field(record, field) >= threshold
+            for field, threshold in field_thresholds
+        ),
+    )
+
+
+def predicate_gate_row(
+    label: str,
+    source: Path,
+    records: list[dict[str, str]],
+    gate_field: str,
+    threshold_label: str,
+    keep_record,
+) -> dict[str, str]:
+    kept = [record for record in records if keep_record(record)]
+    dropped = [record for record in records if not keep_record(record)]
     positives = [record for record in records if record.get("status_class") == "positive"]
     rejected = [record for record in records if record.get("status_class") == "rejected"]
     no_containment = [
@@ -313,8 +394,8 @@ def gate_row(
     return {
         "label": label,
         "source": str(source),
-        "gate_field": field,
-        "threshold": format_float(threshold),
+        "gate_field": gate_field,
+        "threshold": threshold_label,
         "records": str(len(records)),
         "kept_records": str(len(kept)),
         "dropped_records": str(len(dropped)),

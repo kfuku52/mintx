@@ -90,6 +90,8 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                     "abundance_fraction=0.1",
                     "--gate",
                     "score=45",
+                    "--compound-gate",
+                    "score=45+abundance_fraction=0.1,0.3",
                 ],
                 check=True,
             )
@@ -122,6 +124,20 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             self.assertEqual(score_gate["kept_records"], "2")
             self.assertEqual(score_gate["truth_supported_recall"], "1")
             self.assertEqual(score_gate["truth_uncontained_drop_rate"], "1")
+
+            compound_gate = gate_rows[
+                ("smoke", "score+abundance_fraction", "score>=45;abundance_fraction>=0.1")
+            ]
+            self.assertEqual(compound_gate["kept_records"], "2")
+            self.assertEqual(compound_gate["truth_supported_recall"], "1")
+            self.assertEqual(compound_gate["truth_uncontained_drop_rate"], "1")
+
+            strict_compound_gate = gate_rows[
+                ("smoke", "score+abundance_fraction", "score>=45;abundance_fraction>=0.3")
+            ]
+            self.assertEqual(strict_compound_gate["kept_records"], "1")
+            self.assertEqual(strict_compound_gate["dropped_truth_supported_records"], "1")
+            self.assertEqual(strict_compound_gate["truth_supported_recall"], "0.5")
 
             combined_gate = next(
                 row
