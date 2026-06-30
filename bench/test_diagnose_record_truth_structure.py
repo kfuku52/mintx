@@ -22,6 +22,7 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
         )
         terminal_variant = truth_seq[:-1] + ("A" if truth_seq[-1] != "A" else "C")
         internal_variant = truth_seq[:45] + "TTTTTT" + truth_seq[51:]
+        deletion_variant = truth_seq[:35] + truth_seq[65:]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             truth = root / "truth.fa"
@@ -31,6 +32,7 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                 f">MinTx_cp1\n{truth_seq[5:55]}\n"
                 f">MinTx_cp2\n{terminal_variant}\n"
                 f">MinTx_cp3\n{internal_variant}\n"
+                f">MinTx_cp4\n{deletion_variant}\n"
             )
             joined = root / "confidence_truth.tsv"
             joined.write_text(
@@ -41,6 +43,7 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                 "MinTx_cp1\thard\ttruth_contained\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
                 "MinTx_cp2\tsoft\tuncontained\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
                 "MinTx_cp3\tsoft\tuncontained\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
+                "MinTx_cp4\tsoft\tuncontained\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
             )
             out = root / "structure.tsv"
             summary = root / "summary.tsv"
@@ -77,12 +80,16 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
             self.assertEqual(
                 rows["MinTx_cp3"]["structure_class"], "near_full_internal_variant"
             )
+            self.assertEqual(rows["MinTx_cp4"]["internal_gap_class"], "truth_deletion_like")
+            self.assertEqual(rows["MinTx_cp4"]["max_internal_truth_gap_bases"], "30")
+            self.assertEqual(rows["MinTx_cp4"]["large_internal_truth_gap_count"], "1")
             summary_classes = {
                 (
                     row["truth_status"],
                     row["tier"],
                     row["structure_class"],
                     row["missing_truth_side"],
+                    row["internal_gap_class"],
                 )
                 for row in read_tsv(summary)
             }
@@ -92,11 +99,28 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                     "soft",
                     "terminal_overhang_or_truncation",
                     "none",
+                    "no_internal_gap",
                 ),
                 summary_classes,
             )
             self.assertIn(
-                ("uncontained", "soft", "near_full_internal_variant", "none"),
+                (
+                    "uncontained",
+                    "soft",
+                    "near_full_internal_variant",
+                    "none",
+                    "mixed_internal_gaps",
+                ),
+                summary_classes,
+            )
+            self.assertIn(
+                (
+                    "uncontained",
+                    "soft",
+                    "truth_fragment",
+                    "none",
+                    "truth_deletion_like",
+                ),
                 summary_classes,
             )
 

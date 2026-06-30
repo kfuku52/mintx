@@ -190,7 +190,9 @@ into terminal fragments, near-full internal variants, lower-similarity records,
 and left/right truth-gap direction. Exact truth-contained records are summarized
 from evaluator hit coordinates instead of realigned, so the same command can be
 run without `--only-uncontained` to contrast truth-supported and uncontained
-structure classes:
+structure classes. The output also reports internal record/truth gap counts,
+large-gap counts, maximum internal gap sizes, and an `internal_gap_class` such
+as `truth_deletion_like` or `mixed_internal_gaps`:
 
 ```bash
 python3 bench/diagnose_record_truth_structure.py \

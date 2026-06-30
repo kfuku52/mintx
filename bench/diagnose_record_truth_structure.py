@@ -18,6 +18,7 @@ def main() -> int:
     parser.add_argument("--summary-out", help="optional structure-class summary TSV")
     parser.add_argument("--min-truth-kmer-precision", type=float, default=0.95)
     parser.add_argument("--terminal-gap-min-bases", type=int, default=25)
+    parser.add_argument("--internal-gap-min-bases", type=int, default=25)
     parser.add_argument("--only-uncontained", action="store_true")
     args = parser.parse_args()
 
@@ -25,7 +26,13 @@ def main() -> int:
     assembly = read_fasta(Path(args.assembly))
     rows = read_tsv(Path(args.confidence_truth))
     diagnostics = [
-        diagnose_row(row, assembly, truth, args.terminal_gap_min_bases)
+        diagnose_row(
+            row,
+            assembly,
+            truth,
+            args.terminal_gap_min_bases,
+            args.internal_gap_min_bases,
+        )
         for row in rows
         if include_row(row, args.min_truth_kmer_precision, args.only_uncontained)
     ]
@@ -48,6 +55,7 @@ def diagnose_row(
     assembly: dict[str, str],
     truth: dict[str, str],
     terminal_gap_min_bases: int,
+    internal_gap_min_bases: int,
 ) -> dict[str, str]:
     record_id = row.get("record_id", "")
     truth_id = row.get("truth_best_truth_kmer_transcript", "")
@@ -63,6 +71,7 @@ def diagnose_row(
     missing_truth_side = classify_missing_truth_side(alignment, terminal_gap_min_bases)
     terminal_truth_gap = alignment.left_truth_gap + alignment.right_truth_gap
     max_terminal_truth_gap = max(alignment.left_truth_gap, alignment.right_truth_gap)
+    internal_gaps = summarize_internal_gaps(alignment.blocks, internal_gap_min_bases)
     internal_edit_bases = max(
         alignment.internal_record_unaligned,
         alignment.internal_truth_unaligned,
@@ -90,6 +99,13 @@ def diagnose_row(
         "internal_record_unaligned": str(alignment.internal_record_unaligned),
         "internal_truth_unaligned": str(alignment.internal_truth_unaligned),
         "internal_edit_bases": str(internal_edit_bases),
+        "internal_record_gap_count": str(internal_gaps.record_gap_count),
+        "internal_truth_gap_count": str(internal_gaps.truth_gap_count),
+        "large_internal_record_gap_count": str(internal_gaps.large_record_gap_count),
+        "large_internal_truth_gap_count": str(internal_gaps.large_truth_gap_count),
+        "max_internal_record_gap_bases": str(internal_gaps.max_record_gap_bases),
+        "max_internal_truth_gap_bases": str(internal_gaps.max_truth_gap_bases),
+        "internal_gap_class": internal_gaps.gap_class,
         "alignment_blocks": str(len(alignment.blocks)),
         "max_block_bases": str(max((block.size for block in alignment.blocks), default=0)),
         "structure_class": structure_class(row, alignment, len(record_seq), len(truth_seq)),
@@ -135,6 +151,26 @@ class TruthHit:
         self.orientation = orientation
 
 
+class InternalGapSummary:
+    def __init__(
+        self,
+        record_gap_count: int,
+        truth_gap_count: int,
+        large_record_gap_count: int,
+        large_truth_gap_count: int,
+        max_record_gap_bases: int,
+        max_truth_gap_bases: int,
+        gap_class: str,
+    ):
+        self.record_gap_count = record_gap_count
+        self.truth_gap_count = truth_gap_count
+        self.large_record_gap_count = large_record_gap_count
+        self.large_truth_gap_count = large_truth_gap_count
+        self.max_record_gap_bases = max_record_gap_bases
+        self.max_truth_gap_bases = max_truth_gap_bases
+        self.gap_class = gap_class
+
+
 def pick_exact_hit(
     row: dict[str, str], preferred_truth_id: str, truth: dict[str, str]
 ) -> TruthHit | None:
@@ -166,6 +202,41 @@ def parse_truth_hits(raw: str) -> list[TruthHit]:
             continue
         hits.append(TruthHit(truth_id, start, end, orientation))
     return hits
+
+
+def summarize_internal_gaps(
+    blocks: list[difflib.Match], min_large_gap_bases: int
+) -> InternalGapSummary:
+    record_gaps = []
+    truth_gaps = []
+    for left, right in zip(blocks, blocks[1:]):
+        record_gap = max(0, right.a - (left.a + left.size))
+        truth_gap = max(0, right.b - (left.b + left.size))
+        if record_gap:
+            record_gaps.append(record_gap)
+        if truth_gap:
+            truth_gaps.append(truth_gap)
+    record_gap_count = len(record_gaps)
+    truth_gap_count = len(truth_gaps)
+    max_record_gap = max(record_gaps, default=0)
+    max_truth_gap = max(truth_gaps, default=0)
+    if not record_gaps and not truth_gaps:
+        gap_class = "no_internal_gap"
+    elif truth_gaps and not record_gaps:
+        gap_class = "truth_deletion_like"
+    elif record_gaps and not truth_gaps:
+        gap_class = "record_insertion_like"
+    else:
+        gap_class = "mixed_internal_gaps"
+    return InternalGapSummary(
+        record_gap_count,
+        truth_gap_count,
+        sum(1 for gap in record_gaps if gap >= min_large_gap_bases),
+        sum(1 for gap in truth_gaps if gap >= min_large_gap_bases),
+        max_record_gap,
+        max_truth_gap,
+        gap_class,
+    )
 
 
 def exact_hit_alignment(
@@ -275,7 +346,7 @@ def classify_missing_truth_side(
 
 
 def summarize(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    groups: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
+    groups: dict[tuple[str, str, str, str, str], list[dict[str, str]]] = {}
     for row in rows:
         groups.setdefault(
             (
@@ -283,17 +354,21 @@ def summarize(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 row["tier"],
                 row["structure_class"],
                 row["missing_truth_side"],
+                row["internal_gap_class"],
             ),
             [],
         ).append(row)
     summary = []
-    for (truth_status, tier, structure, missing_side), items in sorted(groups.items()):
+    for (truth_status, tier, structure, missing_side, gap_class), items in sorted(
+        groups.items()
+    ):
         summary.append(
             {
                 "truth_status": truth_status,
                 "tier": tier,
                 "structure_class": structure,
                 "missing_truth_side": missing_side,
+                "internal_gap_class": gap_class,
                 "records": str(len(items)),
                 "truth_kmer_precision_median": format_float(
                     median_numeric(items, "truth_kmer_precision")
@@ -318,6 +393,15 @@ def summarize(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 ),
                 "internal_edit_bases_median": format_float(
                     median_numeric(items, "internal_edit_bases")
+                ),
+                "internal_truth_gap_count_median": format_float(
+                    median_numeric(items, "internal_truth_gap_count")
+                ),
+                "large_internal_truth_gap_count_median": format_float(
+                    median_numeric(items, "large_internal_truth_gap_count")
+                ),
+                "max_internal_truth_gap_bases_median": format_float(
+                    median_numeric(items, "max_internal_truth_gap_bases")
                 ),
                 "fit_residual_fraction_median": format_float(
                     median_numeric(items, "fit_residual_fraction")
@@ -351,6 +435,13 @@ def diagnostic_fields() -> list[str]:
         "internal_record_unaligned",
         "internal_truth_unaligned",
         "internal_edit_bases",
+        "internal_record_gap_count",
+        "internal_truth_gap_count",
+        "large_internal_record_gap_count",
+        "large_internal_truth_gap_count",
+        "max_internal_record_gap_bases",
+        "max_internal_truth_gap_bases",
+        "internal_gap_class",
         "alignment_blocks",
         "max_block_bases",
         "structure_class",
@@ -369,6 +460,7 @@ def summary_fields() -> list[str]:
         "tier",
         "structure_class",
         "missing_truth_side",
+        "internal_gap_class",
         "records",
         "truth_kmer_precision_median",
         "record_aligned_fraction_median",
@@ -378,6 +470,9 @@ def summary_fields() -> list[str]:
         "terminal_truth_gap_bases_median",
         "max_terminal_truth_gap_bases_median",
         "internal_edit_bases_median",
+        "internal_truth_gap_count_median",
+        "large_internal_truth_gap_count_median",
+        "max_internal_truth_gap_bases_median",
         "fit_residual_fraction_median",
     ]
 

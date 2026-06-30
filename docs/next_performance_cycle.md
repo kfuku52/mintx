@@ -296,6 +296,8 @@ The first component-primary cleanup cycle rejects confidence-only pruning as a d
 
 The structural contrast pass is now practical for all high-kmer component records because `bench/diagnose_record_truth_structure.py` fast-paths exact `truth_contained` rows from evaluator hit coordinates and groups summaries by `truth_status`. Across the six component-primary confidence roots, `mintx.record_truth_structure.all.tsv` contains `2077` records at the default high-kmer threshold: `2026` truth-contained records are exact-contained fragments, and all `51` high-kmer uncontained records are truth fragments. Terminal missing side is not a separator because exact truth-contained records are also predominantly left/right terminal fragments. The next implementation should therefore add a truth-fragment contrast feature, such as splice/junction order, component-local replacement effect, or equivalence-class support, before attempting any prune.
 
+That first contrast feature is now in the structural diagnostic as internal-gap counts and `internal_gap_class`. The six-seed component-primary rerun keeps the `2026` truth-contained records at `no_internal_gap`, while the `51` high-kmer uncontained truth fragments split into `31` large `truth_deletion_like` skips and `20` small `mixed_internal_gaps`. This is still truth-alignment evidence, not a production gate, but it suggests the next Rust-side cleanup should measure a truth-free analog of large internal skips: unsupported long deletion junctions, component-local replacement effects, or read-pair/equivalence evidence across the skipped segment.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
