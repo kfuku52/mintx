@@ -102,6 +102,15 @@ def diagnose_row(
         "min_bridge_support": row.get("min_bridge_support", ""),
         "bridge_support_sum": row.get("bridge_support_sum", ""),
         "bridge_support_density": row.get("bridge_support_density", ""),
+        "junction_edges": row.get("junction_edges", ""),
+        "direct_junction_pair_support_sum": row.get("direct_junction_pair_support_sum", ""),
+        "min_direct_junction_pair_support": row.get("min_direct_junction_pair_support", ""),
+        "zero_direct_junction_pair_edges": row.get("zero_direct_junction_pair_edges", ""),
+        "low_direct_junction_pair_edges": row.get("low_direct_junction_pair_edges", ""),
+        "spanning_junction_pair_support_sum": row.get("spanning_junction_pair_support_sum", ""),
+        "min_spanning_junction_pair_support": row.get("min_spanning_junction_pair_support", ""),
+        "zero_spanning_junction_pair_edges": row.get("zero_spanning_junction_pair_edges", ""),
+        "low_spanning_junction_pair_edges": row.get("low_spanning_junction_pair_edges", ""),
         "mean_cov": row.get("mean_cov", ""),
         "truth_kmer_precision": row.get("truth_truth_kmer_precision", ""),
         "best_truth_kmer_coverage": row.get("truth_best_truth_kmer_coverage", ""),
@@ -579,6 +588,129 @@ def structural_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]],
                     and numeric_or_zero(row.get("graph_fill_fraction")) >= min_graph_fill,
                 )
             )
+        for max_min_support in [0.0, 1.0, 2.0, 5.0, 10.0, 20.0]:
+            name = f"{tier_name}:min_spanning_junction_pair_support<={max_min_support}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, max_min_support=max_min_support: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("min_spanning_junction_pair_support"))
+                    <= max_min_support,
+                )
+            )
+        for min_zero_edges in [1.0, 2.0, 3.0, 5.0]:
+            name = f"{tier_name}:zero_spanning_junction_pair_edges>={min_zero_edges}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, min_zero_edges=min_zero_edges: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("zero_spanning_junction_pair_edges"))
+                    >= min_zero_edges,
+                )
+            )
+        for min_low_edges in [1.0, 2.0, 3.0, 5.0]:
+            name = f"{tier_name}:low_spanning_junction_pair_edges>={min_low_edges}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, min_low_edges=min_low_edges: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("low_spanning_junction_pair_edges"))
+                    >= min_low_edges,
+                )
+            )
+        for max_min_direct in [0.0, 1.0, 2.0, 5.0, 10.0]:
+            name = f"{tier_name}:min_direct_junction_pair_support<={max_min_direct}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, max_min_direct=max_min_direct: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("min_direct_junction_pair_support"))
+                    <= max_min_direct,
+                )
+            )
+        for min_residual in [0.15, 0.2, 0.25, 0.3, 0.35]:
+            for max_min_direct in [0.0, 1.0, 2.0, 5.0, 10.0]:
+                name = (
+                    f"{tier_name}:fit_residual_fraction>={min_residual}"
+                    f"+min_direct_junction_pair_support<={max_min_direct}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_residual=min_residual, max_min_direct=max_min_direct: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("fit_residual_fraction")) >= min_residual
+                        and numeric_or_zero(row.get("min_direct_junction_pair_support"))
+                        <= max_min_direct,
+                    )
+                )
+            for max_min_support in [5.0, 10.0, 20.0]:
+                name = (
+                    f"{tier_name}:fit_residual_fraction>={min_residual}"
+                    f"+min_spanning_junction_pair_support<={max_min_support}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_residual=min_residual, max_min_support=max_min_support: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("fit_residual_fraction")) >= min_residual
+                        and numeric_or_zero(row.get("min_spanning_junction_pair_support"))
+                        <= max_min_support,
+                    )
+                )
+        for max_abundance in [0.0, 0.005, 0.02, 0.05, 0.1, 0.2]:
+            for min_residual in [0.15, 0.2, 0.25]:
+                for max_min_direct in [0.0, 2.0, 5.0]:
+                    name = (
+                        f"{tier_name}:fit_abundance_fraction<={max_abundance}"
+                        f"+fit_residual_fraction>={min_residual}"
+                        f"+min_direct_junction_pair_support<={max_min_direct}"
+                    )
+                    candidates.append(
+                        (
+                            name,
+                            lambda row, tiers=tiers, max_abundance=max_abundance, min_residual=min_residual, max_min_direct=max_min_direct: tier_matches(
+                                row, tiers
+                            )
+                            and numeric_or_zero(row.get("fit_abundance_fraction"))
+                            <= max_abundance
+                            and numeric_or_zero(row.get("fit_residual_fraction"))
+                            >= min_residual
+                            and numeric_or_zero(row.get("min_direct_junction_pair_support"))
+                            <= max_min_direct,
+                        )
+                    )
+                for max_min_support in [5.0, 10.0, 20.0]:
+                    name = (
+                        f"{tier_name}:fit_abundance_fraction<={max_abundance}"
+                        f"+fit_residual_fraction>={min_residual}"
+                        f"+min_spanning_junction_pair_support<={max_min_support}"
+                    )
+                    candidates.append(
+                        (
+                            name,
+                            lambda row, tiers=tiers, max_abundance=max_abundance, min_residual=min_residual, max_min_support=max_min_support: tier_matches(
+                                row, tiers
+                            )
+                            and numeric_or_zero(row.get("fit_abundance_fraction"))
+                            <= max_abundance
+                            and numeric_or_zero(row.get("fit_residual_fraction"))
+                            >= min_residual
+                            and numeric_or_zero(row.get("min_spanning_junction_pair_support"))
+                            <= max_min_support,
+                        )
+                    )
     for patch_class in ["graph_delete", "internal_merge", "junction_delete", "record_delete"]:
         name = f"patch_class={patch_class}"
         candidates.append(
@@ -646,6 +778,15 @@ def diagnostic_fields() -> list[str]:
         "min_bridge_support",
         "bridge_support_sum",
         "bridge_support_density",
+        "junction_edges",
+        "direct_junction_pair_support_sum",
+        "min_direct_junction_pair_support",
+        "zero_direct_junction_pair_edges",
+        "low_direct_junction_pair_edges",
+        "spanning_junction_pair_support_sum",
+        "min_spanning_junction_pair_support",
+        "zero_spanning_junction_pair_edges",
+        "low_spanning_junction_pair_edges",
         "mean_cov",
         "truth_kmer_precision",
         "best_truth_kmer_coverage",

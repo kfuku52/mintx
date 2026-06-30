@@ -12255,6 +12255,19 @@ struct ComponentPairEvidence {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
+struct ComponentJunctionEvidence {
+    junction_edges: usize,
+    direct_pair_support_sum: u64,
+    min_direct_pair_support: u64,
+    zero_direct_pair_edges: usize,
+    low_direct_pair_edges: usize,
+    spanning_pair_support_sum: u64,
+    min_spanning_pair_support: u64,
+    zero_spanning_pair_edges: usize,
+    low_spanning_pair_edges: usize,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
 struct ComponentFitPruneStats {
     low_abundance_paths: usize,
     high_residual_paths: usize,
@@ -12841,6 +12854,82 @@ fn component_record_pair_evidence(
     component_pair_evidence_for_unitigs(&record.unitig_path, pair_links)
 }
 
+const COMPONENT_JUNCTION_PAIR_WINDOW: usize = 64;
+const COMPONENT_LOW_JUNCTION_PAIR_SUPPORT: u64 = 5;
+
+fn component_record_junction_evidence(
+    record: &PathSequenceRecord,
+    pair_links: &HashMap<(usize, usize), u32>,
+) -> ComponentJunctionEvidence {
+    component_junction_evidence_for_unitigs(&record.unitig_path, pair_links)
+}
+
+fn component_junction_evidence_for_unitigs(
+    path_unitigs: &[usize],
+    pair_links: &HashMap<(usize, usize), u32>,
+) -> ComponentJunctionEvidence {
+    let junction_edges = path_unitigs.len().saturating_sub(1);
+    if junction_edges == 0 {
+        return ComponentJunctionEvidence::default();
+    }
+
+    let mut direct_pair_support_sum = 0_u64;
+    let mut min_direct_pair_support = u64::MAX;
+    let mut zero_direct_pair_edges = 0_usize;
+    let mut low_direct_pair_edges = 0_usize;
+    let mut spanning_pair_support_sum = 0_u64;
+    let mut min_spanning_pair_support = u64::MAX;
+    let mut zero_spanning_pair_edges = 0_usize;
+    let mut low_spanning_pair_edges = 0_usize;
+
+    for boundary in 0..junction_edges {
+        let direct = u64::from(
+            pair_links
+                .get(&(path_unitigs[boundary], path_unitigs[boundary + 1]))
+                .copied()
+                .unwrap_or(0),
+        );
+        direct_pair_support_sum = direct_pair_support_sum.saturating_add(direct);
+        min_direct_pair_support = min_direct_pair_support.min(direct);
+        if direct == 0 {
+            zero_direct_pair_edges += 1;
+        }
+        if direct < COMPONENT_LOW_JUNCTION_PAIR_SUPPORT {
+            low_direct_pair_edges += 1;
+        }
+
+        let left_start = (boundary + 1).saturating_sub(COMPONENT_JUNCTION_PAIR_WINDOW);
+        let right_end = (boundary + 1 + COMPONENT_JUNCTION_PAIR_WINDOW).min(path_unitigs.len());
+        let mut spanning = 0_u64;
+        for &from in &path_unitigs[left_start..boundary + 1] {
+            for &to in &path_unitigs[boundary + 1..right_end] {
+                spanning = spanning
+                    .saturating_add(u64::from(pair_links.get(&(from, to)).copied().unwrap_or(0)));
+            }
+        }
+        spanning_pair_support_sum = spanning_pair_support_sum.saturating_add(spanning);
+        min_spanning_pair_support = min_spanning_pair_support.min(spanning);
+        if spanning == 0 {
+            zero_spanning_pair_edges += 1;
+        }
+        if spanning < COMPONENT_LOW_JUNCTION_PAIR_SUPPORT {
+            low_spanning_pair_edges += 1;
+        }
+    }
+
+    ComponentJunctionEvidence {
+        junction_edges,
+        direct_pair_support_sum,
+        min_direct_pair_support,
+        zero_direct_pair_edges,
+        low_direct_pair_edges,
+        spanning_pair_support_sum,
+        min_spanning_pair_support,
+        zero_spanning_pair_edges,
+        low_spanning_pair_edges,
+    }
+}
+
 fn component_confidence_score(
     record: &PathSequenceRecord,
     fit: ComponentFitRecord,
@@ -12955,7 +13044,7 @@ fn write_component_confidence_tsv(
     let mut writer = BufWriter::new(file);
     writeln!(
         writer,
-        "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
+        "record_id\ttier\tscore\tlen\tcomponent_id\tunitigs\tparts\tcomponent_anchor_parts\tjunction_parts\tstitch_edges\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tmin_bridge_support\tbridge_support_sum\tbridge_support_density\tpair_consistency_support\tpair_consistency_rate\tlong_pair_support\tlong_pair_rate\tjunction_edges\tdirect_junction_pair_support_sum\tmin_direct_junction_pair_support\tzero_direct_junction_pair_edges\tlow_direct_junction_pair_edges\tspanning_junction_pair_support_sum\tmin_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\tlow_spanning_junction_pair_edges\tmean_cov\tfit_abundance\tfit_abundance_fraction\tfit_predicted_mean_cov\tfit_residual_fraction\tpatch_class\tpath"
     )?;
     for (idx, (record, fit)) in records.iter().zip(fits.iter().copied()).enumerate() {
         write_component_confidence_row(&mut writer, idx, record, fit, pair_links)?;
@@ -12972,10 +13061,11 @@ fn write_component_confidence_row<W: Write>(
 ) -> Result<()> {
     let tier = component_confidence_tier(record, fit);
     let pair_evidence = component_record_pair_evidence(record, pair_links);
+    let junction_evidence = component_record_junction_evidence(record, pair_links);
     let safe_path = record.path.replace('\t', " ");
     writeln!(
         writer,
-        "MinTx_cp{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
+        "MinTx_cp{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
         idx + 1,
         component_confidence_tier_name(tier),
         component_confidence_score(record, fit, pair_evidence),
@@ -12996,6 +13086,15 @@ fn write_component_confidence_row<W: Write>(
         pair_evidence.pair_consistency_rate,
         pair_evidence.long_pair_support,
         pair_evidence.long_pair_rate,
+        junction_evidence.junction_edges,
+        junction_evidence.direct_pair_support_sum,
+        junction_evidence.min_direct_pair_support,
+        junction_evidence.zero_direct_pair_edges,
+        junction_evidence.low_direct_pair_edges,
+        junction_evidence.spanning_pair_support_sum,
+        junction_evidence.min_spanning_pair_support,
+        junction_evidence.zero_spanning_pair_edges,
+        junction_evidence.low_spanning_pair_edges,
         path_sequence_mean_cov(record),
         fit.abundance,
         fit.abundance_fraction,
@@ -13045,6 +13144,7 @@ fn write_component_tier_fasta<W: Write>(
             continue;
         }
         let pair_evidence = component_record_pair_evidence(record, pair_links);
+        let junction_evidence = component_record_junction_evidence(record, pair_links);
         let stitch_edges = record.parts.saturating_sub(1);
         let overlaps = if record.stitch_overlaps.is_empty() {
             "none".to_string()
@@ -13058,7 +13158,7 @@ fn write_component_tier_fasta<W: Write>(
         };
         writeln!(
             writer,
-            ">MinTx_cp{} tier={} score={:.6} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} graph_fill_fraction={:.6} min_bridge_support={} bridge_support_sum={} bridge_support_density={:.6} pair_consistency_support={} pair_consistency_rate={:.6} long_pair_support={} long_pair_rate={:.6} mean_cov={:.2} fit_abundance={:.6} fit_abundance_fraction={:.6} fit_predicted_mean_cov={:.6} fit_residual_fraction={:.6} patch_class={} path={}",
+            ">MinTx_cp{} tier={} score={:.6} len={} unitigs={} parts={} component_anchor_parts={} junction_parts={} stitch_edges={} stitch_overlaps={} bridge_edges={} graph_fill_edges={} graph_fill_fraction={:.6} min_bridge_support={} bridge_support_sum={} bridge_support_density={:.6} pair_consistency_support={} pair_consistency_rate={:.6} long_pair_support={} long_pair_rate={:.6} junction_edges={} direct_junction_pair_support_sum={} min_direct_junction_pair_support={} zero_direct_junction_pair_edges={} low_direct_junction_pair_edges={} spanning_junction_pair_support_sum={} min_spanning_junction_pair_support={} zero_spanning_junction_pair_edges={} low_spanning_junction_pair_edges={} mean_cov={:.2} fit_abundance={:.6} fit_abundance_fraction={:.6} fit_predicted_mean_cov={:.6} fit_residual_fraction={:.6} patch_class={} path={}",
             idx + 1,
             component_confidence_tier_name(tier),
             component_confidence_score(record, fit, pair_evidence),
@@ -13079,6 +13179,15 @@ fn write_component_tier_fasta<W: Write>(
             pair_evidence.pair_consistency_rate,
             pair_evidence.long_pair_support,
             pair_evidence.long_pair_rate,
+            junction_evidence.junction_edges,
+            junction_evidence.direct_pair_support_sum,
+            junction_evidence.min_direct_pair_support,
+            junction_evidence.zero_direct_pair_edges,
+            junction_evidence.low_direct_pair_edges,
+            junction_evidence.spanning_pair_support_sum,
+            junction_evidence.min_spanning_pair_support,
+            junction_evidence.zero_spanning_pair_edges,
+            junction_evidence.low_spanning_pair_edges,
             path_sequence_mean_cov(record),
             fit.abundance,
             fit.abundance_fraction,
@@ -24043,6 +24152,7 @@ mod tests {
         let text = String::from_utf8(output).unwrap();
 
         assert!(text.contains("\t15\t1.500000\t5\t0.500000\t"));
+        assert!(text.contains("\t10\t3\t0\t9\t10\t74\t5\t0\t0\t"));
         assert!(
             component_confidence_score(
                 &record,
