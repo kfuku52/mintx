@@ -1543,6 +1543,16 @@ struct ComponentPathStats {
     read_terminal_prefix_added_bases: usize,
     read_terminal_suffix_added_bases: usize,
     read_terminal_extension_steps: usize,
+    read_terminal_preflight_prefix_candidates: usize,
+    read_terminal_preflight_prefix_raw_supported_candidates: usize,
+    read_terminal_preflight_prefix_raw_rejected_candidates: usize,
+    read_terminal_preflight_prefix_novelty_rejected_candidates: usize,
+    read_terminal_preflight_prefix_accepted_candidates: usize,
+    read_terminal_preflight_suffix_candidates: usize,
+    read_terminal_preflight_suffix_raw_supported_candidates: usize,
+    read_terminal_preflight_suffix_raw_rejected_candidates: usize,
+    read_terminal_preflight_suffix_novelty_rejected_candidates: usize,
+    read_terminal_preflight_suffix_accepted_candidates: usize,
     read_terminal_extension_direction: ReadTerminalExtendDirection,
     read_terminal_extension_k: usize,
     read_terminal_extension_min_anchor: usize,
@@ -5675,6 +5685,56 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extension_steps\t{}",
             paths.read_terminal_extension_steps
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_prefix_candidates\t{}",
+            paths.read_terminal_preflight_prefix_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_prefix_raw_supported_candidates\t{}",
+            paths.read_terminal_preflight_prefix_raw_supported_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_prefix_raw_rejected_candidates\t{}",
+            paths.read_terminal_preflight_prefix_raw_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_prefix_novelty_rejected_candidates\t{}",
+            paths.read_terminal_preflight_prefix_novelty_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_prefix_accepted_candidates\t{}",
+            paths.read_terminal_preflight_prefix_accepted_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_suffix_candidates\t{}",
+            paths.read_terminal_preflight_suffix_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_suffix_raw_supported_candidates\t{}",
+            paths.read_terminal_preflight_suffix_raw_supported_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_suffix_raw_rejected_candidates\t{}",
+            paths.read_terminal_preflight_suffix_raw_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_suffix_novelty_rejected_candidates\t{}",
+            paths.read_terminal_preflight_suffix_novelty_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_preflight_suffix_accepted_candidates\t{}",
+            paths.read_terminal_preflight_suffix_accepted_candidates
         )?;
         writeln!(
             writer,
@@ -15437,6 +15497,23 @@ struct PathSequenceReadTerminalExtendStats {
     prefix_added_bases: usize,
     suffix_added_bases: usize,
     extension_steps: usize,
+    preflight_prefix_candidates: usize,
+    preflight_prefix_raw_supported_candidates: usize,
+    preflight_prefix_raw_rejected_candidates: usize,
+    preflight_prefix_novelty_rejected_candidates: usize,
+    preflight_prefix_accepted_candidates: usize,
+    preflight_suffix_candidates: usize,
+    preflight_suffix_raw_supported_candidates: usize,
+    preflight_suffix_raw_rejected_candidates: usize,
+    preflight_suffix_novelty_rejected_candidates: usize,
+    preflight_suffix_accepted_candidates: usize,
+}
+
+impl PathSequenceReadTerminalExtendStats {
+    fn has_preflight_candidate(self) -> bool {
+        self.preflight_prefix_accepted_candidates > 0
+            || self.preflight_suffix_accepted_candidates > 0
+    }
 }
 
 fn trim_weak_terminal_path_sequence_records(
@@ -15591,14 +15668,14 @@ fn extend_path_sequence_prefixes_with_reads(
     {
         return Ok((records, PathSequenceReadTerminalExtendStats::default()));
     }
-    if !read_terminal_extension_has_candidate(&records, config)? {
-        return Ok((records, PathSequenceReadTerminalExtendStats::default()));
+    let mut stats = read_terminal_extension_preflight(&records, config)?;
+    if !stats.has_preflight_candidate() {
+        return Ok((records, stats));
     }
     let evidence = build_read_terminal_extend_evidence(config)?;
     if evidence.reads.is_empty() {
-        return Ok((records, PathSequenceReadTerminalExtendStats::default()));
+        return Ok((records, stats));
     }
-    let mut stats = PathSequenceReadTerminalExtendStats::default();
     let mut extended_records = Vec::with_capacity(records.len());
     for mut record in records {
         let mut added_prefix = 0_usize;
@@ -15658,18 +15735,25 @@ fn extend_path_sequence_prefixes_with_reads(
     Ok((extended_records, stats))
 }
 
+#[cfg(test)]
 fn read_terminal_extension_has_candidate(
     records: &[PathSequenceRecord],
     config: ReadTerminalExtendConfig<'_>,
 ) -> Result<bool> {
+    Ok(read_terminal_extension_preflight(records, config)?.has_preflight_candidate())
+}
+
+fn read_terminal_extension_preflight(
+    records: &[PathSequenceRecord],
+    config: ReadTerminalExtendConfig<'_>,
+) -> Result<PathSequenceReadTerminalExtendStats> {
     let (prefix_targets, suffix_targets) = build_read_terminal_preflight_targets(records, config);
     if prefix_targets.is_empty() && suffix_targets.is_empty() {
-        return Ok(false);
+        return Ok(PathSequenceReadTerminalExtendStats::default());
     }
     let mut prefix_candidates = HashMap::<(usize, usize), Vec<Vec<u8>>>::new();
     let mut suffix_candidates = HashMap::<(usize, usize), Vec<Vec<u8>>>::new();
-    let mut raw_check_needed = false;
-    match scan_read_terminal_preflight_sequences(
+    scan_read_terminal_preflight_sequences(
         config.left,
         config.revcomp_left,
         records,
@@ -15678,17 +15762,9 @@ fn read_terminal_extension_has_candidate(
         &suffix_targets,
         &mut prefix_candidates,
         &mut suffix_candidates,
-    )? {
-        ReadTerminalPreflightScanStatus::DefiniteCandidate => {
-            return Ok(true);
-        }
-        ReadTerminalPreflightScanStatus::NeedsRawCheck => {
-            raw_check_needed = true;
-        }
-        ReadTerminalPreflightScanStatus::NoCandidate => {}
-    }
+    )?;
     if let Some(right) = config.right {
-        match scan_read_terminal_preflight_sequences(
+        scan_read_terminal_preflight_sequences(
             right,
             config.revcomp_right,
             records,
@@ -15697,20 +15773,9 @@ fn read_terminal_extension_has_candidate(
             &suffix_targets,
             &mut prefix_candidates,
             &mut suffix_candidates,
-        )? {
-            ReadTerminalPreflightScanStatus::DefiniteCandidate => {
-                return Ok(true);
-            }
-            ReadTerminalPreflightScanStatus::NeedsRawCheck => {
-                raw_check_needed = true;
-            }
-            ReadTerminalPreflightScanStatus::NoCandidate => {}
-        }
+        )?;
     }
-    if !raw_check_needed {
-        return Ok(false);
-    }
-    read_terminal_preflight_has_raw_supported_candidate(
+    summarize_read_terminal_preflight_candidates(
         records,
         config,
         &prefix_candidates,
@@ -15761,13 +15826,6 @@ fn build_read_terminal_preflight_targets(
     (prefix_targets, suffix_targets)
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ReadTerminalPreflightScanStatus {
-    NoCandidate,
-    DefiniteCandidate,
-    NeedsRawCheck,
-}
-
 fn scan_read_terminal_preflight_sequences(
     path: &Path,
     revcomp: bool,
@@ -15777,10 +15835,9 @@ fn scan_read_terminal_preflight_sequences(
     suffix_targets: &HashMap<Vec<u8>, Vec<ReadTerminalPreflightTarget>>,
     prefix_candidates: &mut HashMap<(usize, usize), Vec<Vec<u8>>>,
     suffix_candidates: &mut HashMap<(usize, usize), Vec<Vec<u8>>>,
-) -> Result<ReadTerminalPreflightScanStatus> {
+) -> Result<()> {
     let mut reader = fastx::FastxReader::from_path(path)?;
     let mut seq = Vec::new();
-    let mut needs_raw_check = false;
     while reader.next_sequence_into(&mut seq)? {
         let oriented = if revcomp {
             dna::revcomp(&seq)
@@ -15805,29 +15862,6 @@ fn scan_read_terminal_preflight_sequences(
                             .entry((target.record_idx, target.overlap))
                             .or_default();
                         candidates.push(oriented[..oriented.len() - target.overlap].to_vec());
-                        if candidates.len() >= config.min_support {
-                            if let Some(extension) =
-                                choose_compatible_prefix_extension(candidates, config.min_support)
-                            {
-                                match read_terminal_preflight_candidate_status(
-                                    &record.seq,
-                                    &extension,
-                                    candidates,
-                                    config,
-                                    true,
-                                ) {
-                                    ReadTerminalPreflightScanStatus::DefiniteCandidate => {
-                                        return Ok(
-                                            ReadTerminalPreflightScanStatus::DefiniteCandidate,
-                                        );
-                                    }
-                                    ReadTerminalPreflightScanStatus::NeedsRawCheck => {
-                                        needs_raw_check = true;
-                                    }
-                                    ReadTerminalPreflightScanStatus::NoCandidate => {}
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -15846,78 +15880,145 @@ fn scan_read_terminal_preflight_sequences(
                             .entry((target.record_idx, target.overlap))
                             .or_default();
                         candidates.push(oriented[target.overlap..].to_vec());
-                        let min_support = config.effective_suffix_min_support();
-                        if candidates.len() >= min_support {
-                            if let Some(extension) =
-                                choose_compatible_suffix_extension(candidates, min_support)
-                            {
-                                match read_terminal_preflight_candidate_status(
-                                    &record.seq,
-                                    &extension,
-                                    candidates,
-                                    config,
-                                    false,
-                                ) {
-                                    ReadTerminalPreflightScanStatus::DefiniteCandidate => {
-                                        return Ok(
-                                            ReadTerminalPreflightScanStatus::DefiniteCandidate,
-                                        );
-                                    }
-                                    ReadTerminalPreflightScanStatus::NeedsRawCheck => {
-                                        needs_raw_check = true;
-                                    }
-                                    ReadTerminalPreflightScanStatus::NoCandidate => {}
-                                }
-                            }
-                        }
                     }
                 }
             }
         }
     }
-    if needs_raw_check {
-        Ok(ReadTerminalPreflightScanStatus::NeedsRawCheck)
-    } else {
-        Ok(ReadTerminalPreflightScanStatus::NoCandidate)
-    }
+    Ok(())
 }
 
-fn read_terminal_preflight_candidate_status(
-    seq: &[u8],
-    extension: &[u8],
-    candidates: &[Vec<u8>],
+fn summarize_read_terminal_preflight_candidates(
+    records: &[PathSequenceRecord],
     config: ReadTerminalExtendConfig<'_>,
-    prefix: bool,
-) -> ReadTerminalPreflightScanStatus {
-    let passes_novelty = terminal_extension_passes_novel_kmer_fraction(
-        seq,
-        extension,
-        config.k,
-        config.min_novel_kmer_fraction,
-        prefix,
-    );
-    if config.min_raw_kmer_count <= 1 {
-        return if passes_novelty {
-            ReadTerminalPreflightScanStatus::DefiniteCandidate
-        } else {
-            ReadTerminalPreflightScanStatus::NoCandidate
+    prefix_candidates: &HashMap<(usize, usize), Vec<Vec<u8>>>,
+    suffix_candidates: &HashMap<(usize, usize), Vec<Vec<u8>>>,
+) -> Result<PathSequenceReadTerminalExtendStats> {
+    let mut stats = PathSequenceReadTerminalExtendStats::default();
+    let mut candidate_extensions = Vec::<(usize, bool, Vec<u8>, bool)>::new();
+    let mut target_kmers = HashSet::<u64>::new();
+    for (&(record_idx, _overlap), candidates) in prefix_candidates {
+        let Some(extension) = choose_compatible_prefix_extension(candidates, config.min_support)
+        else {
+            continue;
         };
+        stats.preflight_prefix_candidates += 1;
+        let record = &records[record_idx];
+        let raw_guaranteed = config.min_raw_kmer_count <= 1
+            || read_terminal_candidate_kmers_guarantee_raw_support(
+                &record.seq,
+                &extension,
+                candidates,
+                config.k,
+                config.min_raw_kmer_count,
+                true,
+            );
+        if config.min_raw_kmer_count > 1 && !raw_guaranteed {
+            collect_prefix_extension_kmers(&extension, &record.seq, config.k, &mut target_kmers);
+        }
+        candidate_extensions.push((record_idx, true, extension, raw_guaranteed));
     }
-    if read_terminal_candidate_kmers_guarantee_raw_support(
-        seq,
-        extension,
-        candidates,
-        config.k,
-        config.min_raw_kmer_count,
-        prefix,
-    ) {
-        return if passes_novelty {
-            ReadTerminalPreflightScanStatus::DefiniteCandidate
-        } else {
-            ReadTerminalPreflightScanStatus::NoCandidate
+    for (&(record_idx, _overlap), candidates) in suffix_candidates {
+        let Some(extension) =
+            choose_compatible_suffix_extension(candidates, config.effective_suffix_min_support())
+        else {
+            continue;
         };
+        stats.preflight_suffix_candidates += 1;
+        let record = &records[record_idx];
+        let raw_guaranteed = config.min_raw_kmer_count <= 1
+            || read_terminal_candidate_kmers_guarantee_raw_support(
+                &record.seq,
+                &extension,
+                candidates,
+                config.k,
+                config.min_raw_kmer_count,
+                false,
+            );
+        if config.min_raw_kmer_count > 1 && !raw_guaranteed {
+            collect_suffix_extension_kmers(&record.seq, &extension, config.k, &mut target_kmers);
+        }
+        candidate_extensions.push((record_idx, false, extension, raw_guaranteed));
     }
-    ReadTerminalPreflightScanStatus::NeedsRawCheck
+    if candidate_extensions.is_empty() {
+        return Ok(stats);
+    }
+
+    let raw_counts = if config.min_raw_kmer_count > 1 && !target_kmers.is_empty() {
+        let mut raw_counts = HashMap::<u64, u32>::new();
+        count_target_raw_read_kmers(
+            config.left,
+            config.revcomp_left,
+            config.k,
+            &target_kmers,
+            &mut raw_counts,
+        )?;
+        if let Some(right) = config.right {
+            count_target_raw_read_kmers(
+                right,
+                config.revcomp_right,
+                config.k,
+                &target_kmers,
+                &mut raw_counts,
+            )?;
+        }
+        raw_count_map_to_vec(raw_counts)
+    } else {
+        Vec::new()
+    };
+    for (record_idx, prefix, extension, raw_guaranteed) in candidate_extensions {
+        let record = &records[record_idx];
+        let trimmed = if raw_guaranteed {
+            extension
+        } else if prefix {
+            trim_prefix_extension_by_raw_kmer_support(
+                extension,
+                &record.seq,
+                &raw_counts,
+                config.k,
+                config.min_raw_kmer_count,
+            )
+        } else {
+            trim_suffix_extension_by_raw_kmer_support(
+                &record.seq,
+                extension,
+                &raw_counts,
+                config.k,
+                config.min_raw_kmer_count,
+            )
+        };
+        if trimmed.is_empty() {
+            if prefix {
+                stats.preflight_prefix_raw_rejected_candidates += 1;
+            } else {
+                stats.preflight_suffix_raw_rejected_candidates += 1;
+            }
+            continue;
+        }
+        if prefix {
+            stats.preflight_prefix_raw_supported_candidates += 1;
+        } else {
+            stats.preflight_suffix_raw_supported_candidates += 1;
+        }
+        if terminal_extension_passes_novel_kmer_fraction(
+            &record.seq,
+            &trimmed,
+            config.k,
+            config.min_novel_kmer_fraction,
+            prefix,
+        ) {
+            if prefix {
+                stats.preflight_prefix_accepted_candidates += 1;
+            } else {
+                stats.preflight_suffix_accepted_candidates += 1;
+            }
+        } else if prefix {
+            stats.preflight_prefix_novelty_rejected_candidates += 1;
+        } else {
+            stats.preflight_suffix_novelty_rejected_candidates += 1;
+        }
+    }
+    Ok(stats)
 }
 
 fn read_terminal_candidate_kmers_guarantee_raw_support(
@@ -15965,89 +16066,6 @@ fn read_terminal_candidate_kmers_guarantee_raw_support(
     required
         .iter()
         .all(|kmer| counts.get(kmer).copied().unwrap_or(0) >= min_count)
-}
-
-fn read_terminal_preflight_has_raw_supported_candidate(
-    records: &[PathSequenceRecord],
-    config: ReadTerminalExtendConfig<'_>,
-    prefix_candidates: &HashMap<(usize, usize), Vec<Vec<u8>>>,
-    suffix_candidates: &HashMap<(usize, usize), Vec<Vec<u8>>>,
-) -> Result<bool> {
-    let mut candidate_extensions = Vec::<(usize, bool, Vec<u8>)>::new();
-    let mut target_kmers = HashSet::<u64>::new();
-    for (&(record_idx, _overlap), candidates) in prefix_candidates {
-        let Some(extension) = choose_compatible_prefix_extension(candidates, config.min_support)
-        else {
-            continue;
-        };
-        let record = &records[record_idx];
-        collect_prefix_extension_kmers(&extension, &record.seq, config.k, &mut target_kmers);
-        candidate_extensions.push((record_idx, true, extension));
-    }
-    for (&(record_idx, _overlap), candidates) in suffix_candidates {
-        let Some(extension) =
-            choose_compatible_suffix_extension(candidates, config.effective_suffix_min_support())
-        else {
-            continue;
-        };
-        let record = &records[record_idx];
-        collect_suffix_extension_kmers(&record.seq, &extension, config.k, &mut target_kmers);
-        candidate_extensions.push((record_idx, false, extension));
-    }
-    if candidate_extensions.is_empty() || target_kmers.is_empty() {
-        return Ok(false);
-    }
-
-    let mut raw_counts = HashMap::<u64, u32>::new();
-    count_target_raw_read_kmers(
-        config.left,
-        config.revcomp_left,
-        config.k,
-        &target_kmers,
-        &mut raw_counts,
-    )?;
-    if let Some(right) = config.right {
-        count_target_raw_read_kmers(
-            right,
-            config.revcomp_right,
-            config.k,
-            &target_kmers,
-            &mut raw_counts,
-        )?;
-    }
-    let raw_counts = raw_count_map_to_vec(raw_counts);
-    for (record_idx, prefix, extension) in candidate_extensions {
-        let record = &records[record_idx];
-        let trimmed = if prefix {
-            trim_prefix_extension_by_raw_kmer_support(
-                extension,
-                &record.seq,
-                &raw_counts,
-                config.k,
-                config.min_raw_kmer_count,
-            )
-        } else {
-            trim_suffix_extension_by_raw_kmer_support(
-                &record.seq,
-                extension,
-                &raw_counts,
-                config.k,
-                config.min_raw_kmer_count,
-            )
-        };
-        if !trimmed.is_empty()
-            && terminal_extension_passes_novel_kmer_fraction(
-                &record.seq,
-                &trimmed,
-                config.k,
-                config.min_novel_kmer_fraction,
-                prefix,
-            )
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 fn collect_prefix_extension_kmers(
@@ -24833,6 +24851,26 @@ fn write_component_paths(
         read_terminal_prefix_added_bases: read_terminal_extend_stats.prefix_added_bases,
         read_terminal_suffix_added_bases: read_terminal_extend_stats.suffix_added_bases,
         read_terminal_extension_steps: read_terminal_extend_stats.extension_steps,
+        read_terminal_preflight_prefix_candidates: read_terminal_extend_stats
+            .preflight_prefix_candidates,
+        read_terminal_preflight_prefix_raw_supported_candidates: read_terminal_extend_stats
+            .preflight_prefix_raw_supported_candidates,
+        read_terminal_preflight_prefix_raw_rejected_candidates: read_terminal_extend_stats
+            .preflight_prefix_raw_rejected_candidates,
+        read_terminal_preflight_prefix_novelty_rejected_candidates: read_terminal_extend_stats
+            .preflight_prefix_novelty_rejected_candidates,
+        read_terminal_preflight_prefix_accepted_candidates: read_terminal_extend_stats
+            .preflight_prefix_accepted_candidates,
+        read_terminal_preflight_suffix_candidates: read_terminal_extend_stats
+            .preflight_suffix_candidates,
+        read_terminal_preflight_suffix_raw_supported_candidates: read_terminal_extend_stats
+            .preflight_suffix_raw_supported_candidates,
+        read_terminal_preflight_suffix_raw_rejected_candidates: read_terminal_extend_stats
+            .preflight_suffix_raw_rejected_candidates,
+        read_terminal_preflight_suffix_novelty_rejected_candidates: read_terminal_extend_stats
+            .preflight_suffix_novelty_rejected_candidates,
+        read_terminal_preflight_suffix_accepted_candidates: read_terminal_extend_stats
+            .preflight_suffix_accepted_candidates,
         read_terminal_extension_direction: config.read_terminal_extend_direction,
         read_terminal_extension_k: config.read_terminal_extend_k,
         read_terminal_extension_min_anchor: config.read_terminal_extend_min_anchor,
@@ -26147,9 +26185,14 @@ mod tests {
         };
 
         let has_candidate = read_terminal_extension_has_candidate(&records, config).unwrap();
+        let stats = read_terminal_extension_preflight(&records, config).unwrap();
 
         remove_file(fastq).unwrap();
         assert!(!has_candidate);
+        assert_eq!(stats.preflight_prefix_candidates, 1);
+        assert_eq!(stats.preflight_prefix_raw_supported_candidates, 0);
+        assert_eq!(stats.preflight_prefix_raw_rejected_candidates, 1);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 0);
     }
 
     #[test]
@@ -26225,9 +26268,15 @@ mod tests {
             true,
         ));
         let has_candidate = read_terminal_extension_has_candidate(&records, config).unwrap();
+        let stats = read_terminal_extension_preflight(&records, config).unwrap();
 
         remove_file(fastq).unwrap();
         assert!(!has_candidate);
+        assert_eq!(stats.preflight_prefix_candidates, 1);
+        assert_eq!(stats.preflight_prefix_raw_supported_candidates, 1);
+        assert_eq!(stats.preflight_prefix_raw_rejected_candidates, 0);
+        assert_eq!(stats.preflight_prefix_novelty_rejected_candidates, 1);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 0);
     }
 
     #[test]
@@ -26285,9 +26334,14 @@ mod tests {
         };
 
         let has_candidate = read_terminal_extension_has_candidate(&records, config).unwrap();
+        let stats = read_terminal_extension_preflight(&records, config).unwrap();
 
         remove_file(fastq).unwrap();
         assert!(has_candidate);
+        assert_eq!(stats.preflight_suffix_candidates, 1);
+        assert_eq!(stats.preflight_suffix_raw_supported_candidates, 1);
+        assert_eq!(stats.preflight_suffix_raw_rejected_candidates, 0);
+        assert_eq!(stats.preflight_suffix_accepted_candidates, 1);
     }
 
     #[test]
