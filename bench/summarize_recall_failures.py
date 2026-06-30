@@ -31,7 +31,13 @@ BASE_FIELDS = [
     "partial_full_kmer_transcripts",
     "no_hit_transcripts",
     "terminal_near_miss_transcripts",
+    "terminal_near_miss_left_transcripts",
+    "terminal_near_miss_right_transcripts",
+    "terminal_near_miss_both_transcripts",
     "terminal_truncation_transcripts",
+    "terminal_truncation_left_transcripts",
+    "terminal_truncation_right_transcripts",
+    "terminal_truncation_both_transcripts",
     "internal_or_mixed_partial_transcripts",
     "low_coverage_hit_transcripts",
     "mean_interval_coverage",
@@ -117,7 +123,13 @@ def summarize_case(
         "partial_full_kmer_transcripts": 0,
         "no_hit_transcripts": 0,
         "terminal_near_miss_transcripts": 0,
+        "terminal_near_miss_left_transcripts": 0,
+        "terminal_near_miss_right_transcripts": 0,
+        "terminal_near_miss_both_transcripts": 0,
         "terminal_truncation_transcripts": 0,
+        "terminal_truncation_left_transcripts": 0,
+        "terminal_truncation_right_transcripts": 0,
+        "terminal_truncation_both_transcripts": 0,
         "internal_or_mixed_partial_transcripts": 0,
         "low_coverage_hit_transcripts": 0,
         "mean_interval_coverage": 0,
@@ -152,11 +164,14 @@ def summarize_case(
             stats["partial_full_kmer_transcripts"] += 1
 
         if not recovered and hit_contigs > 0:
-            terminal_gap = largest_gap > 0 and largest_gap == max(left_gap, right_gap)
+            terminal_side = terminal_gap_side(left_gap, right_gap, largest_gap)
+            terminal_gap = bool(terminal_side)
             if terminal_gap and interval_coverage >= full_threshold - near_margin:
                 stats["terminal_near_miss_transcripts"] += 1
+                stats[f"terminal_near_miss_{terminal_side}_transcripts"] += 1
             if terminal_gap and interval_coverage >= min_partial_coverage:
                 stats["terminal_truncation_transcripts"] += 1
+                stats[f"terminal_truncation_{terminal_side}_transcripts"] += 1
             elif interval_coverage >= min_partial_coverage:
                 stats["internal_or_mixed_partial_transcripts"] += 1
             else:
@@ -187,6 +202,20 @@ def summarize_case(
         output[key] = format_number(value / total if key.startswith("mean_") else value)
     output.update(summarize_records(case.per_record))
     return output
+
+
+def terminal_gap_side(left_gap: int, right_gap: int, largest_gap: int) -> str:
+    if largest_gap <= 0:
+        return ""
+    left = left_gap > 0 and left_gap == largest_gap
+    right = right_gap > 0 and right_gap == largest_gap
+    if left and right:
+        return "both"
+    if left:
+        return "left"
+    if right:
+        return "right"
+    return ""
 
 
 def summarize_records(path: Path | None) -> dict[str, str]:

@@ -108,7 +108,13 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             self.assertEqual(row["full_kmer_not_full_or_contained"], "1")
             self.assertEqual(row["missing_full_kmer_transcripts"], "1")
             self.assertEqual(row["terminal_near_miss_transcripts"], "1")
+            self.assertEqual(row["terminal_near_miss_left_transcripts"], "1")
+            self.assertEqual(row["terminal_near_miss_right_transcripts"], "0")
+            self.assertEqual(row["terminal_near_miss_both_transcripts"], "0")
             self.assertEqual(row["terminal_truncation_transcripts"], "1")
+            self.assertEqual(row["terminal_truncation_left_transcripts"], "1")
+            self.assertEqual(row["terminal_truncation_right_transcripts"], "0")
+            self.assertEqual(row["terminal_truncation_both_transcripts"], "0")
             self.assertEqual(row["internal_or_mixed_partial_transcripts"], "1")
             self.assertEqual(row["low_coverage_hit_transcripts"], "1")
             self.assertEqual(row["fragment_weighted_full_or_contained_recall"], "0.142857142857")
@@ -143,6 +149,40 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             row = read_tsv(out)[0]
             self.assertEqual(row["full_or_contained_recall"], "1")
             self.assertEqual(row["records"], "")
+
+    def test_splits_terminal_truncations_by_gap_side(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_transcript = root / "per_transcript.tsv"
+            out = root / "summary.tsv"
+            write_tsv(
+                per_transcript,
+                [
+                    tx_row("left", "0.70", "0.72", left_gap="90", right_gap="10", largest_gap="90"),
+                    tx_row("right", "0.70", "0.72", left_gap="10", right_gap="90", largest_gap="90"),
+                    tx_row("both", "0.70", "0.72", left_gap="90", right_gap="90", largest_gap="90"),
+                    tx_row("internal", "0.70", "0.72", left_gap="10", right_gap="20", largest_gap="80"),
+                ],
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--case",
+                    f"case3:{per_transcript}",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["terminal_truncation_transcripts"], "3")
+            self.assertEqual(row["terminal_truncation_left_transcripts"], "1")
+            self.assertEqual(row["terminal_truncation_right_transcripts"], "1")
+            self.assertEqual(row["terminal_truncation_both_transcripts"], "1")
+            self.assertEqual(row["internal_or_mixed_partial_transcripts"], "1")
 
 
 def tx_row(
