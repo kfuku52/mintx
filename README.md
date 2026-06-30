@@ -122,7 +122,10 @@ group, reported as `expected_baseline_groups` and `missing_variant_groups`,
 before it can pass. Add `--require-report-sum KEY>=VALUE` when a recommended
 candidate must prove that a numeric MinTx report counter fired, for example
 `component_path_read_terminal_extended_paths>=1` for read-terminal rescue or
-`component_path_exact_delete_pruned_paths>=1` for exact-delete cleanup. For
+`component_path_exact_delete_pruned_paths>=1` for exact-delete cleanup. The
+panel runner can invoke the same summary step directly with
+`--variant-summary-out PATH`, plus `--variant-summary-require-report-sum` for
+these exercised-candidate checks. For
 strict no-regression acceptance gates, pass
 `run_real_panel.py --variant-delta-out PATH --variant-delta-base BASE
 --variant-delta-new CANDIDATE`; this filters `panel_summary.tsv` by

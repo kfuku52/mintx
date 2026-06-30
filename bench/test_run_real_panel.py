@@ -168,6 +168,16 @@ class RunRealPanelTest(unittest.TestCase):
                     "--compare-variant",
                     "low",
                     "--mintx-multimin-counts-preset low-resource",
+                    "--variant-summary-out",
+                    str(outdir / "variant_summary.tsv"),
+                    "--variant-summary-baseline",
+                    "high",
+                    "--variant-summary-uncontained-metric",
+                    "eval_uncontained_novel_kmer_contigs",
+                    "--variant-summary-max-quality-loss",
+                    "0.01",
+                    "--variant-summary-require-report-sum",
+                    "multimin_output_records>=1",
                     "--variant-delta-out",
                     str(outdir / "strict_delta.tsv"),
                     "--variant-delta-base",
@@ -201,6 +211,24 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertEqual([row["compare_variant"] for row in compare_commands], ["high", "low"])
             self.assertIn("--mintx-multimin-counts-preset high-recall", compare_commands[0]["command"])
             self.assertIn("--mintx-multimin-counts-preset low-resource", compare_commands[1]["command"])
+
+            variant_summary_commands = [
+                row for row in commands if row["stage"] == "variant_summary"
+            ]
+            self.assertEqual(len(variant_summary_commands), 1)
+            self.assertEqual(variant_summary_commands[0]["status"], "dry_run")
+            self.assertEqual(variant_summary_commands[0]["compare_variant"], "high")
+            self.assertIn("summarize_compare_variants.py", variant_summary_commands[0]["command"])
+            self.assertIn("--baseline-variant high", variant_summary_commands[0]["command"])
+            self.assertIn(
+                "--uncontained-metric eval_uncontained_novel_kmer_contigs",
+                variant_summary_commands[0]["command"],
+            )
+            self.assertIn("--max-quality-loss 0.01", variant_summary_commands[0]["command"])
+            self.assertIn(
+                "--require-report-sum 'multimin_output_records>=1'",
+                variant_summary_commands[0]["command"],
+            )
 
             report_sum_commands = [
                 row for row in commands if row["stage"] == "variant_report_sum_groups"
