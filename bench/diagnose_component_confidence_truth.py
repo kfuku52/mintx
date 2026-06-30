@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -14,6 +15,10 @@ def main() -> int:
     parser.add_argument("--per-record", required=True, help="evaluate_sim.py --per-record-out TSV")
     parser.add_argument("--out", required=True, help="joined record-level TSV")
     parser.add_argument("--summary-out", help="optional tier-level summary TSV")
+    parser.add_argument(
+        "--filter-summary-out",
+        help="optional truth-labeled summary of simple confidence filter candidates",
+    )
     args = parser.parse_args()
 
     confidence_rows = read_tsv(Path(args.confidence))
@@ -22,6 +27,12 @@ def main() -> int:
     write_tsv(Path(args.out), joined, joined_fields(confidence_rows, record_rows))
     if args.summary_out:
         write_tsv(Path(args.summary_out), summarize_by_tier(joined), summary_fields())
+    if args.filter_summary_out:
+        write_tsv(
+            Path(args.filter_summary_out),
+            summarize_filter_candidates(joined),
+            filter_summary_fields(),
+        )
     return 0
 
 
@@ -150,6 +161,151 @@ def summary_fields() -> list[str]:
         "fit_abundance_fraction_median",
         "fit_residual_fraction_median",
     ]
+
+
+def summarize_filter_candidates(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    candidates = confidence_filter_candidates()
+    summaries = []
+    records = len(rows)
+    uncontained = sum(1 for row in rows if is_uncontained(row))
+    truth_supported = sum(1 for row in rows if is_truth_supported(row))
+    for name, predicate in candidates:
+        dropped = [row for row in rows if predicate(row)]
+        if not dropped:
+            continue
+        dropped_records = len(dropped)
+        dropped_uncontained = sum(1 for row in dropped if is_uncontained(row))
+        dropped_truth_supported = sum(1 for row in dropped if is_truth_supported(row))
+        summaries.append(
+            {
+                "filter": name,
+                "records": str(records),
+                "dropped_records": str(dropped_records),
+                "kept_records": str(records - dropped_records),
+                "uncontained_records": str(uncontained),
+                "dropped_uncontained_records": str(dropped_uncontained),
+                "uncontained_drop_rate": format_float(
+                    ratio(dropped_uncontained, uncontained)
+                ),
+                "truth_supported_records": str(truth_supported),
+                "dropped_truth_supported_records": str(dropped_truth_supported),
+                "truth_supported_drop_rate": format_float(
+                    ratio(dropped_truth_supported, truth_supported)
+                ),
+                "drop_precision": format_float(ratio(dropped_uncontained, dropped_records)),
+                "score": format_float(
+                    ratio(dropped_uncontained, uncontained)
+                    - ratio(dropped_truth_supported, truth_supported)
+                ),
+            }
+        )
+    summaries.sort(
+        key=lambda row: (
+            -numeric_or_zero(row["score"]),
+            -numeric_or_zero(row["uncontained_drop_rate"]),
+            numeric_or_zero(row["truth_supported_drop_rate"]),
+            row["filter"],
+        )
+    )
+    for rank, row in enumerate(summaries, start=1):
+        row["rank"] = str(rank)
+    return summaries
+
+
+def confidence_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]], bool]]]:
+    candidates = []
+    tier_groups = {
+        "soft": {"soft"},
+        "soft_or_normal": {"soft", "normal"},
+        "any": None,
+    }
+    for tier_name, tiers in tier_groups.items():
+        for max_abundance in [0.0, 0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2]:
+            for min_residual in [0.0, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4]:
+                name = (
+                    f"{tier_name}:fit_abundance_fraction<={max_abundance}"
+                    f"+fit_residual_fraction>={min_residual}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, max_abundance=max_abundance, min_residual=min_residual: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("fit_abundance_fraction")) <= max_abundance
+                        and numeric_or_zero(row.get("fit_residual_fraction")) >= min_residual,
+                    )
+                )
+        for max_score in [250.0, 300.0, 350.0, 400.0]:
+            name = f"{tier_name}:score<={max_score}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, max_score=max_score: tier_matches(row, tiers)
+                    and numeric_or_zero(row.get("score")) <= max_score,
+                )
+            )
+        for max_pair_rate in [5.0, 10.0, 20.0, 50.0, 100.0]:
+            name = f"{tier_name}:pair_consistency_rate<={max_pair_rate}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, max_pair_rate=max_pair_rate: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("pair_consistency_rate")) <= max_pair_rate,
+                )
+            )
+    for patch_class in ["graph_delete", "internal_merge", "junction_delete", "record_delete"]:
+        for min_residual in [0.0, 0.1, 0.2, 0.3]:
+            name = f"patch_class={patch_class}+fit_residual_fraction>={min_residual}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, patch_class=patch_class, min_residual=min_residual: row.get(
+                        "patch_class"
+                    )
+                    == patch_class
+                    and numeric_or_zero(row.get("fit_residual_fraction")) >= min_residual,
+                )
+            )
+    return candidates
+
+
+def filter_summary_fields() -> list[str]:
+    return [
+        "rank",
+        "filter",
+        "records",
+        "dropped_records",
+        "kept_records",
+        "uncontained_records",
+        "dropped_uncontained_records",
+        "uncontained_drop_rate",
+        "truth_supported_records",
+        "dropped_truth_supported_records",
+        "truth_supported_drop_rate",
+        "drop_precision",
+        "score",
+    ]
+
+
+def tier_matches(row: dict[str, str], tiers: set[str] | None) -> bool:
+    return tiers is None or row.get("tier", "") in tiers
+
+
+def is_uncontained(row: dict[str, str]) -> bool:
+    return row.get("truth_status") == "uncontained"
+
+
+def is_truth_supported(row: dict[str, str]) -> bool:
+    status = row.get("truth_status", "")
+    return bool(status) and status != "uncontained"
+
+
+def numeric_or_zero(value: str | None) -> float:
+    parsed = numeric(value)
+    return parsed if parsed is not None else 0.0
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:

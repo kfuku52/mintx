@@ -179,8 +179,11 @@ python3 bench/diagnose_component_confidence_truth.py \
   --confidence work/mintx.component_confidence.tsv \
   --per-record work/mintx.per_record.tsv \
   --out work/mintx.confidence_truth.tsv \
-  --summary-out work/mintx.confidence_truth.summary.tsv
+  --summary-out work/mintx.confidence_truth.summary.tsv \
+  --filter-summary-out work/mintx.confidence_filter_summary.tsv
 ```
+
+The optional filter summary ranks simple truth-labeled confidence filter hypotheses by uncontained-drop rate minus truth-supported-drop rate. It is intended for calibration before changing MinTx defaults, not as an assembler-side prune by itself.
 
 High-k-mer records that are not exact-contained in truth can be further split
 into terminal fragments, near-full internal variants, lower-similarity records,

@@ -37,6 +37,7 @@ class DiagnoseComponentConfidenceTruthTest(unittest.TestCase):
             )
             out = root / "joined.tsv"
             summary = root / "summary.tsv"
+            filter_summary = root / "filter_summary.tsv"
 
             subprocess.run(
                 [
@@ -50,6 +51,8 @@ class DiagnoseComponentConfidenceTruthTest(unittest.TestCase):
                     str(out),
                     "--summary-out",
                     str(summary),
+                    "--filter-summary-out",
+                    str(filter_summary),
                 ],
                 check=True,
             )
@@ -61,6 +64,18 @@ class DiagnoseComponentConfidenceTruthTest(unittest.TestCase):
             self.assertEqual(summary_rows["hard"]["truth_contained_records"], "1")
             self.assertEqual(summary_rows["hard"]["truth_kmer_precision_median"], "0.95")
             self.assertEqual(summary_rows["soft"]["uncontained_records"], "1")
+            filter_rows = read_tsv(filter_summary)
+            low_fit = next(
+                row
+                for row in filter_rows
+                if row["filter"]
+                == "soft:fit_abundance_fraction<=0.0+fit_residual_fraction>=0.15"
+            )
+            self.assertEqual(low_fit["records"], "2")
+            self.assertEqual(low_fit["dropped_records"], "1")
+            self.assertEqual(low_fit["dropped_uncontained_records"], "1")
+            self.assertEqual(low_fit["dropped_truth_supported_records"], "0")
+            self.assertEqual(low_fit["drop_precision"], "1")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
