@@ -180,6 +180,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "scenario=degraded",
                     "--variant-delta-require-new-report",
                     "multimin_counts_preset=low-resource",
+                    "--variant-delta-require-new-report-sum",
+                    "multimin_output_records>=1",
                     "--dry-run",
                 ],
                 check=True,
@@ -208,6 +210,10 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--summary-key panel_id", delta_commands[0]["command"])
             self.assertIn(
                 "--require-new-report multimin_counts_preset=low-resource",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-new-report-sum 'multimin_output_records>=1'",
                 delta_commands[0]["command"],
             )
 

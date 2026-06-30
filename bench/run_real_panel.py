@@ -340,6 +340,16 @@ def main() -> int:
         metavar="KEY=VALUE",
         help="report field requirement forwarded to the candidate delta gate; may be repeated",
     )
+    parser.add_argument(
+        "--variant-delta-require-new-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help=(
+            "candidate numeric report-sum requirement forwarded to the delta gate; "
+            "use this to ensure a non-default gate actually fired"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--simulate-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -821,6 +831,8 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(["--require-eval-nonincreasing", metric])
     for requirement in args.variant_delta_require_new_report:
         cmd.extend(["--require-new-report", requirement])
+    for requirement in args.variant_delta_require_new_report_sum:
+        cmd.extend(["--require-new-report-sum", requirement])
     return cmd
 
 

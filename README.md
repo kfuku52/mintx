@@ -124,7 +124,10 @@ before it can pass. For strict no-regression acceptance gates, pass
 --variant-delta-new CANDIDATE`; this filters `panel_summary.tsv` by
 `compare_variant` and calls `bench/summarize_mintx_run_deltas.py`, with optional
 `--variant-delta-summary-filter KEY=VALUE` and repeated
-`--variant-delta-require-new-report KEY=VALUE`. When adding `--read-remap`, pass `--bowtie2` and
+`--variant-delta-require-new-report KEY=VALUE`; add repeated
+`--variant-delta-require-new-report-sum KEY>=VALUE` when the gate must prove
+that a non-default report counter actually fired rather than only matching a
+configuration field. When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
 truth before running comparisons, so a fresh outdir fails early with a clear

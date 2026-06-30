@@ -139,6 +139,16 @@ def main() -> int:
         metavar="KEY=VALUE",
         help="fail unless each candidate report has exactly this value; may be repeated",
     )
+    parser.add_argument(
+        "--require-new-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help=(
+            "fail unless the candidate numeric report values sum to at least VALUE; "
+            "useful to ensure a non-default gate actually fired"
+        ),
+    )
     parser.add_argument("--tolerance", type=float, default=1e-12)
     parser.add_argument("--out", "-o", type=Path, help="write TSV here; stdout when omitted")
     args = parser.parse_args()
@@ -146,6 +156,8 @@ def main() -> int:
     eval_metrics = args.eval_metric or DEFAULT_EVAL_METRICS
     report_metrics = args.report_metric or DEFAULT_REPORT_METRICS
     required_new_report = parse_key_values(args.require_new_report)
+    required_new_report_sum = parse_minimum_sum_requirements(args.require_new_report_sum)
+    report_metrics = with_required_report_metrics(report_metrics, required_new_report_sum)
     summary_mode = bool(args.base_summary or args.new_summary)
     pattern_mode = bool(args.base_pattern or args.new_pattern)
     if summary_mode and pattern_mode:
@@ -156,6 +168,7 @@ def main() -> int:
             eval_metrics,
             report_metrics,
             required_new_report,
+            required_new_report_sum,
         )
     else:
         if not args.base_pattern or not args.new_pattern:
@@ -169,6 +182,7 @@ def main() -> int:
             eval_metrics,
             report_metrics,
             required_new_report,
+            required_new_report_sum,
         )
     write_tsv(args.out, rows)
     return 1 if failed else 0
@@ -199,12 +213,46 @@ def parse_key_values(items: list[str]) -> dict[str, str]:
     return parsed
 
 
+def parse_minimum_sum_requirements(items: list[str]) -> dict[str, float]:
+    parsed: dict[str, float] = {}
+    for item in items:
+        if ">=" not in item:
+            raise SystemExit(f"expected KEY>=VALUE for --require-new-report-sum, got {item!r}")
+        key, value_text = item.split(">=", 1)
+        if not key:
+            raise SystemExit(f"empty key in --require-new-report-sum {item!r}")
+        try:
+            value = float(value_text)
+        except ValueError as exc:
+            raise SystemExit(
+                f"invalid numeric value in --require-new-report-sum {item!r}"
+            ) from exc
+        if not math.isfinite(value):
+            raise SystemExit(f"non-finite value in --require-new-report-sum {item!r}")
+        parsed[key] = value
+    return parsed
+
+
+def with_required_report_metrics(
+    report_metrics: list[str],
+    required_new_report_sum: dict[str, float],
+) -> list[str]:
+    result = list(report_metrics)
+    seen = set(result)
+    for metric in required_new_report_sum:
+        if metric not in seen:
+            result.append(metric)
+            seen.add(metric)
+    return result
+
+
 def summarize_runs(
     args: argparse.Namespace,
     seeds: list[str],
     eval_metrics: list[str],
     report_metrics: list[str],
     required_new_report: dict[str, str],
+    required_new_report_sum: dict[str, float],
 ) -> tuple[list[dict[str, str]], bool]:
     rows: list[dict[str, str]] = []
     numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
@@ -267,6 +315,13 @@ def summarize_runs(
         rows.append(aggregate_row("aggregate_mean", source, metric, values, len(seeds), mean))
         rows.append(aggregate_row("aggregate_sum", source, metric, values, len(seeds), sum_values))
 
+    failed = add_new_report_sum_requirements(
+        rows,
+        numeric_values,
+        required_new_report_sum,
+        len(seeds),
+        args.tolerance,
+    ) or failed
     return rows, failed
 
 
@@ -275,6 +330,7 @@ def summarize_summaries(
     eval_metrics: list[str],
     report_metrics: list[str],
     required_new_report: dict[str, str],
+    required_new_report_sum: dict[str, float],
 ) -> tuple[list[dict[str, str]], bool]:
     if not args.base_summary or not args.new_summary:
         raise SystemExit("--base-summary and --new-summary are both required in summary mode")
@@ -350,6 +406,13 @@ def summarize_summaries(
         rows.append(aggregate_row("aggregate_mean", source, metric, values, len(pairs), mean))
         rows.append(aggregate_row("aggregate_sum", source, metric, values, len(pairs), sum_values))
 
+    failed = add_new_report_sum_requirements(
+        rows,
+        numeric_values,
+        required_new_report_sum,
+        len(pairs),
+        args.tolerance,
+    ) or failed
     return rows, failed
 
 
@@ -607,6 +670,48 @@ def aggregate_row(
         ratio=format_number(new / base if base else math.nan),
         note=f"base_seen={len(base_values)};new_seen={len(new_values)};expected={expected}",
     )
+
+
+def add_new_report_sum_requirements(
+    rows: list[dict[str, str]],
+    numeric_values: dict[tuple[str, str], dict[str, list[float]]],
+    required_new_report_sum: dict[str, float],
+    expected: int,
+    tolerance: float,
+) -> bool:
+    failed = False
+    for metric, minimum in required_new_report_sum.items():
+        values = numeric_values.get(("report", metric), {"base": [], "new": []})
+        base_values = values["base"]
+        new_values = values["new"]
+        base_sum = sum_values(base_values)
+        new_sum = sum_values(new_values)
+        if not new_values:
+            status = "missing"
+        elif new_sum + tolerance < minimum:
+            status = "failed"
+        else:
+            status = "ok"
+        failed = failed or status != "ok"
+        rows.append(
+            make_row(
+                "new_report_sum_requirement",
+                "",
+                "report",
+                metric,
+                status,
+                base=format_number(base_sum),
+                new=format_number(new_sum),
+                delta=format_number(new_sum - base_sum),
+                ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                note=(
+                    f"min_new_sum={format_number(minimum)};"
+                    f"base_seen={len(base_values)};new_seen={len(new_values)};"
+                    f"expected={expected}"
+                ),
+            )
+        )
+    return failed
 
 
 def mean(values: list[float]) -> float:

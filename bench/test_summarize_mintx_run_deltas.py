@@ -60,6 +60,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     "uncontained_contigs",
                     "--require-new-report",
                     "component_prune_exact_delete_preset=guarded-isolated",
+                    "--require-new-report-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
                     "--out",
                     str(out),
                 ],
@@ -88,6 +90,12 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 row for row in rows if row["row_type"] == "new_report_requirement"
             ]
             self.assertEqual([row["status"] for row in requirements], ["ok", "ok"])
+            sum_requirement = next(
+                row for row in rows if row["row_type"] == "new_report_sum_requirement"
+            )
+            self.assertEqual(sum_requirement["status"], "ok")
+            self.assertEqual(sum_requirement["new"], "1")
+            self.assertEqual(sum_requirement["note"], "min_new_sum=1;base_seen=2;new_seen=2;expected=2")
 
     def test_fails_on_quality_regression_or_missing_required_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,6 +134,44 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             rows = read_tsv(out)
             requirement = next(row for row in rows if row["row_type"] == "new_report_requirement")
             self.assertEqual(requirement["status"], "failed")
+
+    def test_fails_when_required_report_sum_does_not_fire(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_run(root / "base-31" / "memory", recall="0.8", uncontained="2", preset="none")
+            write_run(root / "new-31" / "memory", recall="0.8", uncontained="2", preset="guarded-isolated")
+
+            out = root / "summary.tsv"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "31",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--report-metric",
+                    "component_prune_exact_delete_preset",
+                    "--require-new-report",
+                    "component_prune_exact_delete_preset=guarded-isolated",
+                    "--require-new-report-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
+                    "--out",
+                    str(out),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(result.returncode, 1)
+            rows = read_tsv(out)
+            requirement = next(row for row in rows if row["row_type"] == "new_report_sum_requirement")
+            self.assertEqual(requirement["status"], "failed")
+            self.assertEqual(requirement["new"], "0")
+            self.assertEqual(requirement["note"], "min_new_sum=1;base_seen=1;new_seen=1;expected=1")
 
     def test_summarizes_single_row_compare_summaries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
