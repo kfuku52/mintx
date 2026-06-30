@@ -131,6 +131,24 @@ def diagnose_row(
         "exact_internal_delete_abundance_fraction_ratio": row.get(
             "exact_internal_delete_abundance_fraction_ratio", ""
         ),
+        "best_exact_internal_delete_segment_kmers": row.get(
+            "best_exact_internal_delete_segment_kmers", ""
+        ),
+        "best_exact_internal_delete_segment_component_unique_kmers": row.get(
+            "best_exact_internal_delete_segment_component_unique_kmers", ""
+        ),
+        "best_exact_internal_delete_segment_component_shared_kmers": row.get(
+            "best_exact_internal_delete_segment_component_shared_kmers", ""
+        ),
+        "best_exact_internal_delete_segment_target_shared_kmers": row.get(
+            "best_exact_internal_delete_segment_target_shared_kmers", ""
+        ),
+        "best_exact_internal_delete_segment_component_unique_fraction": row.get(
+            "best_exact_internal_delete_segment_component_unique_fraction", ""
+        ),
+        "best_exact_internal_delete_segment_target_shared_fraction": row.get(
+            "best_exact_internal_delete_segment_target_shared_fraction", ""
+        ),
         "mean_cov": row.get("mean_cov", ""),
         "truth_kmer_precision": row.get("truth_truth_kmer_precision", ""),
         "best_truth_kmer_coverage": row.get("truth_best_truth_kmer_coverage", ""),
@@ -778,6 +796,46 @@ def structural_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]],
                         <= max_ratio,
                     )
                 )
+            for min_unique_fraction in [0.8, 0.95, 1.0]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+deleted_segment_component_unique_fraction>={min_unique_fraction}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, min_unique_fraction=min_unique_fraction: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(
+                            row.get(
+                                "best_exact_internal_delete_segment_component_unique_fraction"
+                            )
+                        )
+                        >= min_unique_fraction,
+                    )
+                )
+            for max_target_shared_fraction in [0.0, 0.01, 0.05]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+deleted_segment_target_shared_fraction<={max_target_shared_fraction}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, max_target_shared_fraction=max_target_shared_fraction: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(
+                            row.get("best_exact_internal_delete_segment_target_shared_fraction")
+                        )
+                        <= max_target_shared_fraction,
+                    )
+                )
     for patch_class in ["graph_delete", "internal_merge", "junction_delete", "record_delete"]:
         name = f"patch_class={patch_class}"
         candidates.append(
@@ -862,6 +920,12 @@ def diagnostic_fields() -> list[str]:
         "best_exact_internal_delete_source_abundance_fraction",
         "exact_internal_delete_abundance_ratio",
         "exact_internal_delete_abundance_fraction_ratio",
+        "best_exact_internal_delete_segment_kmers",
+        "best_exact_internal_delete_segment_component_unique_kmers",
+        "best_exact_internal_delete_segment_component_shared_kmers",
+        "best_exact_internal_delete_segment_target_shared_kmers",
+        "best_exact_internal_delete_segment_component_unique_fraction",
+        "best_exact_internal_delete_segment_target_shared_fraction",
         "mean_cov",
         "truth_kmer_precision",
         "best_truth_kmer_coverage",
