@@ -1789,11 +1789,13 @@ def run_boundary_join_candidate_sweep(
         run_dir,
         "mintx",
     )
+    records_path = run_dir / "mintx.component_boundary_join_candidate_records.tsv"
     log_path = run_dir / "mintx.component_boundary_join_candidate_sweep.log"
     result = {
         "boundary_join_candidate_sweep_status": "",
         "boundary_join_candidate_sweep": str(sweep_path),
         "boundary_join_candidate_sweep_candidates": str(candidate_path or ""),
+        "boundary_join_candidate_sweep_records": str(records_path),
         "boundary_join_candidate_sweep_truth_status": "",
         "boundary_join_candidate_sweep_truth_eval": "",
         "boundary_join_candidate_sweep_truth_per_record": "",
@@ -1820,6 +1822,8 @@ def run_boundary_join_candidate_sweep(
         f"mintx={candidate_path}",
         "--out",
         str(sweep_path),
+        "--records-out",
+        str(records_path),
         "--thresholds",
         args.mintx_component_boundary_join_candidate_sweep_thresholds,
         "--threshold",
@@ -2406,6 +2410,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "boundary_join_candidate_sweep_status",
             "boundary_join_candidate_sweep",
             "boundary_join_candidate_sweep_candidates",
+            "boundary_join_candidate_sweep_records",
             "boundary_join_candidate_sweep_truth_status",
             "boundary_join_candidate_sweep_truth_eval",
             "boundary_join_candidate_sweep_truth_per_record",
@@ -3028,6 +3033,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "boundary_join_candidate_sweep_status",
         "boundary_join_candidate_sweep",
         "boundary_join_candidate_sweep_candidates",
+        "boundary_join_candidate_sweep_records",
         "boundary_join_candidate_sweep_truth_status",
         "boundary_join_candidate_sweep_truth_eval",
         "boundary_join_candidate_sweep_truth_per_record",
