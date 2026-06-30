@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Tests for summarize_read_terminal_candidates.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_read_terminal_candidates.py")
+
+
+class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
+    def test_summarizes_candidates_and_truth_annotations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "record_idx\trecord_path\tcomponent_id\tside\toverlap\t"
+                "compatible_support\tconflicts\textension_bases\t"
+                "trimmed_extension_bases\traw_trimmed_bases\traw_status\t"
+                "novel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\t"
+                "introduced_novel_kmer_fraction\tnovelty_status\tstatus\t"
+                "extension_sequence\tcandidate_sequence\n"
+                "1\t0,1,2\t7\tprefix\t12\t4\t0\t9\t6\t3\tguaranteed\t"
+                "0.02\t5\t0\t0.0\tlocal_pass\taccepted\tAAACCC\tAAACCCGG\n"
+                "2\t3,4\t7\tsuffix\t8\t2\t1\t7\t4\t3\trecounted\t"
+                "0.31\t4\t3\t0.75\trejected\tnovelty_rejected\tTTGG\tCCAATT\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "sample_rt1\t8\ttruth_contained\t1.0\t0\t0\ttruthA\t1.0\t1.0\n"
+                "sample_rt2\t6\tuncontained\t0.6\t3\t1\ttruthB\t0.4\t0.7\n"
+            )
+            summary = root / "summary.tsv"
+            records = root / "records.tsv"
+            fasta = root / "candidates.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(records),
+                    "--candidate-fasta-out",
+                    str(fasta),
+                    "--per-record",
+                    f"sample={per_record}",
+                ],
+                check=True,
+            )
+
+            summary_rows = read_tsv(summary)
+            self.assertEqual(len(summary_rows), 1)
+            row = summary_rows[0]
+            self.assertEqual(row["rows"], "2")
+            self.assertEqual(row["prefix_rows"], "1")
+            self.assertEqual(row["suffix_rows"], "1")
+            self.assertEqual(row["accepted"], "1")
+            self.assertEqual(row["novelty_rejected"], "1")
+            self.assertEqual(row["raw_guaranteed"], "1")
+            self.assertEqual(row["raw_recounted"], "1")
+            self.assertEqual(row["novelty_local_pass"], "1")
+            self.assertEqual(row["truth_evaluated_records"], "2")
+            self.assertEqual(row["truth_supported_records"], "1")
+            self.assertEqual(row["truth_contained_records"], "1")
+            self.assertEqual(row["truth_uncontained_records"], "1")
+            self.assertEqual(row["truth_uncontained_truth_kmer_supported_records"], "1")
+            self.assertEqual(row["truth_uncontained_novel_records"], "1")
+            self.assertEqual(row["accepted_truth_supported_records"], "1")
+            self.assertEqual(row["local_pass_truth_supported_records"], "1")
+
+            parsed = {row["candidate_id"]: row for row in read_tsv(records)}
+            self.assertEqual(parsed["sample_rt1"]["truth_status"], "truth_contained")
+            self.assertEqual(parsed["sample_rt1"]["truth_class"], "truth_supported")
+            self.assertEqual(parsed["sample_rt2"]["truth_status"], "uncontained")
+            self.assertEqual(parsed["sample_rt2"]["truth_class"], "truth_uncontained")
+            self.assertEqual(parsed["sample_rt2"]["truth_novel_kmers"], "3")
+
+            text = fasta.read_text()
+            self.assertIn(">sample_rt1 ", text)
+            self.assertIn("AAACCCGG\n", text)
+            self.assertIn(">sample_rt2 ", text)
+            self.assertIn("CCAATT\n", text)
+
+    def test_label_specific_truth_join(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed43_candidates = root / "seed43.tsv"
+            seed47_candidates = root / "seed47.tsv"
+            for path, sequence in [
+                (seed43_candidates, "AAAAAA"),
+                (seed47_candidates, "CCCCCC"),
+            ]:
+                path.write_text(
+                    "record_idx\trecord_path\tcomponent_id\tside\textension_bases\t"
+                    "trimmed_extension_bases\traw_status\tnovel_kmer_fraction\t"
+                    "introduced_novel_kmer_fraction\tnovelty_status\tstatus\t"
+                    "candidate_sequence\n"
+                    f"1\t0,1\t1\tprefix\t4\t4\tguaranteed\t0.0\t0.0\t"
+                    f"local_pass\taccepted\t{sequence}\n"
+                )
+            seed43_truth = root / "seed43.per_record.tsv"
+            seed47_truth = root / "seed47.per_record.tsv"
+            seed43_truth.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "seed43_rt1\t6\tuncontained\t0.8\t1\t1\ttruth43\t0.5\t0.8\n"
+            )
+            seed47_truth.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "seed47_rt1\t6\ttruth_contained\t1.0\t0\t0\ttruth47\t1.0\t1.0\n"
+            )
+            summary = root / "summary.tsv"
+            records = root / "records.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"seed43={seed43_candidates}",
+                    f"seed47={seed47_candidates}",
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(records),
+                    "--per-record",
+                    f"seed43={seed43_truth}",
+                    "--per-record",
+                    f"seed47={seed47_truth}",
+                ],
+                check=True,
+            )
+
+            parsed = {(row["label"], row["candidate_id"]): row for row in read_tsv(records)}
+            self.assertEqual(
+                parsed[("seed43", "seed43_rt1")]["truth_class"],
+                "truth_uncontained",
+            )
+            self.assertEqual(
+                parsed[("seed47", "seed47_rt1")]["truth_class"],
+                "truth_supported",
+            )
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

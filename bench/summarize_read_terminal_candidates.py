@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Summarize MinTx read-terminal candidate TSV diagnostics."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import statistics
+from collections import Counter
+from pathlib import Path
+
+
+TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
+TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
+
+SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "rows",
+    "prefix_rows",
+    "suffix_rows",
+    "accepted",
+    "novelty_rejected",
+    "raw_rejected",
+    "raw_guaranteed",
+    "raw_recounted",
+    "raw_not_required",
+    "novelty_global_pass",
+    "novelty_local_pass",
+    "novelty_rejected_status",
+    "extension_bases_sum",
+    "trimmed_extension_bases_sum",
+    "candidate_bases_sum",
+    "introduced_novel_fraction_min",
+    "introduced_novel_fraction_median",
+    "introduced_novel_fraction_max",
+    "whole_record_novel_fraction_min",
+    "whole_record_novel_fraction_median",
+    "whole_record_novel_fraction_max",
+    "truth_evaluated_records",
+    "truth_supported_records",
+    "truth_contained_records",
+    "contains_truth_records",
+    "truth_uncontained_records",
+    "truth_uncontained_truth_kmer_supported_records",
+    "truth_uncontained_novel_records",
+    "accepted_truth_supported_records",
+    "accepted_truth_uncontained_records",
+    "local_pass_truth_supported_records",
+    "local_pass_truth_uncontained_records",
+]
+
+TRUTH_FIELDS = [
+    "truth_status",
+    "truth_class",
+    "truth_length",
+    "truth_kmer_precision",
+    "truth_novel_kmers",
+    "truth_best_truth_kmer_transcript",
+    "truth_best_truth_kmer_coverage",
+    "truth_best_truth_record_kmer_fraction",
+    "truth_uncontained_truth_kmer_supported",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Summarize --component-read-terminal-candidates TSVs and optionally "
+            "write a candidate FASTA for evaluate_sim.py."
+        )
+    )
+    parser.add_argument(
+        "candidate_tsvs",
+        nargs="+",
+        help="candidate TSV path, or LABEL=PATH to control output labels",
+    )
+    parser.add_argument("--out", required=True, help="summary TSV output path")
+    parser.add_argument("--records-out", help="optional annotated per-candidate TSV")
+    parser.add_argument(
+        "--candidate-fasta-out",
+        help="optional FASTA containing each row's candidate_sequence",
+    )
+    parser.add_argument(
+        "--per-record",
+        action="append",
+        default=[],
+        help=(
+            "optional evaluate_sim.py --per-record-out TSV; may be repeated and may "
+            "use LABEL=PATH for label-specific joins"
+        ),
+    )
+    args = parser.parse_args()
+
+    grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
+    all_rows: list[dict[str, str]] = []
+    for spec in args.candidate_tsvs:
+        label, path = parse_input_spec(spec)
+        rows = read_candidate_tsv(path, label)
+        grouped.append((label, path, rows))
+        all_rows.extend(rows)
+
+    if args.per_record:
+        annotate_truth_records(all_rows, read_per_record_truth_specs(args.per_record))
+
+    write_summary(Path(args.out), grouped)
+    if args.records_out:
+        write_records(Path(args.records_out), all_rows)
+    if args.candidate_fasta_out:
+        write_candidate_fasta(Path(args.candidate_fasta_out), all_rows)
+    return 0
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def read_candidate_tsv(path: Path, label: str) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    with path.open(newline="") as handle:
+        for idx, row in enumerate(csv.DictReader(handle, delimiter="\t"), start=1):
+            row = dict(row)
+            row["label"] = label
+            row["source"] = str(path)
+            row["candidate_id"] = f"{safe_id(label)}_rt{idx}"
+            row["truth_status"] = ""
+            row["truth_class"] = "unknown"
+            for field in TRUTH_FIELDS[2:]:
+                row[field] = ""
+            rows.append(row)
+    return rows
+
+
+def read_per_record_truth_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("record", "")
+                if not record_id:
+                    continue
+                label_index[(label, record_id)] = row
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return label_index, record_index
+
+
+def annotate_truth_records(
+    rows: list[dict[str, str]],
+    truth_rows: tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]],
+) -> None:
+    label_index, record_index = truth_rows
+    for row in rows:
+        truth = label_index.get((row["label"], row["candidate_id"]))
+        if truth is None:
+            truth = record_index.get(row["candidate_id"])
+        if truth is None:
+            continue
+        truth_status = truth.get("status", "")
+        row["truth_status"] = truth_status
+        row["truth_class"] = truth_class(truth_status)
+        row["truth_length"] = truth.get("length", "")
+        row["truth_kmer_precision"] = truth.get("truth_kmer_precision", "")
+        row["truth_novel_kmers"] = truth.get("novel_kmers", "")
+        row["truth_best_truth_kmer_transcript"] = truth.get(
+            "best_truth_kmer_transcript", ""
+        )
+        row["truth_best_truth_kmer_coverage"] = truth.get(
+            "best_truth_kmer_coverage", ""
+        )
+        row["truth_best_truth_record_kmer_fraction"] = truth.get(
+            "best_truth_record_kmer_fraction", ""
+        )
+        row["truth_uncontained_truth_kmer_supported"] = truth.get(
+            "uncontained_truth_kmer_supported", ""
+        )
+
+
+def truth_class(status: str) -> str:
+    if status in TRUTH_SUPPORTED_STATUSES:
+        return "truth_supported"
+    if status in TRUTH_UNCONTAINED_STATUSES:
+        return "truth_uncontained"
+    return "unknown"
+
+
+def write_summary(
+    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            writer.writerow(summarize_rows(label, source, rows))
+
+
+def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:
+    status_counts = Counter(row.get("status", "") for row in rows)
+    side_counts = Counter(row.get("side", "") for row in rows)
+    raw_counts = Counter(row.get("raw_status", "") for row in rows)
+    novelty_counts = Counter(row.get("novelty_status", "") for row in rows)
+    truth_rows = [row for row in rows if row.get("truth_status")]
+    truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
+    truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
+    accepted = [row for row in rows if row.get("status") == "accepted"]
+    local_pass = [row for row in rows if row.get("novelty_status") == "local_pass"]
+    return {
+        "label": label,
+        "source": str(source),
+        "rows": str(len(rows)),
+        "prefix_rows": str(side_counts.get("prefix", 0)),
+        "suffix_rows": str(side_counts.get("suffix", 0)),
+        "accepted": str(status_counts.get("accepted", 0)),
+        "novelty_rejected": str(status_counts.get("novelty_rejected", 0)),
+        "raw_rejected": str(status_counts.get("raw_rejected", 0)),
+        "raw_guaranteed": str(raw_counts.get("guaranteed", 0)),
+        "raw_recounted": str(raw_counts.get("recounted", 0)),
+        "raw_not_required": str(raw_counts.get("not_required", 0)),
+        "novelty_global_pass": str(novelty_counts.get("global_pass", 0)),
+        "novelty_local_pass": str(novelty_counts.get("local_pass", 0)),
+        "novelty_rejected_status": str(novelty_counts.get("rejected", 0)),
+        "extension_bases_sum": str(sum_int(rows, "extension_bases")),
+        "trimmed_extension_bases_sum": str(sum_int(rows, "trimmed_extension_bases")),
+        "candidate_bases_sum": str(
+            sum(len(row.get("candidate_sequence", "")) for row in rows)
+        ),
+        "introduced_novel_fraction_min": format_optional_float(
+            min_float(rows, "introduced_novel_kmer_fraction")
+        ),
+        "introduced_novel_fraction_median": format_optional_float(
+            median_float(rows, "introduced_novel_kmer_fraction")
+        ),
+        "introduced_novel_fraction_max": format_optional_float(
+            max_float(rows, "introduced_novel_kmer_fraction")
+        ),
+        "whole_record_novel_fraction_min": format_optional_float(
+            min_float(rows, "novel_kmer_fraction")
+        ),
+        "whole_record_novel_fraction_median": format_optional_float(
+            median_float(rows, "novel_kmer_fraction")
+        ),
+        "whole_record_novel_fraction_max": format_optional_float(
+            max_float(rows, "novel_kmer_fraction")
+        ),
+        "truth_evaluated_records": str(len(truth_rows)),
+        "truth_supported_records": str(truth_class_counts.get("truth_supported", 0)),
+        "truth_contained_records": str(truth_status_counts.get("truth_contained", 0)),
+        "contains_truth_records": str(truth_status_counts.get("contains_truth", 0)),
+        "truth_uncontained_records": str(truth_class_counts.get("truth_uncontained", 0)),
+        "truth_uncontained_truth_kmer_supported_records": str(
+            sum_bool(truth_rows, "truth_uncontained_truth_kmer_supported")
+        ),
+        "truth_uncontained_novel_records": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                and parse_int(row.get("truth_novel_kmers", "0")) > 0
+                for row in truth_rows
+            )
+        ),
+        "accepted_truth_supported_records": str(
+            sum(row.get("truth_class") == "truth_supported" for row in accepted)
+        ),
+        "accepted_truth_uncontained_records": str(
+            sum(row.get("truth_class") == "truth_uncontained" for row in accepted)
+        ),
+        "local_pass_truth_supported_records": str(
+            sum(row.get("truth_class") == "truth_supported" for row in local_pass)
+        ),
+        "local_pass_truth_uncontained_records": str(
+            sum(row.get("truth_class") == "truth_uncontained" for row in local_pass)
+        ),
+    }
+
+
+def write_records(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = ["candidate_id", "label", "source"] + original_fields(rows) + TRUTH_FIELDS
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fieldnames})
+
+
+def original_fields(rows: list[dict[str, str]]) -> list[str]:
+    skipped = {"candidate_id", "label", "source", *TRUTH_FIELDS}
+    fields: list[str] = []
+    for row in rows:
+        for field in row:
+            if field not in skipped and field not in fields:
+                fields.append(field)
+    return fields
+
+
+def write_candidate_fasta(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for row in rows:
+            seq = row.get("candidate_sequence", "")
+            if not seq:
+                continue
+            header = [
+                row["candidate_id"],
+                f"label={row['label']}",
+                f"record_idx={row.get('record_idx', '')}",
+                f"component_id={row.get('component_id', '')}",
+                f"side={row.get('side', '')}",
+                f"status={row.get('status', '')}",
+                f"novelty_status={row.get('novelty_status', '')}",
+                f"raw_status={row.get('raw_status', '')}",
+                f"extension_bases={row.get('extension_bases', '')}",
+                f"trimmed_extension_bases={row.get('trimmed_extension_bases', '')}",
+                f"introduced_novel_kmer_fraction={row.get('introduced_novel_kmer_fraction', '')}",
+            ]
+            handle.write(">" + " ".join(header) + "\n")
+            for start in range(0, len(seq), 80):
+                handle.write(seq[start : start + 80] + "\n")
+
+
+def safe_id(value: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
+    return safe or "readterm"
+
+
+def sum_int(rows: list[dict[str, str]], field: str) -> int:
+    return sum(parse_int(row.get(field, "0")) for row in rows)
+
+
+def sum_bool(rows: list[dict[str, str]], field: str) -> int:
+    return sum(parse_bool(row.get(field, "")) for row in rows)
+
+
+def float_values(rows: list[dict[str, str]], field: str) -> list[float]:
+    values = []
+    for row in rows:
+        text = row.get(field, "")
+        if text == "":
+            continue
+        values.append(float(text))
+    return values
+
+
+def min_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return min(values) if values else None
+
+
+def median_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return statistics.median(values) if values else None
+
+
+def max_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return max(values) if values else None
+
+
+def parse_int(text: str) -> int:
+    if text == "":
+        return 0
+    return int(float(text))
+
+
+def parse_bool(text: str) -> bool:
+    return text in {"1", "true", "True", "yes", "Y"}
+
+
+def format_optional_float(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.6f}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
