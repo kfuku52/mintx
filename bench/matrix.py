@@ -108,6 +108,12 @@ def main() -> int:
         help="apply a MinTx component-path tuning preset",
     )
     parser.add_argument(
+        "--component-read-terminal-extend-preset",
+        choices=["manual", "degraded-suffix-source"],
+        default="manual",
+        help="apply a native MinTx read-terminal extension preset",
+    )
+    parser.add_argument(
         "--path-mode",
         choices=[
             "greedy",
@@ -821,6 +827,12 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             ]
         )
     cmd.extend(["--component-preset", args.component_preset])
+    cmd.extend(
+        [
+            "--component-read-terminal-extend-preset",
+            args.component_read_terminal_extend_preset,
+        ]
+    )
     cmd.extend(["--path-mode", args.path_mode])
     cmd.extend(["--path-score-margin", str(args.path_score_margin)])
     cmd.extend(["--max-path-edges", str(args.max_path_edges)])
@@ -1281,6 +1293,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "component_junction_union_eval_status",
         "report_primary_output_mode",
         "report_component_preset",
+        "report_component_read_terminal_extend_preset",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",
