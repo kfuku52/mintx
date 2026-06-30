@@ -114,6 +114,12 @@ def main() -> int:
         help="apply a native MinTx read-terminal extension preset",
     )
     parser.add_argument(
+        "--component-read-terminal-extend-select",
+        choices=["overlap", "longest"],
+        default="overlap",
+        help="select accepted read-terminal extensions by maximum overlap or longest extension",
+    )
+    parser.add_argument(
         "--path-mode",
         choices=[
             "greedy",
@@ -831,6 +837,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
         [
             "--component-read-terminal-extend-preset",
             args.component_read_terminal_extend_preset,
+            "--component-read-terminal-extend-select",
+            args.component_read_terminal_extend_select,
         ]
     )
     cmd.extend(["--path-mode", args.path_mode])
@@ -1294,6 +1302,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_primary_output_mode",
         "report_component_preset",
         "report_component_read_terminal_extend_preset",
+        "report_component_read_terminal_extend_select",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",

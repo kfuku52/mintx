@@ -544,6 +544,10 @@ pub struct AssembleArgs {
     #[arg(long, value_enum, default_value_t = ReadTerminalExtendDirection::Prefix)]
     pub component_read_terminal_extend_direction: ReadTerminalExtendDirection,
 
+    /// Candidate selection strategy for accepted read-supported terminal extensions.
+    #[arg(long, value_enum, default_value_t = ReadTerminalExtendSelectMode::Overlap)]
+    pub component_read_terminal_extend_select: ReadTerminalExtendSelectMode,
+
     /// k-mer size used to validate read-supported terminal extension.
     #[arg(long, default_value_t = 25)]
     pub component_read_terminal_extend_k: usize,
@@ -1182,6 +1186,23 @@ impl ReadTerminalExtendDirection {
     }
 }
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum ReadTerminalExtendSelectMode {
+    /// Preserve the historical behavior: choose the first accepted maximum-overlap candidate.
+    Overlap,
+    /// Among accepted candidates, prefer the longest extension before support and overlap ties.
+    Longest,
+}
+
+impl ReadTerminalExtendSelectMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            ReadTerminalExtendSelectMode::Overlap => "overlap",
+            ReadTerminalExtendSelectMode::Longest => "longest",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Unitig {
     seq: Vec<u8>,
@@ -1628,6 +1649,7 @@ struct ComponentPathStats {
     read_terminal_preflight_suffix_source_local_rescued_candidates: usize,
     read_terminal_preflight_suffix_accepted_candidates: usize,
     read_terminal_extension_direction: ReadTerminalExtendDirection,
+    read_terminal_extension_select: ReadTerminalExtendSelectMode,
     read_terminal_extension_k: usize,
     read_terminal_extension_min_anchor: usize,
     read_terminal_extension_max_overlap: usize,
@@ -1917,6 +1939,7 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_revcomp_left: bool,
     read_terminal_extend_revcomp_right: bool,
     read_terminal_extend_direction: ReadTerminalExtendDirection,
+    read_terminal_extend_select: ReadTerminalExtendSelectMode,
     read_terminal_extend_k: usize,
     read_terminal_extend_min_anchor: usize,
     read_terminal_extend_max_overlap: usize,
@@ -2698,6 +2721,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     read_terminal_extend_revcomp_left: args.revcomp_left,
                     read_terminal_extend_revcomp_right: args.revcomp_right,
                     read_terminal_extend_direction: args.component_read_terminal_extend_direction,
+                    read_terminal_extend_select: args.component_read_terminal_extend_select,
                     read_terminal_extend_k: args.component_read_terminal_extend_k,
                     read_terminal_extend_min_anchor: args.component_read_terminal_extend_min_anchor,
                     read_terminal_extend_max_overlap: args
@@ -4872,6 +4896,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         "component_read_terminal_extend_preset\t{}",
         read_terminal_extend_preset_name(args.component_read_terminal_extend_preset)
     )?;
+    writeln!(
+        writer,
+        "component_read_terminal_extend_select\t{}",
+        args.component_read_terminal_extend_select.as_str()
+    )?;
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
             writer,
@@ -5977,6 +6006,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extend_direction\t{}",
             paths.read_terminal_extension_direction.as_str()
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_extend_select\t{}",
+            paths.read_terminal_extension_select.as_str()
         )?;
         writeln!(
             writer,
@@ -15911,6 +15945,7 @@ struct ReadTerminalExtendConfig<'a> {
     suffix_max_add_per_side: usize,
     suffix_max_same_component_shared_fraction: f64,
     direction: ReadTerminalExtendDirection,
+    select_mode: ReadTerminalExtendSelectMode,
     apply_extensions: bool,
     candidate_path: Option<&'a Path>,
     applied_path: Option<&'a Path>,
@@ -17370,6 +17405,7 @@ fn best_read_prefix_extension(
         return None;
     }
     let max_overlap = config.max_overlap.min(seq.len());
+    let mut best = None;
     for overlap in (config.min_anchor..=max_overlap).rev() {
         let anchor = &seq[overlap - config.min_anchor..overlap];
         let Some(read_indices) = evidence.suffix_index.get(anchor) else {
@@ -17420,7 +17456,7 @@ fn best_read_prefix_extension(
             continue;
         }
         if !extension.is_empty() {
-            return Some(ReadTerminalAppliedExtension {
+            let candidate = ReadTerminalAppliedExtension {
                 prefix: true,
                 overlap,
                 support,
@@ -17430,10 +17466,16 @@ fn best_read_prefix_extension(
                 raw_status,
                 novelty_status: novelty_decision.status,
                 novelty,
-            });
+            };
+            if config.select_mode == ReadTerminalExtendSelectMode::Overlap {
+                return Some(candidate);
+            }
+            if read_terminal_extension_candidate_is_better(&candidate, best.as_ref()) {
+                best = Some(candidate);
+            }
         }
     }
-    None
+    best
 }
 
 fn best_read_suffix_extension(
@@ -17446,6 +17488,7 @@ fn best_read_suffix_extension(
         return None;
     }
     let max_overlap = config.max_overlap.min(seq.len());
+    let mut best = None;
     for overlap in (config.min_anchor..=max_overlap).rev() {
         let anchor_start = seq.len().saturating_sub(overlap);
         let anchor = &seq[anchor_start..anchor_start + config.min_anchor];
@@ -17498,7 +17541,7 @@ fn best_read_suffix_extension(
             continue;
         }
         if !extension.is_empty() {
-            return Some(ReadTerminalAppliedExtension {
+            let candidate = ReadTerminalAppliedExtension {
                 prefix: false,
                 overlap,
                 support,
@@ -17508,10 +17551,33 @@ fn best_read_suffix_extension(
                 raw_status,
                 novelty_status: novelty_decision.status,
                 novelty,
-            });
+            };
+            if config.select_mode == ReadTerminalExtendSelectMode::Overlap {
+                return Some(candidate);
+            }
+            if read_terminal_extension_candidate_is_better(&candidate, best.as_ref()) {
+                best = Some(candidate);
+            }
         }
     }
-    None
+    best
+}
+
+fn read_terminal_extension_candidate_is_better(
+    candidate: &ReadTerminalAppliedExtension,
+    current: Option<&ReadTerminalAppliedExtension>,
+) -> bool {
+    let Some(current) = current else {
+        return true;
+    };
+    candidate
+        .extension
+        .len()
+        .cmp(&current.extension.len())
+        .then_with(|| candidate.support.cmp(&current.support))
+        .then_with(|| current.conflicts.cmp(&candidate.conflicts))
+        .then_with(|| candidate.overlap.cmp(&current.overlap))
+        .is_gt()
 }
 
 fn choose_compatible_prefix_extension(
@@ -25846,6 +25912,7 @@ fn write_component_paths(
                 right: config.read_terminal_extend_right,
                 revcomp_left: config.read_terminal_extend_revcomp_left,
                 revcomp_right: config.read_terminal_extend_revcomp_right,
+                select_mode: config.read_terminal_extend_select,
                 k: config.read_terminal_extend_k,
                 min_anchor: config.read_terminal_extend_min_anchor,
                 max_overlap: config.read_terminal_extend_max_overlap,
@@ -26005,6 +26072,7 @@ fn write_component_paths(
         read_terminal_suffix_same_component_shared_rejected_extensions: read_terminal_extend_stats
             .suffix_same_component_shared_rejected_extensions,
         read_terminal_extension_direction: config.read_terminal_extend_direction,
+        read_terminal_extension_select: config.read_terminal_extend_select,
         read_terminal_extension_k: config.read_terminal_extend_k,
         read_terminal_extension_min_anchor: config.read_terminal_extend_min_anchor,
         read_terminal_extension_max_overlap: config.read_terminal_extend_max_overlap,
@@ -27311,6 +27379,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27351,6 +27420,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27391,6 +27461,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27436,6 +27507,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27480,6 +27552,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27540,6 +27613,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27580,6 +27654,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27594,6 +27669,62 @@ mod tests {
         assert_eq!(stats.preflight_prefix_local_novelty_rescued_candidates, 1);
         assert_eq!(stats.preflight_prefix_novelty_rejected_candidates, 0);
         assert_eq!(stats.preflight_prefix_accepted_candidates, 1);
+    }
+
+    #[test]
+    fn read_terminal_longest_selector_prefers_longer_accepted_extension() {
+        let fastq = write_test_fastq(
+            "read-terminal-longest-selector",
+            &[
+                &b"AAACCCGGG"[..],
+                &b"AAACCCGGG"[..],
+                &b"TTTAAACCC"[..],
+                &b"TTTAAACCC"[..],
+            ],
+        );
+        let records = vec![test_path_sequence_record(0, b"CCCGGGTTT", "record")];
+        let base_config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 2,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 0.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            max_iters: 1,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
+            apply_extensions: true,
+            candidate_path: None,
+            applied_path: None,
+        };
+
+        let (overlap_records, overlap_stats) =
+            extend_path_sequence_prefixes_with_reads(records.clone(), base_config).unwrap();
+        let longest_config = ReadTerminalExtendConfig {
+            select_mode: ReadTerminalExtendSelectMode::Longest,
+            ..base_config
+        };
+        let (longest_records, longest_stats) =
+            extend_path_sequence_prefixes_with_reads(records, longest_config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(overlap_stats.prefix_added_bases, 3);
+        assert_eq!(overlap_records[0].seq, b"AAACCCGGGTTT");
+        assert_eq!(longest_stats.prefix_added_bases, 6);
+        assert_eq!(longest_records[0].seq, b"TTTAAACCCGGGTTT");
     }
 
     #[test]
@@ -27629,6 +27760,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27700,6 +27832,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -27782,6 +27915,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: Some(candidates_path.as_path()),
             applied_path: None,
@@ -27879,6 +28013,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: Some(applied_path.as_path()),
@@ -27955,6 +28090,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -28002,6 +28138,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -28050,6 +28187,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -28093,6 +28231,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -28137,6 +28276,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -28175,6 +28315,7 @@ mod tests {
             suffix_max_add_per_side: 2,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -28221,6 +28362,7 @@ mod tests {
             suffix_max_add_per_side: 0,
             suffix_max_same_component_shared_fraction: 0.0,
             direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
             apply_extensions: true,
             candidate_path: None,
             applied_path: None,
@@ -37002,6 +37144,7 @@ mod tests {
             component_terminal_trim_max_bases: 8,
             component_read_terminal_extend: false,
             component_read_terminal_extend_direction: ReadTerminalExtendDirection::Prefix,
+            component_read_terminal_extend_select: ReadTerminalExtendSelectMode::Overlap,
             component_read_terminal_extend_k: 25,
             component_read_terminal_extend_min_anchor: 35,
             component_read_terminal_extend_max_overlap: 140,
@@ -37273,6 +37416,7 @@ mod tests {
             component_terminal_trim_max_bases: 8,
             component_read_terminal_extend: false,
             component_read_terminal_extend_direction: ReadTerminalExtendDirection::Prefix,
+            component_read_terminal_extend_select: ReadTerminalExtendSelectMode::Overlap,
             component_read_terminal_extend_k: 25,
             component_read_terminal_extend_min_anchor: 35,
             component_read_terminal_extend_max_overlap: 140,
@@ -37558,6 +37702,7 @@ mod tests {
             component_terminal_trim_max_bases: 8,
             component_read_terminal_extend: false,
             component_read_terminal_extend_direction: ReadTerminalExtendDirection::Prefix,
+            component_read_terminal_extend_select: ReadTerminalExtendSelectMode::Overlap,
             component_read_terminal_extend_k: 25,
             component_read_terminal_extend_min_anchor: 35,
             component_read_terminal_extend_max_overlap: 140,
