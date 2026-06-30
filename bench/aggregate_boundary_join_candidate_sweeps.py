@@ -72,6 +72,11 @@ RATE_FIELDS = [
 BASE_FIELDS = [
     "group",
     "threshold",
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
     "runs",
     "input_rows",
     "source_paths",
@@ -120,6 +125,47 @@ def main() -> int:
         action="store_true",
         help="return non-zero if a matrix row points to a missing or failed sweep",
     )
+    parser.add_argument(
+        "--recommend",
+        action="store_true",
+        help="rank threshold rows by conservative truth/status retention constraints",
+    )
+    parser.add_argument(
+        "--min-positive-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained accepted/rescued/selected status fraction for recommendation",
+    )
+    parser.add_argument(
+        "--min-truth-supported-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained truth-supported fraction for recommendation",
+    )
+    parser.add_argument(
+        "--min-truth-contained-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained truth-contained fraction for recommendation",
+    )
+    parser.add_argument(
+        "--min-records",
+        type=float,
+        default=0.0,
+        help="minimum total candidate records required for recommendation",
+    )
+    parser.add_argument(
+        "--min-truth-supported-records",
+        type=float,
+        default=0.0,
+        help="minimum truth-supported candidate records required for recommendation",
+    )
+    parser.add_argument(
+        "--min-truth-uncontained-records",
+        type=float,
+        default=0.0,
+        help="minimum truth-uncontained candidate records required for recommendation",
+    )
     args = parser.parse_args()
 
     rows, skipped = collect_rows(args.matrix, args.sweep)
@@ -127,6 +173,8 @@ def main() -> int:
     if thresholds:
         rows = [row for row in rows if threshold_is_selected(row, thresholds)]
     aggregate_rows = aggregate(rows, args.group_by)
+    if args.recommend:
+        annotate_recommendations(aggregate_rows, args)
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
@@ -235,6 +283,74 @@ def aggregate(rows: list[dict[str, str]], group_by: str) -> list[dict[str, str]]
             result[rate_field] = format_rate(sums[numerator], sums[denominator])
         output.append(result)
     return output
+
+
+def annotate_recommendations(rows: list[dict[str, str]], args: argparse.Namespace) -> None:
+    by_group: dict[str, list[dict[str, str]]] = {}
+    for row in rows:
+        by_group.setdefault(row["group"], []).append(row)
+    for group_rows in by_group.values():
+        scored: list[tuple[tuple[float, ...], dict[str, str]]] = []
+        for row in group_rows:
+            status, reasons = recommendation_status(row, args)
+            score = recommendation_score(row)
+            row["recommended"] = "false"
+            row["recommendation_rank"] = ""
+            row["recommendation_status"] = status
+            row["recommendation_reason"] = ";".join(reasons)
+            row["recommendation_score"] = format_number(score[0])
+            if status == "candidate":
+                scored.append((score, row))
+        for rank, (_score, row) in enumerate(sorted(scored, key=lambda item: item[0], reverse=True), start=1):
+            row["recommendation_rank"] = str(rank)
+            if rank == 1:
+                row["recommended"] = "true"
+                row["recommendation_status"] = "recommended"
+
+
+def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tuple[str, list[str]]:
+    reasons: list[str] = []
+    if (parse_float(row.get("records")) or 0.0) < args.min_records:
+        reasons.append("records_below_min")
+    if (parse_float(row.get("truth_supported_records")) or 0.0) < args.min_truth_supported_records:
+        reasons.append("truth_supported_below_min")
+    if (parse_float(row.get("truth_uncontained_records")) or 0.0) < args.min_truth_uncontained_records:
+        reasons.append("truth_uncontained_below_min")
+    if not rate_at_least(row, "kept_positive_records", "positive_records", args.min_positive_recall):
+        reasons.append("positive_recall_below_min")
+    if not rate_at_least(
+        row,
+        "kept_truth_supported_records",
+        "truth_supported_records",
+        args.min_truth_supported_recall,
+    ):
+        reasons.append("truth_supported_recall_below_min")
+    if not rate_at_least(
+        row,
+        "kept_truth_contained_records",
+        "truth_contained_records",
+        args.min_truth_contained_recall,
+    ):
+        reasons.append("truth_contained_recall_below_min")
+    if reasons:
+        return "rejected", reasons
+    return "candidate", ["passes_constraints"]
+
+
+def recommendation_score(row: dict[str, str]) -> tuple[float, float, float, float]:
+    truth_uncontained_drop = parse_float(row.get("truth_uncontained_drop_rate")) or 0.0
+    rejected_drop = parse_float(row.get("rejected_drop_rate")) or 0.0
+    dropped_records = parse_float(row.get("dropped_records")) or 0.0
+    threshold = parse_float(row.get("threshold")) or 0.0
+    return (truth_uncontained_drop, rejected_drop, dropped_records, -threshold)
+
+
+def rate_at_least(row: dict[str, str], numerator_key: str, denominator_key: str, minimum: float) -> bool:
+    denominator = parse_float(row.get(denominator_key))
+    if denominator is None or denominator == 0:
+        return True
+    numerator = parse_float(row.get(numerator_key)) or 0.0
+    return numerator / denominator >= minimum
 
 
 def group_value(row: dict[str, str], group_by: str) -> str:

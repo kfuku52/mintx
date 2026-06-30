@@ -33,6 +33,9 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     f"seed53={root / 'seed53' / 'matrix.tsv'}",
                     "--thresholds",
                     "0.1",
+                    "--recommend",
+                    "--min-positive-recall",
+                    "0.8",
                     "--out",
                     str(out),
                     "--per-run-out",
@@ -46,6 +49,9 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             row = rows[0]
             self.assertEqual(row["group"], "memory")
             self.assertEqual(row["threshold"], "0.1")
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["recommendation_rank"], "1")
+            self.assertEqual(row["recommendation_status"], "recommended")
             self.assertEqual(row["runs"], "2")
             self.assertEqual(row["records"], "30")
             self.assertEqual(row["kept_records"], "25")
@@ -96,6 +102,44 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(row["records"], "10")
             self.assertEqual(row["positive_recall"], "1")
             self.assertEqual(row["rejected_drop_rate"], "0.285714285714")
+
+    def test_recommendation_rejects_truth_supported_loss(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweep = root / "sweep.tsv"
+            write_tsv(
+                sweep,
+                [
+                    recommendation_row("0", "4", "4", "1", "1", "3", "3", "0"),
+                    recommendation_row("0.1", "4", "3", "1", "1", "3", "2", "1"),
+                    recommendation_row("0.5", "4", "0", "1", "0", "3", "0", "3"),
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--sweep",
+                    f"truthy={sweep}",
+                    "--group-by",
+                    "all",
+                    "--recommend",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["threshold"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["0.1"]["recommended"], "true")
+            self.assertEqual(rows["0.1"]["recommendation_rank"], "1")
+            self.assertEqual(rows["0.1"]["recommendation_status"], "recommended")
+            self.assertEqual(rows["0.5"]["recommended"], "false")
+            self.assertEqual(rows["0.5"]["recommendation_status"], "rejected")
+            self.assertIn("truth_supported_recall_below_min", rows["0.5"]["recommendation_reason"])
+            self.assertEqual(rows["0.5"]["truth_uncontained_drop_rate"], "1")
 
 
 def write_run(
@@ -177,6 +221,47 @@ def write_sweep(
             }
         ],
     )
+
+
+def recommendation_row(
+    threshold: str,
+    records: str,
+    kept_records: str,
+    truth_supported: str,
+    kept_truth_supported: str,
+    truth_uncontained: str,
+    kept_truth_uncontained: str,
+    dropped_truth_uncontained: str,
+) -> dict[str, str]:
+    truth_supported_count = int(truth_supported)
+    kept_truth_supported_count = int(kept_truth_supported)
+    records_count = int(records)
+    kept_records_count = int(kept_records)
+    truth_uncontained_count = int(truth_uncontained)
+    kept_truth_uncontained_count = int(kept_truth_uncontained)
+    return {
+        "label": "mintx",
+        "source": "candidates.fa",
+        "threshold": threshold,
+        "records": records,
+        "kept_records": kept_records,
+        "dropped_records": str(records_count - kept_records_count),
+        "positive_records": truth_supported,
+        "kept_positive_records": kept_truth_supported,
+        "dropped_positive_records": str(truth_supported_count - kept_truth_supported_count),
+        "rejected_records": truth_uncontained,
+        "kept_rejected_records": kept_truth_uncontained,
+        "dropped_rejected_records": str(truth_uncontained_count - kept_truth_uncontained_count),
+        "truth_supported_records": truth_supported,
+        "kept_truth_supported_records": kept_truth_supported,
+        "dropped_truth_supported_records": str(truth_supported_count - kept_truth_supported_count),
+        "truth_contained_records": truth_supported,
+        "kept_truth_contained_records": kept_truth_supported,
+        "dropped_truth_contained_records": str(truth_supported_count - kept_truth_supported_count),
+        "truth_uncontained_records": truth_uncontained,
+        "kept_truth_uncontained_records": kept_truth_uncontained,
+        "dropped_truth_uncontained_records": dropped_truth_uncontained,
+    }
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
