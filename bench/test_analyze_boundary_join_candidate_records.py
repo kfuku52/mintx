@@ -254,6 +254,98 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             self.assertEqual(compound_gate["truth_supported_recall"], "1")
             self.assertEqual(compound_gate["truth_uncontained_drop_rate"], "1")
 
+    def test_default_effect_min_end_gate_recommends_broad_rescue_separator(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            write_tsv(
+                records,
+                [
+                    effect_record(
+                        "seed37_false",
+                        "no_containment_rejected",
+                        "810",
+                        "267",
+                        prefix_bases="548",
+                        suffix_bases="529",
+                        truth_status="uncontained",
+                    ),
+                    effect_record(
+                        "seed43_false",
+                        "no_containment_rejected",
+                        "643",
+                        "183",
+                        prefix_bases="414",
+                        suffix_bases="412",
+                        truth_status="uncontained",
+                    ),
+                    effect_record(
+                        "seed47_true_a",
+                        "rescued",
+                        "771",
+                        "1",
+                        prefix_bases="609",
+                        suffix_bases="163",
+                        truth_status="truth_contained",
+                    ),
+                    effect_record(
+                        "seed47_true_b",
+                        "rescued",
+                        "639",
+                        "146",
+                        prefix_bases="415",
+                        suffix_bases="370",
+                        truth_status="truth_contained",
+                    ),
+                    effect_record(
+                        "seed53_true",
+                        "no_containment_rejected",
+                        "855",
+                        "296",
+                        prefix_bases="436",
+                        suffix_bases="715",
+                        truth_status="truth_contained",
+                    ),
+                    effect_record(
+                        "fit_false",
+                        "fit_rejected",
+                        "730",
+                        "",
+                        prefix_bases="",
+                        suffix_bases="",
+                        truth_status="uncontained",
+                    ),
+                ],
+            )
+            summary = root / "summary.tsv"
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"smoke={records}",
+                    "--out",
+                    str(summary),
+                    "--recommend-out",
+                    str(recommendations),
+                    "--recommend-min-positive-recall",
+                    "0",
+                    "--recommend-min-truth-supported-records",
+                    "1",
+                    "--recommend-min-truth-uncontained-records",
+                    "1",
+                ],
+                check=True,
+            )
+
+            recommended = next(row for row in read_tsv(recommendations) if row["recommended"] == "true")
+            self.assertEqual(recommended["gate_field"], "effect_min_end_fraction")
+            self.assertEqual(recommended["threshold"], "<=0.6")
+            self.assertEqual(recommended["kept_positive_records"], "2")
+            self.assertEqual(recommended["kept_truth_supported_records"], "3")
+            self.assertEqual(recommended["dropped_truth_uncontained_records"], "3")
+
 
 def record(
     name: str,
@@ -299,24 +391,35 @@ def effect_record(
     length: str,
     overlap_bases: str,
     bridge_support_sum: str = "1000",
+    prefix_bases: str = "50",
+    suffix_bases: str = "50",
+    truth_status: str = "",
 ) -> dict[str, str]:
     return {
         "label": "old",
         "source": "old.tsv",
         "record": name,
         "status": status,
-        "status_class": "rejected",
-        "truth_status": "",
-        "truth_class": "unknown",
+        "status_class": "positive" if status == "rescued" else "rejected",
+        "truth_status": truth_status,
+        "truth_class": truth_class_for_status(truth_status),
         "abundance_fraction": "0",
         "score": "0",
         "bridge_support_sum": bridge_support_sum,
         "len": length,
-        "effect_prefix_bases": "50",
-        "effect_suffix_bases": "50",
-        "effect_prefix_suffix_span_bases": "100",
+        "effect_prefix_bases": prefix_bases,
+        "effect_suffix_bases": suffix_bases,
+        "effect_prefix_suffix_span_bases": length,
         "effect_prefix_suffix_overlap_bases": overlap_bases,
     }
+
+
+def truth_class_for_status(truth_status: str) -> str:
+    if truth_status == "truth_contained":
+        return "truth_supported"
+    if truth_status == "uncontained":
+        return "truth_uncontained"
+    return "unknown"
 
 
 def truth_record(name: str, truth_status: str) -> dict[str, str]:

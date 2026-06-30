@@ -41,6 +41,10 @@ DEFAULT_GATES = [
     "min_bridge_support=0,1,2,5,10",
     "bridge_support_sum=0,100,500,1000,2000",
 ]
+DEFAULT_MAX_GATES = [
+    "effect_prefix_suffix_overlap_fraction=0.25,0.3,0.35,0.4",
+    "effect_min_end_fraction=0.55,0.6,0.65",
+]
 TRUTH_COPY_FIELDS = [
     "truth_status",
     "truth_class",
@@ -231,7 +235,7 @@ def main() -> int:
     write_summary(Path(args.out), grouped_records, group_columns, numeric_fields)
     if args.gates_out or args.recommend_out:
         gate_specs = parse_gate_specs(args.gate or DEFAULT_GATES)
-        max_gate_specs = parse_gate_specs(args.max_gate)
+        max_gate_specs = parse_gate_specs(args.max_gate or DEFAULT_MAX_GATES)
         compound_specs = parse_compound_gate_specs(args.compound_gate)
         gate_rows = gate_grid_rows(
             grouped_records,
