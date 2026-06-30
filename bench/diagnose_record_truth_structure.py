@@ -112,6 +112,9 @@ def diagnose_row(
         "zero_spanning_junction_pair_edges": row.get("zero_spanning_junction_pair_edges", ""),
         "low_spanning_junction_pair_edges": row.get("low_spanning_junction_pair_edges", ""),
         "exact_internal_delete_sources": row.get("exact_internal_delete_sources", ""),
+        "best_exact_internal_delete_source_record_id": row.get(
+            "best_exact_internal_delete_source_record_id", ""
+        ),
         "max_exact_internal_delete_bases": row.get("max_exact_internal_delete_bases", ""),
         "best_exact_internal_delete_anchor_bases": row.get(
             "best_exact_internal_delete_anchor_bases", ""
@@ -1046,6 +1049,7 @@ def diagnostic_fields() -> list[str]:
         "zero_spanning_junction_pair_edges",
         "low_spanning_junction_pair_edges",
         "exact_internal_delete_sources",
+        "best_exact_internal_delete_source_record_id",
         "max_exact_internal_delete_bases",
         "best_exact_internal_delete_anchor_bases",
         "best_exact_internal_delete_source_len",
