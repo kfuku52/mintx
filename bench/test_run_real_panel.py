@@ -168,6 +168,18 @@ class RunRealPanelTest(unittest.TestCase):
                     "--compare-variant",
                     "low",
                     "--mintx-multimin-counts-preset low-resource",
+                    "--variant-delta-out",
+                    str(outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "high",
+                    "--variant-delta-new",
+                    "low",
+                    "--variant-delta-tool",
+                    "mintx_multimin",
+                    "--variant-delta-summary-filter",
+                    "scenario=degraded",
+                    "--variant-delta-require-new-report",
+                    "multimin_counts_preset=low-resource",
                     "--dry-run",
                 ],
                 check=True,
@@ -183,6 +195,21 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertEqual([row["compare_variant"] for row in compare_commands], ["high", "low"])
             self.assertIn("--mintx-multimin-counts-preset high-recall", compare_commands[0]["command"])
             self.assertIn("--mintx-multimin-counts-preset low-resource", compare_commands[1]["command"])
+
+            delta_commands = [row for row in commands if row["stage"] == "variant_delta"]
+            self.assertEqual(len(delta_commands), 1)
+            self.assertEqual(delta_commands[0]["status"], "dry_run")
+            self.assertEqual(delta_commands[0]["compare_variant"], "high->low")
+            self.assertIn("summarize_mintx_run_deltas.py", delta_commands[0]["command"])
+            self.assertIn("--summary-filter tool=mintx_multimin", delta_commands[0]["command"])
+            self.assertIn("--summary-filter scenario=degraded", delta_commands[0]["command"])
+            self.assertIn("--base-summary-filter compare_variant=high", delta_commands[0]["command"])
+            self.assertIn("--new-summary-filter compare_variant=low", delta_commands[0]["command"])
+            self.assertIn("--summary-key panel_id", delta_commands[0]["command"])
+            self.assertIn(
+                "--require-new-report multimin_counts_preset=low-resource",
+                delta_commands[0]["command"],
+            )
 
     def test_compare_only_requires_existing_simulation_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

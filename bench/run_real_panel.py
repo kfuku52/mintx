@@ -16,6 +16,19 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 PREPARE_SCRIPT = SCRIPT_DIR / "prepare_real_transcriptome.py"
 COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
+DELTA_SCRIPT = SCRIPT_DIR / "summarize_mintx_run_deltas.py"
+
+
+DEFAULT_VARIANT_DELTA_KEYS = ["panel_id", "scenario", "seed", "tool", "replicate"]
+DEFAULT_VARIANT_DELTA_NONNEGATIVE = [
+    "full_transcript_recall",
+    "mean_transcript_coverage",
+    "full_transcript_kmer_recall",
+    "mean_transcript_kmer_coverage",
+    "kmer_recall",
+    "kmer_precision",
+]
+DEFAULT_VARIANT_DELTA_NONINCREASING = ["uncontained_contigs", "path_chimeric_records"]
 
 
 @dataclass
@@ -260,6 +273,73 @@ def main() -> int:
             "May be repeated; when omitted, one unlabeled default compare is run."
         ),
     )
+    parser.add_argument(
+        "--variant-delta-out",
+        type=Path,
+        help=(
+            "After panel_summary.tsv is written, run strict baseline/candidate "
+            "variant delta validation and write the TSV here."
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-base",
+        default="default",
+        help="baseline compare_variant label for --variant-delta-out",
+    )
+    parser.add_argument(
+        "--variant-delta-new",
+        default="",
+        help="candidate compare_variant label for --variant-delta-out",
+    )
+    parser.add_argument(
+        "--variant-delta-tool",
+        default="mintx",
+        help="tool row filter used for --variant-delta-out",
+    )
+    parser.add_argument(
+        "--variant-delta-summary-key",
+        action="append",
+        default=[],
+        help=(
+            "summary key column forwarded to the delta gate; defaults to "
+            "panel_id,scenario,seed,tool,replicate"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-summary-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help=(
+            "extra row filter forwarded to the variant delta gate; useful for "
+            "species/scenario-specific validation and may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-eval-nonnegative",
+        action="append",
+        default=[],
+        help=(
+            "eval metric that must not decrease in the candidate; defaults to "
+            "recall/coverage/precision metrics"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-eval-nonincreasing",
+        action="append",
+        default=[],
+        help=(
+            "eval metric that must not increase in the candidate; defaults to "
+            "uncontained/path-chimeric metrics"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-new-report",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="report field requirement forwarded to the candidate delta gate; may be repeated",
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--simulate-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -339,8 +419,11 @@ def main() -> int:
                     )
 
     write_tsv(outdir / "panel_manifest.tsv", manifest_rows)
-    write_tsv(outdir / "panel_commands.tsv", command_rows)
     aggregate_panel_summary(outdir, manifest_rows)
+    try:
+        run_variant_delta_validation(outdir, args, command_rows)
+    finally:
+        write_tsv(outdir / "panel_commands.tsv", command_rows)
     print(outdir / "panel_summary.tsv")
     return 0
 
@@ -363,6 +446,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("use at most one of --prepare-only, --simulate-only, --compare-only")
     if args.panel == "none" and not args.reference_tsv:
         parser.error("--panel none requires at least one --reference-tsv")
+    if args.variant_delta_out and not args.variant_delta_new:
+        parser.error("--variant-delta-out requires --variant-delta-new")
 
 
 def load_references(args: argparse.Namespace) -> list[ReferenceSpec]:
@@ -671,6 +756,72 @@ def run_stage(
     row["status"] = "ok" if result.returncode == 0 else "failed"
     if result.returncode != 0:
         raise SystemExit(f"{stage} failed for {spec.label} {scenario} seed={seed}")
+
+
+def run_variant_delta_validation(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.variant_delta_out:
+        return
+    cmd = build_variant_delta_cmd(outdir, args)
+    skip = args.prepare_only or args.simulate_only
+    row = {
+        "stage": "variant_delta",
+        "panel_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scenario": "",
+        "seed": "",
+        "compare_variant": f"{args.variant_delta_base}->{args.variant_delta_new}",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "variant delta validation failed: "
+            f"{args.variant_delta_base}->{args.variant_delta_new}"
+        )
+
+
+def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]:
+    summary = outdir / "panel_summary.tsv"
+    cmd = [
+        sys.executable,
+        str(DELTA_SCRIPT),
+        "--base-summary",
+        str(summary),
+        "--new-summary",
+        str(summary),
+        "--summary-filter",
+        f"tool={args.variant_delta_tool}",
+        "--base-summary-filter",
+        f"compare_variant={args.variant_delta_base}",
+        "--new-summary-filter",
+        f"compare_variant={args.variant_delta_new}",
+        "--out",
+        str(args.variant_delta_out),
+    ]
+    for item in args.variant_delta_summary_filter:
+        cmd.extend(["--summary-filter", item])
+    for key in args.variant_delta_summary_key or DEFAULT_VARIANT_DELTA_KEYS:
+        cmd.extend(["--summary-key", key])
+    for metric in args.variant_delta_require_eval_nonnegative or DEFAULT_VARIANT_DELTA_NONNEGATIVE:
+        cmd.extend(["--require-eval-nonnegative", metric])
+    for metric in args.variant_delta_require_eval_nonincreasing or DEFAULT_VARIANT_DELTA_NONINCREASING:
+        cmd.extend(["--require-eval-nonincreasing", metric])
+    for requirement in args.variant_delta_require_new_report:
+        cmd.extend(["--require-new-report", requirement])
+    return cmd
 
 
 def parse_compare_variants(values: list[list[str]]) -> list[CompareVariant]:

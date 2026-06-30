@@ -119,7 +119,12 @@ quality deltas and speed/RSS ratios for each variant against the high-recall
 baseline, and annotates the best threshold-passing non-baseline row per tool
 with `recommended=true`; by default, a candidate must cover every ok baseline
 group, reported as `expected_baseline_groups` and `missing_variant_groups`,
-before it can pass. When adding `--read-remap`, pass `--bowtie2` and
+before it can pass. For strict no-regression acceptance gates, pass
+`run_real_panel.py --variant-delta-out PATH --variant-delta-base BASE
+--variant-delta-new CANDIDATE`; this filters `panel_summary.tsv` by
+`compare_variant` and calls `bench/summarize_mintx_run_deltas.py`, with optional
+`--variant-delta-summary-filter KEY=VALUE` and repeated
+`--variant-delta-require-new-report KEY=VALUE`. When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
 truth before running comparisons, so a fresh outdir fails early with a clear
