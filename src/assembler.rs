@@ -1932,6 +1932,10 @@ struct ComponentSourceSinkDiagnostics {
     envelope_rejected_candidates: usize,
     terminal_supported_candidates: usize,
     terminal_rejected_candidates: usize,
+    source_terminal_supported_candidates: usize,
+    source_terminal_rejected_candidates: usize,
+    sink_terminal_supported_candidates: usize,
+    sink_terminal_rejected_candidates: usize,
     terminal_graph_fill_candidates: usize,
     strict_edge_supported_candidates: usize,
     missing_baseline_candidates: usize,
@@ -1939,6 +1943,8 @@ struct ComponentSourceSinkDiagnostics {
     long_pair_rate: ComponentRateSummary,
     graph_fill_fraction: ComponentRateSummary,
     terminal_support: ComponentRateSummary,
+    source_terminal_support: ComponentRateSummary,
+    sink_terminal_support: ComponentRateSummary,
     min_bridge_support: ComponentRateSummary,
 }
 
@@ -6554,6 +6560,34 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_source_sink_source_terminal_supported_candidates\t{}",
+            paths
+                .source_sink_diagnostics
+                .source_terminal_supported_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_source_terminal_rejected_candidates\t{}",
+            paths
+                .source_sink_diagnostics
+                .source_terminal_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_sink_terminal_supported_candidates\t{}",
+            paths
+                .source_sink_diagnostics
+                .sink_terminal_supported_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_sink_terminal_rejected_candidates\t{}",
+            paths
+                .source_sink_diagnostics
+                .sink_terminal_rejected_candidates
+        )?;
+        writeln!(
+            writer,
             "component_path_source_sink_terminal_graph_fill_candidates\t{}",
             paths.source_sink_diagnostics.terminal_graph_fill_candidates
         )?;
@@ -6628,6 +6662,36 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_terminal_support_max\t{:.3}",
             paths.source_sink_diagnostics.terminal_support.max
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_source_terminal_support_min\t{:.3}",
+            paths.source_sink_diagnostics.source_terminal_support.min
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_source_terminal_support_median\t{:.3}",
+            paths.source_sink_diagnostics.source_terminal_support.median
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_source_terminal_support_max\t{:.3}",
+            paths.source_sink_diagnostics.source_terminal_support.max
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_sink_terminal_support_min\t{:.3}",
+            paths.source_sink_diagnostics.sink_terminal_support.min
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_sink_terminal_support_median\t{:.3}",
+            paths.source_sink_diagnostics.sink_terminal_support.median
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_sink_terminal_support_max\t{:.3}",
+            paths.source_sink_diagnostics.sink_terminal_support.max
         )?;
         writeln!(
             writer,
@@ -22226,6 +22290,14 @@ fn component_path_terminal_support(
     path_unitigs: &[usize],
     adjacency: &[Vec<PathCandidate>],
 ) -> Option<u32> {
+    let (first, last) = component_path_terminal_edge_supports(path_unitigs, adjacency)?;
+    Some(first.min(last))
+}
+
+fn component_path_terminal_edge_supports(
+    path_unitigs: &[usize],
+    adjacency: &[Vec<PathCandidate>],
+) -> Option<(u32, u32)> {
     if path_unitigs.len() <= 1 {
         return None;
     }
@@ -22237,7 +22309,7 @@ fn component_path_terminal_support(
         ),
         adjacency,
     )?;
-    Some(first.min(last))
+    Some((first, last))
 }
 
 fn component_path_has_terminal_graph_fill(
@@ -22423,6 +22495,8 @@ struct ComponentSourceSinkBaseline {
     long_pair_rate_max: Option<f64>,
     graph_fill_fraction_max: Option<f64>,
     terminal_support_median: Option<f64>,
+    source_terminal_support_median: Option<f64>,
+    sink_terminal_support_median: Option<f64>,
 }
 
 fn diagnose_component_source_sink_candidates(
@@ -22453,6 +22527,8 @@ fn diagnose_component_source_sink_candidates(
     let mut long_pair_rates = Vec::new();
     let mut graph_fill_fractions = Vec::new();
     let mut terminal_support_rates = Vec::new();
+    let mut source_terminal_support_rates = Vec::new();
+    let mut sink_terminal_support_rates = Vec::new();
     let mut min_bridge_support_rates = Vec::new();
 
     for (component_id, unitig_ids) in context.components.groups.iter().enumerate() {
@@ -22500,12 +22576,16 @@ fn diagnose_component_source_sink_candidates(
             let pair_consistency = pair_evidence.pair_consistency_rate;
             let long_pair_rate = pair_evidence.long_pair_rate;
             let graph_fill_fraction = component_path_graph_fill_fraction(&path);
-            let terminal_support =
-                component_path_terminal_support(&path.unitigs, context.adjacency).unwrap_or(0);
+            let (source_terminal_support, sink_terminal_support) =
+                component_path_terminal_edge_supports(&path.unitigs, context.adjacency)
+                    .unwrap_or((0, 0));
+            let terminal_support = source_terminal_support.min(sink_terminal_support);
             pair_consistency_rates.push(pair_consistency);
             long_pair_rates.push(long_pair_rate);
             graph_fill_fractions.push(graph_fill_fraction);
             terminal_support_rates.push(f64::from(terminal_support));
+            source_terminal_support_rates.push(f64::from(source_terminal_support));
+            sink_terminal_support_rates.push(f64::from(sink_terminal_support));
             min_bridge_support_rates.push(f64::from(path.min_bridge_support));
             if component_path_has_terminal_graph_fill(&path.unitigs, context.adjacency) {
                 diagnostics.terminal_graph_fill_candidates += 1;
@@ -22542,6 +22622,24 @@ fn diagnose_component_source_sink_candidates(
             }
             diagnostics.envelope_consistent_candidates += 1;
 
+            let source_supported = baseline
+                .source_terminal_support_median
+                .is_some_and(|median| {
+                    f64::from(source_terminal_support) >= median * recycled_pair_fraction.max(0.0)
+                });
+            let sink_supported = baseline.sink_terminal_support_median.is_some_and(|median| {
+                f64::from(sink_terminal_support) >= median * recycled_pair_fraction.max(0.0)
+            });
+            if source_supported {
+                diagnostics.source_terminal_supported_candidates += 1;
+            } else {
+                diagnostics.source_terminal_rejected_candidates += 1;
+            }
+            if sink_supported {
+                diagnostics.sink_terminal_supported_candidates += 1;
+            } else {
+                diagnostics.sink_terminal_rejected_candidates += 1;
+            }
             if baseline.terminal_support_median.is_some_and(|median| {
                 f64::from(terminal_support) >= median * recycled_pair_fraction.max(0.0)
             }) {
@@ -22560,6 +22658,8 @@ fn diagnose_component_source_sink_candidates(
     diagnostics.long_pair_rate = summarize_rate_values(long_pair_rates);
     diagnostics.graph_fill_fraction = summarize_rate_values(graph_fill_fractions);
     diagnostics.terminal_support = summarize_rate_values(terminal_support_rates);
+    diagnostics.source_terminal_support = summarize_rate_values(source_terminal_support_rates);
+    diagnostics.sink_terminal_support = summarize_rate_values(sink_terminal_support_rates);
     diagnostics.min_bridge_support = summarize_rate_values(min_bridge_support_rates);
     ComponentSourceSinkDiagnosticResult {
         diagnostics,
@@ -22587,6 +22687,18 @@ fn component_source_sink_baseline(
             .filter_map(|path| component_path_terminal_support(&path.unitigs, adjacency))
             .map(f64::from),
     );
+    let source_terminal_support = summarize_rate_values(
+        paths
+            .iter()
+            .filter_map(|path| component_path_terminal_edge_supports(&path.unitigs, adjacency))
+            .map(|(source, _sink)| f64::from(source)),
+    );
+    let sink_terminal_support = summarize_rate_values(
+        paths
+            .iter()
+            .filter_map(|path| component_path_terminal_edge_supports(&path.unitigs, adjacency))
+            .map(|(_source, sink)| f64::from(sink)),
+    );
 
     ComponentSourceSinkBaseline {
         pair_consistency: Some(pair_consistency.median),
@@ -22594,6 +22706,16 @@ fn component_source_sink_baseline(
         graph_fill_fraction_max: Some(graph_fill_fraction.max),
         terminal_support_median: if terminal_support.max > 0.0 {
             Some(terminal_support.median)
+        } else {
+            None
+        },
+        source_terminal_support_median: if source_terminal_support.max > 0.0 {
+            Some(source_terminal_support.median)
+        } else {
+            None
+        },
+        sink_terminal_support_median: if sink_terminal_support.max > 0.0 {
+            Some(sink_terminal_support.median)
         } else {
             None
         },
@@ -33922,10 +34044,98 @@ mod tests {
         assert_eq!(diagnostics.pair_rejected_candidates, 0);
         assert_eq!(diagnostics.envelope_rejected_candidates, 1);
         assert_eq!(diagnostics.terminal_supported_candidates, 0);
+        assert_eq!(diagnostics.source_terminal_supported_candidates, 0);
+        assert_eq!(diagnostics.sink_terminal_supported_candidates, 0);
         assert_eq!(diagnostics.terminal_graph_fill_candidates, 1);
         assert_eq!(diagnostics.strict_edge_supported_candidates, 0);
         assert_eq!(diagnostics.graph_fill_fraction.max, 1.0);
+        assert_eq!(diagnostics.source_terminal_support.min, 9.0);
+        assert_eq!(diagnostics.source_terminal_support.max, 10.0);
+        assert_eq!(diagnostics.sink_terminal_support.min, 9.0);
+        assert_eq!(diagnostics.sink_terminal_support.max, 10.0);
         assert_eq!(diagnostics.min_bridge_support.min, 9.0);
+        assert!(result.paths.is_empty());
+    }
+
+    #[test]
+    fn source_sink_diagnostics_split_source_and_sink_terminal_support() {
+        let unitigs = (0..4).map(|_| test_unitig(10.0)).collect::<Vec<_>>();
+        let candidates = vec![
+            PathCandidate {
+                from: 0,
+                to: 1,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+            PathCandidate {
+                from: 1,
+                to: 3,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+            PathCandidate {
+                from: 0,
+                to: 2,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+            PathCandidate {
+                from: 2,
+                to: 3,
+                support: 4,
+                pair_support: 0,
+                score: 4000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+        ];
+        let components = build_candidate_components(unitigs.len(), &candidates);
+        let (out_degree, in_degree) = candidate_degrees(unitigs.len(), &candidates);
+        let adjacency = component_adjacency(unitigs.len(), &candidates);
+        let selected_paths = vec![TranscriptPath {
+            unitigs: vec![0, 1, 3],
+            min_bridge_support: 10,
+            bridge_support_sum: 20,
+            graph_fill_edges: 0,
+        }];
+        let pair_links = HashMap::from([((0, 1), 10), ((1, 3), 10), ((0, 2), 10), ((2, 3), 10)]);
+
+        let result = diagnose_component_source_sink_candidates(
+            ComponentSourceSinkDiagnosticContext {
+                components: &components,
+                adjacency: &adjacency,
+                in_degree: &in_degree,
+                out_degree: &out_degree,
+                selected_paths: &selected_paths,
+                pair_links: &pair_links,
+            },
+            8,
+            4,
+            0.95,
+            5,
+        );
+        let diagnostics = result.diagnostics;
+
+        assert_eq!(diagnostics.unique_candidates, 2);
+        assert_eq!(diagnostics.selected_similar_candidates, 1);
+        assert_eq!(diagnostics.envelope_consistent_candidates, 1);
+        assert_eq!(diagnostics.source_terminal_supported_candidates, 1);
+        assert_eq!(diagnostics.source_terminal_rejected_candidates, 0);
+        assert_eq!(diagnostics.sink_terminal_supported_candidates, 0);
+        assert_eq!(diagnostics.sink_terminal_rejected_candidates, 1);
+        assert_eq!(diagnostics.terminal_supported_candidates, 0);
+        assert_eq!(diagnostics.terminal_rejected_candidates, 1);
+        assert_eq!(diagnostics.source_terminal_support.max, 10.0);
+        assert_eq!(diagnostics.sink_terminal_support.min, 4.0);
         assert!(result.paths.is_empty());
     }
 
