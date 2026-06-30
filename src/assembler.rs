@@ -15742,6 +15742,12 @@ struct ReadTerminalCandidateContextStats {
     contains_same_component_bases: usize,
     contained_by_same_component_records: usize,
     contained_by_same_component_bases: usize,
+    max_shared_bases: usize,
+    max_shared_fraction: f64,
+    terminal_shared_bases: usize,
+    terminal_shared_fraction: f64,
+    extension_shared_bases: usize,
+    extension_shared_fraction: f64,
 }
 
 fn extend_path_sequence_prefixes_with_reads(
@@ -16260,10 +16266,12 @@ fn write_read_terminal_candidate_tsv(
             records,
             candidate.record_idx,
             &candidate_sequence,
+            &row.trimmed_extension,
+            candidate.prefix,
         );
         writeln!(
             writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}",
             candidate.record_idx,
             sanitize_tsv_field(&record.path),
             record.component_id,
@@ -16292,6 +16300,12 @@ fn write_read_terminal_candidate_tsv(
             context.contains_same_component_bases,
             context.contained_by_same_component_records,
             context.contained_by_same_component_bases,
+            context.max_shared_bases,
+            context.max_shared_fraction,
+            context.terminal_shared_bases,
+            context.terminal_shared_fraction,
+            context.extension_shared_bases,
+            context.extension_shared_fraction,
         )?;
     }
     Ok(())
@@ -16300,7 +16314,7 @@ fn write_read_terminal_candidate_tsv(
 fn write_read_terminal_candidate_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases"
+        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction"
     )?;
     Ok(())
 }
@@ -16324,6 +16338,8 @@ fn read_terminal_candidate_context_stats(
     records: &[PathSequenceRecord],
     source_idx: usize,
     candidate_sequence: &[u8],
+    extension: &[u8],
+    prefix: bool,
 ) -> ReadTerminalCandidateContextStats {
     let Some(source) = records.get(source_idx) else {
         return ReadTerminalCandidateContextStats::default();
@@ -16334,6 +16350,18 @@ fn read_terminal_candidate_context_stats(
             continue;
         }
         stats.same_component_records += 1;
+        stats.max_shared_bases = stats.max_shared_bases.max(longest_shared_substring_bases(
+            candidate_sequence,
+            &record.seq,
+        ));
+        stats.terminal_shared_bases = stats.terminal_shared_bases.max(longest_end_contained_bases(
+            candidate_sequence,
+            &record.seq,
+            prefix,
+        ));
+        stats.extension_shared_bases = stats
+            .extension_shared_bases
+            .max(longest_shared_substring_bases(extension, &record.seq));
         if sequence_contains(candidate_sequence, &record.seq) {
             stats.contains_same_component_records += 1;
             stats.contains_same_component_bases += record.seq.len();
@@ -16342,6 +16370,15 @@ fn read_terminal_candidate_context_stats(
             stats.contained_by_same_component_records += 1;
             stats.contained_by_same_component_bases += record.seq.len();
         }
+    }
+    if !candidate_sequence.is_empty() {
+        stats.max_shared_fraction = stats.max_shared_bases as f64 / candidate_sequence.len() as f64;
+        stats.terminal_shared_fraction =
+            stats.terminal_shared_bases as f64 / candidate_sequence.len() as f64;
+    }
+    if !extension.is_empty() {
+        stats.extension_shared_fraction =
+            stats.extension_shared_bases as f64 / extension.len() as f64;
     }
     stats
 }
@@ -18630,6 +18667,10 @@ fn longest_boundary_join_end_contained_bases(
     existing: &[u8],
     prefix: bool,
 ) -> usize {
+    longest_end_contained_bases(candidate, existing, prefix)
+}
+
+fn longest_end_contained_bases(candidate: &[u8], existing: &[u8], prefix: bool) -> usize {
     let max_len = candidate.len().min(existing.len());
     for len in (1..=max_len).rev() {
         let segment = if prefix {
@@ -26856,7 +26897,7 @@ mod tests {
             rows[0].contains("component_introduced_novel_kmer_fraction\tsame_component_records")
         );
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 28);
+        assert_eq!(fields.len(), 34);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "prefix");
@@ -26877,6 +26918,12 @@ mod tests {
         assert_eq!(fields[25], "6");
         assert_eq!(fields[26], "0");
         assert_eq!(fields[27], "0");
+        assert_eq!(fields[28], "6");
+        assert_eq!(fields[29], "0.400000");
+        assert_eq!(fields[30], "6");
+        assert_eq!(fields[31], "0.400000");
+        assert_eq!(fields[32], "3");
+        assert_eq!(fields[33], "1.000000");
     }
 
     #[test]

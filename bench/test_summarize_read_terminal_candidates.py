@@ -28,13 +28,16 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "extension_sequence\tcandidate_sequence\t"
                 "component_introduced_novel_kmer_fraction\t"
                 "candidate_contains_same_component_records\t"
-                "candidate_contained_by_same_component_records\n"
+                "candidate_contained_by_same_component_records\t"
+                "candidate_max_same_component_shared_fraction\t"
+                "candidate_terminal_same_component_shared_fraction\t"
+                "extension_same_component_shared_fraction\n"
                 "1\t0,1,2\t7\tprefix\t12\t4\t0\t9\t6\t3\tguaranteed\t"
                 "0.02\t5\t0\t0.0\tlocal_pass\taccepted\tAAACCC\t"
-                "AAACCCGG\t0.0\t1\t0\n"
+                "AAACCCGG\t0.0\t1\t0\t0.75\t0.50\t1.0\n"
                 "2\t3,4\t7\tsuffix\t8\t2\t1\t7\t4\t3\trecounted\t"
                 "0.31\t4\t3\t0.75\trejected\tnovelty_rejected\tTTGG\t"
-                "CCAATT\t0.5\t0\t2\n"
+                "CCAATT\t0.5\t0\t2\t0.25\t0.00\t0.2\n"
             )
             per_record = root / "per_record.tsv"
             per_record.write_text(
@@ -83,6 +86,32 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(row["candidate_contains_same_component_rows"], "1")
             self.assertEqual(row["candidate_contained_by_same_component_records_sum"], "2")
             self.assertEqual(row["candidate_contained_by_same_component_rows"], "1")
+            self.assertEqual(
+                row["candidate_max_same_component_shared_fraction_min"], "0.250000"
+            )
+            self.assertEqual(
+                row["candidate_max_same_component_shared_fraction_median"], "0.500000"
+            )
+            self.assertEqual(
+                row["candidate_max_same_component_shared_fraction_max"], "0.750000"
+            )
+            self.assertEqual(
+                row["candidate_terminal_same_component_shared_fraction_min"],
+                "0.000000",
+            )
+            self.assertEqual(
+                row["candidate_terminal_same_component_shared_fraction_median"],
+                "0.250000",
+            )
+            self.assertEqual(
+                row["candidate_terminal_same_component_shared_fraction_max"],
+                "0.500000",
+            )
+            self.assertEqual(row["extension_same_component_shared_fraction_min"], "0.200000")
+            self.assertEqual(
+                row["extension_same_component_shared_fraction_median"], "0.600000"
+            )
+            self.assertEqual(row["extension_same_component_shared_fraction_max"], "1.000000")
             self.assertEqual(row["truth_evaluated_records"], "2")
             self.assertEqual(row["truth_supported_records"], "1")
             self.assertEqual(row["truth_contained_records"], "1")

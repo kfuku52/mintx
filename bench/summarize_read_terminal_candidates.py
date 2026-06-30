@@ -45,6 +45,15 @@ SUMMARY_FIELDS = [
     "candidate_contains_same_component_rows",
     "candidate_contained_by_same_component_records_sum",
     "candidate_contained_by_same_component_rows",
+    "candidate_max_same_component_shared_fraction_min",
+    "candidate_max_same_component_shared_fraction_median",
+    "candidate_max_same_component_shared_fraction_max",
+    "candidate_terminal_same_component_shared_fraction_min",
+    "candidate_terminal_same_component_shared_fraction_median",
+    "candidate_terminal_same_component_shared_fraction_max",
+    "extension_same_component_shared_fraction_min",
+    "extension_same_component_shared_fraction_median",
+    "extension_same_component_shared_fraction_max",
     "truth_evaluated_records",
     "truth_supported_records",
     "truth_contained_records",
@@ -291,6 +300,33 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
                 for row in rows
             )
         ),
+        "candidate_max_same_component_shared_fraction_min": format_optional_float(
+            min_float(rows, "candidate_max_same_component_shared_fraction")
+        ),
+        "candidate_max_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "candidate_max_same_component_shared_fraction")
+        ),
+        "candidate_max_same_component_shared_fraction_max": format_optional_float(
+            max_float(rows, "candidate_max_same_component_shared_fraction")
+        ),
+        "candidate_terminal_same_component_shared_fraction_min": format_optional_float(
+            min_float(rows, "candidate_terminal_same_component_shared_fraction")
+        ),
+        "candidate_terminal_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "candidate_terminal_same_component_shared_fraction")
+        ),
+        "candidate_terminal_same_component_shared_fraction_max": format_optional_float(
+            max_float(rows, "candidate_terminal_same_component_shared_fraction")
+        ),
+        "extension_same_component_shared_fraction_min": format_optional_float(
+            min_float(rows, "extension_same_component_shared_fraction")
+        ),
+        "extension_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "extension_same_component_shared_fraction")
+        ),
+        "extension_same_component_shared_fraction_max": format_optional_float(
+            max_float(rows, "extension_same_component_shared_fraction")
+        ),
         "truth_evaluated_records": str(len(truth_rows)),
         "truth_supported_records": str(truth_class_counts.get("truth_supported", 0)),
         "truth_contained_records": str(truth_status_counts.get("truth_contained", 0)),
@@ -362,6 +398,9 @@ def write_candidate_fasta(path: Path, rows: list[dict[str, str]]) -> None:
                 f"extension_bases={row.get('extension_bases', '')}",
                 f"trimmed_extension_bases={row.get('trimmed_extension_bases', '')}",
                 f"introduced_novel_kmer_fraction={row.get('introduced_novel_kmer_fraction', '')}",
+                f"component_introduced_novel_kmer_fraction={row.get('component_introduced_novel_kmer_fraction', '')}",
+                f"candidate_terminal_same_component_shared_fraction={row.get('candidate_terminal_same_component_shared_fraction', '')}",
+                f"extension_same_component_shared_fraction={row.get('extension_same_component_shared_fraction', '')}",
             ]
             handle.write(">" + " ".join(header) + "\n")
             for start in range(0, len(seq), 80):
