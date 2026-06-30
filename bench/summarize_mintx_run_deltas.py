@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize metric deltas between paired MinTx run directories."""
+"""Summarize metric deltas between paired MinTx runs or compare summaries."""
 
 from __future__ import annotations
 
@@ -54,13 +54,60 @@ FIELDNAMES = [
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-pattern", required=True, help="baseline root pattern; may contain {seed}")
-    parser.add_argument("--new-pattern", required=True, help="candidate root pattern; may contain {seed}")
+    parser.add_argument("--base-pattern", help="baseline root pattern; may contain {seed}")
+    parser.add_argument("--new-pattern", help="candidate root pattern; may contain {seed}")
     parser.add_argument("--seeds", default="", help="comma-separated seed list")
     parser.add_argument("--seed", action="append", default=[], help="seed to compare; may be repeated")
     parser.add_argument("--variant", default="memory", help="run subdirectory; use '.' for root")
     parser.add_argument("--eval-name", default="mintx.eval.tsv")
     parser.add_argument("--report-name", default="mintx.report.tsv")
+    parser.add_argument(
+        "--base-summary",
+        action="append",
+        type=Path,
+        default=[],
+        help="baseline wide compare/panel summary TSV; may be repeated",
+    )
+    parser.add_argument(
+        "--new-summary",
+        action="append",
+        type=Path,
+        default=[],
+        help="candidate wide compare/panel summary TSV; may be repeated",
+    )
+    parser.add_argument(
+        "--summary-key",
+        action="append",
+        default=[],
+        help="column used to pair multi-row summaries; may be repeated",
+    )
+    parser.add_argument(
+        "--summary-label",
+        action="append",
+        default=[],
+        help="label for a single-row summary pair; may be repeated",
+    )
+    parser.add_argument(
+        "--summary-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="keep only summary rows with this value on both sides; may be repeated",
+    )
+    parser.add_argument(
+        "--base-summary-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="keep only baseline summary rows with this value; may be repeated",
+    )
+    parser.add_argument(
+        "--new-summary-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="keep only candidate summary rows with this value; may be repeated",
+    )
     parser.add_argument(
         "--eval-metric",
         action="append",
@@ -96,19 +143,33 @@ def main() -> int:
     parser.add_argument("--out", "-o", type=Path, help="write TSV here; stdout when omitted")
     args = parser.parse_args()
 
-    seeds = parse_seed_args(args.seeds, args.seed)
-    if not seeds:
-        raise SystemExit("at least one seed is required via --seeds or --seed")
     eval_metrics = args.eval_metric or DEFAULT_EVAL_METRICS
     report_metrics = args.report_metric or DEFAULT_REPORT_METRICS
     required_new_report = parse_key_values(args.require_new_report)
-    rows, failed = summarize_runs(
-        args,
-        seeds,
-        eval_metrics,
-        report_metrics,
-        required_new_report,
-    )
+    summary_mode = bool(args.base_summary or args.new_summary)
+    pattern_mode = bool(args.base_pattern or args.new_pattern)
+    if summary_mode and pattern_mode:
+        raise SystemExit("use either --base-summary/--new-summary or --base-pattern/--new-pattern")
+    if summary_mode:
+        rows, failed = summarize_summaries(
+            args,
+            eval_metrics,
+            report_metrics,
+            required_new_report,
+        )
+    else:
+        if not args.base_pattern or not args.new_pattern:
+            raise SystemExit("--base-pattern and --new-pattern are required outside summary mode")
+        seeds = parse_seed_args(args.seeds, args.seed)
+        if not seeds:
+            raise SystemExit("at least one seed is required via --seeds or --seed")
+        rows, failed = summarize_runs(
+            args,
+            seeds,
+            eval_metrics,
+            report_metrics,
+            required_new_report,
+        )
     write_tsv(args.out, rows)
     return 1 if failed else 0
 
@@ -207,6 +268,209 @@ def summarize_runs(
         rows.append(aggregate_row("aggregate_sum", source, metric, values, len(seeds), sum_values))
 
     return rows, failed
+
+
+def summarize_summaries(
+    args: argparse.Namespace,
+    eval_metrics: list[str],
+    report_metrics: list[str],
+    required_new_report: dict[str, str],
+) -> tuple[list[dict[str, str]], bool]:
+    if not args.base_summary or not args.new_summary:
+        raise SystemExit("--base-summary and --new-summary are both required in summary mode")
+    if len(args.base_summary) != len(args.new_summary):
+        raise SystemExit("--base-summary and --new-summary must be repeated the same number of times")
+    if args.summary_label and len(args.summary_label) != len(args.base_summary):
+        raise SystemExit("--summary-label must be repeated once per summary pair")
+
+    shared_filters = parse_key_values(args.summary_filter)
+    base_filters = {**shared_filters, **parse_key_values(args.base_summary_filter)}
+    new_filters = {**shared_filters, **parse_key_values(args.new_summary_filter)}
+
+    pairs = summary_pairs(
+        args.base_summary,
+        args.new_summary,
+        args.summary_key,
+        args.summary_label,
+        base_filters,
+        new_filters,
+    )
+    rows: list[dict[str, str]] = []
+    numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
+    failed = False
+    for pair in pairs:
+        for metric in eval_metrics:
+            row, values = metric_row(
+                "summary_metric",
+                pair["label"],
+                "eval",
+                metric,
+                summary_metric_values(pair["base_row"], "eval"),
+                summary_metric_values(pair["new_row"], "eval"),
+                pair["base_path"],
+                pair["new_path"],
+            )
+            failed = failed or eval_gate_failed(metric, values, args)
+            rows.append(row)
+            add_numeric_values(numeric_values, "eval", metric, values)
+
+        for metric in report_metrics:
+            row, values = metric_row(
+                "summary_metric",
+                pair["label"],
+                "report",
+                metric,
+                summary_metric_values(pair["base_row"], "report"),
+                summary_metric_values(pair["new_row"], "report"),
+                pair["base_path"],
+                pair["new_path"],
+            )
+            rows.append(row)
+            add_numeric_values(numeric_values, "report", metric, values)
+
+        new_report = summary_metric_values(pair["new_row"], "report")
+        for key, expected in required_new_report.items():
+            actual = new_report.get(key, "")
+            status = "ok" if actual == expected else "failed"
+            failed = failed or status != "ok"
+            rows.append(
+                make_row(
+                    "new_report_requirement",
+                    pair["label"],
+                    "report",
+                    key,
+                    status,
+                    new=actual,
+                    new_path=pair["new_path"],
+                    note=f"expected={expected}",
+                )
+            )
+
+    for (source, metric), values in sorted(numeric_values.items()):
+        rows.append(aggregate_row("aggregate_mean", source, metric, values, len(pairs), mean))
+        rows.append(aggregate_row("aggregate_sum", source, metric, values, len(pairs), sum_values))
+
+    return rows, failed
+
+
+def summary_pairs(
+    base_paths: list[Path],
+    new_paths: list[Path],
+    keys: list[str],
+    labels: list[str],
+    base_filters: dict[str, str],
+    new_filters: dict[str, str],
+) -> list[dict[str, object]]:
+    pairs: list[dict[str, object]] = []
+    if keys:
+        base_index: dict[tuple[str, ...], tuple[Path, dict[str, str]]] = {}
+        new_index: dict[tuple[str, ...], tuple[Path, dict[str, str]]] = {}
+        for path in base_paths:
+            add_summary_rows_to_index(base_index, path, keys, base_filters, "baseline")
+        for path in new_paths:
+            add_summary_rows_to_index(new_index, path, keys, new_filters, "candidate")
+        base_keys = set(base_index)
+        new_keys = set(new_index)
+        if base_keys != new_keys:
+            only_base = sorted(base_keys - new_keys)
+            only_new = sorted(new_keys - base_keys)
+            raise SystemExit(
+                "summary key mismatch: "
+                f"baseline_only={format_key_list(only_base)}; "
+                f"candidate_only={format_key_list(only_new)}"
+            )
+        for key in sorted(base_index):
+            base_path, base_row = base_index[key]
+            new_path, new_row = new_index[key]
+            pairs.append(
+                {
+                    "label": format_summary_key(keys, key),
+                    "base_path": base_path,
+                    "new_path": new_path,
+                    "base_row": base_row,
+                    "new_row": new_row,
+                }
+            )
+        if not pairs:
+            raise SystemExit("summary filters matched no paired rows")
+        return pairs
+
+    for index, (base_path, new_path) in enumerate(zip(base_paths, new_paths), start=1):
+        base_rows = filtered_summary_rows(base_path, base_filters)
+        new_rows = filtered_summary_rows(new_path, new_filters)
+        if len(base_rows) != 1 or len(new_rows) != 1:
+            raise SystemExit(
+                "summary mode without --summary-key requires exactly one row per filtered file: "
+                f"{base_path} has {len(base_rows)}, {new_path} has {len(new_rows)}"
+            )
+        label = labels[index - 1] if labels else default_summary_label(base_path, new_path, index)
+        pairs.append(
+            {
+                "label": label,
+                "base_path": base_path,
+                "new_path": new_path,
+                "base_row": base_rows[0],
+                "new_row": new_rows[0],
+            }
+        )
+    return pairs
+
+
+def add_summary_rows_to_index(
+    rows_by_key: dict[tuple[str, ...], tuple[Path, dict[str, str]]],
+    path: Path,
+    keys: list[str],
+    filters: dict[str, str],
+    side: str,
+) -> None:
+    for row in filtered_summary_rows(path, filters):
+        key = tuple(row.get(column, "") for column in keys)
+        if any(value == "" for value in key):
+            missing = [column for column, value in zip(keys, key) if value == ""]
+            raise SystemExit(f"{path} {side} summary row is missing key column(s): {','.join(missing)}")
+        if key in rows_by_key:
+            raise SystemExit(f"duplicate {side} summary key in {path}: {format_summary_key(keys, key)}")
+        rows_by_key[key] = (path, row)
+
+
+def filtered_summary_rows(path: Path, filters: dict[str, str]) -> list[dict[str, str]]:
+    rows = read_tsv_dicts(path)
+    if not filters:
+        return rows
+    return [row for row in rows if all(row.get(key, "") == value for key, value in filters.items())]
+
+
+def read_tsv_dicts(path: Path) -> list[dict[str, str]]:
+    if not path.is_file():
+        raise SystemExit(f"summary file does not exist: {path}")
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def summary_metric_values(row: dict[str, str], source: str) -> dict[str, str]:
+    prefix = f"{source}_"
+    values: dict[str, str] = {}
+    for key, value in row.items():
+        if key.startswith(prefix):
+            values[key[len(prefix) :]] = value
+        values.setdefault(key, value)
+    return values
+
+
+def default_summary_label(base_path: Path, new_path: Path, index: int) -> str:
+    if base_path.parent.name and base_path.name == new_path.name:
+        return f"{index}:{base_path.parent.name}->{new_path.parent.name}"
+    return str(index)
+
+
+def format_summary_key(columns: list[str], values: tuple[str, ...]) -> str:
+    return ";".join(f"{column}={value}" for column, value in zip(columns, values))
+
+
+def format_key_list(keys: list[tuple[str, ...]]) -> str:
+    if not keys:
+        return "none"
+    return ",".join("(" + ",".join(key) + ")" for key in keys[:5])
 
 
 def expand_pattern(pattern: str, seed: str) -> Path:

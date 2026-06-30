@@ -127,6 +127,153 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             requirement = next(row for row in rows if row["row_type"] == "new_report_requirement")
             self.assertEqual(requirement["status"], "failed")
 
+    def test_summarizes_single_row_compare_summaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-summary.tsv"
+            new = root / "new-summary.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    {
+                        "tool": "mintx",
+                        "eval_full_transcript_recall": "0.8",
+                        "eval_uncontained_contigs": "2",
+                        "report_component_prune_exact_delete_preset": "none",
+                        "report_component_path_exact_delete_pruned_paths": "0",
+                    }
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    {
+                        "tool": "mintx",
+                        "eval_full_transcript_recall": "0.8",
+                        "eval_uncontained_contigs": "1",
+                        "report_component_prune_exact_delete_preset": "guarded-isolated",
+                        "report_component_path_exact_delete_pruned_paths": "1",
+                    }
+                ],
+            )
+
+            out = root / "summary-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-label",
+                    "seed31",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--eval-metric",
+                    "uncontained_contigs",
+                    "--report-metric",
+                    "component_prune_exact_delete_preset",
+                    "--report-metric",
+                    "component_path_exact_delete_pruned_paths",
+                    "--require-eval-nonnegative",
+                    "full_transcript_recall",
+                    "--require-eval-nonincreasing",
+                    "uncontained_contigs",
+                    "--require-new-report",
+                    "component_prune_exact_delete_preset=guarded-isolated",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            by_key = {(row["row_type"], row["seed"], row["source"], row["metric"]): row for row in rows}
+            uncontained = by_key[("summary_metric", "seed31", "eval", "uncontained_contigs")]
+            self.assertEqual(uncontained["delta"], "-1")
+            preset = by_key[
+                ("summary_metric", "seed31", "report", "component_prune_exact_delete_preset")
+            ]
+            self.assertEqual(preset["status"], "different")
+            requirement = next(row for row in rows if row["row_type"] == "new_report_requirement")
+            self.assertEqual(requirement["status"], "ok")
+
+    def test_pairs_multi_row_summaries_by_key_and_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_panel_row("sample-a", "1", "mintx", "0.8", "2", "none"),
+                    summary_panel_row("sample-a", "1", "rnaspades", "0.6", "4", "none"),
+                    summary_panel_row("sample-b", "2", "mintx", "0.7", "3", "none"),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_panel_row("sample-a", "1", "mintx", "0.8", "1", "guarded-isolated"),
+                    summary_panel_row("sample-b", "2", "mintx", "0.71", "3", "guarded-isolated"),
+                    summary_panel_row("sample-b", "2", "rnaspades", "0.6", "4", "none"),
+                ],
+            )
+
+            out = root / "panel-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--eval-metric",
+                    "uncontained_contigs",
+                    "--report-metric",
+                    "component_prune_exact_delete_preset",
+                    "--require-eval-nonnegative",
+                    "full_transcript_recall",
+                    "--require-eval-nonincreasing",
+                    "uncontained_contigs",
+                    "--require-new-report",
+                    "component_prune_exact_delete_preset=guarded-isolated",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            labels = {
+                row["seed"]
+                for row in rows
+                if row["row_type"] == "summary_metric" and row["metric"] == "full_transcript_recall"
+            }
+            self.assertEqual(labels, {"panel_id=sample-a;seed=1", "panel_id=sample-b;seed=2"})
+            mean_recall = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_mean"
+                and row["source"] == "eval"
+                and row["metric"] == "full_transcript_recall"
+            )
+            self.assertEqual(mean_recall["base"], "0.75")
+            self.assertEqual(mean_recall["new"], "0.755")
+            self.assertEqual(mean_recall["delta"], "0.005")
+
 
 def write_run(
     run_dir: Path,
@@ -158,6 +305,38 @@ def write_metric_tsv(path: Path, rows: list[dict[str, str]]) -> None:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=["metric", "value"])
         writer.writeheader()
         writer.writerows(rows)
+
+
+def write_summary_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for key in row:
+            if key not in seen:
+                seen.add(key)
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def summary_panel_row(
+    panel_id: str,
+    seed: str,
+    tool: str,
+    recall: str,
+    uncontained: str,
+    preset: str,
+) -> dict[str, str]:
+    return {
+        "panel_id": panel_id,
+        "seed": seed,
+        "tool": tool,
+        "eval_full_transcript_recall": recall,
+        "eval_uncontained_contigs": uncontained,
+        "report_component_prune_exact_delete_preset": preset,
+    }
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
