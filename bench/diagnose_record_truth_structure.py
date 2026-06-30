@@ -111,6 +111,26 @@ def diagnose_row(
         "min_spanning_junction_pair_support": row.get("min_spanning_junction_pair_support", ""),
         "zero_spanning_junction_pair_edges": row.get("zero_spanning_junction_pair_edges", ""),
         "low_spanning_junction_pair_edges": row.get("low_spanning_junction_pair_edges", ""),
+        "exact_internal_delete_sources": row.get("exact_internal_delete_sources", ""),
+        "max_exact_internal_delete_bases": row.get("max_exact_internal_delete_bases", ""),
+        "best_exact_internal_delete_anchor_bases": row.get(
+            "best_exact_internal_delete_anchor_bases", ""
+        ),
+        "best_exact_internal_delete_source_len": row.get(
+            "best_exact_internal_delete_source_len", ""
+        ),
+        "best_exact_internal_delete_source_abundance": row.get(
+            "best_exact_internal_delete_source_abundance", ""
+        ),
+        "best_exact_internal_delete_source_abundance_fraction": row.get(
+            "best_exact_internal_delete_source_abundance_fraction", ""
+        ),
+        "exact_internal_delete_abundance_ratio": row.get(
+            "exact_internal_delete_abundance_ratio", ""
+        ),
+        "exact_internal_delete_abundance_fraction_ratio": row.get(
+            "exact_internal_delete_abundance_fraction_ratio", ""
+        ),
         "mean_cov": row.get("mean_cov", ""),
         "truth_kmer_precision": row.get("truth_truth_kmer_precision", ""),
         "best_truth_kmer_coverage": row.get("truth_best_truth_kmer_coverage", ""),
@@ -711,6 +731,53 @@ def structural_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]],
                             <= max_min_support,
                         )
                     )
+        for min_deleted_bases in [80.0, 120.0, 160.0, 200.0, 240.0, 280.0]:
+            name = f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                    >= min_deleted_bases,
+                )
+            )
+            for max_abundance in [0.0, 0.005, 0.02, 0.05, 0.1, 0.2]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+fit_abundance_fraction<={max_abundance}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, max_abundance=max_abundance: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(row.get("fit_abundance_fraction")) <= max_abundance,
+                    )
+                )
+            for max_ratio in [0.001, 0.005, 0.01, 0.05, 0.1, 0.2, 0.5]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+exact_internal_delete_abundance_fraction_ratio<={max_ratio}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, max_ratio=max_ratio: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(
+                            row.get("exact_internal_delete_abundance_fraction_ratio")
+                        )
+                        <= max_ratio,
+                    )
+                )
     for patch_class in ["graph_delete", "internal_merge", "junction_delete", "record_delete"]:
         name = f"patch_class={patch_class}"
         candidates.append(
@@ -787,6 +854,14 @@ def diagnostic_fields() -> list[str]:
         "min_spanning_junction_pair_support",
         "zero_spanning_junction_pair_edges",
         "low_spanning_junction_pair_edges",
+        "exact_internal_delete_sources",
+        "max_exact_internal_delete_bases",
+        "best_exact_internal_delete_anchor_bases",
+        "best_exact_internal_delete_source_len",
+        "best_exact_internal_delete_source_abundance",
+        "best_exact_internal_delete_source_abundance_fraction",
+        "exact_internal_delete_abundance_ratio",
+        "exact_internal_delete_abundance_fraction_ratio",
         "mean_cov",
         "truth_kmer_precision",
         "best_truth_kmer_coverage",

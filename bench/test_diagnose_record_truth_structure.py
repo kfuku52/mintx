@@ -44,14 +44,21 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                 "low_direct_junction_pair_edges\tspanning_junction_pair_support_sum\t"
                 "min_spanning_junction_pair_support\tzero_spanning_junction_pair_edges\t"
                 "low_spanning_junction_pair_edges\t"
+                "exact_internal_delete_sources\tmax_exact_internal_delete_bases\t"
+                "best_exact_internal_delete_anchor_bases\t"
+                "best_exact_internal_delete_source_len\t"
+                "best_exact_internal_delete_source_abundance\t"
+                "best_exact_internal_delete_source_abundance_fraction\t"
+                "exact_internal_delete_abundance_ratio\t"
+                "exact_internal_delete_abundance_fraction_ratio\t"
                 "mean_cov\ttruth_truth_kmer_precision\t"
                 "truth_best_truth_kmer_transcript\ttruth_best_truth_kmer_coverage\t"
                 "pair_consistency_rate\tlong_pair_rate\tfit_abundance_fraction\t"
                 "fit_residual_fraction\tpatch_class\tpath\ttruth_hits\n"
-                "MinTx_cp1\thard\ttruth_contained\t100\t1\t50\t1\t0\t0\t1\t10\t10\t1\t3\t3\t0\t1\t8\t8\t0\t0\t20\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
-                "MinTx_cp2\tsoft\tuncontained\t90\t1\t99\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t20\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
-                "MinTx_cp3\tsoft\tuncontained\t80\t1\t99\t1\t0\t0\t1\t10\t10\t1\t1\t1\t0\t1\t1\t1\t0\t1\t20\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
-                "MinTx_cp4\tsoft\tuncontained\t70\t1\t69\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t20\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
+                "MinTx_cp1\thard\ttruth_contained\t100\t1\t50\t1\t0\t0\t1\t10\t10\t1\t3\t3\t0\t1\t8\t8\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t20\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
+                "MinTx_cp2\tsoft\tuncontained\t90\t1\t99\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t1\t120\t90\t220\t10\t0.8\t0.1\t0.25\t20\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
+                "MinTx_cp3\tsoft\tuncontained\t80\t1\t99\t1\t0\t0\t1\t10\t10\t1\t1\t1\t0\t1\t1\t1\t0\t1\t0\t0\t0\t0\t0\t0\t0\t0\t20\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
+                "MinTx_cp4\tsoft\tuncontained\t70\t1\t69\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t1\t120\t90\t220\t10\t0.8\t0.1\t0.25\t20\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
             )
             out = root / "structure.tsv"
             summary = root / "summary.tsv"
@@ -84,6 +91,7 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
             self.assertEqual(rows["MinTx_cp1"]["score"], "100")
             self.assertEqual(rows["MinTx_cp1"]["bridge_support_density"], "10")
             self.assertEqual(rows["MinTx_cp1"]["spanning_junction_pair_support_sum"], "8")
+            self.assertEqual(rows["MinTx_cp2"]["max_exact_internal_delete_bases"], "120")
             self.assertEqual(rows["MinTx_cp1"]["left_truth_gap"], "5")
             self.assertEqual(rows["MinTx_cp1"]["alignment_blocks"], "1")
             self.assertEqual(
