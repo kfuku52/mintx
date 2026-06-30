@@ -8,6 +8,7 @@ import csv
 import re
 import statistics
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -71,6 +72,19 @@ SUMMARY_FIELDS = [
     "final_step_best_truth_record_kmer_fraction_min",
     "final_step_best_truth_record_kmer_fraction_median",
     "final_step_best_truth_record_kmer_fraction_max",
+    "final_step_missing_truth_left",
+    "final_step_missing_truth_right",
+    "final_step_missing_truth_both",
+    "final_step_missing_truth_none",
+    "final_step_left_truth_gap_min",
+    "final_step_left_truth_gap_median",
+    "final_step_left_truth_gap_max",
+    "final_step_right_truth_gap_min",
+    "final_step_right_truth_gap_median",
+    "final_step_right_truth_gap_max",
+    "final_step_terminal_truth_gap_min",
+    "final_step_terminal_truth_gap_median",
+    "final_step_terminal_truth_gap_max",
     "record_truth_coverage_delta_min",
     "record_truth_coverage_delta_median",
     "record_truth_coverage_delta_max",
@@ -86,6 +100,19 @@ TRUTH_FIELDS = [
     "truth_best_truth_kmer_coverage",
     "truth_best_truth_record_kmer_fraction",
     "truth_uncontained_truth_kmer_supported",
+    "truth_hits",
+]
+
+TRUTH_GAP_FIELDS = [
+    "truth_hit_transcript",
+    "truth_hit_orientation",
+    "truth_hit_start",
+    "truth_hit_end",
+    "truth_len",
+    "left_truth_gap",
+    "right_truth_gap",
+    "terminal_truth_gap_bases",
+    "missing_truth_side",
 ]
 
 
@@ -117,6 +144,15 @@ def main() -> int:
             "may be repeated and may use LABEL=PATH for label-specific joins"
         ),
     )
+    parser.add_argument(
+        "--truth",
+        action="append",
+        default=[],
+        help=(
+            "optional truth FASTA for terminal gap annotation; may be repeated and "
+            "may use LABEL=PATH for label-specific truth references"
+        ),
+    )
     args = parser.parse_args()
 
     grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
@@ -130,6 +166,8 @@ def main() -> int:
 
     if args.per_record:
         annotate_truth_records(all_rows, read_per_record_truth_specs(args.per_record))
+    if args.truth:
+        annotate_truth_gaps(all_rows, read_truth_specs(args.truth))
 
     write_summary(Path(args.out), grouped)
     if args.records_out:
@@ -163,6 +201,8 @@ def read_applied_tsv(path: Path, label: str) -> list[dict[str, str]]:
             row["truth_status"] = ""
             row["truth_class"] = "unknown"
             for field in TRUTH_FIELDS[2:]:
+                row[field] = ""
+            for field in TRUTH_GAP_FIELDS:
                 row[field] = ""
             rows.append(row)
     return rows
@@ -239,6 +279,111 @@ def annotate_truth_records(
         row["truth_uncontained_truth_kmer_supported"] = truth.get(
             "uncontained_truth_kmer_supported", ""
         )
+        row["truth_hits"] = truth.get("hits", "")
+
+
+def read_truth_specs(
+    specs: list[str],
+) -> tuple[dict[str, dict[str, str]], dict[str, str] | None]:
+    label_truth: dict[str, dict[str, str]] = {}
+    fallback_truth: dict[str, str] | None = None
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        truth = read_fasta(path)
+        if "=" in spec:
+            label_truth[label] = truth
+        else:
+            fallback_truth = truth
+    return label_truth, fallback_truth
+
+
+def annotate_truth_gaps(
+    rows: list[dict[str, str]],
+    truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None],
+) -> None:
+    label_truth, fallback_truth = truth_specs
+    for row in rows:
+        truth = label_truth.get(row["label"], fallback_truth)
+        if not truth:
+            continue
+        hit = pick_truth_hit(row, truth)
+        if hit is None:
+            continue
+        truth_len = len(truth[hit.transcript])
+        row["truth_hit_transcript"] = hit.transcript
+        row["truth_hit_orientation"] = hit.orientation
+        row["truth_hit_start"] = str(hit.start)
+        row["truth_hit_end"] = str(hit.end)
+        row["truth_len"] = str(truth_len)
+        row["left_truth_gap"] = str(hit.start)
+        row["right_truth_gap"] = str(max(0, truth_len - hit.end))
+        row["terminal_truth_gap_bases"] = str(hit.start + max(0, truth_len - hit.end))
+        row["missing_truth_side"] = missing_truth_side(hit.start, truth_len - hit.end)
+
+
+@dataclass
+class TruthHit:
+    transcript: str
+    start: int
+    end: int
+    orientation: str
+
+
+def pick_truth_hit(row: dict[str, str], truth: dict[str, str]) -> TruthHit | None:
+    hits = parse_truth_hits(row.get("truth_hits", ""))
+    preferred = row.get("truth_best_truth_kmer_transcript", "")
+    for hit in hits:
+        if hit.transcript == preferred and hit.transcript in truth:
+            return hit
+    for hit in hits:
+        if hit.transcript in truth:
+            return hit
+    return fallback_exact_truth_hit(row, truth, preferred)
+
+
+def parse_truth_hits(raw: str) -> list[TruthHit]:
+    hits = []
+    for item in raw.split(";"):
+        if not item:
+            continue
+        try:
+            transcript, interval, orientation = item.rsplit(":", 2)
+            start_raw, end_raw = interval.split("-", 1)
+            start = int(start_raw)
+            end = int(end_raw)
+        except ValueError:
+            continue
+        hits.append(TruthHit(transcript, start, end, orientation))
+    return hits
+
+
+def fallback_exact_truth_hit(
+    row: dict[str, str], truth: dict[str, str], preferred: str
+) -> TruthHit | None:
+    sequence = row.get("sequence_after", "")
+    if not sequence:
+        return None
+    names = [preferred] if preferred in truth else []
+    names.extend(name for name in truth if name not in names)
+    rc_sequence = revcomp(sequence)
+    for name in names:
+        start = truth[name].find(sequence)
+        if start >= 0:
+            return TruthHit(name, start, start + len(sequence), "+")
+        rc_start = truth[name].find(rc_sequence)
+        if rc_start >= 0:
+            return TruthHit(name, rc_start, rc_start + len(sequence), "-")
+    return None
+
+
+def missing_truth_side(left_gap: int, right_gap: int) -> str:
+    if left_gap > 0 and right_gap > 0:
+        return "both"
+    if left_gap > 0:
+        return "left"
+    if right_gap > 0:
+        return "right"
+    return "none"
 
 
 def truth_class(status: str) -> str:
@@ -279,6 +424,9 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
     )
     final_truth_class_counts = Counter(
         row.get("truth_class", "") for row in final_truth_rows
+    )
+    final_missing_side_counts = Counter(
+        row.get("missing_truth_side", "") for row in final_steps
     )
     return {
         "label": label,
@@ -401,6 +549,37 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         "final_step_best_truth_record_kmer_fraction_max": format_optional_float(
             max_float(final_truth_rows, "truth_best_truth_record_kmer_fraction")
         ),
+        "final_step_missing_truth_left": str(final_missing_side_counts.get("left", 0)),
+        "final_step_missing_truth_right": str(final_missing_side_counts.get("right", 0)),
+        "final_step_missing_truth_both": str(final_missing_side_counts.get("both", 0)),
+        "final_step_missing_truth_none": str(final_missing_side_counts.get("none", 0)),
+        "final_step_left_truth_gap_min": format_optional_float(
+            min_float(final_steps, "left_truth_gap")
+        ),
+        "final_step_left_truth_gap_median": format_optional_float(
+            median_float(final_steps, "left_truth_gap")
+        ),
+        "final_step_left_truth_gap_max": format_optional_float(
+            max_float(final_steps, "left_truth_gap")
+        ),
+        "final_step_right_truth_gap_min": format_optional_float(
+            min_float(final_steps, "right_truth_gap")
+        ),
+        "final_step_right_truth_gap_median": format_optional_float(
+            median_float(final_steps, "right_truth_gap")
+        ),
+        "final_step_right_truth_gap_max": format_optional_float(
+            max_float(final_steps, "right_truth_gap")
+        ),
+        "final_step_terminal_truth_gap_min": format_optional_float(
+            min_float(final_steps, "terminal_truth_gap_bases")
+        ),
+        "final_step_terminal_truth_gap_median": format_optional_float(
+            median_float(final_steps, "terminal_truth_gap_bases")
+        ),
+        "final_step_terminal_truth_gap_max": format_optional_float(
+            max_float(final_steps, "terminal_truth_gap_bases")
+        ),
         "record_truth_coverage_delta_min": format_optional_float(
             min_optional(record_coverage_deltas(rows))
         ),
@@ -434,7 +613,12 @@ def record_coverage_deltas(rows: list[dict[str, str]]) -> list[float]:
 
 def write_records(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames = ["applied_id", "label", "source"] + original_fields(rows) + TRUTH_FIELDS
+    fieldnames = (
+        ["applied_id", "label", "source"]
+        + original_fields(rows)
+        + TRUTH_FIELDS
+        + TRUTH_GAP_FIELDS
+    )
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(
             handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
@@ -445,7 +629,7 @@ def write_records(path: Path, rows: list[dict[str, str]]) -> None:
 
 
 def original_fields(rows: list[dict[str, str]]) -> list[str]:
-    skipped = {"applied_id", "label", "source", *TRUTH_FIELDS}
+    skipped = {"applied_id", "label", "source", *TRUTH_FIELDS, *TRUTH_GAP_FIELDS}
     fields: list[str] = []
     for row in rows:
         for field in row:
@@ -476,10 +660,33 @@ def write_applied_fasta(path: Path, rows: list[dict[str, str]]) -> None:
                 f"introduced_novel_kmer_fraction={row.get('introduced_novel_kmer_fraction', '')}",
                 f"source_bridge_support_sum={row.get('source_bridge_support_sum', '')}",
                 f"source_mean_cov={row.get('source_mean_cov', '')}",
+                f"missing_truth_side={row.get('missing_truth_side', '')}",
+                f"left_truth_gap={row.get('left_truth_gap', '')}",
+                f"right_truth_gap={row.get('right_truth_gap', '')}",
             ]
             handle.write(">" + " ".join(header) + "\n")
             for start in range(0, len(seq), 80):
                 handle.write(seq[start : start + 80] + "\n")
+
+
+def read_fasta(path: Path) -> dict[str, str]:
+    records: dict[str, list[str]] = {}
+    current: str | None = None
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                current = line[1:].split()[0]
+                records[current] = []
+            elif current is not None:
+                records[current].append(line.upper())
+    return {name: "".join(parts) for name, parts in records.items()}
+
+
+def revcomp(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTNacgtn", "TGCANtgcan"))[::-1].upper()
 
 
 def safe_id(value: str) -> str:

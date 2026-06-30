@@ -36,17 +36,21 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                 "12\t30\t4.5\tTT\tTTAAACCC\n"
                 "2\tpathB\t8\t1\tsuffix\t18\t3\t1\t90\t1\t0\t"
                 "recounted\t0.3\t4\t4\t1.0\tglobal_pass\t0\t0\t"
-                "0\t0\t9.0\tG\tCCCG\n"
+                "0\t0\t9.0\tG\tGGTA\n"
             )
             per_record = root / "per_record.tsv"
             per_record.write_text(
                 "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
                 "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
-                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
-                "sample_rta1\t6\ttruth_contained\t1.0\t0\t0\ttruthA\t0.4\t1.0\n"
-                "sample_rta2\t8\ttruth_contained\t1.0\t0\t0\ttruthA\t0.7\t1.0\n"
-                "sample_rta3\t4\tuncontained\t0.5\t2\t1\ttruthB\t0.2\t0.5\n"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\thits\n"
+                "sample_rta1\t6\ttruth_contained\t1.0\t0\t0\ttruthA\t0.4\t1.0\t"
+                "truthA:2-8:+\n"
+                "sample_rta2\t8\ttruth_contained\t1.0\t0\t0\ttruthA\t0.7\t1.0\t"
+                "truthA:1-9:+\n"
+                "sample_rta3\t4\tuncontained\t0.5\t2\t1\ttruthB\t0.2\t0.5\t\n"
             )
+            truth = root / "truth.fa"
+            truth.write_text(">truthA\nNNTTAAACCCGG\n>truthB\nAAAATTTTAAAA\n")
             summary = root / "summary.tsv"
             records = root / "records.tsv"
             fasta = root / "applied.fa"
@@ -64,6 +68,8 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                     str(fasta),
                     "--per-record",
                     f"sample={per_record}",
+                    "--truth",
+                    f"sample={truth}",
                 ],
                 check=True,
             )
@@ -98,6 +104,15 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(row["final_step_truth_contained"], "1")
             self.assertEqual(row["final_step_truth_uncontained"], "1")
             self.assertEqual(row["final_step_best_truth_kmer_coverage_median"], "0.450000")
+            self.assertEqual(row["final_step_missing_truth_both"], "1")
+            self.assertEqual(row["final_step_missing_truth_none"], "0")
+            self.assertEqual(row["final_step_left_truth_gap_min"], "1.000000")
+            self.assertEqual(row["final_step_left_truth_gap_median"], "1.000000")
+            self.assertEqual(row["final_step_left_truth_gap_max"], "1.000000")
+            self.assertEqual(row["final_step_right_truth_gap_min"], "3.000000")
+            self.assertEqual(row["final_step_right_truth_gap_median"], "3.000000")
+            self.assertEqual(row["final_step_right_truth_gap_max"], "3.000000")
+            self.assertEqual(row["final_step_terminal_truth_gap_median"], "4.000000")
             self.assertEqual(row["record_truth_coverage_delta_min"], "0.300000")
             self.assertEqual(row["record_truth_coverage_delta_median"], "0.300000")
             self.assertEqual(row["record_truth_coverage_delta_max"], "0.300000")
@@ -107,12 +122,18 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(parsed["sample_rta2"]["applied_is_final_step"], "1")
             self.assertEqual(parsed["sample_rta2"]["applied_total_extension_bases"], "5")
             self.assertEqual(parsed["sample_rta2"]["truth_status"], "truth_contained")
+            self.assertEqual(parsed["sample_rta2"]["truth_hit_start"], "1")
+            self.assertEqual(parsed["sample_rta2"]["truth_hit_end"], "9")
+            self.assertEqual(parsed["sample_rta2"]["left_truth_gap"], "1")
+            self.assertEqual(parsed["sample_rta2"]["right_truth_gap"], "3")
+            self.assertEqual(parsed["sample_rta2"]["missing_truth_side"], "both")
             self.assertEqual(parsed["sample_rta3"]["truth_class"], "truth_uncontained")
 
             text = fasta.read_text()
             self.assertIn(">sample_rta1 ", text)
             self.assertIn("AAACCC\n", text)
             self.assertIn("applied_is_final_step=1", text)
+            self.assertIn("missing_truth_side=both", text)
             self.assertIn("TTAAACCC\n", text)
 
     def test_label_specific_truth_join(self) -> None:
