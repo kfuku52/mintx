@@ -35,9 +35,16 @@ SUMMARY_FIELDS = [
     "introduced_novel_fraction_min",
     "introduced_novel_fraction_median",
     "introduced_novel_fraction_max",
+    "component_introduced_novel_fraction_min",
+    "component_introduced_novel_fraction_median",
+    "component_introduced_novel_fraction_max",
     "whole_record_novel_fraction_min",
     "whole_record_novel_fraction_median",
     "whole_record_novel_fraction_max",
+    "candidate_contains_same_component_records_sum",
+    "candidate_contains_same_component_rows",
+    "candidate_contained_by_same_component_records_sum",
+    "candidate_contained_by_same_component_rows",
     "truth_evaluated_records",
     "truth_supported_records",
     "truth_contained_records",
@@ -248,6 +255,15 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         "introduced_novel_fraction_max": format_optional_float(
             max_float(rows, "introduced_novel_kmer_fraction")
         ),
+        "component_introduced_novel_fraction_min": format_optional_float(
+            min_float(rows, "component_introduced_novel_kmer_fraction")
+        ),
+        "component_introduced_novel_fraction_median": format_optional_float(
+            median_float(rows, "component_introduced_novel_kmer_fraction")
+        ),
+        "component_introduced_novel_fraction_max": format_optional_float(
+            max_float(rows, "component_introduced_novel_kmer_fraction")
+        ),
         "whole_record_novel_fraction_min": format_optional_float(
             min_float(rows, "novel_kmer_fraction")
         ),
@@ -256,6 +272,24 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         ),
         "whole_record_novel_fraction_max": format_optional_float(
             max_float(rows, "novel_kmer_fraction")
+        ),
+        "candidate_contains_same_component_records_sum": str(
+            sum_int(rows, "candidate_contains_same_component_records")
+        ),
+        "candidate_contains_same_component_rows": str(
+            sum(
+                parse_int(row.get("candidate_contains_same_component_records", "0")) > 0
+                for row in rows
+            )
+        ),
+        "candidate_contained_by_same_component_records_sum": str(
+            sum_int(rows, "candidate_contained_by_same_component_records")
+        ),
+        "candidate_contained_by_same_component_rows": str(
+            sum(
+                parse_int(row.get("candidate_contained_by_same_component_records", "0")) > 0
+                for row in rows
+            )
         ),
         "truth_evaluated_records": str(len(truth_rows)),
         "truth_supported_records": str(truth_class_counts.get("truth_supported", 0)),

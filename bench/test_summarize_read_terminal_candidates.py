@@ -25,11 +25,16 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "trimmed_extension_bases\traw_trimmed_bases\traw_status\t"
                 "novel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\t"
                 "introduced_novel_kmer_fraction\tnovelty_status\tstatus\t"
-                "extension_sequence\tcandidate_sequence\n"
+                "extension_sequence\tcandidate_sequence\t"
+                "component_introduced_novel_kmer_fraction\t"
+                "candidate_contains_same_component_records\t"
+                "candidate_contained_by_same_component_records\n"
                 "1\t0,1,2\t7\tprefix\t12\t4\t0\t9\t6\t3\tguaranteed\t"
-                "0.02\t5\t0\t0.0\tlocal_pass\taccepted\tAAACCC\tAAACCCGG\n"
+                "0.02\t5\t0\t0.0\tlocal_pass\taccepted\tAAACCC\t"
+                "AAACCCGG\t0.0\t1\t0\n"
                 "2\t3,4\t7\tsuffix\t8\t2\t1\t7\t4\t3\trecounted\t"
-                "0.31\t4\t3\t0.75\trejected\tnovelty_rejected\tTTGG\tCCAATT\n"
+                "0.31\t4\t3\t0.75\trejected\tnovelty_rejected\tTTGG\t"
+                "CCAATT\t0.5\t0\t2\n"
             )
             per_record = root / "per_record.tsv"
             per_record.write_text(
@@ -71,6 +76,13 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(row["raw_guaranteed"], "1")
             self.assertEqual(row["raw_recounted"], "1")
             self.assertEqual(row["novelty_local_pass"], "1")
+            self.assertEqual(row["component_introduced_novel_fraction_min"], "0.000000")
+            self.assertEqual(row["component_introduced_novel_fraction_median"], "0.250000")
+            self.assertEqual(row["component_introduced_novel_fraction_max"], "0.500000")
+            self.assertEqual(row["candidate_contains_same_component_records_sum"], "1")
+            self.assertEqual(row["candidate_contains_same_component_rows"], "1")
+            self.assertEqual(row["candidate_contained_by_same_component_records_sum"], "2")
+            self.assertEqual(row["candidate_contained_by_same_component_rows"], "1")
             self.assertEqual(row["truth_evaluated_records"], "2")
             self.assertEqual(row["truth_supported_records"], "1")
             self.assertEqual(row["truth_contained_records"], "1")

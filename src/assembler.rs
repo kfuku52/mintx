@@ -15735,6 +15735,15 @@ struct ReadTerminalCandidateTsvRow {
     novelty: ReadTerminalNoveltyStats,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ReadTerminalCandidateContextStats {
+    same_component_records: usize,
+    contains_same_component_records: usize,
+    contains_same_component_bases: usize,
+    contained_by_same_component_records: usize,
+    contained_by_same_component_bases: usize,
+}
+
 fn extend_path_sequence_prefixes_with_reads(
     records: Vec<PathSequenceRecord>,
     config: ReadTerminalExtendConfig<'_>,
@@ -16052,6 +16061,13 @@ fn summarize_read_terminal_preflight_candidates(
         }
         return Ok(stats);
     }
+    candidate_extensions.sort_by(|left, right| {
+        left.record_idx
+            .cmp(&right.record_idx)
+            .then_with(|| (!left.prefix).cmp(&(!right.prefix)))
+            .then_with(|| left.overlap.cmp(&right.overlap))
+            .then_with(|| left.extension.cmp(&right.extension))
+    });
 
     let raw_counts = if config.min_raw_kmer_count > 1 && !target_kmers.is_empty() {
         let mut raw_counts = HashMap::<u64, u32>::new();
@@ -16175,7 +16191,7 @@ fn summarize_read_terminal_preflight_candidates(
         }
     }
     if let Some(path) = config.candidate_path {
-        write_read_terminal_candidate_tsv(path, records, &candidate_rows)?;
+        write_read_terminal_candidate_tsv(path, records, config.k, &candidate_rows)?;
     }
     Ok(stats)
 }
@@ -16206,10 +16222,12 @@ fn write_empty_read_terminal_candidate_tsv(path: &Path) -> Result<()> {
 fn write_read_terminal_candidate_tsv(
     path: &Path,
     records: &[PathSequenceRecord],
+    k: usize,
     rows: &[ReadTerminalCandidateTsvRow],
 ) -> Result<()> {
     let mut writer = BufWriter::new(File::create(path)?);
     write_read_terminal_candidate_tsv_header(&mut writer)?;
+    let component_kmers = component_record_kmer_sets(records, k);
     for row in rows {
         let candidate = &row.candidate;
         let record = &records[candidate.record_idx];
@@ -16226,9 +16244,26 @@ fn write_read_terminal_candidate_tsv(
             candidate_sequence.extend_from_slice(&record.seq);
             candidate_sequence.extend_from_slice(&row.trimmed_extension);
         }
+        let component_novelty = component_kmers
+            .get(&record.component_id)
+            .map(|kmers| {
+                terminal_extension_novelty_stats_against(
+                    &record.seq,
+                    &row.trimmed_extension,
+                    k,
+                    candidate.prefix,
+                    kmers,
+                )
+            })
+            .unwrap_or_default();
+        let context = read_terminal_candidate_context_stats(
+            records,
+            candidate.record_idx,
+            &candidate_sequence,
+        );
         writeln!(
             writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}",
             candidate.record_idx,
             sanitize_tsv_field(&record.path),
             record.component_id,
@@ -16248,6 +16283,15 @@ fn write_read_terminal_candidate_tsv(
             row.status,
             String::from_utf8_lossy(&row.trimmed_extension),
             String::from_utf8_lossy(&candidate_sequence),
+            component_novelty.final_fraction,
+            component_novelty.introduced_kmers,
+            component_novelty.introduced_novel_kmers,
+            component_novelty.introduced_fraction,
+            context.same_component_records,
+            context.contains_same_component_records,
+            context.contains_same_component_bases,
+            context.contained_by_same_component_records,
+            context.contained_by_same_component_bases,
         )?;
     }
     Ok(())
@@ -16256,9 +16300,50 @@ fn write_read_terminal_candidate_tsv(
 fn write_read_terminal_candidate_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence"
+        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases"
     )?;
     Ok(())
+}
+
+fn component_record_kmer_sets(
+    records: &[PathSequenceRecord],
+    k: usize,
+) -> HashMap<usize, HashSet<u64>> {
+    let mut out = HashMap::<usize, HashSet<u64>>::new();
+    if k == 0 {
+        return out;
+    }
+    for record in records {
+        let kmers = out.entry(record.component_id).or_default();
+        add_canonical_kmers(&record.seq, k, kmers);
+    }
+    out
+}
+
+fn read_terminal_candidate_context_stats(
+    records: &[PathSequenceRecord],
+    source_idx: usize,
+    candidate_sequence: &[u8],
+) -> ReadTerminalCandidateContextStats {
+    let Some(source) = records.get(source_idx) else {
+        return ReadTerminalCandidateContextStats::default();
+    };
+    let mut stats = ReadTerminalCandidateContextStats::default();
+    for (idx, record) in records.iter().enumerate() {
+        if idx == source_idx || record.component_id != source.component_id {
+            continue;
+        }
+        stats.same_component_records += 1;
+        if sequence_contains(candidate_sequence, &record.seq) {
+            stats.contains_same_component_records += 1;
+            stats.contains_same_component_bases += record.seq.len();
+        }
+        if sequence_contains(&record.seq, candidate_sequence) {
+            stats.contained_by_same_component_records += 1;
+            stats.contained_by_same_component_bases += record.seq.len();
+        }
+    }
+    stats
 }
 
 fn sanitize_tsv_field(value: &str) -> String {
@@ -16532,10 +16617,20 @@ fn terminal_extension_novelty_stats(
     k: usize,
     prefix: bool,
 ) -> ReadTerminalNoveltyStats {
+    let original = canonical_kmer_set(seq, k);
+    terminal_extension_novelty_stats_against(seq, extension, k, prefix, &original)
+}
+
+fn terminal_extension_novelty_stats_against(
+    seq: &[u8],
+    extension: &[u8],
+    k: usize,
+    prefix: bool,
+    reference: &HashSet<u64>,
+) -> ReadTerminalNoveltyStats {
     if extension.is_empty() || k == 0 {
         return ReadTerminalNoveltyStats::default();
     }
-    let original = canonical_kmer_set(seq, k);
     let mut combined = Vec::with_capacity(seq.len() + extension.len());
     if prefix {
         combined.extend_from_slice(extension);
@@ -16547,7 +16642,7 @@ fn terminal_extension_novelty_stats(
     let extended = canonical_kmer_set(&combined, k);
     let final_novel = extended
         .iter()
-        .filter(|kmer| !original.contains(kmer))
+        .filter(|kmer| !reference.contains(kmer))
         .count();
     let final_fraction = if extended.is_empty() {
         0.0
@@ -16562,7 +16657,7 @@ fn terminal_extension_novelty_stats(
     }
     let introduced_novel_kmers = introduced
         .iter()
-        .filter(|kmer| !original.contains(kmer))
+        .filter(|kmer| !reference.contains(kmer))
         .count();
     let introduced_kmers = introduced.len();
     let introduced_fraction = if introduced_kmers == 0 {
@@ -26714,7 +26809,19 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let records = vec![test_path_sequence_record(0, b"CCCGGGAAATTT", "record")];
+        let records = vec![
+            test_path_sequence_record(0, b"CCCGGGAAATTT", "record"),
+            test_path_sequence_record(0, b"AAACCC", "same_component_prefix"),
+        ];
+        let component_kmers = component_record_kmer_sets(&records, 3);
+        let direct_component_novelty = terminal_extension_novelty_stats_against(
+            &records[0].seq,
+            b"AAA",
+            3,
+            true,
+            component_kmers.get(&0).unwrap(),
+        );
+        assert_eq!(direct_component_novelty.introduced_novel_kmers, 0);
         let config = ReadTerminalExtendConfig {
             left: fastq.as_path(),
             right: None,
@@ -26745,7 +26852,11 @@ mod tests {
         let rows = candidate_tsv.lines().collect::<Vec<_>>();
         assert_eq!(rows.len(), 2);
         assert!(rows[0].contains("record_idx\trecord_path\tcomponent_id\tside"));
+        assert!(
+            rows[0].contains("component_introduced_novel_kmer_fraction\tsame_component_records")
+        );
         let fields = rows[1].split('\t').collect::<Vec<_>>();
+        assert_eq!(fields.len(), 28);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "prefix");
@@ -26758,6 +26869,14 @@ mod tests {
         assert_eq!(fields[16], "novelty_rejected");
         assert_eq!(fields[17], "AAA");
         assert_eq!(fields[18], "AAACCCGGGAAATTT");
+        assert_eq!(fields[20], "3");
+        assert_eq!(fields[21], "0");
+        assert_eq!(fields[22], "0.000000");
+        assert_eq!(fields[23], "1");
+        assert_eq!(fields[24], "1");
+        assert_eq!(fields[25], "6");
+        assert_eq!(fields[26], "0");
+        assert_eq!(fields[27], "0");
     }
 
     #[test]
