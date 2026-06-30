@@ -150,6 +150,10 @@ pub struct AssembleArgs {
     #[arg(long, value_enum, default_value_t = ComponentPreset::Default)]
     pub component_preset: ComponentPreset,
 
+    /// Convenience pruning preset for exact-delete component alternatives.
+    #[arg(long, value_enum, default_value_t = ComponentExactDeletePrunePreset::None)]
+    pub component_prune_exact_delete_preset: ComponentExactDeletePrunePreset,
+
     /// Convenience tuning preset for final component-path weak-terminal trimming.
     #[arg(long, value_enum, default_value_t = ComponentTerminalTrimPreset::Manual)]
     pub component_terminal_trim_preset: ComponentTerminalTrimPreset,
@@ -1051,6 +1055,23 @@ pub enum ComponentPreset {
     LargeDegraded,
     /// Single-pass degraded-RNA recall preset with k=25,min-count=3 and weak-terminal cleanup.
     DegradedRecall,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum ComponentExactDeletePrunePreset {
+    /// Preserve explicit exact-delete prune options.
+    None,
+    /// Guarded isolated exact-delete cleanup: large isolated soft/normal targets with no unique k-mers.
+    GuardedIsolated,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct ComponentExactDeletePrunePresetValues {
+    min_deleted_bases: usize,
+    max_source_targets: usize,
+    max_abundance_fraction_ratio: f64,
+    max_target_unique_kmers: usize,
+    soft_normal_only: bool,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -2194,6 +2215,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     validate_counter_args(&args)?;
     let auto_degraded = resolve_auto_degraded_component_preset(&mut args)?;
     apply_component_preset(&mut args);
+    apply_component_exact_delete_prune_preset(&mut args);
     apply_component_terminal_trim_preset(&mut args);
     dna::validate_k(args.k)?;
     let primary_output_component_paths =
@@ -2809,6 +2831,36 @@ fn apply_component_preset(args: &mut AssembleArgs) {
             if args.component_terminal_trim_preset == ComponentTerminalTrimPreset::Manual {
                 args.component_terminal_trim_preset = ComponentTerminalTrimPreset::DegradedClean;
             }
+        }
+    }
+}
+
+fn apply_component_exact_delete_prune_preset(args: &mut AssembleArgs) {
+    if let Some(values) =
+        component_exact_delete_prune_preset_values(args.component_prune_exact_delete_preset)
+    {
+        args.component_prune_exact_delete_min_deleted_bases = values.min_deleted_bases;
+        args.component_prune_exact_delete_max_source_targets = values.max_source_targets;
+        args.component_prune_exact_delete_max_abundance_fraction_ratio =
+            values.max_abundance_fraction_ratio;
+        args.component_prune_exact_delete_max_target_unique_kmers = values.max_target_unique_kmers;
+        args.component_prune_exact_delete_soft_normal_only = values.soft_normal_only;
+    }
+}
+
+fn component_exact_delete_prune_preset_values(
+    preset: ComponentExactDeletePrunePreset,
+) -> Option<ComponentExactDeletePrunePresetValues> {
+    match preset {
+        ComponentExactDeletePrunePreset::None => None,
+        ComponentExactDeletePrunePreset::GuardedIsolated => {
+            Some(ComponentExactDeletePrunePresetValues {
+                min_deleted_bases: 240,
+                max_source_targets: 1,
+                max_abundance_fraction_ratio: 0.0,
+                max_target_unique_kmers: 0,
+                soft_normal_only: true,
+            })
         }
     }
 }
@@ -4581,6 +4633,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         writer,
         "component_preset\t{}",
         component_preset_name(args.component_preset)
+    )?;
+    writeln!(
+        writer,
+        "component_prune_exact_delete_preset\t{}",
+        component_exact_delete_prune_preset_name(args.component_prune_exact_delete_preset)
     )?;
     writeln!(
         writer,
@@ -8015,6 +8072,15 @@ fn component_preset_name(preset: ComponentPreset) -> &'static str {
         ComponentPreset::LargeSkew => "large-skew",
         ComponentPreset::LargeDegraded => "large-degraded",
         ComponentPreset::DegradedRecall => "degraded-recall",
+    }
+}
+
+fn component_exact_delete_prune_preset_name(
+    preset: ComponentExactDeletePrunePreset,
+) -> &'static str {
+    match preset {
+        ComponentExactDeletePrunePreset::None => "none",
+        ComponentExactDeletePrunePreset::GuardedIsolated => "guarded-isolated",
     }
 }
 
@@ -25336,6 +25402,32 @@ mod tests {
     }
 
     #[test]
+    fn component_exact_delete_prune_guarded_isolated_preset_values_are_stable() {
+        assert_eq!(
+            component_exact_delete_prune_preset_name(
+                ComponentExactDeletePrunePreset::GuardedIsolated
+            ),
+            "guarded-isolated"
+        );
+        assert_eq!(
+            component_exact_delete_prune_preset_values(ComponentExactDeletePrunePreset::None),
+            None
+        );
+        assert_eq!(
+            component_exact_delete_prune_preset_values(
+                ComponentExactDeletePrunePreset::GuardedIsolated
+            ),
+            Some(ComponentExactDeletePrunePresetValues {
+                min_deleted_bases: 240,
+                max_source_targets: 1,
+                max_abundance_fraction_ratio: 0.0,
+                max_target_unique_kmers: 0,
+                soft_normal_only: true,
+            })
+        );
+    }
+
+    #[test]
     fn component_fit_records_estimate_shared_unitig_abundance() {
         let unitigs = vec![
             Unitig {
@@ -34335,6 +34427,7 @@ mod tests {
             component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
             component_preset: ComponentPreset::Default,
+            component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
             component_auto_degraded_read_len_cutoff: 95.0,
@@ -34595,6 +34688,7 @@ mod tests {
             component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
             component_preset: ComponentPreset::Default,
+            component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
             component_auto_degraded_read_len_cutoff: 95.0,
@@ -34869,6 +34963,7 @@ mod tests {
             component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
             component_preset: ComponentPreset::Default,
+            component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
             component_auto_degraded_read_len_cutoff: 95.0,

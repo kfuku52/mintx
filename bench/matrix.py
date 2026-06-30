@@ -349,6 +349,11 @@ def main() -> int:
     parser.add_argument("--component-prune-low-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--component-prune-high-fit-residual-fraction", type=float, default=0.0)
     parser.add_argument("--component-prune-fit-soft-only", action="store_true")
+    parser.add_argument(
+        "--component-prune-exact-delete-preset",
+        choices=["none", "guarded-isolated"],
+        default="none",
+    )
     parser.add_argument("--component-prune-exact-delete-min-deleted-bases", type=int, default=0)
     parser.add_argument("--component-prune-exact-delete-max-source-targets", type=int, default=0)
     parser.add_argument(
@@ -1172,6 +1177,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
                 if args.component_prune_fit_soft_only
                 else []
             ),
+            "--component-prune-exact-delete-preset",
+            args.component_prune_exact_delete_preset,
             "--component-prune-exact-delete-min-deleted-bases",
             str(args.component_prune_exact_delete_min_deleted_bases),
             "--component-prune-exact-delete-max-source-targets",
@@ -1273,6 +1280,8 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "junction_eval_status",
         "component_junction_union_eval_status",
         "report_primary_output_mode",
+        "report_component_preset",
+        "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",
         "report_bucket_temp_bytes",

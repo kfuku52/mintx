@@ -500,6 +500,11 @@ def main() -> int:
     parser.add_argument("--mintx-component-prune-low-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-component-prune-high-fit-residual-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-component-prune-fit-soft-only", action="store_true")
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-preset",
+        choices=["none", "guarded-isolated"],
+        default="none",
+    )
     parser.add_argument("--mintx-component-prune-exact-delete-min-deleted-bases", type=int, default=0)
     parser.add_argument("--mintx-component-prune-exact-delete-max-source-targets", type=int, default=0)
     parser.add_argument(
@@ -1156,6 +1161,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-prune-high-fit-residual-fraction",
                 str(args.mintx_component_prune_high_fit_residual_fraction),
                 *(["--component-prune-fit-soft-only"] if args.mintx_component_prune_fit_soft_only else []),
+                "--component-prune-exact-delete-preset",
+                args.mintx_component_prune_exact_delete_preset,
                 "--component-prune-exact-delete-min-deleted-bases",
                 str(args.mintx_component_prune_exact_delete_min_deleted_bases),
                 "--component-prune-exact-delete-max-source-targets",
@@ -1417,6 +1424,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-prune-high-fit-residual-fraction",
                 str(args.mintx_component_prune_high_fit_residual_fraction),
                 *(["--component-prune-fit-soft-only"] if args.mintx_component_prune_fit_soft_only else []),
+                "--component-prune-exact-delete-preset",
+                args.mintx_component_prune_exact_delete_preset,
                 "--component-prune-exact-delete-min-deleted-bases",
                 str(args.mintx_component_prune_exact_delete_min_deleted_bases),
                 "--component-prune-exact-delete-max-source-targets",
@@ -2161,6 +2170,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_min_len",
             "report_primary_output_mode",
             "report_component_preset",
+            "report_component_prune_exact_delete_preset",
             "report_component_terminal_trim_preset",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
@@ -2259,6 +2269,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_adaptive_component_prune_low_fit_abundance_fraction",
             "report_adaptive_component_prune_high_fit_residual_fraction",
             "report_adaptive_component_prune_fit_soft_only",
+            "report_adaptive_component_prune_exact_delete_preset",
             "report_adaptive_component_prune_exact_delete_min_deleted_bases",
             "report_adaptive_component_prune_exact_delete_max_source_targets",
             "report_adaptive_component_prune_exact_delete_max_abundance_fraction_ratio",
@@ -2730,6 +2741,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_adaptive_component_prune_low_fit_abundance_fraction",
         "report_adaptive_component_prune_high_fit_residual_fraction",
         "report_adaptive_component_prune_fit_soft_only",
+        "report_adaptive_component_prune_exact_delete_preset",
         "report_adaptive_component_prune_exact_delete_min_deleted_bases",
         "report_adaptive_component_prune_exact_delete_max_source_targets",
         "report_adaptive_component_prune_exact_delete_max_abundance_fraction_ratio",
@@ -3044,6 +3056,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_adaptive_revcomp_left",
         "report_adaptive_revcomp_right",
         "report_component_preset",
+        "report_component_prune_exact_delete_preset",
         "report_component_terminal_trim_preset",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",

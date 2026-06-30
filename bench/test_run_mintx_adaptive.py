@@ -118,6 +118,7 @@ def command_args(**overrides) -> argparse.Namespace:
         component_prune_low_fit_abundance_fraction=0.0,
         component_prune_high_fit_residual_fraction=0.0,
         component_prune_fit_soft_only=False,
+        component_prune_exact_delete_preset="none",
         component_prune_exact_delete_min_deleted_bases=0,
         component_prune_exact_delete_max_source_targets=0,
         component_prune_exact_delete_max_abundance_fraction_ratio=0.0,
@@ -257,6 +258,7 @@ class RunMintxAdaptiveSelectorTest(unittest.TestCase):
     def test_component_exact_delete_prune_is_forwarded(self) -> None:
         module = load_module()
         args = command_args(
+            component_prune_exact_delete_preset="guarded-isolated",
             component_prune_exact_delete_min_deleted_bases=240,
             component_prune_exact_delete_max_source_targets=1,
             component_prune_exact_delete_max_abundance_fraction_ratio=0.001,
@@ -272,6 +274,8 @@ class RunMintxAdaptiveSelectorTest(unittest.TestCase):
             2,
         )
 
+        preset_idx = cmd.index("--component-prune-exact-delete-preset")
+        self.assertEqual(cmd[preset_idx + 1], "guarded-isolated")
         min_deleted_idx = cmd.index("--component-prune-exact-delete-min-deleted-bases")
         self.assertEqual(cmd[min_deleted_idx + 1], "240")
         max_targets_idx = cmd.index("--component-prune-exact-delete-max-source-targets")
