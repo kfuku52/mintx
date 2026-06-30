@@ -102,6 +102,37 @@ SUMMARY_FIELDS = [
     "record_truth_coverage_delta_max",
 ]
 
+REPLACEMENT_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "signal",
+    "final_step_rows",
+    "truth_evaluated",
+    "truth_supported",
+    "truth_contained",
+    "contains_truth",
+    "truth_uncontained",
+    "truth_uncontained_truth_kmer_supported",
+    "truth_uncontained_novel",
+    "missing_truth_left",
+    "missing_truth_right",
+    "missing_truth_both",
+    "missing_truth_none",
+    "terminal_truth_gap_median",
+    "same_component_records_median",
+    "sequence_after_contains_same_component_rows",
+    "sequence_after_contained_by_same_component_rows",
+    "source_max_same_component_shared_fraction_median",
+    "sequence_after_max_same_component_shared_fraction_median",
+    "sequence_after_max_same_component_shared_fraction_increase_median",
+    "sequence_after_terminal_same_component_shared_fraction_median",
+    "extension_same_component_shared_fraction_median",
+    "source_bridge_support_sum_median",
+    "source_mean_cov_median",
+    "extension_bases_median",
+    "sequence_after_bases_median",
+]
+
 TRUTH_FIELDS = [
     "truth_status",
     "truth_class",
@@ -165,6 +196,14 @@ def main() -> int:
             "may use LABEL=PATH for label-specific truth references"
         ),
     )
+    parser.add_argument(
+        "--replacement-summary-out",
+        help=(
+            "optional TSV that bins final applied rows by truth-free "
+            "same-component replacement/equivalence signals and reports "
+            "their truth/gap distribution when labels are joined"
+        ),
+    )
     args = parser.parse_args()
 
     grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
@@ -182,6 +221,8 @@ def main() -> int:
         annotate_truth_gaps(all_rows, read_truth_specs(args.truth))
 
     write_summary(Path(args.out), grouped)
+    if args.replacement_summary_out:
+        write_replacement_summary(Path(args.replacement_summary_out), grouped)
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
     if args.applied_fasta_out:
@@ -655,6 +696,188 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         ),
         "record_truth_coverage_delta_max": format_optional_float(
             max_optional(record_coverage_deltas(rows))
+        ),
+    }
+
+
+def write_replacement_summary(
+    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=REPLACEMENT_SUMMARY_FIELDS,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            for signal, signal_rows in replacement_signal_groups(rows):
+                writer.writerow(
+                    summarize_replacement_signal(label, source, signal, signal_rows)
+                )
+
+
+def replacement_signal_groups(
+    rows: list[dict[str, str]]
+) -> list[tuple[str, list[dict[str, str]]]]:
+    final_steps = [
+        row for row in rows if parse_bool(row.get("applied_is_final_step", ""))
+    ]
+    signal_defs = [
+        ("all_final", lambda row: True),
+        (
+            "contains_same_component",
+            lambda row: parse_int(
+                row.get("sequence_after_contains_same_component_records", "0")
+            )
+            > 0,
+        ),
+        (
+            "contained_by_same_component",
+            lambda row: parse_int(
+                row.get("sequence_after_contained_by_same_component_records", "0")
+            )
+            > 0,
+        ),
+        (
+            "max_shared_ge_0_75",
+            lambda row: parse_float(
+                row.get("sequence_after_max_same_component_shared_fraction", "0")
+            )
+            >= 0.75,
+        ),
+        (
+            "max_shared_ge_0_90",
+            lambda row: parse_float(
+                row.get("sequence_after_max_same_component_shared_fraction", "0")
+            )
+            >= 0.90,
+        ),
+        (
+            "terminal_shared_ge_0_50",
+            lambda row: parse_float(
+                row.get("sequence_after_terminal_same_component_shared_fraction", "0")
+            )
+            >= 0.50,
+        ),
+        (
+            "extension_shared_ge_0_90",
+            lambda row: parse_float(
+                row.get("extension_same_component_shared_fraction", "0")
+            )
+            >= 0.90,
+        ),
+        (
+            "shared_increase_gt_0",
+            lambda row: parse_float(
+                row.get("sequence_after_max_same_component_shared_fraction_increase", "0")
+            )
+            > 0.0,
+        ),
+        (
+            "low_relation_lt_0_75",
+            lambda row: (
+                parse_int(row.get("sequence_after_contains_same_component_records", "0"))
+                == 0
+                and parse_int(
+                    row.get("sequence_after_contained_by_same_component_records", "0")
+                )
+                == 0
+                and parse_float(
+                    row.get("sequence_after_max_same_component_shared_fraction", "0")
+                )
+                < 0.75
+            ),
+        ),
+    ]
+    return [
+        (signal, [row for row in final_steps if predicate(row)])
+        for signal, predicate in signal_defs
+    ]
+
+
+def summarize_replacement_signal(
+    label: str, source: Path, signal: str, rows: list[dict[str, str]]
+) -> dict[str, str]:
+    truth_rows = [row for row in rows if row.get("truth_status")]
+    truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
+    truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
+    missing_side_counts = Counter(row.get("missing_truth_side", "") for row in rows)
+    return {
+        "label": label,
+        "source": str(source),
+        "signal": signal,
+        "final_step_rows": str(len(rows)),
+        "truth_evaluated": str(len(truth_rows)),
+        "truth_supported": str(truth_class_counts.get("truth_supported", 0)),
+        "truth_contained": str(truth_status_counts.get("truth_contained", 0)),
+        "contains_truth": str(truth_status_counts.get("contains_truth", 0)),
+        "truth_uncontained": str(truth_class_counts.get("truth_uncontained", 0)),
+        "truth_uncontained_truth_kmer_supported": str(
+            sum_bool(truth_rows, "truth_uncontained_truth_kmer_supported")
+        ),
+        "truth_uncontained_novel": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                and parse_int(row.get("truth_novel_kmers", "0")) > 0
+                for row in truth_rows
+            )
+        ),
+        "missing_truth_left": str(missing_side_counts.get("left", 0)),
+        "missing_truth_right": str(missing_side_counts.get("right", 0)),
+        "missing_truth_both": str(missing_side_counts.get("both", 0)),
+        "missing_truth_none": str(missing_side_counts.get("none", 0)),
+        "terminal_truth_gap_median": format_optional_float(
+            median_float(rows, "terminal_truth_gap_bases")
+        ),
+        "same_component_records_median": format_optional_float(
+            median_float(rows, "same_component_records")
+        ),
+        "sequence_after_contains_same_component_rows": str(
+            sum(
+                parse_int(row.get("sequence_after_contains_same_component_records", "0"))
+                > 0
+                for row in rows
+            )
+        ),
+        "sequence_after_contained_by_same_component_rows": str(
+            sum(
+                parse_int(row.get("sequence_after_contained_by_same_component_records", "0"))
+                > 0
+                for row in rows
+            )
+        ),
+        "source_max_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "source_max_same_component_shared_fraction")
+        ),
+        "sequence_after_max_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "sequence_after_max_same_component_shared_fraction")
+        ),
+        "sequence_after_max_same_component_shared_fraction_increase_median": format_optional_float(
+            median_float(
+                rows,
+                "sequence_after_max_same_component_shared_fraction_increase",
+            )
+        ),
+        "sequence_after_terminal_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "sequence_after_terminal_same_component_shared_fraction")
+        ),
+        "extension_same_component_shared_fraction_median": format_optional_float(
+            median_float(rows, "extension_same_component_shared_fraction")
+        ),
+        "source_bridge_support_sum_median": format_optional_float(
+            median_float(rows, "source_bridge_support_sum")
+        ),
+        "source_mean_cov_median": format_optional_float(
+            median_float(rows, "source_mean_cov")
+        ),
+        "extension_bases_median": format_optional_float(
+            median_float(rows, "extension_bases")
+        ),
+        "sequence_after_bases_median": format_optional_float(
+            median_float(rows, "sequence_after_bases")
         ),
     }
 

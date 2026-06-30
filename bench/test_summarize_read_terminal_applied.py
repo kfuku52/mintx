@@ -195,6 +195,100 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                 "truth_supported",
             )
 
+    def test_replacement_summary_bins_final_same_component_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "applied.tsv"
+            applied.write_text(
+                "record_idx\trecord_path\tcomponent_id\tstep\tside\t"
+                "extension_bases\traw_status\tnovelty_status\t"
+                "same_component_records\t"
+                "sequence_after_contains_same_component_records\t"
+                "sequence_after_contained_by_same_component_records\t"
+                "source_max_same_component_shared_fraction\t"
+                "sequence_after_max_same_component_shared_fraction\t"
+                "sequence_after_max_same_component_shared_fraction_increase\t"
+                "sequence_after_terminal_same_component_shared_fraction\t"
+                "extension_same_component_shared_fraction\t"
+                "source_bridge_support_sum\tsource_mean_cov\tsequence_after\n"
+                "1\tpathA\t7\t1\tprefix\t10\tguaranteed\tlocal_pass\t"
+                "2\t1\t0\t0.40\t0.80\t0.40\t0.60\t0.95\t30\t12.5\tAAAAAA\n"
+                "2\tpathB\t7\t1\tsuffix\t8\trecounted\tlocal_pass\t"
+                "2\t0\t1\t0.92\t0.92\t0.00\t0.40\t0.20\t20\t8.0\tCCCCCC\n"
+                "3\tpathC\t8\t1\tprefix\t4\tguaranteed\tlocal_pass\t"
+                "0\t0\t0\t0.00\t0.20\t0.00\t0.00\t0.00\t0\t3.0\tGGGG\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "sample_rta1\t6\tcontains_truth\t1.0\t0\t0\ttruthA\t1.0\t1.0\n"
+                "sample_rta2\t6\tuncontained\t0.8\t2\t1\ttruthB\t0.5\t0.8\n"
+            )
+            summary = root / "summary.tsv"
+            replacement = root / "replacement.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={applied}",
+                    "--out",
+                    str(summary),
+                    "--replacement-summary-out",
+                    str(replacement),
+                    "--per-record",
+                    f"sample={per_record}",
+                ],
+                check=True,
+            )
+
+            rows = {(row["label"], row["signal"]): row for row in read_tsv(replacement)}
+            all_final = rows[("sample", "all_final")]
+            self.assertEqual(all_final["final_step_rows"], "3")
+            self.assertEqual(all_final["truth_evaluated"], "2")
+            self.assertEqual(all_final["truth_supported"], "1")
+            self.assertEqual(all_final["contains_truth"], "1")
+            self.assertEqual(all_final["truth_uncontained"], "1")
+            self.assertEqual(
+                all_final["truth_uncontained_truth_kmer_supported"],
+                "1",
+            )
+
+            self.assertEqual(
+                rows[("sample", "contains_same_component")]["truth_supported"],
+                "1",
+            )
+            self.assertEqual(
+                rows[("sample", "contained_by_same_component")]["truth_uncontained"],
+                "1",
+            )
+            self.assertEqual(
+                rows[("sample", "max_shared_ge_0_75")]["final_step_rows"],
+                "2",
+            )
+            self.assertEqual(
+                rows[("sample", "max_shared_ge_0_90")]["final_step_rows"],
+                "1",
+            )
+            self.assertEqual(
+                rows[("sample", "terminal_shared_ge_0_50")]["final_step_rows"],
+                "1",
+            )
+            self.assertEqual(
+                rows[("sample", "extension_shared_ge_0_90")]["final_step_rows"],
+                "1",
+            )
+            self.assertEqual(
+                rows[("sample", "shared_increase_gt_0")]["final_step_rows"],
+                "1",
+            )
+            self.assertEqual(
+                rows[("sample", "low_relation_lt_0_75")]["truth_evaluated"],
+                "0",
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
