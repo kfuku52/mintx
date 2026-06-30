@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Analyze parsed boundary-join candidate records for selector calibration."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+POSITIVE_STATUSES = {"accepted", "rescued", "selected"}
+REJECTED_STATUSES = {"fit_rejected", "selection_rejected", "no_containment_rejected"}
+TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
+TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
+DEFAULT_GROUP_COLUMNS = ["status_class", "truth_class", "status", "truth_status"]
+DEFAULT_NUMERIC_FIELDS = [
+    "abundance_fraction",
+    "score",
+    "fit",
+    "cross_max",
+    "cross_sum",
+    "pair_frac",
+    "long_frac",
+    "len",
+    "min_bridge_support",
+    "bridge_support_sum",
+    "truth_kmer_precision",
+    "best_truth_kmer_coverage",
+    "best_truth_record_kmer_fraction",
+]
+DEFAULT_GATES = [
+    "abundance_fraction=0,0.01,0.05,0.1,0.2,0.5,1",
+    "score=0,25,45,60",
+    "min_bridge_support=0,1,2,5,10",
+    "bridge_support_sum=0,100,500,1000,2000",
+]
+SUMMARY_PREFIX_FIELDS = [
+    "label",
+    "source",
+    "group",
+    "records",
+    "positive_records",
+    "rejected_records",
+    "unknown_records",
+    "truth_supported_records",
+    "truth_contained_records",
+    "truth_uncontained_records",
+    "truth_unknown_records",
+]
+GATE_FIELDS = [
+    "label",
+    "source",
+    "gate_field",
+    "threshold",
+    "records",
+    "kept_records",
+    "dropped_records",
+    "positive_records",
+    "kept_positive_records",
+    "dropped_positive_records",
+    "positive_recall",
+    "rejected_records",
+    "kept_rejected_records",
+    "dropped_rejected_records",
+    "rejected_drop_rate",
+    "no_containment_rejected_records",
+    "kept_no_containment_rejected_records",
+    "dropped_no_containment_rejected_records",
+    "no_containment_rejected_drop_rate",
+    "truth_supported_records",
+    "kept_truth_supported_records",
+    "dropped_truth_supported_records",
+    "truth_supported_recall",
+    "truth_contained_records",
+    "kept_truth_contained_records",
+    "dropped_truth_contained_records",
+    "truth_contained_recall",
+    "truth_uncontained_records",
+    "kept_truth_uncontained_records",
+    "dropped_truth_uncontained_records",
+    "truth_uncontained_drop_rate",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Summarize MinTx boundary-join candidate records TSVs and evaluate "
+            "truth-free numeric gates against status/truth labels."
+        )
+    )
+    parser.add_argument(
+        "records",
+        nargs="+",
+        help="records TSV path, or LABEL=PATH to control the output label",
+    )
+    parser.add_argument("--out", required=True, help="output strata-summary TSV")
+    parser.add_argument("--gates-out", help="optional numeric gate grid TSV")
+    parser.add_argument(
+        "--include-combined",
+        action="store_true",
+        help="also append a combined row across all input records",
+    )
+    parser.add_argument(
+        "--combined-label",
+        default="all",
+        help="label to use for the combined rows when --include-combined is set",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help=(
+            "record column used to form strata; may be repeated. "
+            "Defaults to status/truth columns."
+        ),
+    )
+    parser.add_argument(
+        "--numeric-field",
+        action="append",
+        default=[],
+        help="numeric field to summarize; may be repeated",
+    )
+    parser.add_argument(
+        "--gate",
+        action="append",
+        default=[],
+        help="numeric gate as FIELD=t1,t2,...; may be repeated",
+    )
+    args = parser.parse_args()
+
+    grouped_records = []
+    for spec in args.records:
+        label, path = parse_input_spec(spec)
+        grouped_records.append((label, path, read_records(path, label)))
+    if args.include_combined and len(grouped_records) > 1:
+        combined_records = [
+            record for _label, _source, records in grouped_records for record in records
+        ]
+        combined_source = Path(";".join(str(source) for _label, source, _records in grouped_records))
+        grouped_records.append((args.combined_label, combined_source, combined_records))
+
+    group_columns = args.group_column or DEFAULT_GROUP_COLUMNS
+    numeric_fields = args.numeric_field or DEFAULT_NUMERIC_FIELDS
+    write_summary(Path(args.out), grouped_records, group_columns, numeric_fields)
+    if args.gates_out:
+        gate_specs = parse_gate_specs(args.gate or DEFAULT_GATES)
+        write_gate_grid(Path(args.gates_out), grouped_records, gate_specs)
+    return 0
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def read_records(path: Path, label: str) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    for row in rows:
+        row.setdefault("label", label)
+        row.setdefault("source", str(path))
+        row["label"] = label
+        row["source"] = str(path)
+        row["status"] = row.get("status") or row.get("boundary_join_candidate_status") or "unknown"
+        row["status_class"] = row.get("status_class") or status_class(row["status"])
+        row["truth_status"] = row.get("truth_status", "")
+        row["truth_class"] = row.get("truth_class") or truth_class(row["truth_status"])
+    return rows
+
+
+def status_class(status: str) -> str:
+    if status in POSITIVE_STATUSES:
+        return "positive"
+    if status in REJECTED_STATUSES:
+        return "rejected"
+    return "unknown"
+
+
+def truth_class(status: str) -> str:
+    if status in TRUTH_SUPPORTED_STATUSES:
+        return "truth_supported"
+    if status in TRUTH_UNCONTAINED_STATUSES:
+        return "truth_uncontained"
+    return "unknown"
+
+
+def write_summary(
+    path: Path,
+    grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
+    group_columns: list[str],
+    numeric_fields: list[str],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = SUMMARY_PREFIX_FIELDS + [
+        f"{field}_{suffix}"
+        for field in numeric_fields
+        for suffix in ("min", "median", "p90", "max")
+    ]
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        for label, source, records in grouped_records:
+            strata = defaultdict(list)
+            for record in records:
+                strata[group_key(record, group_columns)].append(record)
+            for group in sorted(strata):
+                writer.writerow(summary_row(label, source, group, strata[group], numeric_fields))
+
+
+def group_key(record: dict[str, str], columns: list[str]) -> str:
+    return "|".join(f"{column}={record.get(column, '')}" for column in columns)
+
+
+def summary_row(
+    label: str,
+    source: Path,
+    group: str,
+    records: list[dict[str, str]],
+    numeric_fields: list[str],
+) -> dict[str, str]:
+    row = {
+        "label": label,
+        "source": str(source),
+        "group": group,
+        **class_counts(records),
+    }
+    for field in numeric_fields:
+        values = sorted(float_field(record, field) for record in records)
+        row[f"{field}_min"] = format_float(values[0]) if values else ""
+        row[f"{field}_median"] = format_float(statistics.median(values)) if values else ""
+        row[f"{field}_p90"] = format_float(quantile(values, 0.9)) if values else ""
+        row[f"{field}_max"] = format_float(values[-1]) if values else ""
+    return row
+
+
+def class_counts(records: list[dict[str, str]]) -> dict[str, str]:
+    status_classes = Counter(record.get("status_class", "unknown") for record in records)
+    truth_statuses = Counter(record.get("truth_status", "") for record in records)
+    truth_classes = Counter(record.get("truth_class", "unknown") for record in records)
+    return {
+        "records": str(len(records)),
+        "positive_records": str(status_classes["positive"]),
+        "rejected_records": str(status_classes["rejected"]),
+        "unknown_records": str(status_classes["unknown"]),
+        "truth_supported_records": str(truth_classes["truth_supported"]),
+        "truth_contained_records": str(
+            sum(truth_statuses[status] for status in TRUTH_SUPPORTED_STATUSES)
+        ),
+        "truth_uncontained_records": str(truth_classes["truth_uncontained"]),
+        "truth_unknown_records": str(truth_classes["unknown"]),
+    }
+
+
+def parse_gate_specs(raw_specs: list[str]) -> list[tuple[str, list[float]]]:
+    specs = []
+    for spec in raw_specs:
+        if "=" not in spec:
+            raise SystemExit(f"gate must be FIELD=t1,t2,...: {spec}")
+        field, raw_values = spec.split("=", 1)
+        values = [float(item) for item in raw_values.split(",") if item.strip()]
+        if not field or not values:
+            raise SystemExit(f"gate must be FIELD=t1,t2,...: {spec}")
+        specs.append((field, sorted(set(values))))
+    return specs
+
+
+def write_gate_grid(
+    path: Path,
+    grouped_records: list[tuple[str, Path, list[dict[str, str]]]],
+    gate_specs: list[tuple[str, list[float]]],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=GATE_FIELDS)
+        writer.writeheader()
+        for label, source, records in grouped_records:
+            for field, thresholds in gate_specs:
+                for threshold in thresholds:
+                    writer.writerow(gate_row(label, source, records, field, threshold))
+
+
+def gate_row(
+    label: str,
+    source: Path,
+    records: list[dict[str, str]],
+    field: str,
+    threshold: float,
+) -> dict[str, str]:
+    kept = [record for record in records if float_field(record, field) >= threshold]
+    dropped = [record for record in records if float_field(record, field) < threshold]
+    positives = [record for record in records if record.get("status_class") == "positive"]
+    rejected = [record for record in records if record.get("status_class") == "rejected"]
+    no_containment = [
+        record for record in records if record.get("status") == "no_containment_rejected"
+    ]
+    truth_supported = [
+        record for record in records if record.get("truth_class") == "truth_supported"
+    ]
+    truth_contained = [
+        record for record in records if record.get("truth_status") in TRUTH_SUPPORTED_STATUSES
+    ]
+    truth_uncontained = [
+        record for record in records if record.get("truth_class") == "truth_uncontained"
+    ]
+    kept_ids = {id(record) for record in kept}
+    return {
+        "label": label,
+        "source": str(source),
+        "gate_field": field,
+        "threshold": format_float(threshold),
+        "records": str(len(records)),
+        "kept_records": str(len(kept)),
+        "dropped_records": str(len(dropped)),
+        **retention_counts("positive", positives, kept_ids),
+        **drop_counts("rejected", rejected, kept_ids),
+        **drop_counts("no_containment_rejected", no_containment, kept_ids),
+        **retention_counts("truth_supported", truth_supported, kept_ids),
+        **retention_counts("truth_contained", truth_contained, kept_ids),
+        **drop_counts("truth_uncontained", truth_uncontained, kept_ids),
+    }
+
+
+def retention_counts(
+    prefix: str,
+    records: list[dict[str, str]],
+    kept_ids: set[int],
+) -> dict[str, str]:
+    kept = sum(1 for record in records if id(record) in kept_ids)
+    total = len(records)
+    return {
+        f"{prefix}_records": str(total),
+        f"kept_{prefix}_records": str(kept),
+        f"dropped_{prefix}_records": str(total - kept),
+        f"{prefix}_recall": ratio(kept, total),
+    }
+
+
+def drop_counts(
+    prefix: str,
+    records: list[dict[str, str]],
+    kept_ids: set[int],
+) -> dict[str, str]:
+    kept = sum(1 for record in records if id(record) in kept_ids)
+    total = len(records)
+    dropped = total - kept
+    return {
+        f"{prefix}_records": str(total),
+        f"kept_{prefix}_records": str(kept),
+        f"dropped_{prefix}_records": str(dropped),
+        f"{prefix}_drop_rate": ratio(dropped, total),
+    }
+
+
+def quantile(values: list[float], fraction: float) -> float:
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return values[0]
+    idx = int(round((len(values) - 1) * fraction))
+    return values[max(0, min(idx, len(values) - 1))]
+
+
+def float_field(record: dict[str, str], field: str) -> float:
+    try:
+        return float(record.get(field, "") or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def ratio(numerator: int, denominator: int) -> str:
+    if denominator == 0:
+        return ""
+    return format_float(numerator / denominator)
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
