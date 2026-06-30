@@ -13,6 +13,7 @@ FIELDNAMES = [
     "group",
     "metric",
     "metric_column",
+    "min_sum",
     "passes_min_sum",
     "rows",
     "numeric_rows",
@@ -37,8 +38,16 @@ def main() -> int:
     )
     parser.add_argument(
         "--metric",
-        required=True,
+        action="append",
+        default=[],
         help="report metric to sum; unprefixed names resolve to report_<metric>",
+    )
+    parser.add_argument(
+        "--require-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="report metric and minimum sum requirement; may be repeated",
     )
     parser.add_argument(
         "--group-by",
@@ -67,20 +76,20 @@ def main() -> int:
     parser.add_argument("--out", "-o", type=Path, required=True)
     args = parser.parse_args()
 
-    if not math.isfinite(args.min_sum):
-        raise SystemExit("--min-sum must be finite")
+    requirements = parse_requirements(args.metric, args.min_sum, args.require_sum)
 
     rows, headers_by_path = read_inputs(args.summary)
     filters = parse_filters(args.filter)
     validate_columns(headers_by_path, args.group_by, filters)
-    metric_column = resolve_metric_column(args.metric, headers_by_path)
+    resolved_requirements = [
+        (metric, resolve_metric_column(metric, headers_by_path), min_sum)
+        for metric, min_sum in requirements
+    ]
     filtered = [row for row in rows if row_matches_filters(row, filters)]
     out_rows = summarize_groups(
         filtered,
-        metric=args.metric,
-        metric_column=metric_column,
+        requirements=resolved_requirements,
         group_by=args.group_by,
-        min_sum=args.min_sum,
     )
     if args.passing_only:
         out_rows = [row for row in out_rows if row["passes_min_sum"] == "true"]
@@ -102,6 +111,32 @@ def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, lis
                 item["_source_path"] = str(path)
                 rows.append(item)
     return rows, headers_by_path
+
+
+def parse_requirements(
+    metrics: list[str],
+    min_sum: float,
+    required_sums: list[str],
+) -> list[tuple[str, float]]:
+    if not math.isfinite(min_sum):
+        raise SystemExit("--min-sum must be finite")
+    requirements = [(metric, min_sum) for metric in metrics]
+    for item in required_sums:
+        if ">=" not in item:
+            raise SystemExit(f"expected KEY>=VALUE for --require-sum, got {item!r}")
+        key, value_text = item.split(">=", 1)
+        if not key:
+            raise SystemExit(f"empty key in --require-sum {item!r}")
+        try:
+            value = float(value_text)
+        except ValueError as exc:
+            raise SystemExit(f"invalid numeric value in --require-sum {item!r}") from exc
+        if not math.isfinite(value):
+            raise SystemExit(f"non-finite value in --require-sum {item!r}")
+        requirements.append((key, value))
+    if not requirements:
+        raise SystemExit("at least one --metric or --require-sum is required")
+    return requirements
 
 
 def parse_filters(items: list[str]) -> dict[str, str]:
@@ -146,10 +181,8 @@ def row_matches_filters(row: dict[str, str], filters: dict[str, str]) -> bool:
 
 def summarize_groups(
     rows: list[dict[str, str]],
-    metric: str,
-    metric_column: str,
+    requirements: list[tuple[str, str, float]],
     group_by: list[str],
-    min_sum: float,
 ) -> list[dict[str, str]]:
     grouped: dict[tuple[str, ...], list[dict[str, str]]] = {}
     for row in rows:
@@ -159,6 +192,7 @@ def summarize_groups(
     out_rows = [
         summarize_group(key, group_rows, metric, metric_column, group_by, min_sum)
         for key, group_rows in grouped.items()
+        for metric, metric_column, min_sum in requirements
     ]
     return sorted(out_rows, key=rank_key)
 
@@ -188,6 +222,7 @@ def summarize_group(
         "group": group,
         "metric": metric,
         "metric_column": metric_column,
+        "min_sum": format_number(min_sum),
         "passes_min_sum": str(total + 1e-12 >= min_sum).lower(),
         "rows": str(len(rows)),
         "numeric_rows": str(len(values)),
@@ -204,10 +239,10 @@ def summarize_group(
     }
 
 
-def rank_key(row: dict[str, str]) -> tuple[int, float, str]:
+def rank_key(row: dict[str, str]) -> tuple[int, float, str, str]:
     passes_rank = 0 if row["passes_min_sum"] == "true" else 1
     total = parse_float(row["sum"])
-    return (passes_rank, -(total if total is not None else float("-inf")), row["group"])
+    return (passes_rank, -(total if total is not None else float("-inf")), row["metric"], row["group"])
 
 
 def parse_float(value: str | None) -> float | None:

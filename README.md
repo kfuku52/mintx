@@ -129,7 +129,8 @@ before it can pass. For strict no-regression acceptance gates, pass
 that a non-default report counter actually fired rather than only matching a
 configuration field. Use `bench/summarize_mintx_report_sum_groups.py` on a wide
 `summary.tsv` or `panel_summary.tsv` first to find species/scenario filter groups
-whose candidate report counters are nonzero. When adding `--read-remap`, pass `--bowtie2` and
+whose candidate report counters are nonzero, or let the panel runner write the
+same discovery TSV with `--variant-delta-report-sum-groups-out PATH`. When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
 truth before running comparisons, so a fresh outdir fails early with a clear

@@ -182,6 +182,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "multimin_counts_preset=low-resource",
                     "--variant-delta-require-new-report-sum",
                     "multimin_output_records>=1",
+                    "--variant-delta-report-sum-groups-out",
+                    str(outdir / "report_sum_groups.tsv"),
+                    "--variant-delta-report-sum-group-by",
+                    "species",
                     "--dry-run",
                 ],
                 check=True,
@@ -197,6 +201,26 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertEqual([row["compare_variant"] for row in compare_commands], ["high", "low"])
             self.assertIn("--mintx-multimin-counts-preset high-recall", compare_commands[0]["command"])
             self.assertIn("--mintx-multimin-counts-preset low-resource", compare_commands[1]["command"])
+
+            report_sum_commands = [
+                row for row in commands if row["stage"] == "variant_report_sum_groups"
+            ]
+            self.assertEqual(len(report_sum_commands), 1)
+            self.assertEqual(report_sum_commands[0]["status"], "dry_run")
+            self.assertEqual(report_sum_commands[0]["compare_variant"], "low")
+            self.assertIn(
+                "summarize_mintx_report_sum_groups.py",
+                report_sum_commands[0]["command"],
+            )
+            self.assertIn("--filter tool=mintx_multimin", report_sum_commands[0]["command"])
+            self.assertIn("--filter compare_variant=low", report_sum_commands[0]["command"])
+            self.assertIn("--filter status=ok", report_sum_commands[0]["command"])
+            self.assertIn("--filter scenario=degraded", report_sum_commands[0]["command"])
+            self.assertIn("--group-by species", report_sum_commands[0]["command"])
+            self.assertIn(
+                "--require-sum 'multimin_output_records>=1'",
+                report_sum_commands[0]["command"],
+            )
 
             delta_commands = [row for row in commands if row["stage"] == "variant_delta"]
             self.assertEqual(len(delta_commands), 1)

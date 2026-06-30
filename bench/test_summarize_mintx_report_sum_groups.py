@@ -69,6 +69,7 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                 first["metric_column"],
                 "report_component_path_exact_delete_pruned_paths",
             )
+            self.assertEqual(first["min_sum"], "1")
             self.assertEqual(first["passes_min_sum"], "true")
             self.assertEqual(first["rows"], "1")
             self.assertEqual(first["numeric_rows"], "1")
@@ -119,6 +120,58 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["group"], "species=yeast")
             self.assertEqual(rows[0]["sum"], "3")
+
+    def test_require_sum_accepts_multiple_metrics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        **row("arabidopsis", "degraded", "guarded", "2"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "1",
+                    },
+                    {
+                        **row("yeast", "degraded", "guarded", "0"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "4",
+                    },
+                ],
+            )
+
+            out = root / "requirements.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--filter",
+                    "compare_variant=guarded",
+                    "--group-by",
+                    "species",
+                    "--require-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
+                    "--require-sum",
+                    "component_path_exact_delete_prune_tier_protected_paths>=2",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {(item["group"], item["metric"]): item for item in read_tsv(out)}
+            pruned = rows[("species=arabidopsis", "component_path_exact_delete_pruned_paths")]
+            self.assertEqual(pruned["passes_min_sum"], "true")
+            self.assertEqual(pruned["min_sum"], "1")
+            tier = rows[
+                (
+                    "species=arabidopsis",
+                    "component_path_exact_delete_prune_tier_protected_paths",
+                )
+            ]
+            self.assertEqual(tier["passes_min_sum"], "false")
+            self.assertEqual(tier["sum"], "1")
 
 
 def row(species: str, scenario: str, variant: str, pruned: str) -> dict[str, str]:
