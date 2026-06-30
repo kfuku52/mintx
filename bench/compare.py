@@ -567,6 +567,21 @@ def main() -> int:
         type=float,
         default=0.0,
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-added-bases",
+        type=int,
+        default=80,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-max-patches",
+        type=int,
+        default=0,
+    )
     parser.add_argument("--mintx-component-read-terminal-candidates")
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
@@ -1267,6 +1282,12 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(
                     args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
                 ),
+                "--component-read-terminal-post-prefix-graft-min-anchor-bases",
+                str(args.mintx_component_read_terminal_post_prefix_graft_min_anchor_bases),
+                "--component-read-terminal-post-prefix-graft-min-added-bases",
+                str(args.mintx_component_read_terminal_post_prefix_graft_min_added_bases),
+                "--component-read-terminal-post-prefix-graft-max-patches",
+                str(args.mintx_component_read_terminal_post_prefix_graft_max_patches),
                 *mintx_component_read_terminal_candidates_args(
                     args.mintx_component_read_terminal_candidates, outdir, "mintx"
                 ),
@@ -2319,6 +2340,13 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
             "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+            "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
+            "report_component_path_read_terminal_post_prefix_graft_patch_paths",
+            "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
+            "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
+            "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
+            "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
+            "report_component_path_read_terminal_post_prefix_graft_max_patches",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
             "report_component_auto_degraded_preflight_solid_distinct_ratio",
@@ -3211,6 +3239,13 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
         "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
+        "report_component_path_read_terminal_post_prefix_graft_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
+        "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
+        "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
+        "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
+        "report_component_path_read_terminal_post_prefix_graft_max_patches",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",
         "report_multimin_min_counts",

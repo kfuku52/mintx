@@ -142,6 +142,24 @@ def main() -> int:
         help="reject suffix read-terminal extensions whose sequence-after shared fraction increases above this amount",
     )
     parser.add_argument(
+        "--component-read-terminal-post-prefix-graft-min-anchor-bases",
+        type=int,
+        default=0,
+        help="minimum exact anchor for post-read-terminal prefix-graft patches; zero disables",
+    )
+    parser.add_argument(
+        "--component-read-terminal-post-prefix-graft-min-added-bases",
+        type=int,
+        default=80,
+        help="minimum 5' bases added by post-read-terminal prefix-graft patches",
+    )
+    parser.add_argument(
+        "--component-read-terminal-post-prefix-graft-max-patches",
+        type=int,
+        default=0,
+        help="maximum post-read-terminal prefix-graft patches",
+    )
+    parser.add_argument(
         "--path-mode",
         choices=[
             "greedy",
@@ -871,6 +889,12 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(
                 args.component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
             ),
+            "--component-read-terminal-post-prefix-graft-min-anchor-bases",
+            str(args.component_read_terminal_post_prefix_graft_min_anchor_bases),
+            "--component-read-terminal-post-prefix-graft-min-added-bases",
+            str(args.component_read_terminal_post_prefix_graft_min_added_bases),
+            "--component-read-terminal-post-prefix-graft-max-patches",
+            str(args.component_read_terminal_post_prefix_graft_max_patches),
         ]
     )
     cmd.extend(["--path-mode", args.path_mode])
@@ -1339,6 +1363,13 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
         "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
+        "report_component_path_read_terminal_post_prefix_graft_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
+        "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
+        "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
+        "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
+        "report_component_path_read_terminal_post_prefix_graft_max_patches",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",

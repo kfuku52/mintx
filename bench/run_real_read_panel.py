@@ -241,6 +241,24 @@ def main() -> int:
         default=0.0,
         help="Forward the suffix read-terminal same-component shared-fraction increase guard.",
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
+        type=int,
+        default=0,
+        help="Forward the post-read-terminal prefix-graft minimum exact anchor.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-added-bases",
+        type=int,
+        default=80,
+        help="Forward the post-read-terminal prefix-graft minimum added 5' bases.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-max-patches",
+        type=int,
+        default=0,
+        help="Forward the post-read-terminal prefix-graft patch cap.",
+    )
     parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="bucket")
     parser.add_argument("--k", type=int, default=25)
     parser.add_argument("--min-count", type=int, default=4)
@@ -604,6 +622,12 @@ def build_compare_cmd(
         f"{args.mintx_component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase:.12g}",
         "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
         f"{args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase:.12g}",
+        "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
+        str(args.mintx_component_read_terminal_post_prefix_graft_min_anchor_bases),
+        "--mintx-component-read-terminal-post-prefix-graft-min-added-bases",
+        str(args.mintx_component_read_terminal_post_prefix_graft_min_added_bases),
+        "--mintx-component-read-terminal-post-prefix-graft-max-patches",
+        str(args.mintx_component_read_terminal_post_prefix_graft_max_patches),
     ]
     if args.mintx_output == "component":
         cmd.append("--mintx-component-paths")

@@ -628,6 +628,18 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.0)]
     pub component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: f64,
 
+    /// Minimum exact anchor for post-read-terminal prefix-graft patches. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_read_terminal_post_prefix_graft_min_anchor_bases: usize,
+
+    /// Minimum 5' bases added by post-read-terminal prefix-graft patches.
+    #[arg(long, default_value_t = 80)]
+    pub component_read_terminal_post_prefix_graft_min_added_bases: usize,
+
+    /// Maximum post-read-terminal prefix-graft patches added to component paths. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_read_terminal_post_prefix_graft_max_patches: usize,
+
     /// Output selection strategy for final --component-paths records.
     #[arg(long, value_enum, default_value_t = ComponentOutputMode::Ranked)]
     pub component_output_mode: ComponentOutputMode,
@@ -1606,6 +1618,7 @@ struct ComponentPathWriteTimings {
     component_fit_ms: u128,
     fit_prune_ms: u128,
     read_terminal_extend_ms: u128,
+    read_terminal_post_prefix_graft_ms: u128,
     write_fasta_ms: u128,
     write_confidence_ms: u128,
     write_tier_fastas_ms: u128,
@@ -1695,6 +1708,13 @@ struct ComponentPathStats {
     read_terminal_suffix_same_component_shared_rejected_extensions: usize,
     read_terminal_suffix_same_component_shared_increase_rejected_extensions: usize,
     read_terminal_extension_suffix_max_same_component_shared_fraction_increase: f64,
+    read_terminal_post_prefix_graft_patch_candidates: usize,
+    read_terminal_post_prefix_graft_patch_paths: usize,
+    read_terminal_post_prefix_graft_contained_filtered_paths: usize,
+    read_terminal_post_prefix_graft_terminal_overhang_filtered_paths: usize,
+    read_terminal_post_prefix_graft_min_anchor_bases: usize,
+    read_terminal_post_prefix_graft_min_added_bases: usize,
+    read_terminal_post_prefix_graft_max_patches: usize,
     short_single_filtered_paths: usize,
     short_single_max_edges: usize,
     short_single_max_bases: usize,
@@ -1988,6 +2008,9 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_suffix_max_same_component_shared_fraction: f64,
     read_terminal_extend_prefix_max_same_component_shared_fraction_increase: f64,
     read_terminal_extend_suffix_max_same_component_shared_fraction_increase: f64,
+    read_terminal_post_prefix_graft_min_anchor_bases: usize,
+    read_terminal_post_prefix_graft_min_added_bases: usize,
+    read_terminal_post_prefix_graft_max_patches: usize,
     read_terminal_candidates_path: Option<&'a Path>,
     read_terminal_applied_path: Option<&'a Path>,
     short_single_max_edges: usize,
@@ -2792,9 +2815,13 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase,
                     read_terminal_extend_suffix_max_same_component_shared_fraction_increase: args
                         .component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
-                    read_terminal_candidates_path: args
-                        .component_read_terminal_candidates
-                        .as_deref(),
+                    read_terminal_post_prefix_graft_min_anchor_bases: args
+                        .component_read_terminal_post_prefix_graft_min_anchor_bases,
+                    read_terminal_post_prefix_graft_min_added_bases: args
+                        .component_read_terminal_post_prefix_graft_min_added_bases,
+                    read_terminal_post_prefix_graft_max_patches: args
+                        .component_read_terminal_post_prefix_graft_max_patches,
+                    read_terminal_candidates_path: args.component_read_terminal_candidates.as_deref(),
                     read_terminal_applied_path: args.component_read_terminal_applied.as_deref(),
                     short_single_max_edges: args.component_prune_short_single_max_edges,
                     short_single_max_bases: args.component_prune_short_single_max_bases,
@@ -5806,6 +5833,10 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
                 write_timings.read_terminal_extend_ms,
             ),
             (
+                "component_path_phase_read_terminal_post_prefix_graft_ms",
+                write_timings.read_terminal_post_prefix_graft_ms,
+            ),
+            (
                 "component_path_phase_write_fasta_ms",
                 write_timings.write_fasta_ms,
             ),
@@ -6249,6 +6280,41 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase\t{}",
             paths.read_terminal_extension_suffix_max_same_component_shared_fraction_increase
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_patch_candidates\t{}",
+            paths.read_terminal_post_prefix_graft_patch_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_patch_paths\t{}",
+            paths.read_terminal_post_prefix_graft_patch_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_contained_filtered_paths\t{}",
+            paths.read_terminal_post_prefix_graft_contained_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths\t{}",
+            paths.read_terminal_post_prefix_graft_terminal_overhang_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_min_anchor_bases\t{}",
+            paths.read_terminal_post_prefix_graft_min_anchor_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_min_added_bases\t{}",
+            paths.read_terminal_post_prefix_graft_min_added_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_max_patches\t{}",
+            paths.read_terminal_post_prefix_graft_max_patches
         )?;
         writeln!(
             writer,
@@ -21355,6 +21421,36 @@ fn prefix_graft_patch_records(
     records: &[PathSequenceRecord],
     config: PathSequencePrefixGraftPatchConfig,
 ) -> (Vec<PathSequenceRecord>, PathSequencePrefixGraftPatchStats) {
+    prefix_graft_patch_records_with_suffix_filter(records, config, |_| true)
+}
+
+fn post_read_terminal_prefix_graft_patch_records(
+    records: &[PathSequenceRecord],
+    config: PathSequencePrefixGraftPatchConfig,
+) -> (Vec<PathSequenceRecord>, PathSequencePrefixGraftPatchStats) {
+    prefix_graft_patch_records_with_suffix_filter(
+        records,
+        config,
+        path_sequence_record_has_read_terminal_prefix_extension,
+    )
+}
+
+fn path_sequence_record_has_read_terminal_prefix_extension(record: &PathSequenceRecord) -> bool {
+    record.path.split('|').any(|part| {
+        part.strip_prefix("read_terminal_prefix=")
+            .and_then(|value| value.parse::<usize>().ok())
+            .is_some_and(|bases| bases > 0)
+    })
+}
+
+fn prefix_graft_patch_records_with_suffix_filter<F>(
+    records: &[PathSequenceRecord],
+    config: PathSequencePrefixGraftPatchConfig,
+    suffix_filter: F,
+) -> (Vec<PathSequenceRecord>, PathSequencePrefixGraftPatchStats)
+where
+    F: Fn(&PathSequenceRecord) -> bool,
+{
     let mut stats = PathSequencePrefixGraftPatchStats {
         candidates: 0,
         patch_paths: 0,
@@ -21388,6 +21484,7 @@ fn prefix_graft_patch_records(
         for (suffix_idx, suffix) in records.iter().enumerate() {
             if prefix_idx == suffix_idx
                 || prefix.component_id != suffix.component_id
+                || !suffix_filter(suffix)
                 || suffix.component_anchor_parts == 0
                 || suffix.graph_fill_edges > 0
                 || suffix.seq.len() < config.min_anchor_bases
@@ -21512,6 +21609,36 @@ fn prefix_graft_candidate_rank(
         candidate.output_len,
         candidate.record.bridge_support_sum,
     )
+}
+
+fn apply_prefix_graft_patches_with_containment(
+    mut records: Vec<PathSequenceRecord>,
+    config: PathSequencePrefixGraftPatchConfig,
+    contained_trim_bases: usize,
+    recycled_emit_min_anchor_parts: usize,
+) -> (
+    Vec<PathSequenceRecord>,
+    PathSequencePrefixGraftPatchStats,
+    PathSequenceContainmentFilterStats,
+) {
+    let (patches, patch_stats) = post_read_terminal_prefix_graft_patch_records(&records, config);
+    let mut containment_stats = PathSequenceContainmentFilterStats {
+        contained_paths: 0,
+        terminal_overhang_paths: 0,
+        max_terminal_overhang_bases: contained_trim_bases,
+    };
+    if !patches.is_empty() {
+        records.extend(patches);
+        let (filtered, stats) =
+            filter_contained_path_sequence_records_without_underanchored_recycled_containers(
+                records,
+                contained_trim_bases,
+                recycled_emit_min_anchor_parts,
+            );
+        records = filtered;
+        containment_stats = stats;
+    }
+    (records, patch_stats, containment_stats)
 }
 
 #[derive(Debug, Clone)]
@@ -25597,6 +25724,19 @@ fn write_component_paths(
     let mut terminal_trimmed_paths = 0_usize;
     let mut terminal_trimmed_bases = 0_usize;
     let mut read_terminal_extend_stats = PathSequenceReadTerminalExtendStats::default();
+    let mut read_terminal_post_prefix_graft_containment_stats =
+        PathSequenceContainmentFilterStats {
+            contained_paths: 0,
+            terminal_overhang_paths: 0,
+            max_terminal_overhang_bases: config.contained_trim_bases,
+        };
+    let mut read_terminal_post_prefix_graft_patch_stats = PathSequencePrefixGraftPatchStats {
+        candidates: 0,
+        patch_paths: 0,
+        min_anchor_bases: config.read_terminal_post_prefix_graft_min_anchor_bases,
+        min_added_bases: config.read_terminal_post_prefix_graft_min_added_bases,
+        max_patches: config.read_terminal_post_prefix_graft_max_patches,
+    };
     let mut junction_records_for_delete = Vec::new();
     let junction_stitch_enabled = config.junction_stitch
         && config.junction_stitch_overlap_bases > 0
@@ -26257,6 +26397,26 @@ fn write_component_paths(
         read_terminal_extend_stats = extend_stats;
         write_timings.read_terminal_extend_ms = elapsed_ms(step_start);
     }
+    if config.read_terminal_post_prefix_graft_max_patches > 0
+        && config.read_terminal_post_prefix_graft_min_anchor_bases > 0
+        && config.read_terminal_post_prefix_graft_min_added_bases > 0
+    {
+        let step_start = Instant::now();
+        let (patched, patch_stats, containment_stats) = apply_prefix_graft_patches_with_containment(
+            records,
+            PathSequencePrefixGraftPatchConfig {
+                min_anchor_bases: config.read_terminal_post_prefix_graft_min_anchor_bases,
+                min_added_bases: config.read_terminal_post_prefix_graft_min_added_bases,
+                max_patches: config.read_terminal_post_prefix_graft_max_patches,
+            },
+            config.contained_trim_bases,
+            config.graph_delete_recycled_emit_min_anchor_parts,
+        );
+        records = patched;
+        read_terminal_post_prefix_graft_patch_stats = patch_stats;
+        read_terminal_post_prefix_graft_containment_stats = containment_stats;
+        write_timings.read_terminal_post_prefix_graft_ms = elapsed_ms(step_start);
+    }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
         write_path_sequence_records_fasta(writer, "MinTx_cp", &records)?;
@@ -26312,7 +26472,8 @@ fn write_component_paths(
             .saturating_add(suffix_graft_containment_stats.filtered_paths())
             .saturating_add(bubble_merge_containment_stats.filtered_paths())
             .saturating_add(record_delete_containment_stats.filtered_paths())
-            .saturating_add(boundary_join_containment_stats.filtered_paths()),
+            .saturating_add(boundary_join_containment_stats.filtered_paths())
+            .saturating_add(read_terminal_post_prefix_graft_containment_stats.filtered_paths()),
         terminal_overhang_filtered_paths: containment_stats
             .terminal_overhang_paths
             .saturating_add(junction_containment_stats.terminal_overhang_paths)
@@ -26323,7 +26484,10 @@ fn write_component_paths(
             .saturating_add(suffix_graft_containment_stats.terminal_overhang_paths)
             .saturating_add(bubble_merge_containment_stats.terminal_overhang_paths)
             .saturating_add(record_delete_containment_stats.terminal_overhang_paths)
-            .saturating_add(boundary_join_containment_stats.terminal_overhang_paths),
+            .saturating_add(boundary_join_containment_stats.terminal_overhang_paths)
+            .saturating_add(
+                read_terminal_post_prefix_graft_containment_stats.terminal_overhang_paths,
+            ),
         contained_trim_bases: containment_stats.max_terminal_overhang_bases,
         near_duplicate_filtered_paths,
         near_duplicate_max_diffs: config.near_duplicate_max_diffs,
@@ -26425,6 +26589,20 @@ fn write_component_paths(
             .read_terminal_extend_suffix_max_same_component_shared_fraction,
         read_terminal_extension_suffix_max_same_component_shared_fraction_increase: config
             .read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
+        read_terminal_post_prefix_graft_patch_candidates:
+            read_terminal_post_prefix_graft_patch_stats.candidates,
+        read_terminal_post_prefix_graft_patch_paths: read_terminal_post_prefix_graft_patch_stats
+            .patch_paths,
+        read_terminal_post_prefix_graft_contained_filtered_paths:
+            read_terminal_post_prefix_graft_containment_stats.contained_paths,
+        read_terminal_post_prefix_graft_terminal_overhang_filtered_paths:
+            read_terminal_post_prefix_graft_containment_stats.terminal_overhang_paths,
+        read_terminal_post_prefix_graft_min_anchor_bases:
+            read_terminal_post_prefix_graft_patch_stats.min_anchor_bases,
+        read_terminal_post_prefix_graft_min_added_bases:
+            read_terminal_post_prefix_graft_patch_stats.min_added_bases,
+        read_terminal_post_prefix_graft_max_patches: read_terminal_post_prefix_graft_patch_stats
+            .max_patches,
         short_single_filtered_paths,
         short_single_max_edges: config.short_single_max_edges,
         short_single_max_bases: config.short_single_max_bases,
@@ -36003,6 +36181,52 @@ mod tests {
     }
 
     #[test]
+    fn post_prefix_graft_filters_contained_source_records() {
+        let prefix = test_path_sequence_record(0, b"AAAACCCCGGGG", "prefix");
+        let suffix = test_path_sequence_record(0, b"CCCCGGGGTTTT", "suffix|read_terminal_prefix=4");
+
+        let (records, patch_stats, containment_stats) = apply_prefix_graft_patches_with_containment(
+            vec![prefix, suffix],
+            PathSequencePrefixGraftPatchConfig {
+                min_anchor_bases: 4,
+                min_added_bases: 4,
+                max_patches: 4,
+            },
+            0,
+            0,
+        );
+
+        assert_eq!(patch_stats.candidates, 1);
+        assert_eq!(patch_stats.patch_paths, 1);
+        assert_eq!(containment_stats.contained_paths, 2);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].seq, b"AAAACCCCGGGGTTTT");
+        assert!(records[0].path.contains("prefix_graft:offset=4"));
+    }
+
+    #[test]
+    fn post_prefix_graft_requires_read_terminal_suffix_record() {
+        let prefix = test_path_sequence_record(0, b"AAAACCCCGGGG", "prefix");
+        let suffix = test_path_sequence_record(0, b"CCCCGGGGTTTT", "suffix");
+
+        let (records, patch_stats, containment_stats) = apply_prefix_graft_patches_with_containment(
+            vec![prefix, suffix],
+            PathSequencePrefixGraftPatchConfig {
+                min_anchor_bases: 4,
+                min_added_bases: 4,
+                max_patches: 4,
+            },
+            0,
+            0,
+        );
+
+        assert_eq!(patch_stats.candidates, 0);
+        assert_eq!(patch_stats.patch_paths, 0);
+        assert_eq!(containment_stats.filtered_paths(), 0);
+        assert_eq!(records.len(), 2);
+    }
+
+    #[test]
     fn suffix_graft_patch_adds_missing_suffix_from_internal_anchor() {
         let prefix = test_path_sequence_record(0, b"AAAACCCC", "prefix");
         let suffix = test_path_sequence_record(0, b"TTTTCCCCGGGG", "suffix");
@@ -37835,6 +38059,9 @@ mod tests {
             component_read_terminal_extend_suffix_max_same_component_shared_fraction: 0.0,
             component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: 0.0,
             component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: 0.0,
+            component_read_terminal_post_prefix_graft_min_anchor_bases: 0,
+            component_read_terminal_post_prefix_graft_min_added_bases: 80,
+            component_read_terminal_post_prefix_graft_max_patches: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -38111,6 +38338,9 @@ mod tests {
             component_read_terminal_extend_suffix_max_same_component_shared_fraction: 0.0,
             component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: 0.0,
             component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: 0.0,
+            component_read_terminal_post_prefix_graft_min_anchor_bases: 0,
+            component_read_terminal_post_prefix_graft_min_added_bases: 80,
+            component_read_terminal_post_prefix_graft_max_patches: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -38401,6 +38631,9 @@ mod tests {
             component_read_terminal_extend_suffix_max_same_component_shared_fraction: 0.0,
             component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase: 0.0,
             component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase: 0.0,
+            component_read_terminal_post_prefix_graft_min_anchor_bases: 0,
+            component_read_terminal_post_prefix_graft_min_added_bases: 80,
+            component_read_terminal_post_prefix_graft_max_patches: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
