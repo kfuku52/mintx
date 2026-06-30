@@ -115,6 +115,21 @@ def diagnose_row(
         "best_exact_internal_delete_source_record_id": row.get(
             "best_exact_internal_delete_source_record_id", ""
         ),
+        "best_exact_internal_delete_source_target_records": row.get(
+            "best_exact_internal_delete_source_target_records", ""
+        ),
+        "best_exact_internal_delete_source_target_abundance_fraction_sum": row.get(
+            "best_exact_internal_delete_source_target_abundance_fraction_sum", ""
+        ),
+        "exact_internal_delete_source_target_to_source_abundance_fraction_ratio": row.get(
+            "exact_internal_delete_source_target_to_source_abundance_fraction_ratio", ""
+        ),
+        "exact_internal_delete_target_fraction_of_source_targets": row.get(
+            "exact_internal_delete_target_fraction_of_source_targets", ""
+        ),
+        "exact_internal_delete_source_target_abundance_fraction_rank": row.get(
+            "exact_internal_delete_source_target_abundance_fraction_rank", ""
+        ),
         "max_exact_internal_delete_bases": row.get("max_exact_internal_delete_bases", ""),
         "best_exact_internal_delete_anchor_bases": row.get(
             "best_exact_internal_delete_anchor_bases", ""
@@ -838,6 +853,122 @@ def structural_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]],
                         <= max_ratio,
                     )
                 )
+            for min_source_targets in [2.0, 3.0, 5.0]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+source_target_records>={min_source_targets}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, min_source_targets=min_source_targets: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(
+                            row.get("best_exact_internal_delete_source_target_records")
+                        )
+                        >= min_source_targets,
+                    )
+                )
+                for max_target_fraction in [0.05, 0.1, 0.2, 0.5]:
+                    name = (
+                        f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                        f"+source_target_records>={min_source_targets}"
+                        f"+target_fraction_of_source_targets<={max_target_fraction}"
+                    )
+                    candidates.append(
+                        (
+                            name,
+                            lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, min_source_targets=min_source_targets, max_target_fraction=max_target_fraction: tier_matches(
+                                row, tiers
+                            )
+                            and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                            >= min_deleted_bases
+                            and numeric_or_zero(
+                                row.get("best_exact_internal_delete_source_target_records")
+                            )
+                            >= min_source_targets
+                            and numeric_or_zero(
+                                row.get(
+                                    "exact_internal_delete_target_fraction_of_source_targets"
+                                )
+                            )
+                            <= max_target_fraction,
+                        )
+                    )
+                for min_rank in [2.0, 3.0, 5.0]:
+                    name = (
+                        f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                        f"+source_target_records>={min_source_targets}"
+                        f"+source_target_rank>={min_rank}"
+                    )
+                    candidates.append(
+                        (
+                            name,
+                            lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, min_source_targets=min_source_targets, min_rank=min_rank: tier_matches(
+                                row, tiers
+                            )
+                            and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                            >= min_deleted_bases
+                            and numeric_or_zero(
+                                row.get("best_exact_internal_delete_source_target_records")
+                            )
+                            >= min_source_targets
+                            and numeric_or_zero(
+                                row.get(
+                                    "exact_internal_delete_source_target_abundance_fraction_rank"
+                                )
+                            )
+                            >= min_rank,
+                        )
+                    )
+            for max_source_targets in [1.0, 2.0]:
+                name = (
+                    f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                    f"+source_target_records<={max_source_targets}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, max_source_targets=max_source_targets: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                        >= min_deleted_bases
+                        and numeric_or_zero(
+                            row.get("best_exact_internal_delete_source_target_records")
+                        )
+                        <= max_source_targets,
+                    )
+                )
+                for max_ratio in [0.001, 0.005, 0.01, 0.05, 0.1, 0.2, 0.5]:
+                    name = (
+                        f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
+                        f"+source_target_records<={max_source_targets}"
+                        f"+exact_internal_delete_abundance_fraction_ratio<={max_ratio}"
+                    )
+                    candidates.append(
+                        (
+                            name,
+                            lambda row, tiers=tiers, min_deleted_bases=min_deleted_bases, max_source_targets=max_source_targets, max_ratio=max_ratio: tier_matches(
+                                row, tiers
+                            )
+                            and numeric_or_zero(row.get("max_exact_internal_delete_bases"))
+                            >= min_deleted_bases
+                            and numeric_or_zero(
+                                row.get("best_exact_internal_delete_source_target_records")
+                            )
+                            <= max_source_targets
+                            and numeric_or_zero(
+                                row.get(
+                                    "exact_internal_delete_abundance_fraction_ratio"
+                                )
+                            )
+                            <= max_ratio,
+                        )
+                    )
             for min_unique_fraction in [0.8, 0.95, 1.0]:
                 name = (
                     f"{tier_name}:max_exact_internal_delete_bases>={min_deleted_bases}"
@@ -1050,6 +1181,11 @@ def diagnostic_fields() -> list[str]:
         "low_spanning_junction_pair_edges",
         "exact_internal_delete_sources",
         "best_exact_internal_delete_source_record_id",
+        "best_exact_internal_delete_source_target_records",
+        "best_exact_internal_delete_source_target_abundance_fraction_sum",
+        "exact_internal_delete_source_target_to_source_abundance_fraction_ratio",
+        "exact_internal_delete_target_fraction_of_source_targets",
+        "exact_internal_delete_source_target_abundance_fraction_rank",
         "max_exact_internal_delete_bases",
         "best_exact_internal_delete_anchor_bases",
         "best_exact_internal_delete_source_len",

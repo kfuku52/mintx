@@ -384,6 +384,11 @@ def candidate_fields() -> list[str]:
         "source_to_target_assigned_ratio",
         "target_assigned_fraction",
         "source_assigned_fraction",
+        "best_exact_internal_delete_source_target_records",
+        "best_exact_internal_delete_source_target_abundance_fraction_sum",
+        "exact_internal_delete_source_target_to_source_abundance_fraction_ratio",
+        "exact_internal_delete_target_fraction_of_source_targets",
+        "exact_internal_delete_source_target_abundance_fraction_rank",
         "max_exact_internal_delete_bases",
         "best_exact_internal_delete_source_len",
         "exact_internal_delete_abundance_fraction_ratio",
@@ -425,6 +430,21 @@ def candidate_row(candidate: DeleteCandidate, input_pairs: int) -> dict[str, str
         ),
         "source_assigned_fraction": format_float(
             candidate.source_assigned_pairs / max(1, candidate.signature_hit_pairs)
+        ),
+        "best_exact_internal_delete_source_target_records": candidate.confidence_row.get(
+            "best_exact_internal_delete_source_target_records", ""
+        ),
+        "best_exact_internal_delete_source_target_abundance_fraction_sum": candidate.confidence_row.get(
+            "best_exact_internal_delete_source_target_abundance_fraction_sum", ""
+        ),
+        "exact_internal_delete_source_target_to_source_abundance_fraction_ratio": candidate.confidence_row.get(
+            "exact_internal_delete_source_target_to_source_abundance_fraction_ratio", ""
+        ),
+        "exact_internal_delete_target_fraction_of_source_targets": candidate.confidence_row.get(
+            "exact_internal_delete_target_fraction_of_source_targets", ""
+        ),
+        "exact_internal_delete_source_target_abundance_fraction_rank": candidate.confidence_row.get(
+            "exact_internal_delete_source_target_abundance_fraction_rank", ""
         ),
         "max_exact_internal_delete_bases": candidate.confidence_row.get(
             "max_exact_internal_delete_bases", ""

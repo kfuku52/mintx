@@ -46,6 +46,11 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                 "low_spanning_junction_pair_edges\t"
                 "exact_internal_delete_sources\t"
                 "best_exact_internal_delete_source_record_id\t"
+                "best_exact_internal_delete_source_target_records\t"
+                "best_exact_internal_delete_source_target_abundance_fraction_sum\t"
+                "exact_internal_delete_source_target_to_source_abundance_fraction_ratio\t"
+                "exact_internal_delete_target_fraction_of_source_targets\t"
+                "exact_internal_delete_source_target_abundance_fraction_rank\t"
                 "max_exact_internal_delete_bases\t"
                 "best_exact_internal_delete_anchor_bases\t"
                 "best_exact_internal_delete_source_len\t"
@@ -76,10 +81,10 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                 "truth_best_truth_kmer_transcript\ttruth_best_truth_kmer_coverage\t"
                 "pair_consistency_rate\tlong_pair_rate\tfit_abundance_fraction\t"
                 "fit_residual_fraction\tpatch_class\tpath\ttruth_hits\n"
-                "MinTx_cp1\thard\ttruth_contained\t100\t1\t50\t1\t0\t0\t1\t10\t10\t1\t3\t3\t0\t1\t8\t8\t0\t0\t0\tnone\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t20\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
-                "MinTx_cp2\tsoft\tuncontained\t90\t1\t99\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t1\tMinTx_cp1\t120\t90\t220\t10\t0.8\t0.1\t0.25\t30\t30\t0\t0\t1\t0\t1\t5\t7\t5\t12\t2\t0.166667\t1\t1\t10\t1\t10\t10\t20\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
-                "MinTx_cp3\tsoft\tuncontained\t80\t1\t99\t1\t0\t0\t1\t10\t10\t1\t1\t1\t0\t1\t1\t1\t0\t1\t0\tnone\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t20\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
-                "MinTx_cp4\tsoft\tuncontained\t70\t1\t69\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t1\tMinTx_cp1\t120\t90\t220\t10\t0.8\t0.1\t0.25\t30\t30\t0\t0\t1\t0\t1\t5\t7\t5\t12\t2\t0.166667\t1\t1\t10\t1\t10\t10\t20\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
+                "MinTx_cp1\thard\ttruth_contained\t100\t1\t50\t1\t0\t0\t1\t10\t10\t1\t3\t3\t0\t1\t8\t8\t0\t0\t0\tnone\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t20\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
+                "MinTx_cp2\tsoft\tuncontained\t90\t1\t99\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t1\tMinTx_cp1\t2\t0.6\t0.75\t0.333333\t2\t120\t90\t220\t10\t0.8\t0.1\t0.25\t30\t30\t0\t0\t1\t0\t1\t5\t7\t5\t12\t2\t0.166667\t1\t1\t10\t1\t10\t10\t20\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
+                "MinTx_cp3\tsoft\tuncontained\t80\t1\t99\t1\t0\t0\t1\t10\t10\t1\t1\t1\t0\t1\t1\t1\t0\t1\t0\tnone\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t20\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
+                "MinTx_cp4\tsoft\tuncontained\t70\t1\t69\t1\t0\t0\t1\t10\t10\t1\t0\t0\t1\t1\t0\t0\t1\t1\t1\tMinTx_cp1\t2\t0.6\t0.75\t0.666667\t1\t120\t90\t220\t10\t0.8\t0.1\t0.25\t30\t30\t0\t0\t1\t0\t1\t5\t7\t5\t12\t2\t0.166667\t1\t1\t10\t1\t10\t10\t20\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
             )
             out = root / "structure.tsv"
             summary = root / "summary.tsv"
@@ -116,6 +121,14 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
             self.assertEqual(
                 rows["MinTx_cp2"]["best_exact_internal_delete_source_record_id"],
                 "MinTx_cp1",
+            )
+            self.assertEqual(
+                rows["MinTx_cp2"]["best_exact_internal_delete_source_target_records"],
+                "2",
+            )
+            self.assertEqual(
+                rows["MinTx_cp2"]["exact_internal_delete_target_fraction_of_source_targets"],
+                "0.333333",
             )
             self.assertEqual(
                 rows["MinTx_cp2"][
