@@ -84,6 +84,11 @@ def main() -> int:
     parser.add_argument("--junction-contigs", action="store_true", help="write and evaluate high-confidence junction contig FASTA")
     parser.add_argument("--component-paths", action="store_true", help="write and evaluate one component-solver path FASTA per MinTx variant")
     parser.add_argument(
+        "--primary-output-mode",
+        choices=["unitigs", "component-paths"],
+        default="unitigs",
+    )
+    parser.add_argument(
         "--component-source-sink-candidates",
         action="store_true",
         help="write and evaluate gated source-to-sink component candidate FASTA",
@@ -764,6 +769,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
         str(outdir / "mintx-buckets"),
         "-o",
         str(assembly),
+        "--primary-output-mode",
+        args.primary_output_mode,
         "--report",
         str(report),
     ]
@@ -1243,6 +1250,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "component_eval_status",
         "junction_eval_status",
         "component_junction_union_eval_status",
+        "report_primary_output_mode",
         "report_counter",
         "report_bucket_overflow",
         "report_bucket_temp_bytes",

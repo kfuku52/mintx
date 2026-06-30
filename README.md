@@ -318,6 +318,7 @@ Important options:
 - `--merge-fan-in`: maximum chunk files merged at once in chunk overflow mode.
 - `--revcomp-right`: reverse-complement right reads before assembly, useful for many paired-end transcriptome libraries.
 - `--profile-only`: count k-mers, write the normal report when `--report` is set, and exit before graph assembly. This is intended for cheap preflight tuning such as low-depth public-read heuristics.
+- `--primary-output-mode unitigs|component-paths`: choose what `-o/--output` contains. The default `unitigs` preserves the compact graph-contig output; `component-paths` writes the final component-path transcript records to the primary FASTA and records `primary_output_mode=component-paths` in the report. When `--component-paths` is also supplied, MinTx writes the same component FASTA there as a sidecar for existing evaluation scripts.
 - `--gfa`: writes a GFA1 graph for emitted unitigs and their directed boundary overlaps.
 - `--bridges`: writes read-threaded unitig-to-unitig support for downstream sparse path inference.
 - `--pair-links`: writes paired-end fragment unitig-to-unitig span support for downstream component solvers.

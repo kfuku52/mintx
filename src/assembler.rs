@@ -1,6 +1,6 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
-use std::fs::{create_dir_all, remove_file, File, OpenOptions};
+use std::fs::{copy, create_dir_all, remove_file, File, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -89,6 +89,10 @@ pub struct AssembleArgs {
     /// Output FASTA path.
     #[arg(short = 'o', long)]
     pub output: PathBuf,
+
+    /// Primary FASTA content written to --output.
+    #[arg(long, value_enum, default_value_t = PrimaryOutputMode::Unitigs)]
+    pub primary_output_mode: PrimaryOutputMode,
 
     /// Optional key/value report path.
     #[arg(long)]
@@ -951,6 +955,14 @@ pub enum OverflowMode {
     Chunk,
     /// Recursively hash-split oversized buckets. Useful as a stress-test fallback.
     Split,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum PrimaryOutputMode {
+    /// Write compacted unitigs to --output.
+    Unitigs,
+    /// Write final component-path records to --output.
+    ComponentPaths,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -2150,7 +2162,10 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     apply_component_preset(&mut args);
     apply_component_terminal_trim_preset(&mut args);
     dna::validate_k(args.k)?;
-    let component_output_requested = args.component_paths.is_some()
+    let primary_output_component_paths =
+        args.primary_output_mode == PrimaryOutputMode::ComponentPaths;
+    let component_output_requested = primary_output_component_paths
+        || args.component_paths.is_some()
         || args.component_confidence.is_some()
         || args.component_tier_prefix.is_some()
         || args.component_boundary_join_candidates.is_some();
@@ -2184,7 +2199,11 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     phase_timings.build_unitigs_ms = elapsed_ms(phase_start);
 
     let phase_start = Instant::now();
-    let output_stats = write_fasta(&args.output, &unitigs, args.min_len)?;
+    let mut output_stats = if primary_output_component_paths {
+        OutputStats::default()
+    } else {
+        write_fasta(&args.output, &unitigs, args.min_len)?
+    };
     phase_timings.write_unitigs_ms = elapsed_ms(phase_start);
 
     let phase_start = Instant::now();
@@ -2430,19 +2449,24 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     phase_timings.component_junction_paths_ms = elapsed_ms(phase_start);
 
     let phase_start = Instant::now();
+    let component_paths_output_path = if primary_output_component_paths {
+        Some(args.output.as_path())
+    } else {
+        args.component_paths.as_deref()
+    };
     let component_path_stats =
         if let (Some(component_inference), Some(evidence)) = (&component_inference, &bridges) {
             if !component_output_requested {
                 None
             } else {
                 Some(write_component_paths(
-                args.component_paths.as_deref(),
-                component_inference,
-                &unitigs,
-                &evidence.pair_links,
-                solid,
-                args.k,
-                ComponentPathWriteConfig {
+                    component_paths_output_path,
+                    component_inference,
+                    &unitigs,
+                    &evidence.pair_links,
+                    solid,
+                    args.k,
+                    ComponentPathWriteConfig {
                     junction_paths: &component_junction_paths,
                     min_len: effective_min_path_len(&args),
                     output_mode: args.component_output_mode,
@@ -2633,6 +2657,22 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         } else {
             None
         };
+    if primary_output_component_paths {
+        match &component_path_stats {
+            Some(paths) => {
+                output_stats = OutputStats {
+                    records: paths.paths,
+                    bases: paths.bases,
+                    n50: paths.n50,
+                    max_len: paths.max_len,
+                };
+                if let Some(component_paths_path) = &args.component_paths {
+                    copy_component_primary_output(&args.output, component_paths_path)?;
+                }
+            }
+            None => bail!("--primary-output-mode component-paths requires component paths"),
+        }
+    }
     phase_timings.write_component_paths_ms = elapsed_ms(phase_start);
 
     let phase_start = Instant::now();
@@ -4340,6 +4380,20 @@ fn write_fasta(path: &Path, unitigs: &[Unitig], min_len: usize) -> Result<Output
     Ok(output_stats_from_lengths(&mut lengths))
 }
 
+fn copy_component_primary_output(primary_path: &Path, component_path: &Path) -> Result<()> {
+    if primary_path == component_path {
+        return Ok(());
+    }
+    copy(primary_path, component_path).with_context(|| {
+        format!(
+            "failed to copy primary component output {} to {}",
+            primary_path.display(),
+            component_path.display()
+        )
+    })?;
+    Ok(())
+}
+
 fn write_gfa(path: &Path, unitigs: &[Unitig], solid: &SolidKmers, k: usize) -> Result<usize> {
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
@@ -4466,6 +4520,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
     writeln!(writer, "k\t{}", args.k)?;
     writeln!(writer, "min_count\t{}", args.min_count)?;
     writeln!(writer, "min_len\t{}", args.min_len)?;
+    writeln!(
+        writer,
+        "primary_output_mode\t{}",
+        primary_output_mode_name(args.primary_output_mode)
+    )?;
     writeln!(writer, "counter\t{:?}", args.counter)?;
     writeln!(
         writer,
@@ -7810,6 +7869,13 @@ fn path_mode_name(mode: PathMode) -> &'static str {
         PathMode::Adaptive => "adaptive",
         PathMode::Confident => "confident",
         PathMode::Safe => "safe",
+    }
+}
+
+fn primary_output_mode_name(mode: PrimaryOutputMode) -> &'static str {
+    match mode {
+        PrimaryOutputMode::Unitigs => "unitigs",
+        PrimaryOutputMode::ComponentPaths => "component-paths",
     }
 }
 
@@ -33012,6 +33078,7 @@ mod tests {
             revcomp_left: false,
             revcomp_right: false,
             output: PathBuf::from("out.fa"),
+            primary_output_mode: PrimaryOutputMode::Unitigs,
             report: None,
             profile_only: false,
             bridges: None,
@@ -33266,6 +33333,7 @@ mod tests {
             revcomp_left: false,
             revcomp_right: false,
             output: PathBuf::from("out.fa"),
+            primary_output_mode: PrimaryOutputMode::Unitigs,
             report: None,
             profile_only: false,
             bridges: None,
@@ -33534,6 +33602,7 @@ mod tests {
             revcomp_left: false,
             revcomp_right: false,
             output: PathBuf::from("out.fa"),
+            primary_output_mode: PrimaryOutputMode::Unitigs,
             report: None,
             profile_only: false,
             bridges: None,

@@ -217,6 +217,11 @@ def main() -> int:
     parser.add_argument("--mintx-junction-contigs", action="store_true", help="write MinTx high-confidence junction contig output")
     parser.add_argument("--mintx-component-paths", action="store_true", help="write MinTx component-solver path output to mintx.component_paths.fa")
     parser.add_argument(
+        "--mintx-primary-output-mode",
+        choices=["unitigs", "component-paths"],
+        default="unitigs",
+    )
+    parser.add_argument(
         "--mintx-component-preset",
         choices=[
             "default",
@@ -830,6 +835,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 *(["--revcomp-right"] if args.mintx_revcomp_right else []),
                 "-o",
                 str(outdir / "mintx.fa"),
+                "--primary-output-mode",
+                args.mintx_primary_output_mode,
                 "--report",
                 str(outdir / "mintx.report.tsv"),
                 *(["--gfa", str(outdir / "mintx.gfa")] if args.mintx_gfa else []),
@@ -2117,6 +2124,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_k",
             "report_min_count",
             "report_min_len",
+            "report_primary_output_mode",
             "report_component_preset",
             "report_component_terminal_trim_preset",
             "report_component_auto_degraded_selected_preset",
@@ -2578,6 +2586,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "assembly_max_len",
         "assembly_mean_len",
         "assembly_gc_fraction",
+        "report_primary_output_mode",
         "report_component_auto_degraded_preflight_solid_distinct_ratio",
         "report_component_auto_degraded_preflight_mean_read_len",
         "report_component_auto_degraded_preflight_ms",
