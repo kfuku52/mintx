@@ -52,8 +52,14 @@ def diagnose_row(
     record_id = row.get("record_id", "")
     truth_id = row.get("truth_best_truth_kmer_transcript", "")
     record_seq = assembly.get(record_id, "")
-    truth_seq = truth.get(truth_id, "")
-    alignment = best_orientation_alignment(record_seq, truth_seq)
+    exact_hit = pick_exact_hit(row, truth_id, truth)
+    if exact_hit is not None:
+        truth_id = exact_hit.truth_id
+        truth_seq = truth.get(truth_id, "")
+        alignment = exact_hit_alignment(record_seq, truth_seq, exact_hit)
+    else:
+        truth_seq = truth.get(truth_id, "")
+        alignment = best_orientation_alignment(record_seq, truth_seq)
     missing_truth_side = classify_missing_truth_side(alignment, terminal_gap_min_bases)
     terminal_truth_gap = alignment.left_truth_gap + alignment.right_truth_gap
     max_terminal_truth_gap = max(alignment.left_truth_gap, alignment.right_truth_gap)
@@ -119,6 +125,69 @@ class AlignmentSummary:
         self.right_truth_gap = right_truth_gap
         self.internal_record_unaligned = internal_record_unaligned
         self.internal_truth_unaligned = internal_truth_unaligned
+
+
+class TruthHit:
+    def __init__(self, truth_id: str, start: int, end: int, orientation: str):
+        self.truth_id = truth_id
+        self.start = start
+        self.end = end
+        self.orientation = orientation
+
+
+def pick_exact_hit(
+    row: dict[str, str], preferred_truth_id: str, truth: dict[str, str]
+) -> TruthHit | None:
+    if row.get("truth_status") != "truth_contained":
+        return None
+    hits = parse_truth_hits(row.get("truth_hits", ""))
+    if not hits:
+        return None
+    for hit in hits:
+        if hit.truth_id == preferred_truth_id and hit.truth_id in truth:
+            return hit
+    for hit in hits:
+        if hit.truth_id in truth:
+            return hit
+    return None
+
+
+def parse_truth_hits(raw: str) -> list[TruthHit]:
+    hits = []
+    for item in raw.split(";"):
+        if not item:
+            continue
+        try:
+            truth_id, interval, orientation = item.rsplit(":", 2)
+            start_raw, end_raw = interval.split("-", 1)
+            start = int(start_raw)
+            end = int(end_raw)
+        except ValueError:
+            continue
+        hits.append(TruthHit(truth_id, start, end, orientation))
+    return hits
+
+
+def exact_hit_alignment(
+    record_seq: str, truth_seq: str, hit: TruthHit
+) -> AlignmentSummary:
+    record_len = len(record_seq)
+    truth_len = len(truth_seq)
+    start = min(max(hit.start, 0), truth_len)
+    end = min(max(hit.end, start), truth_len)
+    aligned_bases = min(record_len, end - start)
+    blocks = [difflib.Match(0, start, aligned_bases)] if aligned_bases else []
+    return AlignmentSummary(
+        hit.orientation,
+        blocks,
+        aligned_bases,
+        0,
+        max(0, record_len - aligned_bases),
+        start,
+        truth_len - end,
+        max(0, record_len - aligned_bases),
+        max(0, (end - start) - aligned_bases),
+    )
 
 
 def best_orientation_alignment(record_seq: str, truth_seq: str) -> AlignmentSummary:
@@ -206,16 +275,22 @@ def classify_missing_truth_side(
 
 
 def summarize(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    groups: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    groups: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
     for row in rows:
         groups.setdefault(
-            (row["tier"], row["structure_class"], row["missing_truth_side"]),
+            (
+                row["truth_status"],
+                row["tier"],
+                row["structure_class"],
+                row["missing_truth_side"],
+            ),
             [],
         ).append(row)
     summary = []
-    for (tier, structure, missing_side), items in sorted(groups.items()):
+    for (truth_status, tier, structure, missing_side), items in sorted(groups.items()):
         summary.append(
             {
+                "truth_status": truth_status,
                 "tier": tier,
                 "structure_class": structure,
                 "missing_truth_side": missing_side,
@@ -290,6 +365,7 @@ def diagnostic_fields() -> list[str]:
 
 def summary_fields() -> list[str]:
     return [
+        "truth_status",
         "tier",
         "structure_class",
         "missing_truth_side",

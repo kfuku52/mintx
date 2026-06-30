@@ -187,7 +187,10 @@ The optional filter summary ranks simple truth-labeled confidence filter hypothe
 
 High-k-mer records that are not exact-contained in truth can be further split
 into terminal fragments, near-full internal variants, lower-similarity records,
-and left/right truth-gap direction:
+and left/right truth-gap direction. Exact truth-contained records are summarized
+from evaluator hit coordinates instead of realigned, so the same command can be
+run without `--only-uncontained` to contrast truth-supported and uncontained
+structure classes:
 
 ```bash
 python3 bench/diagnose_record_truth_structure.py \
