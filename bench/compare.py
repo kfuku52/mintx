@@ -468,6 +468,11 @@ def main() -> int:
     parser.add_argument("--mintx-component-terminal-trim-min-run", type=int, default=2)
     parser.add_argument("--mintx-component-terminal-trim-count-slack", type=int, default=0)
     parser.add_argument("--mintx-component-terminal-trim-max-bases", type=int, default=8)
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-preset",
+        choices=["manual", "degraded-suffix-source"],
+        default="manual",
+    )
     parser.add_argument("--mintx-component-read-terminal-extend", action="store_true")
     parser.add_argument(
         "--mintx-component-read-terminal-extend-direction",
@@ -1170,6 +1175,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_terminal_trim_count_slack),
                 "--component-terminal-trim-max-bases",
                 str(args.mintx_component_terminal_trim_max_bases),
+                "--component-read-terminal-extend-preset",
+                args.mintx_component_read_terminal_extend_preset,
                 *(
                     ["--component-read-terminal-extend"]
                     if args.mintx_component_read_terminal_extend
@@ -2259,6 +2266,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_preset",
             "report_component_prune_exact_delete_preset",
             "report_component_terminal_trim_preset",
+            "report_component_read_terminal_extend_preset",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
             "report_component_auto_degraded_preflight_solid_distinct_ratio",
@@ -3145,6 +3153,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_preset",
         "report_component_prune_exact_delete_preset",
         "report_component_terminal_trim_preset",
+        "report_component_read_terminal_extend_preset",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",
         "report_multimin_min_counts",

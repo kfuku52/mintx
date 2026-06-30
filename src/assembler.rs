@@ -166,6 +166,10 @@ pub struct AssembleArgs {
     #[arg(long, value_enum, default_value_t = ComponentTerminalTrimPreset::Manual)]
     pub component_terminal_trim_preset: ComponentTerminalTrimPreset,
 
+    /// Convenience tuning preset for read-supported terminal extension.
+    #[arg(long, value_enum, default_value_t = ReadTerminalExtendPreset::Manual)]
+    pub component_read_terminal_extend_preset: ReadTerminalExtendPreset,
+
     /// Minimum preflight solid/distinct k-mer ratio for --component-preset auto-degraded.
     #[arg(long, default_value_t = 0.15)]
     pub component_auto_degraded_ratio_cutoff: f64,
@@ -1118,6 +1122,36 @@ pub enum ComponentTerminalTrimPreset {
     Off,
     /// Three-seed degraded cleanup: scan=64,min-run=2,count-slack=0,max-bases=16.
     DegradedClean,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum ReadTerminalExtendPreset {
+    /// Preserve explicit --component-read-terminal-extend-* options.
+    Manual,
+    /// Quick degraded-RNA suffix-source rescue profile; opt-in until broader safety validation.
+    DegradedSuffixSource,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct ReadTerminalExtendPresetValues {
+    extend: bool,
+    direction: ReadTerminalExtendDirection,
+    k: usize,
+    min_anchor: usize,
+    max_overlap: usize,
+    min_support: usize,
+    suffix_min_support: usize,
+    min_raw_kmer_count: u32,
+    min_novel_kmer_fraction: f64,
+    min_local_novel_kmer_fraction: f64,
+    min_source_bridge_support_sum: u32,
+    min_source_mean_cov: f64,
+    suffix_min_source_bridge_support_sum: i64,
+    suffix_min_source_mean_cov: f64,
+    max_iters: usize,
+    max_add_per_side: usize,
+    suffix_max_add_per_side: usize,
+    suffix_max_same_component_shared_fraction: f64,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -2290,6 +2324,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     apply_component_preset(&mut args);
     apply_component_exact_delete_prune_preset(&mut args);
     apply_component_terminal_trim_preset(&mut args);
+    apply_read_terminal_extend_preset(&mut args);
     dna::validate_k(args.k)?;
     let primary_output_component_paths =
         args.primary_output_mode == PrimaryOutputMode::ComponentPaths;
@@ -3061,6 +3096,66 @@ fn apply_component_terminal_trim_preset(args: &mut AssembleArgs) {
             args.component_terminal_trim_count_slack = 0;
             args.component_terminal_trim_max_bases = 16;
         }
+    }
+}
+
+fn apply_read_terminal_extend_preset(args: &mut AssembleArgs) {
+    if let Some(values) =
+        read_terminal_extend_preset_values(args.component_read_terminal_extend_preset)
+    {
+        args.component_read_terminal_extend = values.extend;
+        args.component_read_terminal_extend_direction = values.direction;
+        args.component_read_terminal_extend_k = values.k;
+        args.component_read_terminal_extend_min_anchor = values.min_anchor;
+        args.component_read_terminal_extend_max_overlap = values.max_overlap;
+        args.component_read_terminal_extend_min_support = values.min_support;
+        args.component_read_terminal_extend_suffix_min_support = values.suffix_min_support;
+        args.component_read_terminal_extend_min_raw_kmer_count = values.min_raw_kmer_count;
+        args.component_read_terminal_extend_min_novel_kmer_fraction =
+            values.min_novel_kmer_fraction;
+        args.component_read_terminal_extend_min_local_novel_kmer_fraction =
+            values.min_local_novel_kmer_fraction;
+        args.component_read_terminal_extend_min_source_bridge_support_sum =
+            values.min_source_bridge_support_sum;
+        args.component_read_terminal_extend_min_source_mean_cov = values.min_source_mean_cov;
+        args.component_read_terminal_extend_suffix_min_source_bridge_support_sum =
+            values.suffix_min_source_bridge_support_sum;
+        args.component_read_terminal_extend_suffix_min_source_mean_cov =
+            values.suffix_min_source_mean_cov;
+        args.component_read_terminal_extend_max_iters = values.max_iters;
+        args.component_read_terminal_extend_max_add_per_side = values.max_add_per_side;
+        args.component_read_terminal_extend_suffix_max_add_per_side =
+            values.suffix_max_add_per_side;
+        args.component_read_terminal_extend_suffix_max_same_component_shared_fraction =
+            values.suffix_max_same_component_shared_fraction;
+    }
+}
+
+fn read_terminal_extend_preset_values(
+    preset: ReadTerminalExtendPreset,
+) -> Option<ReadTerminalExtendPresetValues> {
+    match preset {
+        ReadTerminalExtendPreset::Manual => None,
+        ReadTerminalExtendPreset::DegradedSuffixSource => Some(ReadTerminalExtendPresetValues {
+            extend: true,
+            direction: ReadTerminalExtendDirection::Both,
+            k: 25,
+            min_anchor: 35,
+            max_overlap: 140,
+            min_support: 2,
+            suffix_min_support: 2,
+            min_raw_kmer_count: 2,
+            min_novel_kmer_fraction: 0.12,
+            min_local_novel_kmer_fraction: 0.55,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 44.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: 0.0,
+            max_iters: 20,
+            max_add_per_side: 1000,
+            suffix_max_add_per_side: 16,
+            suffix_max_same_component_shared_fraction: 0.90,
+        }),
     }
 }
 
@@ -4771,6 +4866,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         writer,
         "component_terminal_trim_preset\t{}",
         component_terminal_trim_preset_name(args.component_terminal_trim_preset)
+    )?;
+    writeln!(
+        writer,
+        "component_read_terminal_extend_preset\t{}",
+        read_terminal_extend_preset_name(args.component_read_terminal_extend_preset)
     )?;
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
@@ -8385,6 +8485,13 @@ fn component_terminal_trim_preset_name(preset: ComponentTerminalTrimPreset) -> &
         ComponentTerminalTrimPreset::Manual => "manual",
         ComponentTerminalTrimPreset::Off => "off",
         ComponentTerminalTrimPreset::DegradedClean => "degraded-clean",
+    }
+}
+
+fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'static str {
+    match preset {
+        ReadTerminalExtendPreset::Manual => "manual",
+        ReadTerminalExtendPreset::DegradedSuffixSource => "degraded-suffix-source",
     }
 }
 
@@ -26936,6 +27043,41 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_degraded_suffix_source_preset_values_are_stable() {
+        assert_eq!(
+            read_terminal_extend_preset_name(ReadTerminalExtendPreset::DegradedSuffixSource),
+            "degraded-suffix-source"
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(ReadTerminalExtendPreset::Manual),
+            None
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(ReadTerminalExtendPreset::DegradedSuffixSource),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 2,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                suffix_max_same_component_shared_fraction: 0.90,
+            })
+        );
+    }
+
+    #[test]
     fn component_fit_records_estimate_shared_unitig_abundance() {
         let unitigs = vec![
             Unitig {
@@ -36767,6 +36909,7 @@ mod tests {
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
+            component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
             component_auto_degraded_read_len_cutoff: 95.0,
             path_mode: PathMode::Coverage,
@@ -37037,6 +37180,7 @@ mod tests {
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
+            component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
             component_auto_degraded_read_len_cutoff: 95.0,
             path_mode: PathMode::Coverage,
@@ -37321,6 +37465,7 @@ mod tests {
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
+            component_read_terminal_extend_preset: ReadTerminalExtendPreset::Manual,
             component_auto_degraded_ratio_cutoff: 0.15,
             component_auto_degraded_read_len_cutoff: 95.0,
             path_mode: PathMode::Coverage,
