@@ -36,17 +36,21 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
             )
             joined = root / "confidence_truth.tsv"
             joined.write_text(
-                "record_id\ttier\ttruth_status\ttruth_truth_kmer_precision\t"
+                "record_id\ttier\ttruth_status\tscore\tcomponent_id\tlen\t"
+                "bridge_edges\tgraph_fill_edges\tgraph_fill_fraction\t"
+                "min_bridge_support\tbridge_support_sum\tbridge_support_density\t"
+                "mean_cov\ttruth_truth_kmer_precision\t"
                 "truth_best_truth_kmer_transcript\ttruth_best_truth_kmer_coverage\t"
                 "pair_consistency_rate\tlong_pair_rate\tfit_abundance_fraction\t"
                 "fit_residual_fraction\tpatch_class\tpath\ttruth_hits\n"
-                "MinTx_cp1\thard\ttruth_contained\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
-                "MinTx_cp2\tsoft\tuncontained\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
-                "MinTx_cp3\tsoft\tuncontained\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
-                "MinTx_cp4\tsoft\tuncontained\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
+                "MinTx_cp1\thard\ttruth_contained\t100\t1\t50\t1\t0\t0\t1\t10\t10\t20\t1\ttx1\t0.5\t10\t0\t0.5\t0.1\tplain\tp1\ttx1:5-55:+\n"
+                "MinTx_cp2\tsoft\tuncontained\t90\t1\t99\t1\t0\t0\t1\t10\t10\t20\t0.99\ttx1\t0.99\t11\t0\t0.0\t0.2\tplain\tp2\t\n"
+                "MinTx_cp3\tsoft\tuncontained\t80\t1\t99\t1\t0\t0\t1\t10\t10\t20\t0.95\ttx1\t0.95\t12\t0\t0.0\t0.3\tplain\tp3\t\n"
+                "MinTx_cp4\tsoft\tuncontained\t70\t1\t69\t1\t0\t0\t1\t10\t10\t20\t1\ttx1\t0.70\t13\t0\t0.0\t0.4\tplain\tp4\t\n"
             )
             out = root / "structure.tsv"
             summary = root / "summary.tsv"
+            filter_summary = root / "filter_summary.tsv"
 
             subprocess.run(
                 [
@@ -62,6 +66,8 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                     str(out),
                     "--summary-out",
                     str(summary),
+                    "--filter-summary-out",
+                    str(filter_summary),
                     "--min-truth-kmer-precision",
                     "0.9",
                 ],
@@ -70,6 +76,8 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
 
             rows = {row["record_id"]: row for row in read_tsv(out)}
             self.assertEqual(rows["MinTx_cp1"]["structure_class"], "exact_truth_contained")
+            self.assertEqual(rows["MinTx_cp1"]["score"], "100")
+            self.assertEqual(rows["MinTx_cp1"]["bridge_support_density"], "10")
             self.assertEqual(rows["MinTx_cp1"]["left_truth_gap"], "5")
             self.assertEqual(rows["MinTx_cp1"]["alignment_blocks"], "1")
             self.assertEqual(
@@ -103,6 +111,18 @@ class DiagnoseRecordTruthStructureTest(unittest.TestCase):
                 ),
                 summary_classes,
             )
+            filter_rows = read_tsv(filter_summary)
+            targeted = next(
+                row
+                for row in filter_rows
+                if row["filter"]
+                == "any:fit_abundance_fraction<=0.0+fit_residual_fraction>=0.35"
+            )
+            self.assertEqual(targeted["target_records"], "1")
+            self.assertEqual(targeted["dropped_target_records"], "1")
+            self.assertEqual(targeted["dropped_truth_supported_records"], "0")
+            self.assertEqual(targeted["dropped_other_uncontained_records"], "0")
+            self.assertEqual(targeted["drop_precision"], "1")
             self.assertIn(
                 (
                     "uncontained",

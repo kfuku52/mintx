@@ -298,6 +298,8 @@ The structural contrast pass is now practical for all high-kmer component record
 
 That first contrast feature is now in the structural diagnostic as internal-gap counts and `internal_gap_class`. The six-seed component-primary rerun keeps the `2026` truth-contained records at `no_internal_gap`, while the `51` high-kmer uncontained truth fragments split into `31` large `truth_deletion_like` skips and `20` small `mixed_internal_gaps`. This is still truth-alignment evidence, not a production gate, but it suggests the next Rust-side cleanup should measure a truth-free analog of large internal skips: unsupported long deletion junctions, component-local replacement effects, or read-pair/equivalence evidence across the skipped segment.
 
+The structural filter audit confirms that the existing scalar confidence evidence is not enough. `bench/diagnose_record_truth_structure.py --filter-summary-out` ranks truth-free filters against the deletion-like target; the six-seed aggregate top row drops `21/31` deletion-like records but also drops `338/2026` truth-supported records, and no simple tested filter has zero truth-supported loss. The next concrete implementation should therefore add a new record-level diagnostic that measures internal-skip support directly from MinTx graph/read evidence, instead of tuning fit abundance or residual thresholds again.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

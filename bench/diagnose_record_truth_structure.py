@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import difflib
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -16,6 +17,10 @@ def main() -> int:
     parser.add_argument("--confidence-truth", required=True, help="joined confidence/truth TSV")
     parser.add_argument("--out", required=True, help="per-record structural diagnostics TSV")
     parser.add_argument("--summary-out", help="optional structure-class summary TSV")
+    parser.add_argument(
+        "--filter-summary-out",
+        help="optional truth-labeled summary of simple truth-free structural filters",
+    )
     parser.add_argument("--min-truth-kmer-precision", type=float, default=0.95)
     parser.add_argument("--terminal-gap-min-bases", type=int, default=25)
     parser.add_argument("--internal-gap-min-bases", type=int, default=25)
@@ -40,6 +45,12 @@ def main() -> int:
     write_tsv(Path(args.out), diagnostics, fields)
     if args.summary_out:
         write_tsv(Path(args.summary_out), summarize(diagnostics), summary_fields())
+    if args.filter_summary_out:
+        write_tsv(
+            Path(args.filter_summary_out),
+            summarize_filter_candidates(diagnostics),
+            filter_summary_fields(),
+        )
     return 0
 
 
@@ -80,6 +91,18 @@ def diagnose_row(
         "record_id": record_id,
         "tier": row.get("tier", ""),
         "truth_status": row.get("truth_status", ""),
+        "score": row.get("score", ""),
+        "component_id": row.get("component_id", ""),
+        "component_record_len": row.get("len", ""),
+        "unitigs": row.get("unitigs", ""),
+        "parts": row.get("parts", ""),
+        "bridge_edges": row.get("bridge_edges", ""),
+        "graph_fill_edges": row.get("graph_fill_edges", ""),
+        "graph_fill_fraction": row.get("graph_fill_fraction", ""),
+        "min_bridge_support": row.get("min_bridge_support", ""),
+        "bridge_support_sum": row.get("bridge_support_sum", ""),
+        "bridge_support_density": row.get("bridge_support_density", ""),
+        "mean_cov": row.get("mean_cov", ""),
         "truth_kmer_precision": row.get("truth_truth_kmer_precision", ""),
         "best_truth_kmer_coverage": row.get("truth_best_truth_kmer_coverage", ""),
         "best_truth_transcript": truth_id,
@@ -411,11 +434,219 @@ def summarize(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return summary
 
 
+def summarize_filter_candidates(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    summaries = []
+    records = len(rows)
+    target = sum(1 for row in rows if is_target_deletion_like(row))
+    truth_supported = sum(1 for row in rows if is_truth_supported(row))
+    other_uncontained = sum(1 for row in rows if is_other_uncontained(row))
+    for name, predicate in structural_filter_candidates():
+        dropped = [row for row in rows if predicate(row)]
+        if not dropped:
+            continue
+        dropped_records = len(dropped)
+        dropped_target = sum(1 for row in dropped if is_target_deletion_like(row))
+        dropped_truth_supported = sum(1 for row in dropped if is_truth_supported(row))
+        dropped_other_uncontained = sum(1 for row in dropped if is_other_uncontained(row))
+        summaries.append(
+            {
+                "filter": name,
+                "records": str(records),
+                "dropped_records": str(dropped_records),
+                "kept_records": str(records - dropped_records),
+                "target_records": str(target),
+                "dropped_target_records": str(dropped_target),
+                "target_drop_rate": format_float(ratio(dropped_target, target)),
+                "truth_supported_records": str(truth_supported),
+                "dropped_truth_supported_records": str(dropped_truth_supported),
+                "truth_supported_drop_rate": format_float(
+                    ratio(dropped_truth_supported, truth_supported)
+                ),
+                "other_uncontained_records": str(other_uncontained),
+                "dropped_other_uncontained_records": str(dropped_other_uncontained),
+                "other_uncontained_drop_rate": format_float(
+                    ratio(dropped_other_uncontained, other_uncontained)
+                ),
+                "drop_precision": format_float(ratio(dropped_target, dropped_records)),
+                "score": format_float(
+                    ratio(dropped_target, target)
+                    - ratio(dropped_truth_supported, truth_supported)
+                ),
+            }
+        )
+    summaries.sort(
+        key=lambda row: (
+            -numeric_or_zero(row["score"]),
+            -numeric_or_zero(row["target_drop_rate"]),
+            numeric_or_zero(row["truth_supported_drop_rate"]),
+            row["filter"],
+        )
+    )
+    for rank, row in enumerate(summaries, start=1):
+        row["rank"] = str(rank)
+    return summaries
+
+
+def structural_filter_candidates() -> list[tuple[str, Callable[[dict[str, str]], bool]]]:
+    candidates = []
+    tier_groups = {
+        "soft": {"soft"},
+        "soft_or_normal": {"soft", "normal"},
+        "any": None,
+    }
+    for tier_name, tiers in tier_groups.items():
+        for max_abundance in [0.0, 0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2]:
+            name = f"{tier_name}:fit_abundance_fraction<={max_abundance}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, max_abundance=max_abundance: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("fit_abundance_fraction")) <= max_abundance,
+                )
+            )
+            for min_residual in [0.15, 0.2, 0.25, 0.3, 0.35]:
+                name = (
+                    f"{tier_name}:fit_abundance_fraction<={max_abundance}"
+                    f"+fit_residual_fraction>={min_residual}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, max_abundance=max_abundance, min_residual=min_residual: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("fit_abundance_fraction")) <= max_abundance
+                        and numeric_or_zero(row.get("fit_residual_fraction")) >= min_residual,
+                    )
+                )
+            for min_pair_rate in [100.0, 200.0, 300.0, 500.0]:
+                name = (
+                    f"{tier_name}:fit_abundance_fraction<={max_abundance}"
+                    f"+pair_consistency_rate>={min_pair_rate}"
+                )
+                candidates.append(
+                    (
+                        name,
+                        lambda row, tiers=tiers, max_abundance=max_abundance, min_pair_rate=min_pair_rate: tier_matches(
+                            row, tiers
+                        )
+                        and numeric_or_zero(row.get("fit_abundance_fraction")) <= max_abundance
+                        and numeric_or_zero(row.get("pair_consistency_rate")) >= min_pair_rate,
+                    )
+                )
+        for min_residual in [0.15, 0.2, 0.25, 0.3, 0.35]:
+            name = f"{tier_name}:fit_residual_fraction>={min_residual}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, min_residual=min_residual: tier_matches(row, tiers)
+                    and numeric_or_zero(row.get("fit_residual_fraction")) >= min_residual,
+                )
+            )
+        for min_pair_rate in [100.0, 200.0, 300.0, 500.0]:
+            name = f"{tier_name}:pair_consistency_rate>={min_pair_rate}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, min_pair_rate=min_pair_rate: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("pair_consistency_rate")) >= min_pair_rate,
+                )
+            )
+        for max_bridge_density in [10.0, 25.0, 50.0, 100.0]:
+            name = f"{tier_name}:bridge_support_density<={max_bridge_density}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, max_bridge_density=max_bridge_density: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("bridge_support_density"))
+                    <= max_bridge_density,
+                )
+            )
+        for min_graph_fill in [0.1, 0.25, 0.5, 0.75]:
+            name = f"{tier_name}:graph_fill_fraction>={min_graph_fill}"
+            candidates.append(
+                (
+                    name,
+                    lambda row, tiers=tiers, min_graph_fill=min_graph_fill: tier_matches(
+                        row, tiers
+                    )
+                    and numeric_or_zero(row.get("graph_fill_fraction")) >= min_graph_fill,
+                )
+            )
+    for patch_class in ["graph_delete", "internal_merge", "junction_delete", "record_delete"]:
+        name = f"patch_class={patch_class}"
+        candidates.append(
+            (
+                name,
+                lambda row, patch_class=patch_class: row.get("patch_class") == patch_class,
+            )
+        )
+    return candidates
+
+
+def filter_summary_fields() -> list[str]:
+    return [
+        "rank",
+        "filter",
+        "records",
+        "dropped_records",
+        "kept_records",
+        "target_records",
+        "dropped_target_records",
+        "target_drop_rate",
+        "truth_supported_records",
+        "dropped_truth_supported_records",
+        "truth_supported_drop_rate",
+        "other_uncontained_records",
+        "dropped_other_uncontained_records",
+        "other_uncontained_drop_rate",
+        "drop_precision",
+        "score",
+    ]
+
+
+def tier_matches(row: dict[str, str], tiers: set[str] | None) -> bool:
+    return tiers is None or row.get("tier", "") in tiers
+
+
+def is_target_deletion_like(row: dict[str, str]) -> bool:
+    return row.get("truth_status") == "uncontained" and row.get(
+        "internal_gap_class"
+    ) == "truth_deletion_like"
+
+
+def is_other_uncontained(row: dict[str, str]) -> bool:
+    return row.get("truth_status") == "uncontained" and not is_target_deletion_like(row)
+
+
+def is_truth_supported(row: dict[str, str]) -> bool:
+    status = row.get("truth_status", "")
+    return bool(status) and status != "uncontained"
+
+
 def diagnostic_fields() -> list[str]:
     return [
         "record_id",
         "tier",
         "truth_status",
+        "score",
+        "component_id",
+        "component_record_len",
+        "unitigs",
+        "parts",
+        "bridge_edges",
+        "graph_fill_edges",
+        "graph_fill_fraction",
+        "min_bridge_support",
+        "bridge_support_sum",
+        "bridge_support_density",
+        "mean_cov",
         "truth_kmer_precision",
         "best_truth_kmer_coverage",
         "best_truth_transcript",
@@ -513,6 +744,11 @@ def numeric(value: str | None) -> float | None:
     except ValueError:
         return None
     return parsed if parsed == parsed else None
+
+
+def numeric_or_zero(value: str | None) -> float:
+    parsed = numeric(value)
+    return parsed if parsed is not None else 0.0
 
 
 def median_numeric(rows: list[dict[str, str]], key: str) -> float:

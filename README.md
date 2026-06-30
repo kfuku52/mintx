@@ -201,8 +201,14 @@ python3 bench/diagnose_record_truth_structure.py \
   --confidence-truth work/mintx.confidence_truth.tsv \
   --out work/mintx.record_truth_structure.tsv \
   --summary-out work/mintx.record_truth_structure.summary.tsv \
+  --filter-summary-out work/mintx.record_truth_structure.filter_summary.tsv \
   --only-uncontained
 ```
+
+The optional filter summary treats `uncontained + truth_deletion_like` as the
+target class and ranks simple truth-free filters by target-drop rate minus
+truth-supported-drop rate. Use it as a selector-audit table before moving any
+structural cleanup into Rust.
 
 Variant matrix:
 
