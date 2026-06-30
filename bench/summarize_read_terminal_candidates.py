@@ -28,7 +28,9 @@ SUMMARY_FIELDS = [
     "raw_not_required",
     "novelty_global_pass",
     "novelty_local_pass",
+    "novelty_source_local_pass",
     "novelty_rejected_status",
+    "novelty_source_rejected_status",
     "extension_bases_sum",
     "trimmed_extension_bases_sum",
     "candidate_bases_sum",
@@ -83,6 +85,8 @@ SUMMARY_FIELDS = [
     "accepted_truth_uncontained_records",
     "local_pass_truth_supported_records",
     "local_pass_truth_uncontained_records",
+    "source_local_pass_truth_supported_records",
+    "source_local_pass_truth_uncontained_records",
 ]
 
 TRUTH_FIELDS = [
@@ -252,7 +256,13 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
     truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
     truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
     accepted = [row for row in rows if row.get("status") == "accepted"]
-    local_pass = [row for row in rows if row.get("novelty_status") == "local_pass"]
+    local_rescue_statuses = {"local_pass", "source_local_pass"}
+    local_pass = [
+        row for row in rows if row.get("novelty_status") in local_rescue_statuses
+    ]
+    source_local_pass = [
+        row for row in rows if row.get("novelty_status") == "source_local_pass"
+    ]
     return {
         "label": label,
         "source": str(source),
@@ -267,7 +277,13 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         "raw_not_required": str(raw_counts.get("not_required", 0)),
         "novelty_global_pass": str(novelty_counts.get("global_pass", 0)),
         "novelty_local_pass": str(novelty_counts.get("local_pass", 0)),
+        "novelty_source_local_pass": str(
+            novelty_counts.get("source_local_pass", 0)
+        ),
         "novelty_rejected_status": str(novelty_counts.get("rejected", 0)),
+        "novelty_source_rejected_status": str(
+            novelty_counts.get("source_rejected", 0)
+        ),
         "extension_bases_sum": str(sum_int(rows, "extension_bases")),
         "trimmed_extension_bases_sum": str(sum_int(rows, "trimmed_extension_bases")),
         "candidate_bases_sum": str(
@@ -415,6 +431,15 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
         ),
         "local_pass_truth_uncontained_records": str(
             sum(row.get("truth_class") == "truth_uncontained" for row in local_pass)
+        ),
+        "source_local_pass_truth_supported_records": str(
+            sum(row.get("truth_class") == "truth_supported" for row in source_local_pass)
+        ),
+        "source_local_pass_truth_uncontained_records": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                for row in source_local_pass
+            )
         ),
     }
 

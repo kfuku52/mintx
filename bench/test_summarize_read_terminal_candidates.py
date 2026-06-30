@@ -36,7 +36,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "source_graph_fill_fraction\tsource_bridge_support_sum\t"
                 "source_mean_cov\n"
                 "1\t0,1,2\t7\tprefix\t12\t4\t0\t9\t6\t3\tguaranteed\t"
-                "0.02\t5\t0\t0.0\tlocal_pass\taccepted\tAAACCC\t"
+                "0.02\t5\t0\t0.0\tsource_local_pass\taccepted\tAAACCC\t"
                 "AAACCCGG\t0.0\t1\t0\t0.75\t0.50\t1.0\t100\t2\t"
                 "3\t0.333333\t30\t4.5\n"
                 "2\t3,4\t7\tsuffix\t8\t2\t1\t7\t4\t3\trecounted\t"
@@ -83,7 +83,9 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(row["novelty_rejected"], "1")
             self.assertEqual(row["raw_guaranteed"], "1")
             self.assertEqual(row["raw_recounted"], "1")
-            self.assertEqual(row["novelty_local_pass"], "1")
+            self.assertEqual(row["novelty_local_pass"], "0")
+            self.assertEqual(row["novelty_source_local_pass"], "1")
+            self.assertEqual(row["novelty_source_rejected_status"], "0")
             self.assertEqual(row["component_introduced_novel_fraction_min"], "0.000000")
             self.assertEqual(row["component_introduced_novel_fraction_median"], "0.250000")
             self.assertEqual(row["component_introduced_novel_fraction_max"], "0.500000")
@@ -143,6 +145,8 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(row["truth_uncontained_novel_records"], "1")
             self.assertEqual(row["accepted_truth_supported_records"], "1")
             self.assertEqual(row["local_pass_truth_supported_records"], "1")
+            self.assertEqual(row["source_local_pass_truth_supported_records"], "1")
+            self.assertEqual(row["source_local_pass_truth_uncontained_records"], "0")
 
             parsed = {row["candidate_id"]: row for row in read_tsv(records)}
             self.assertEqual(parsed["sample_rt1"]["truth_status"], "truth_contained")
