@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Run MinTx and apply read-supported terminal extension to component output."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import subprocess
+from pathlib import Path
+
+
+COMPONENT_PRESETS = [
+    "default",
+    "auto-degraded",
+    "large-clean",
+    "large-recall",
+    "large-skew",
+    "large-degraded",
+    "degraded-recall",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--left", required=True)
+    parser.add_argument("--right")
+    parser.add_argument("--outdir", required=True)
+    parser.add_argument("--mintx-bin", default="mintx")
+    parser.add_argument("--revcomp-left", action="store_true")
+    parser.add_argument("--revcomp-right", action="store_true")
+    parser.add_argument("-k", type=int, default=25)
+    parser.add_argument("-m", "--min-count", type=int, default=4)
+    parser.add_argument("--min-len", type=int, default=200)
+    parser.add_argument("--component-preset", choices=COMPONENT_PRESETS, default="degraded-recall")
+    parser.add_argument("--counter", choices=["memory", "bucket"], default="memory")
+    parser.add_argument("--minimizer-len", type=int, default=12)
+    parser.add_argument("--buckets", type=int, default=256)
+    parser.add_argument("--max-bucket-kmers", type=int, default=1_000_000)
+    parser.add_argument("--split-buckets", type=int, default=16)
+    parser.add_argument("--max-split-depth", type=int, default=8)
+    parser.add_argument("--bucket-overflow", choices=["chunk", "split"], default="chunk")
+    parser.add_argument("--merge-fan-in", type=int, default=64)
+    parser.add_argument("--readext-k", type=int, default=25)
+    parser.add_argument("--readext-min-anchor", type=int, default=35)
+    parser.add_argument("--readext-max-overlap", type=int, default=140)
+    parser.add_argument("--readext-min-support", type=int, default=1)
+    parser.add_argument("--readext-min-raw-kmer-count", type=int, default=2)
+    parser.add_argument("--readext-max-iters", type=int, default=20)
+    parser.add_argument("--readext-max-add-per-side", type=int, default=1000)
+    parser.add_argument(
+        "--readext-direction",
+        choices=["prefix", "suffix", "both"],
+        default="prefix",
+    )
+    args = parser.parse_args()
+
+    outdir = Path(args.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    raw_component = outdir / "mintx_readext.raw_component_paths.fa"
+    raw_report = outdir / "mintx_readext.raw_mintx.report.tsv"
+    final_fasta = outdir / "mintx_readext.fa"
+    extension_report = outdir / "mintx_readext.extension.report.tsv"
+    combined_report = outdir / "mintx_readext.report.tsv"
+
+    mintx_cmd = build_mintx_command(args, outdir, raw_component, raw_report)
+    mintx_proc = subprocess.run(mintx_cmd, text=True)
+    if mintx_proc.returncode != 0:
+        write_combined_report(
+            combined_report,
+            status="failed",
+            mintx_returncode=mintx_proc.returncode,
+            extension_returncode="",
+            mintx_report=raw_report,
+            extension_report=extension_report,
+            mintx_cmd=mintx_cmd,
+            extension_cmd=[],
+            output_fasta=final_fasta,
+        )
+        return mintx_proc.returncode
+
+    extension_cmd = build_extension_command(args, raw_component, final_fasta, extension_report)
+    extension_proc = subprocess.run(extension_cmd, text=True)
+    write_combined_report(
+        combined_report,
+        status="ok" if extension_proc.returncode == 0 else "failed",
+        mintx_returncode=mintx_proc.returncode,
+        extension_returncode=extension_proc.returncode,
+        mintx_report=raw_report,
+        extension_report=extension_report,
+        mintx_cmd=mintx_cmd,
+        extension_cmd=extension_cmd,
+        output_fasta=final_fasta,
+    )
+    return extension_proc.returncode
+
+
+def build_mintx_command(
+    args: argparse.Namespace,
+    outdir: Path,
+    raw_component: Path,
+    raw_report: Path,
+) -> list[str]:
+    cmd = [
+        args.mintx_bin,
+        "assemble",
+        "-1",
+        args.left,
+        *([] if not args.right else ["-2", args.right]),
+        "-k",
+        str(args.k),
+        "-m",
+        str(args.min_count),
+        "-l",
+        str(args.min_len),
+        "--counter",
+        args.counter,
+        "--minimizer-len",
+        str(args.minimizer_len),
+        "--buckets",
+        str(args.buckets),
+        "--max-bucket-kmers",
+        str(args.max_bucket_kmers),
+        "--split-buckets",
+        str(args.split_buckets),
+        "--max-split-depth",
+        str(args.max_split_depth),
+        "--bucket-overflow",
+        args.bucket_overflow,
+        "--merge-fan-in",
+        str(args.merge_fan_in),
+        "--work-dir",
+        str(outdir / "mintx_readext-buckets"),
+        "-o",
+        str(outdir / "mintx_readext.raw.fa"),
+        "--report",
+        str(raw_report),
+        "--component-paths",
+        str(raw_component),
+        "--component-preset",
+        args.component_preset,
+    ]
+    if args.revcomp_left:
+        cmd.append("--revcomp-left")
+    if args.revcomp_right:
+        cmd.append("--revcomp-right")
+    return cmd
+
+
+def build_extension_command(
+    args: argparse.Namespace,
+    raw_component: Path,
+    final_fasta: Path,
+    extension_report: Path,
+) -> list[str]:
+    script = Path(__file__).with_name("extend_terminal_reads.py")
+    cmd = [
+        "python3",
+        str(script),
+        "--assembly",
+        str(raw_component),
+        "--left",
+        args.left,
+        "--out",
+        str(final_fasta),
+        "--report",
+        str(extension_report),
+        "--k",
+        str(args.readext_k),
+        "--min-anchor",
+        str(args.readext_min_anchor),
+        "--max-overlap",
+        str(args.readext_max_overlap),
+        "--min-support",
+        str(args.readext_min_support),
+        "--min-raw-kmer-count",
+        str(args.readext_min_raw_kmer_count),
+        "--max-iters",
+        str(args.readext_max_iters),
+        "--max-add-per-side",
+        str(args.readext_max_add_per_side),
+        "--direction",
+        args.readext_direction,
+    ]
+    if args.right:
+        cmd.extend(["--right", args.right])
+    if args.revcomp_left:
+        cmd.append("--revcomp-left")
+    if args.revcomp_right:
+        cmd.append("--revcomp-right")
+    return cmd
+
+
+def write_combined_report(
+    path: Path,
+    *,
+    status: str,
+    mintx_returncode: int | str,
+    extension_returncode: int | str,
+    mintx_report: Path,
+    extension_report: Path,
+    mintx_cmd: list[str],
+    extension_cmd: list[str],
+    output_fasta: Path,
+) -> None:
+    rows: dict[str, str] = {
+        "readext_status": status,
+        "readext_mintx_returncode": str(mintx_returncode),
+        "readext_extension_returncode": str(extension_returncode),
+        "readext_output_fasta": str(output_fasta),
+        "readext_mintx_command": " ".join(mintx_cmd),
+        "readext_extension_command": " ".join(extension_cmd),
+    }
+    rows.update({f"base_{key}": value for key, value in read_metric_tsv(mintx_report).items()})
+    rows.update(read_metric_tsv(extension_report))
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle, delimiter="\t")
+        writer.writerow(["metric", "value"])
+        for key in sorted(rows):
+            writer.writerow([key, rows[key]])
+
+
+def read_metric_tsv(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        if "metric" not in (reader.fieldnames or []) or "value" not in (reader.fieldnames or []):
+            return {}
+        return {row["metric"]: row["value"] for row in reader}
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

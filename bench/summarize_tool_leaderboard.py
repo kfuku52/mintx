@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""Build a tool leaderboard from compare/panel summary TSV files."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import statistics
+from pathlib import Path
+
+
+IDENTITY_COLUMNS = [
+    "dataset",
+    "panel_id",
+    "sample_id",
+    "provider",
+    "division",
+    "species",
+    "scenario",
+    "positional_bias",
+    "degradation_strength",
+    "seed",
+    "scientific_name",
+    "accession",
+    "truth",
+    "left",
+    "right",
+    "replicate",
+]
+
+PATH_IDENTITY_COLUMNS = ["truth", "left", "right"]
+METADATA_IDENTITY_COLUMNS = [column for column in IDENTITY_COLUMNS if column not in PATH_IDENTITY_COLUMNS]
+FALLBACK_IDENTITY_COLUMNS = PATH_IDENTITY_COLUMNS + ["_summary_path"]
+
+QUALITY_CANDIDATES = [
+    "eval_full_interval_or_truth_contained_recall",
+    "eval_path_full_recall",
+    "eval_fragment_weighted_full_interval_or_truth_contained_recall",
+    "eval_expression_weighted_full_interval_or_truth_contained_recall",
+    "eval_full_transcript_recall",
+    "eval_full_transcript_kmer_recall",
+    "remap_overall_alignment_rate",
+]
+
+METRIC_SPECS = [
+    ("quality", "higher"),
+    ("seconds", "lower"),
+    ("peak_rss_bytes", "lower"),
+    ("tool_output_bytes", "lower"),
+    ("assembly_bases", "lower"),
+    ("assembly_nonredundant_bases", "lower"),
+    ("remap_per_assembly_mbase", "higher"),
+    ("remap_per_nonredundant_mbase", "higher"),
+    ("eval_kmer_precision", "higher"),
+    ("eval_uncontained_novel_kmer_contigs", "lower"),
+    ("eval_uncontained_contigs", "lower"),
+    ("eval_path_chimeric_rate", "lower"),
+    ("eval_kmer_chimeric_candidate_record_fraction", "lower"),
+    ("eval_kmer_multi_gene_record_fraction", "lower"),
+    ("eval_kmer_multi_copy_group_record_fraction", "lower"),
+    ("eval_path_isoform_inflation", "lower"),
+]
+
+BASE_FIELDS = [
+    "tool_label",
+    "tool",
+    "quality_metric",
+    "groups",
+    "ok_groups",
+    "failed_groups",
+    "comparable_groups",
+    "quality_win_groups",
+    "speed_win_groups",
+    "rss_win_groups",
+    "compact_win_groups",
+    "remap_density_win_groups",
+    "mean_quality_rank",
+    "mean_seconds_rank",
+    "mean_peak_rss_bytes_rank",
+    "source_paths",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        type=Path,
+        required=True,
+        help="summary.tsv, summary.aggregate.tsv, panel_summary.tsv, or real_read_summary.tsv; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--quality-metric",
+        default="auto",
+        help="primary quality metric to rank; 'auto' uses the first available truth/remap metric",
+    )
+    parser.add_argument(
+        "--label-column",
+        action="append",
+        default=[],
+        help="append this nonempty row column to the tool label, e.g. compare_variant; may be repeated",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help="override default identity columns used to pair tools; may be repeated",
+    )
+    parser.add_argument(
+        "--metric",
+        action="append",
+        default=[],
+        help="additional numeric metric to summarize and rank; may be repeated",
+    )
+    args = parser.parse_args()
+
+    rows = read_inputs(args.summary)
+    if not rows:
+        raise SystemExit("no input rows")
+    quality_metric = select_quality_metric(rows, args.quality_metric)
+    metric_specs = build_metric_specs(rows, quality_metric, args.metric)
+    group_columns = args.group_column or default_group_columns(rows)
+    grouped_rows = collapse_tool_groups(rows, group_columns, args.label_column, metric_specs)
+    leaderboard = summarize_leaderboard(grouped_rows, metric_specs, quality_metric)
+    write_tsv(args.out, leaderboard, metric_specs)
+    print(args.out)
+    return 0
+
+
+def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for path in paths:
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                copied = dict(row)
+                copied["_summary_path"] = str(path)
+                rows.append(copied)
+    return rows
+
+
+def default_group_columns(rows: list[dict[str, str]]) -> list[str]:
+    metadata_columns = [
+        column
+        for column in METADATA_IDENTITY_COLUMNS
+        if any(row.get(column, "") for row in rows)
+    ]
+    if metadata_columns:
+        return metadata_columns
+    return [column for column in FALLBACK_IDENTITY_COLUMNS if any(row.get(column, "") for row in rows)]
+
+
+def select_quality_metric(rows: list[dict[str, str]], requested: str) -> str:
+    if requested != "auto":
+        return requested
+    for metric in QUALITY_CANDIDATES:
+        if any(metric_value(row, metric) is not None for row in rows):
+            return metric
+    return ""
+
+
+def build_metric_specs(
+    rows: list[dict[str, str]], quality_metric: str, extra_metrics: list[str]
+) -> list[tuple[str, str]]:
+    specs: list[tuple[str, str]] = []
+    if quality_metric:
+        specs.append((quality_metric, "higher"))
+    for metric, direction in METRIC_SPECS:
+        resolved = quality_metric if metric == "quality" else metric
+        if not resolved or any(existing == resolved for existing, _ in specs):
+            continue
+        if any(metric_value(row, resolved) is not None for row in rows):
+            specs.append((resolved, direction))
+    for metric in extra_metrics:
+        if not metric or any(existing == metric for existing, _ in specs):
+            continue
+        specs.append((metric, "higher"))
+    return specs
+
+
+def collapse_tool_groups(
+    rows: list[dict[str, str]],
+    group_columns: list[str],
+    label_columns: list[str],
+    metric_specs: list[tuple[str, str]],
+) -> list[dict[str, object]]:
+    grouped: dict[tuple[str, tuple[str, ...]], list[dict[str, str]]] = {}
+    for row in rows:
+        tool = row.get("tool", "")
+        if not tool:
+            continue
+        label = tool_label(row, label_columns)
+        identity = tuple(row.get(column, "") for column in group_columns)
+        grouped.setdefault((label, identity), []).append(row)
+
+    collapsed: list[dict[str, object]] = []
+    for (label, identity), group_rows in grouped.items():
+        statuses = [row_status(row) for row in group_rows]
+        out: dict[str, object] = {
+            "tool_label": label,
+            "tool": first_nonempty(group_rows, "tool"),
+            "_identity_key": identity,
+            "status": "ok" if statuses and all(status == "ok" for status in statuses) else "failed",
+            "_source_paths": sorted({row.get("_summary_path", "") for row in group_rows if row.get("_summary_path")}),
+        }
+        for metric, _ in metric_specs:
+            values = [value for row in group_rows if (value := metric_value(row, metric)) is not None]
+            if values:
+                out[metric] = statistics.mean(values)
+        collapsed.append(out)
+    return collapsed
+
+
+def summarize_leaderboard(
+    grouped_rows: list[dict[str, object]],
+    metric_specs: list[tuple[str, str]],
+    quality_metric: str,
+) -> list[dict[str, str]]:
+    by_identity: dict[tuple[str, ...], list[dict[str, object]]] = {}
+    for row in grouped_rows:
+        by_identity.setdefault(row["_identity_key"], []).append(row)
+
+    ranks_by_metric: dict[str, dict[tuple[str, ...], dict[str, int]]] = {}
+    winners_by_metric: dict[str, dict[tuple[str, ...], set[str]]] = {}
+    for metric, direction in metric_specs:
+        ranks_by_metric[metric] = {}
+        winners_by_metric[metric] = {}
+        for identity, rows in by_identity.items():
+            ok_rows = [row for row in rows if row.get("status") == "ok" and metric in row]
+            if len(ok_rows) < 2:
+                continue
+            ranks_by_metric[metric][identity] = rank_rows(ok_rows, metric, direction)
+            winners_by_metric[metric][identity] = {
+                label for label, rank in ranks_by_metric[metric][identity].items() if rank == 1
+            }
+
+    by_tool: dict[str, list[dict[str, object]]] = {}
+    for row in grouped_rows:
+        by_tool.setdefault(str(row["tool_label"]), []).append(row)
+
+    out_rows = []
+    for label, rows in by_tool.items():
+        out_rows.append(
+            summarize_tool(label, rows, ranks_by_metric, winners_by_metric, metric_specs, quality_metric)
+        )
+    return sorted(out_rows, key=leaderboard_rank_key)
+
+
+def summarize_tool(
+    label: str,
+    rows: list[dict[str, object]],
+    ranks_by_metric: dict[str, dict[tuple[str, ...], dict[str, int]]],
+    winners_by_metric: dict[str, dict[tuple[str, ...], set[str]]],
+    metric_specs: list[tuple[str, str]],
+    quality_metric: str,
+) -> dict[str, str]:
+    ok_rows = [row for row in rows if row.get("status") == "ok"]
+    row: dict[str, str] = {
+        "tool_label": label,
+        "tool": first_object_nonempty(rows, "tool"),
+        "quality_metric": quality_metric,
+        "groups": str(len(rows)),
+        "ok_groups": str(len(ok_rows)),
+        "failed_groups": str(len(rows) - len(ok_rows)),
+        "comparable_groups": str(comparable_count(ok_rows, quality_metric, ranks_by_metric)),
+        "quality_win_groups": str(win_count(ok_rows, quality_metric, winners_by_metric)),
+        "speed_win_groups": str(win_count(ok_rows, "seconds", winners_by_metric)),
+        "rss_win_groups": str(win_count(ok_rows, "peak_rss_bytes", winners_by_metric)),
+        "compact_win_groups": str(win_count(ok_rows, "assembly_nonredundant_bases", winners_by_metric)),
+        "remap_density_win_groups": str(win_count(ok_rows, "remap_per_assembly_mbase", winners_by_metric)),
+        "mean_quality_rank": mean_rank(ok_rows, quality_metric, ranks_by_metric),
+        "mean_seconds_rank": mean_rank(ok_rows, "seconds", ranks_by_metric),
+        "mean_peak_rss_bytes_rank": mean_rank(ok_rows, "peak_rss_bytes", ranks_by_metric),
+        "source_paths": ",".join(sorted({path for group in rows for path in group.get("_source_paths", [])})),
+    }
+    for metric, _ in metric_specs:
+        add_metric_summary(row, metric, ok_rows, ranks_by_metric, winners_by_metric)
+    return row
+
+
+def add_metric_summary(
+    out: dict[str, str],
+    metric: str,
+    rows: list[dict[str, object]],
+    ranks_by_metric: dict[str, dict[tuple[str, ...], dict[str, int]]],
+    winners_by_metric: dict[str, dict[tuple[str, ...], set[str]]],
+) -> None:
+    values = [float(row[metric]) for row in rows if metric in row]
+    out[f"mean_{metric}"] = format_number(statistics.mean(values)) if values else ""
+    out[f"min_{metric}"] = format_number(min(values)) if values else ""
+    out[f"max_{metric}"] = format_number(max(values)) if values else ""
+    out[f"mean_rank_{metric}"] = mean_rank(rows, metric, ranks_by_metric)
+    out[f"win_groups_{metric}"] = str(win_count(rows, metric, winners_by_metric))
+
+
+def rank_rows(rows: list[dict[str, object]], metric: str, direction: str) -> dict[str, int]:
+    reverse = direction == "higher"
+    ordered = sorted(rows, key=lambda row: float(row[metric]), reverse=reverse)
+    ranks: dict[str, int] = {}
+    previous_value: float | None = None
+    current_rank = 0
+    for index, row in enumerate(ordered, start=1):
+        value = float(row[metric])
+        if previous_value is None or not math.isclose(value, previous_value, rel_tol=1e-12, abs_tol=1e-12):
+            current_rank = index
+            previous_value = value
+        ranks[str(row["tool_label"])] = current_rank
+    return ranks
+
+
+def comparable_count(
+    rows: list[dict[str, object]],
+    metric: str,
+    ranks_by_metric: dict[str, dict[tuple[str, ...], dict[str, int]]],
+) -> int:
+    if not metric:
+        return 0
+    return sum(
+        1
+        for row in rows
+        if row["_identity_key"] in ranks_by_metric.get(metric, {})
+        and row["tool_label"] in ranks_by_metric[metric][row["_identity_key"]]
+    )
+
+
+def win_count(
+    rows: list[dict[str, object]],
+    metric: str,
+    winners_by_metric: dict[str, dict[tuple[str, ...], set[str]]],
+) -> int:
+    if not metric:
+        return 0
+    return sum(
+        1
+        for row in rows
+        if row["tool_label"] in winners_by_metric.get(metric, {}).get(row["_identity_key"], set())
+    )
+
+
+def mean_rank(
+    rows: list[dict[str, object]],
+    metric: str,
+    ranks_by_metric: dict[str, dict[tuple[str, ...], dict[str, int]]],
+) -> str:
+    if not metric:
+        return ""
+    ranks = [
+        ranks_by_metric[metric][row["_identity_key"]][row["tool_label"]]
+        for row in rows
+        if row["_identity_key"] in ranks_by_metric.get(metric, {})
+        and row["tool_label"] in ranks_by_metric[metric][row["_identity_key"]]
+    ]
+    return format_number(statistics.mean(ranks)) if ranks else ""
+
+
+def tool_label(row: dict[str, str], label_columns: list[str]) -> str:
+    if row.get("tool_label") and not label_columns:
+        return row["tool_label"]
+    parts = [row.get("tool", "")]
+    for column in label_columns:
+        value = row.get(column, "")
+        if value and value not in {"default", "."}:
+            parts.append(value)
+    return ":".join(parts)
+
+
+def row_status(row: dict[str, str]) -> str:
+    status = row.get("status")
+    if status in {"ok", "available"}:
+        return "ok"
+    if row.get("statuses") == "ok" or row.get("failed_runs") == "0" and row.get("missing_runs") == "0":
+        return "ok"
+    return "failed"
+
+
+def metric_value(row: dict[str, str], metric: str) -> float | None:
+    for key in [metric, f"{metric}_mean"]:
+        value = parse_float(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def parse_float(value: object | None) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def first_nonempty(rows: list[dict[str, str]], key: str) -> str:
+    for row in rows:
+        value = row.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+def first_object_nonempty(rows: list[dict[str, object]], key: str) -> str:
+    for row in rows:
+        value = row.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+def format_number(value: float) -> str:
+    return f"{value:.12g}"
+
+
+def leaderboard_rank_key(row: dict[str, str]) -> tuple[float, float, float, str]:
+    quality_rank = parse_float(row.get("mean_quality_rank")) or float("inf")
+    seconds_rank = parse_float(row.get("mean_seconds_rank")) or float("inf")
+    rss_rank = parse_float(row.get("mean_peak_rss_bytes_rank")) or float("inf")
+    return (quality_rank, seconds_rank, rss_rank, row["tool_label"])
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], metric_specs: list[tuple[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    metric_fields: list[str] = []
+    for metric, _ in metric_specs:
+        metric_fields.extend(
+            [
+                f"mean_{metric}",
+                f"min_{metric}",
+                f"max_{metric}",
+                f"mean_rank_{metric}",
+                f"win_groups_{metric}",
+            ]
+        )
+    fieldnames = BASE_FIELDS + [field for field in metric_fields if field not in BASE_FIELDS]
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

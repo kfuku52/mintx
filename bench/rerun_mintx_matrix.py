@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Rerun MinTx commands recorded in matrix.tsv with a new run path."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+FIELDNAMES = [
+    "seed",
+    "status",
+    "returncode",
+    "seconds",
+    "base_root",
+    "new_root",
+    "matrix_path",
+    "log_path",
+    "command",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-pattern", required=True, help="existing run root pattern; may contain {seed}")
+    parser.add_argument("--new-pattern", required=True, help="new run root pattern; may contain {seed}")
+    parser.add_argument(
+        "--seeds",
+        default="",
+        help="comma-separated seed list; may be combined with repeated --seed",
+    )
+    parser.add_argument("--seed", action="append", default=[], help="seed to rerun; may be repeated")
+    parser.add_argument("--matrix-name", default="matrix.tsv")
+    parser.add_argument(
+        "--matrix-variant",
+        default="bucket",
+        help="matrix.tsv row variant whose command should be rerun",
+    )
+    parser.add_argument(
+        "--run-subdir",
+        default="bucket",
+        help="subdirectory under each run root for logs and report existence checks; use '.' for root",
+    )
+    parser.add_argument("--report-name", default="mintx.report.tsv")
+    parser.add_argument("--log-name", default="rerun.log")
+    parser.add_argument("--out", "-o", type=Path, help="write rerun summary TSV here; stdout when omitted")
+    parser.add_argument("--dry-run", action="store_true", help="write commands without executing them")
+    parser.add_argument(
+        "--skip-existing-report",
+        action="store_true",
+        help="skip a seed when the new run already has run-subdir/report-name",
+    )
+    parser.add_argument(
+        "--allow-missing-replacement",
+        action="store_true",
+        help="do not fail when the base run path string is absent from the matrix command",
+    )
+    args = parser.parse_args()
+
+    seeds = parse_seed_args(args.seeds, args.seed)
+    if not seeds:
+        raise SystemExit("at least one seed is required via --seeds or --seed")
+
+    rows = rerun_matrix_commands(args, seeds)
+    write_tsv(args.out, rows)
+    return 1 if any(row["status"] == "failed" for row in rows) else 0
+
+
+def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
+    seeds: list[str] = []
+    for token in csv_seeds.split(","):
+        seed = token.strip()
+        if seed:
+            seeds.append(seed)
+    for seed in repeated:
+        clean = seed.strip()
+        if clean:
+            seeds.append(clean)
+    return seeds
+
+
+def rerun_matrix_commands(args: argparse.Namespace, seeds: list[str]) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for seed in seeds:
+        base_root = expand_pattern(args.base_pattern, seed)
+        new_root = expand_pattern(args.new_pattern, seed)
+        matrix_path = base_root / args.matrix_name
+        command = matrix_command(matrix_path, args.matrix_variant)
+        command = rewrite_command_path(
+            command,
+            base_root,
+            new_root,
+            args.allow_missing_replacement,
+        )
+        run_dir = run_output_dir(new_root, args.run_subdir)
+        report_path = run_dir / args.report_name
+        log_path = run_dir / args.log_name
+
+        if args.skip_existing_report and report_path.is_file():
+            rows.append(
+                row(
+                    seed,
+                    "skipped",
+                    "",
+                    "",
+                    base_root,
+                    new_root,
+                    matrix_path,
+                    log_path,
+                    command,
+                )
+            )
+            continue
+        if args.dry_run:
+            rows.append(
+                row(
+                    seed,
+                    "dry_run",
+                    "",
+                    "",
+                    base_root,
+                    new_root,
+                    matrix_path,
+                    log_path,
+                    command,
+                )
+            )
+            continue
+
+        run_dir.mkdir(parents=True, exist_ok=True)
+        start = time.monotonic()
+        with log_path.open("w") as log_handle:
+            proc = subprocess.run(
+                shlex.split(command),
+                stdout=log_handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+        elapsed = time.monotonic() - start
+        rows.append(
+            row(
+                seed,
+                "ok" if proc.returncode == 0 else "failed",
+                str(proc.returncode),
+                format_seconds(elapsed),
+                base_root,
+                new_root,
+                matrix_path,
+                log_path,
+                command,
+            )
+        )
+    return rows
+
+
+def expand_pattern(pattern: str, seed: str) -> Path:
+    try:
+        return Path(pattern.format(seed=seed))
+    except KeyError as exc:
+        raise SystemExit(f"unknown format key in pattern: {exc}") from exc
+
+
+def run_output_dir(root: Path, run_subdir: str) -> Path:
+    if run_subdir in {"", "."}:
+        return root
+    return root / run_subdir
+
+
+def matrix_command(path: Path, variant: str) -> str:
+    if not path.is_file():
+        raise SystemExit(f"missing matrix: {path}")
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        if "command" not in (reader.fieldnames or []):
+            raise SystemExit(f"matrix has no command column: {path}")
+        rows = list(reader)
+    if not rows:
+        raise SystemExit(f"matrix has no rows: {path}")
+    for item in rows:
+        if item.get("variant", "") == variant:
+            command = item.get("command", "")
+            if command:
+                return command
+            raise SystemExit(f"matrix row has empty command: {path} variant={variant}")
+    available = ",".join(row.get("variant", "") for row in rows)
+    raise SystemExit(f"matrix variant not found: {path} variant={variant} available={available}")
+
+
+def rewrite_command_path(
+    command: str,
+    base_root: Path,
+    new_root: Path,
+    allow_missing: bool,
+) -> str:
+    base_text = str(base_root)
+    new_text = str(new_root)
+    if base_text not in command:
+        if allow_missing:
+            return command
+        raise SystemExit(f"base path {base_text!r} not found in matrix command")
+    return command.replace(base_text, new_text)
+
+
+def format_seconds(value: float) -> str:
+    return f"{value:.3f}"
+
+
+def row(
+    seed: str,
+    status: str,
+    returncode: str,
+    seconds: str,
+    base_root: Path,
+    new_root: Path,
+    matrix_path: Path,
+    log_path: Path,
+    command: str,
+) -> dict[str, str]:
+    return {
+        "seed": seed,
+        "status": status,
+        "returncode": returncode,
+        "seconds": seconds,
+        "base_root": str(base_root),
+        "new_root": str(new_root),
+        "matrix_path": str(matrix_path),
+        "log_path": str(log_path),
+        "command": command,
+    }
+
+
+def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
+    if path is None:
+        writer = csv.DictWriter(sys.stdout, delimiter="\t", fieldnames=FIELDNAMES, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(rows)
+    print(path)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

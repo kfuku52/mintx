@@ -1,0 +1,749 @@
+#!/usr/bin/env python3
+"""Run a multi-species semi-real transcriptome benchmark panel."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import shlex
+import subprocess
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PREPARE_SCRIPT = SCRIPT_DIR / "prepare_real_transcriptome.py"
+COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
+
+
+@dataclass
+class ReferenceSpec:
+    label: str
+    provider: str
+    species: str
+    division: str = "vertebrates"
+    transcript_fasta: str = ""
+    expression_tsv: str = ""
+    expression_gct: str = ""
+    expression_tissue: str = ""
+    include_biotypes: tuple[str, ...] = ()
+    min_transcript_len: int = 0
+    max_transcripts: int = 0
+    copy_group_source: str = ""
+
+
+@dataclass
+class Scenario:
+    label: str
+    positional_bias: str
+    degradation_strength: float
+
+
+@dataclass
+class CompareVariant:
+    label: str
+    extra_args: tuple[str, ...] = ()
+
+
+BUILTIN_PANELS = {
+    "quick": [
+        ReferenceSpec(
+            label="ensembl-plants-arabidopsis",
+            provider="ensembl",
+            division="plants",
+            species="arabidopsis_thaliana",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-fungi-yeast",
+            provider="ensembl",
+            division="fungi",
+            species="saccharomyces_cerevisiae",
+            include_biotypes=("protein_coding",),
+        ),
+    ],
+    "eukaryote-core": [
+        ReferenceSpec(
+            label="gencode-human",
+            provider="gencode",
+            species="human",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="gencode-mouse",
+            provider="gencode",
+            species="mouse",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-plants-arabidopsis",
+            provider="ensembl",
+            division="plants",
+            species="arabidopsis_thaliana",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-fungi-yeast",
+            provider="ensembl",
+            division="fungi",
+            species="saccharomyces_cerevisiae",
+            include_biotypes=("protein_coding",),
+        ),
+    ],
+    "eukaryote-extended": [
+        ReferenceSpec(
+            label="gencode-human",
+            provider="gencode",
+            species="human",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="gencode-mouse",
+            provider="gencode",
+            species="mouse",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-plants-arabidopsis",
+            provider="ensembl",
+            division="plants",
+            species="arabidopsis_thaliana",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-fungi-yeast",
+            provider="ensembl",
+            division="fungi",
+            species="saccharomyces_cerevisiae",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-metazoa-drosophila",
+            provider="ensembl",
+            division="metazoa",
+            species="drosophila_melanogaster",
+            include_biotypes=("protein_coding",),
+        ),
+        ReferenceSpec(
+            label="ensembl-protists-dictyostelium",
+            provider="ensembl",
+            division="protists",
+            species="dictyostelium_discoideum",
+            include_biotypes=("protein_coding",),
+        ),
+    ],
+}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Prepare GENCODE/Ensembl references, simulate degraded/fresh reads, "
+            "run assembler comparisons, and aggregate a panel_summary.tsv."
+        )
+    )
+    parser.add_argument("--outdir", required=True, type=Path)
+    parser.add_argument(
+        "--panel",
+        choices=["none", *sorted(BUILTIN_PANELS)],
+        default="quick",
+        help="Built-in reference panel. Use 'none' with --reference-tsv for custom panels.",
+    )
+    parser.add_argument(
+        "--reference-tsv",
+        action="append",
+        type=Path,
+        default=[],
+        help="Optional custom reference TSV. May be repeated.",
+    )
+    parser.add_argument(
+        "--scenario",
+        action="append",
+        default=[],
+        help="Simulation scenario as label:positional-bias:degradation-strength.",
+    )
+    parser.add_argument("--seeds", default="1", help="Comma-separated integer seeds.")
+    parser.add_argument("--fragments", type=int, default=50_000)
+    parser.add_argument("--read-len", type=int, default=100)
+    parser.add_argument("--frag-mean", type=int, default=260)
+    parser.add_argument("--error-rate", type=float, default=0.003)
+    parser.add_argument("--k", type=int, default=25)
+    parser.add_argument("--min-count", type=int, default=4)
+    parser.add_argument("--min-len", type=int, default=200)
+    parser.add_argument(
+        "--max-transcripts",
+        type=int,
+        default=5000,
+        help="Reference cap used when a spec does not set max_transcripts; 0 disables capping.",
+    )
+    parser.add_argument(
+        "--min-transcript-len",
+        type=int,
+        default=300,
+        help="Reference length filter used when a spec does not set min_transcript_len.",
+    )
+    parser.add_argument(
+        "--include-biotype",
+        action="append",
+        default=[],
+        help="Override reference biotype filter. May be repeated or comma-separated.",
+    )
+    parser.add_argument(
+        "--copy-group-source",
+        choices=["none", "gene"],
+        default="gene",
+        help="Default copy_group assignment passed to prepare_real_transcriptome.py.",
+    )
+    parser.add_argument(
+        "--gene-expression-mode",
+        choices=["split", "copy"],
+        default="split",
+        help="How gene-level expression is projected to transcripts.",
+    )
+    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--tools",
+        default="mintx",
+        help="Tools passed to bench/compare.py, e.g. mintx,mintx_readext,mintx_adaptive,rnaspades,trinity,rnabloom.",
+    )
+    parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--read-remap", action="store_true")
+    parser.add_argument(
+        "--bowtie2",
+        default="bowtie2",
+        help="Bowtie2 executable forwarded to bench/compare.py when --read-remap is used.",
+    )
+    parser.add_argument(
+        "--bowtie2-build",
+        default="bowtie2-build",
+        help="bowtie2-build executable forwarded to bench/compare.py when --read-remap is used.",
+    )
+    parser.add_argument("--per-transcript-details", action="store_true")
+    parser.add_argument("--per-record-details", action="store_true")
+    parser.add_argument(
+        "--mintx-output",
+        choices=["unitigs", "component", "paths"],
+        default="component",
+        help="MinTx output evaluated by compare.py.",
+    )
+    parser.add_argument(
+        "--mintx-component-preset",
+        choices=[
+            "default",
+            "auto-degraded",
+            "large-clean",
+            "large-recall",
+            "large-skew",
+            "large-degraded",
+            "degraded-recall",
+        ],
+        default="default",
+    )
+    parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="bucket")
+    parser.add_argument(
+        "--compare-extra",
+        action="append",
+        default=[],
+        help="Extra argument string appended to each bench/compare.py command.",
+    )
+    parser.add_argument(
+        "--compare-variant",
+        action="append",
+        nargs=2,
+        metavar=("LABEL", "EXTRA_ARGS"),
+        default=[],
+        help=(
+            "Run an additional compare.py variant with a label and extra argument string. "
+            "May be repeated; when omitted, one unlabeled default compare is run."
+        ),
+    )
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--simulate-only", action="store_true")
+    parser.add_argument("--compare-only", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+
+    validate_args(parser, args)
+    outdir = args.outdir
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    references = load_references(args)
+    scenarios = parse_scenarios(args.scenario)
+    seeds = parse_seeds(args.seeds)
+    compare_variants = parse_compare_variants(args.compare_variant)
+    command_rows: list[dict[str, str]] = []
+    manifest_rows: list[dict[str, str]] = []
+
+    for spec in references:
+        effective = apply_reference_defaults(spec, args)
+        ref_dir = outdir / "refs" / effective.label
+        prep_cmd = build_prepare_cmd(effective, ref_dir, args)
+        run_stage("prepare", prep_cmd, command_rows, args, effective, "", "", ref_dir)
+
+        for scenario in scenarios:
+            for seed in seeds:
+                sim_dir = outdir / "sim" / effective.label / scenario.label / f"seed{seed}"
+                sim_prefix = sim_dir / "reads"
+                sim_cmd = build_simulate_cmd(effective, ref_dir, sim_prefix, scenario, seed, args)
+                run_stage(
+                    "simulate",
+                    sim_cmd,
+                    command_rows,
+                    args,
+                    effective,
+                    scenario.label,
+                    str(seed),
+                    sim_dir,
+                )
+
+                base_compare_dir = outdir / "compare" / effective.label / scenario.label / f"seed{seed}"
+                for variant in compare_variants:
+                    compare_dir = compare_dir_for(base_compare_dir, variant, args.compare_variant)
+                    if not args.dry_run and not args.prepare_only and not args.simulate_only:
+                        ensure_compare_inputs(sim_prefix)
+                    compare_cmd = build_compare_cmd(sim_prefix, compare_dir, args, variant)
+                    run_stage(
+                        "compare",
+                        compare_cmd,
+                        command_rows,
+                        args,
+                        effective,
+                        scenario.label,
+                        str(seed),
+                        compare_dir,
+                        variant.label,
+                    )
+
+                    manifest_rows.append(
+                        {
+                            "panel_id": effective.label,
+                            "provider": effective.provider,
+                            "division": effective.division,
+                            "species": effective.species,
+                            "scenario": scenario.label,
+                            "positional_bias": scenario.positional_bias,
+                            "degradation_strength": f"{scenario.degradation_strength:.12g}",
+                            "seed": str(seed),
+                            "compare_variant": variant.label,
+                            "reference_dir": str(ref_dir),
+                            "sim_prefix": str(sim_prefix),
+                            "truth": str(sim_prefix.with_suffix(".transcripts.fa")),
+                            "left": str(sim_prefix.with_name(sim_prefix.name + "_1.fq")),
+                            "right": str(sim_prefix.with_name(sim_prefix.name + "_2.fq")),
+                            "compare_dir": str(compare_dir),
+                        }
+                    )
+
+    write_tsv(outdir / "panel_manifest.tsv", manifest_rows)
+    write_tsv(outdir / "panel_commands.tsv", command_rows)
+    aggregate_panel_summary(outdir, manifest_rows)
+    print(outdir / "panel_summary.tsv")
+    return 0
+
+
+def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.fragments <= 0:
+        parser.error("--fragments must be > 0")
+    if args.read_len <= 0:
+        parser.error("--read-len must be > 0")
+    if args.frag_mean < args.read_len:
+        parser.error("--frag-mean must be >= --read-len")
+    if args.error_rate < 0 or args.error_rate > 1:
+        parser.error("--error-rate must be in [0, 1]")
+    if args.max_transcripts < 0:
+        parser.error("--max-transcripts must be >= 0")
+    if args.min_transcript_len < 0:
+        parser.error("--min-transcript-len must be >= 0")
+    active_modes = sum(bool(x) for x in [args.prepare_only, args.simulate_only, args.compare_only])
+    if active_modes > 1:
+        parser.error("use at most one of --prepare-only, --simulate-only, --compare-only")
+    if args.panel == "none" and not args.reference_tsv:
+        parser.error("--panel none requires at least one --reference-tsv")
+
+
+def load_references(args: argparse.Namespace) -> list[ReferenceSpec]:
+    references = [] if args.panel == "none" else list(BUILTIN_PANELS[args.panel])
+    for path in args.reference_tsv:
+        references.extend(read_reference_tsv(path))
+    if not references:
+        raise SystemExit("no references selected")
+    labels = [spec.label for spec in references]
+    duplicates = sorted({label for label in labels if labels.count(label) > 1})
+    if duplicates:
+        raise SystemExit(f"duplicate reference labels: {', '.join(duplicates)}")
+    return references
+
+
+def read_reference_tsv(path: Path) -> list[ReferenceSpec]:
+    references: list[ReferenceSpec] = []
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        required = {"label", "provider", "species"}
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            raise SystemExit(f"{path} is missing required column(s): {', '.join(sorted(missing))}")
+        for line_no, row in enumerate(reader, 2):
+            if not row.get("label") or row["label"].startswith("#"):
+                continue
+            max_transcripts = parse_int_field(path, line_no, row.get("max_transcripts", ""))
+            min_transcript_len = parse_int_field(path, line_no, row.get("min_transcript_len", ""))
+            references.append(
+                ReferenceSpec(
+                    label=safe_label(row["label"]),
+                    provider=row["provider"],
+                    species=row["species"],
+                    division=row.get("division") or "vertebrates",
+                    transcript_fasta=row.get("transcript_fasta", ""),
+                    expression_tsv=row.get("expression_tsv", ""),
+                    expression_gct=row.get("expression_gct", ""),
+                    expression_tissue=row.get("expression_tissue", ""),
+                    include_biotypes=tuple(parse_csv_list(row.get("include_biotype", ""))),
+                    min_transcript_len=min_transcript_len,
+                    max_transcripts=max_transcripts,
+                    copy_group_source=row.get("copy_group_source", ""),
+                )
+            )
+    return references
+
+
+def parse_int_field(path: Path, line_no: int, value: str | None) -> int:
+    if not value:
+        return 0
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise SystemExit(f"invalid integer at {path}:{line_no}: {value!r}")
+    if parsed < 0:
+        raise SystemExit(f"integer must be >= 0 at {path}:{line_no}: {value!r}")
+    return parsed
+
+
+def apply_reference_defaults(spec: ReferenceSpec, args: argparse.Namespace) -> ReferenceSpec:
+    include_biotypes = tuple(parse_csv_list(",".join(args.include_biotype))) or spec.include_biotypes
+    max_transcripts = spec.max_transcripts or args.max_transcripts
+    min_transcript_len = spec.min_transcript_len or args.min_transcript_len
+    copy_group_source = spec.copy_group_source or args.copy_group_source
+    return replace(
+        spec,
+        label=safe_label(spec.label),
+        include_biotypes=include_biotypes,
+        max_transcripts=max_transcripts,
+        min_transcript_len=min_transcript_len,
+        copy_group_source=copy_group_source,
+    )
+
+
+def parse_scenarios(values: list[str]) -> list[Scenario]:
+    if not values:
+        values = ["fresh:uniform:0", "degraded:exponential-3prime:3"]
+    scenarios = []
+    for value in values:
+        fields = value.split(":")
+        if len(fields) != 3:
+            raise SystemExit(f"invalid --scenario {value!r}; expected label:bias:strength")
+        label, bias, strength_text = fields
+        try:
+            strength = float(strength_text)
+        except ValueError:
+            raise SystemExit(f"invalid scenario degradation strength: {strength_text!r}")
+        if strength < 0 or not is_finite(strength):
+            raise SystemExit(f"scenario degradation strength must be finite and >= 0: {value!r}")
+        scenarios.append(Scenario(safe_label(label), bias, strength))
+    labels = [scenario.label for scenario in scenarios]
+    duplicates = sorted({label for label in labels if labels.count(label) > 1})
+    if duplicates:
+        raise SystemExit(f"duplicate scenario labels: {', '.join(duplicates)}")
+    return scenarios
+
+
+def parse_seeds(text: str) -> list[int]:
+    seeds = []
+    for field in text.split(","):
+        field = field.strip()
+        if not field:
+            continue
+        try:
+            seed = int(field)
+        except ValueError:
+            raise SystemExit(f"invalid seed: {field!r}")
+        if seed <= 0:
+            raise SystemExit(f"seed must be > 0: {seed}")
+        seeds.append(seed)
+    if not seeds:
+        raise SystemExit("--seeds did not contain any seed")
+    return seeds
+
+
+def build_prepare_cmd(spec: ReferenceSpec, ref_dir: Path, args: argparse.Namespace) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(PREPARE_SCRIPT),
+        "--provider",
+        spec.provider,
+        "--species",
+        spec.species,
+        "--division",
+        spec.division,
+        "--outdir",
+        str(ref_dir),
+        "--copy-group-source",
+        spec.copy_group_source,
+        "--gene-expression-mode",
+        args.gene_expression_mode,
+    ]
+    if spec.transcript_fasta:
+        cmd.extend(["--transcript-fasta", spec.transcript_fasta])
+    if spec.expression_tsv:
+        cmd.extend(["--expression-tsv", spec.expression_tsv])
+    if spec.expression_gct:
+        cmd.extend(["--expression-gct", spec.expression_gct])
+    if spec.expression_tissue:
+        cmd.extend(["--expression-tissue", spec.expression_tissue])
+    for biotype in spec.include_biotypes:
+        cmd.extend(["--include-biotype", biotype])
+    if spec.min_transcript_len:
+        cmd.extend(["--min-transcript-len", str(spec.min_transcript_len)])
+    if spec.max_transcripts:
+        cmd.extend(["--max-transcripts", str(spec.max_transcripts)])
+    if args.force:
+        cmd.append("--force")
+    return cmd
+
+
+def build_simulate_cmd(
+    spec: ReferenceSpec,
+    ref_dir: Path,
+    sim_prefix: Path,
+    scenario: Scenario,
+    seed: int,
+    args: argparse.Namespace,
+) -> list[str]:
+    return [
+        args.mintx_bin,
+        "simulate",
+        "-o",
+        str(sim_prefix),
+        "--transcript-fasta",
+        str(ref_dir / "real_transcripts.fa"),
+        "--gene-map",
+        str(ref_dir / "gene_map.tsv"),
+        "--expression-tsv",
+        str(ref_dir / "expression.tsv"),
+        "--fragments",
+        str(args.fragments),
+        "--read-len",
+        str(args.read_len),
+        "--frag-mean",
+        str(args.frag_mean),
+        "--error-rate",
+        str(args.error_rate),
+        "--positional-bias",
+        scenario.positional_bias,
+        "--degradation-strength",
+        f"{scenario.degradation_strength:.12g}",
+        "--seed",
+        str(seed),
+    ]
+
+
+def build_compare_cmd(
+    sim_prefix: Path,
+    compare_dir: Path,
+    args: argparse.Namespace,
+    variant: CompareVariant | None = None,
+) -> list[str]:
+    left = sim_prefix.with_name(sim_prefix.name + "_1.fq")
+    right = sim_prefix.with_name(sim_prefix.name + "_2.fq")
+    cmd = [
+        sys.executable,
+        str(COMPARE_SCRIPT),
+        "--left",
+        str(left),
+        "--right",
+        str(right),
+        "--truth",
+        str(sim_prefix.with_suffix(".transcripts.fa")),
+        "--outdir",
+        str(compare_dir),
+        "--tools",
+        args.tools,
+        "--threads",
+        str(max(1, args.threads)),
+        "--repeats",
+        str(max(1, args.repeats)),
+        "--mintx-bin",
+        args.mintx_bin,
+        "--mintx-revcomp-right",
+        "--mintx-counter",
+        args.mintx_counter,
+        "--k",
+        str(args.k),
+        "--min-count",
+        str(args.min_count),
+        "--min-len",
+        str(args.min_len),
+        "--mintx-component-preset",
+        args.mintx_component_preset,
+    ]
+    if args.mintx_output == "component":
+        cmd.append("--mintx-component-paths")
+    elif args.mintx_output == "paths":
+        cmd.append("--mintx-paths")
+    if args.read_remap:
+        cmd.extend(
+            [
+                "--read-remap",
+                "--bowtie2",
+                args.bowtie2,
+                "--bowtie2-build",
+                args.bowtie2_build,
+            ]
+        )
+    if args.per_transcript_details:
+        cmd.append("--per-transcript-details")
+    if args.per_record_details:
+        cmd.append("--per-record-details")
+    for extra in args.compare_extra:
+        cmd.extend(shlex.split(extra))
+    if variant is not None:
+        cmd.extend(variant.extra_args)
+    return cmd
+
+
+def ensure_compare_inputs(sim_prefix: Path) -> None:
+    missing = [
+        path
+        for path in [
+            sim_prefix.with_name(sim_prefix.name + "_1.fq"),
+            sim_prefix.with_name(sim_prefix.name + "_2.fq"),
+            sim_prefix.with_suffix(".transcripts.fa"),
+        ]
+        if not path.exists()
+    ]
+    if missing:
+        formatted = ", ".join(str(path) for path in missing)
+        raise SystemExit(
+            f"compare inputs are missing: {formatted}. "
+            "Run without --compare-only first, or point --outdir at a panel with prepared simulations."
+        )
+
+
+def run_stage(
+    stage: str,
+    cmd: list[str],
+    command_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    spec: ReferenceSpec,
+    scenario: str,
+    seed: str,
+    cwd: Path,
+    compare_variant: str = "",
+) -> None:
+    skip = (
+        (args.prepare_only and stage != "prepare")
+        or (args.simulate_only and stage == "compare")
+        or (args.compare_only and stage in {"prepare", "simulate"})
+    )
+    row = {
+        "stage": stage,
+        "panel_id": spec.label,
+        "provider": spec.provider,
+        "division": spec.division,
+        "species": spec.species,
+        "scenario": scenario,
+        "seed": seed,
+        "compare_variant": compare_variant,
+        "cwd": str(cwd),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    cwd.mkdir(parents=True, exist_ok=True)
+    print(f"[{stage}] {spec.label} {scenario} {seed}", file=sys.stderr)
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(f"{stage} failed for {spec.label} {scenario} seed={seed}")
+
+
+def parse_compare_variants(values: list[list[str]]) -> list[CompareVariant]:
+    if not values:
+        return [CompareVariant("default")]
+    variants: list[CompareVariant] = []
+    seen: set[str] = set()
+    for label, extra in values:
+        safe = safe_label(label)
+        if safe in seen:
+            raise SystemExit(f"duplicate --compare-variant label: {safe}")
+        seen.add(safe)
+        variants.append(CompareVariant(safe, tuple(shlex.split(extra))))
+    return variants
+
+
+def compare_dir_for(base: Path, variant: CompareVariant, requested_variants: list[list[str]]) -> Path:
+    if not requested_variants:
+        return base
+    return base / variant.label
+
+
+def aggregate_panel_summary(outdir: Path, manifest_rows: list[dict[str, str]]) -> None:
+    rows: list[dict[str, str]] = []
+    for manifest in manifest_rows:
+        summary_path = Path(manifest["compare_dir"]) / "summary.tsv"
+        if not summary_path.exists():
+            continue
+        for row in read_tsv_dicts(summary_path):
+            rows.append({**manifest, **row})
+    write_tsv(outdir / "panel_summary.tsv", rows)
+
+
+def read_tsv_dicts(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames: list[str] = []
+    seen = set()
+    for row in rows:
+        for key in row:
+            if key not in seen:
+                fieldnames.append(key)
+                seen.add(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def parse_csv_list(text: str) -> list[str]:
+    values: list[str] = []
+    for field in text.split(","):
+        stripped = field.strip()
+        if stripped:
+            values.append(stripped)
+    return values
+
+
+def safe_label(text: str) -> str:
+    label = "".join(ch if ch.isalnum() or ch in "._-" else "-" for ch in text.strip())
+    label = label.strip(".-_")
+    if not label:
+        raise SystemExit(f"invalid empty label derived from {text!r}")
+    return label
+
+
+def is_finite(value: float) -> bool:
+    return value == value and value not in {float("inf"), float("-inf")}
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

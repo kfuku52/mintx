@@ -1,0 +1,7 @@
+/target/
+/work/
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+.DS_Store

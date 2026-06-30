@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Tests for summarize_public_operating_points.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_public_operating_points.py")
+
+
+class SummarizePublicOperatingPointsTest(unittest.TestCase):
+    def test_pairs_candidates_against_dataset_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "public.tsv"
+            write_tsv(
+                summary,
+                [
+                    public_row(
+                        "DRR016127",
+                        "rnaspades",
+                        "rnaspades",
+                        "4.153",
+                        "188066474.667",
+                        "439028",
+                    "0.5603",
+                    "1.27622839546",
+                    remap_bowtie2="/env/base/bowtie2",
+                ),
+                public_row(
+                    "DRR016127",
+                    "mintx_adaptive",
+                        "mintx_adaptive:d16_aggressive",
+                        "4.11933333333",
+                        "180352341.333",
+                        "440458",
+                    "0.5640",
+                    "1.28048531302",
+                    path_preset="d16-density-aggressive",
+                    near_identity="0.9",
+                    near_filtered="1",
+                    noncompatible_pair_support="2",
+                    noncompatible_pair_below="60",
+                    noncompatible_pair_reciprocal="true",
+                    noncompatible_pair_dominance="0.25",
+                    candidate_score_margin="4",
+                    noncompatible_solid_junction_kmers="2",
+                    noncompatible_solid_junction_below="60",
+                    solid_junction_kmers="3",
+                    solid_junction_fraction="1",
+                    remap_bowtie2="/env/candidate/bowtie2",
+                ),
+                ],
+            )
+            out = root / "deltas.tsv"
+
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["dataset"], "DRR016127")
+            self.assertEqual(row["baseline_label"], "rnaspades")
+            self.assertEqual(row["all_core_win"], "true")
+            self.assertEqual(row["core_win_count"], "4")
+            self.assertEqual(row["remap_delta_vs_baseline"], "0.0037")
+            self.assertEqual(row["report_adaptive_path_compact_preset"], "d16-density-aggressive")
+            self.assertEqual(row["report_path_near_contained_identity_mean"], "0.9")
+            self.assertEqual(row["report_path_near_contained_filtered_records_mean"], "1")
+            self.assertEqual(
+                row["report_path_approx_overlap_compact_noncompatible_min_pair_support_mean"],
+                "2",
+            )
+            self.assertEqual(
+                row[
+                    "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap_mean"
+                ],
+                "60",
+            )
+            self.assertEqual(
+                row["report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best"],
+                "true",
+            )
+            self.assertEqual(
+                row["report_path_approx_overlap_compact_noncompatible_min_pair_dominance_mean"],
+                "0.25",
+            )
+            self.assertEqual(
+                row["report_path_approx_overlap_compact_min_candidate_score_margin_mean"],
+                "4",
+            )
+            self.assertEqual(
+                row[
+                    "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers_mean"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                row[
+                    "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap_mean"
+                ],
+                "60",
+            )
+            self.assertEqual(
+                row["report_path_approx_overlap_compact_min_solid_junction_kmers_mean"],
+                "3",
+            )
+            self.assertEqual(
+                row["report_path_approx_overlap_compact_min_solid_junction_fraction_mean"],
+                "1",
+            )
+            self.assertEqual(row["remap_bowtie2"], "/env/candidate/bowtie2")
+            self.assertEqual(row["baseline_remap_bowtie2"], "/env/base/bowtie2")
+            self.assertEqual(row["remap_bowtie2_build"], "/env/candidate/bowtie2-build")
+            self.assertEqual(row["baseline_remap_bowtie2_build"], "/env/base/bowtie2-build")
+            self.assertTrue(row["remap_index_command"].startswith("/env/candidate/bowtie2-build"))
+            self.assertTrue(row["baseline_remap_index_command"].startswith("/env/base/bowtie2-build"))
+            self.assertAlmostEqual(float(row["speedup_vs_baseline"]), 1.00817, places=5)
+
+    def test_component_point_can_win_resources_without_density(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "public.tsv"
+            write_tsv(
+                summary,
+                [
+                    public_row(
+                        "DRR001237",
+                        "rnaspades",
+                        "rnaspades",
+                        "2.07033333333",
+                        "146987690.667",
+                        "20968",
+                        "0.0824",
+                        "3.9297977871",
+                    ),
+                    public_row(
+                        "DRR001237",
+                        "mintx_adaptive",
+                        "mintx_adaptive:component_density",
+                        "0.707666666667",
+                        "19462826.6667",
+                        "27458",
+                        "0.0826",
+                        "3.00823075242",
+                        component_preset="d001237-density",
+                    ),
+                ],
+            )
+            out = root / "deltas.tsv"
+
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["remap_ge_baseline"], "true")
+            self.assertEqual(row["remap_density_ge_baseline"], "false")
+            self.assertEqual(row["faster_than_baseline"], "true")
+            self.assertEqual(row["lower_rss_than_baseline"], "true")
+            self.assertEqual(row["all_core_win"], "false")
+            self.assertEqual(row["core_win_count"], "3")
+            self.assertEqual(row["report_adaptive_component_compact_preset"], "d001237-density")
+
+    def test_top_per_group_keeps_best_candidate_after_duplicate_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary_a = root / "public-a.tsv"
+            summary_b = root / "public-b.tsv"
+            baseline = public_row(
+                "DRR067136",
+                "rnaspades",
+                "rnaspades",
+                "4.80533333333",
+                "182778538.667",
+                "317148",
+                "0.2763",
+                "0.871202088615",
+            )
+            write_tsv(summary_a, [baseline])
+            write_tsv(
+                summary_b,
+                [
+                    baseline,
+                    public_row(
+                        "DRR067136",
+                        "mintx_adaptive",
+                        "mintx_adaptive:compact_readcover317",
+                        "4.25533333333",
+                        "170000000",
+                        "317200",
+                        "0.2764",
+                        "0.8715",
+                    ),
+                    public_row(
+                        "DRR067136",
+                        "mintx_adaptive",
+                        "mintx_adaptive:d067136_density",
+                        "4.345",
+                        "168067072",
+                        "284964",
+                        "0.2765",
+                        "0.970298002555",
+                        path_preset="d067136-density",
+                    ),
+                ],
+            )
+            out = root / "deltas.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary_a),
+                    "--summary",
+                    str(summary_b),
+                    "--out",
+                    str(out),
+                    "--top-per-group",
+                    "1",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["tool_label"], "mintx_adaptive:d067136_density")
+            self.assertEqual(rows[0]["all_core_win"], "true")
+
+
+def public_row(
+    dataset: str,
+    tool: str,
+    label: str,
+    seconds: str,
+    rss: str,
+    bases: str,
+    remap: str,
+    remap_mbase: str,
+    *,
+    path_preset: str = "",
+    component_preset: str = "",
+    near_identity: str = "",
+    near_filtered: str = "",
+    noncompatible_pair_support: str = "",
+    noncompatible_pair_below: str = "",
+    noncompatible_pair_reciprocal: str = "",
+    noncompatible_pair_dominance: str = "",
+    candidate_score_margin: str = "",
+    noncompatible_solid_junction_kmers: str = "",
+    noncompatible_solid_junction_below: str = "",
+    solid_junction_kmers: str = "",
+    solid_junction_fraction: str = "",
+    remap_bowtie2: str = "",
+) -> dict[str, str]:
+    remap_bowtie2_build = remap_bowtie2.replace("bowtie2", "bowtie2-build") if remap_bowtie2 else ""
+    return {
+        "dataset": dataset,
+        "accession": dataset,
+        "tool": tool,
+        "tool_label": label,
+        "runs": "3",
+        "ok_runs": "3",
+        "seconds_mean": seconds,
+        "peak_rss_bytes_mean": rss,
+        "assembly_bases_mean": bases,
+        "assembly_nonredundant_bases_mean": bases,
+        "remap_overall_alignment_rate_mean": remap,
+        "remap_per_assembly_mbase_mean": remap_mbase,
+        "remap_per_nonredundant_mbase_mean": remap_mbase,
+        "remap_bowtie2": remap_bowtie2,
+        "remap_bowtie2_build": remap_bowtie2_build,
+        "remap_index_command": f"{remap_bowtie2_build} assembly.fa index" if remap_bowtie2 else "",
+        "remap_command": f"{remap_bowtie2} -x index -U reads.fq" if remap_bowtie2 else "",
+        "report_adaptive_path_compact_preset": path_preset,
+        "report_adaptive_component_compact_preset": component_preset,
+        "report_path_near_contained_identity_mean": near_identity,
+        "report_path_near_contained_filtered_records_mean": near_filtered,
+        "report_path_approx_overlap_compact_noncompatible_min_pair_support_mean": (
+            noncompatible_pair_support
+        ),
+        "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap_mean": (
+            noncompatible_pair_below
+        ),
+        "report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best": (
+            noncompatible_pair_reciprocal
+        ),
+        "report_path_approx_overlap_compact_noncompatible_min_pair_dominance_mean": (
+            noncompatible_pair_dominance
+        ),
+        "report_path_approx_overlap_compact_min_candidate_score_margin_mean": (
+            candidate_score_margin
+        ),
+        "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers_mean": (
+            noncompatible_solid_junction_kmers
+        ),
+        "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap_mean": (
+            noncompatible_solid_junction_below
+        ),
+        "report_path_approx_overlap_compact_min_solid_junction_kmers_mean": (
+            solid_junction_kmers
+        ),
+        "report_path_approx_overlap_compact_min_solid_junction_fraction_mean": (
+            solid_junction_fraction
+        ),
+    }
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

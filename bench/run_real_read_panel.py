@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""Run real RNA-seq read benchmarks against public transcript references."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import shlex
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+PREPARE_REFERENCE_SCRIPT = SCRIPT_DIR / "prepare_real_transcriptome.py"
+PREPARE_READS_SCRIPT = SCRIPT_DIR / "prepare_public_reads.py"
+COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
+
+
+ENA_SEARCH_FIELDS = [
+    "run_accession",
+    "scientific_name",
+    "library_strategy",
+    "library_layout",
+    "read_count",
+    "base_count",
+    "first_public",
+    "experiment_title",
+    "study_title",
+    "fastq_ftp",
+    "fastq_bytes",
+]
+
+
+@dataclass
+class RealReadSpec:
+    label: str
+    provider: str
+    species: str
+    scientific_name: str
+    division: str = "vertebrates"
+    accession: str = ""
+    left: str = ""
+    right: str = ""
+    transcript_fasta: str = ""
+    expression_tsv: str = ""
+    expression_gct: str = ""
+    expression_tissue: str = ""
+    include_biotypes: tuple[str, ...] = ()
+    min_transcript_len: int = 0
+    max_transcripts: int = 0
+    copy_group_source: str = ""
+
+
+@dataclass
+class CompareVariant:
+    label: str
+    extra_args: tuple[str, ...] = ()
+
+
+BUILTIN_PANELS = {
+    "quick": [
+        RealReadSpec(
+            label="gencode-human-drr001624",
+            provider="gencode",
+            species="human",
+            scientific_name="Homo sapiens",
+            accession="DRR001624",
+            include_biotypes=("protein_coding",),
+        ),
+        RealReadSpec(
+            label="ensembl-plants-arabidopsis-drr016127",
+            provider="ensembl",
+            division="plants",
+            species="arabidopsis_thaliana",
+            scientific_name="Arabidopsis thaliana",
+            accession="DRR016127",
+            include_biotypes=("protein_coding",),
+        ),
+    ],
+    "public-eukaryote": [
+        RealReadSpec(
+            label="gencode-human-drr001624",
+            provider="gencode",
+            species="human",
+            scientific_name="Homo sapiens",
+            accession="DRR001624",
+            include_biotypes=("protein_coding",),
+        ),
+        RealReadSpec(
+            label="ensembl-plants-arabidopsis-drr016127",
+            provider="ensembl",
+            division="plants",
+            species="arabidopsis_thaliana",
+            scientific_name="Arabidopsis thaliana",
+            accession="DRR016127",
+            include_biotypes=("protein_coding",),
+        ),
+        RealReadSpec(
+            label="ensembl-vertebrates-zebrafish-drr067136",
+            provider="ensembl",
+            division="vertebrates",
+            species="danio_rerio",
+            scientific_name="Danio rerio",
+            accession="DRR067136",
+            include_biotypes=("protein_coding",),
+        ),
+    ],
+}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Prepare GENCODE/Ensembl transcript truth, fetch or use same-species real "
+            "RNA-seq reads, assemble them, and compare assemblies to the reference truth."
+        )
+    )
+    parser.add_argument("--outdir", required=True, type=Path)
+    parser.add_argument(
+        "--panel",
+        choices=["none", *sorted(BUILTIN_PANELS)],
+        default="quick",
+        help="Built-in real-read panel. Use 'none' with --sample-tsv for custom panels.",
+    )
+    parser.add_argument(
+        "--sample-tsv",
+        action="append",
+        type=Path,
+        default=[],
+        help="Optional custom sample/reference TSV. May be repeated.",
+    )
+    parser.add_argument(
+        "--discover-accessions",
+        action="store_true",
+        help="If a sample has no accession and no local left/right reads, query ENA by scientific_name.",
+    )
+    parser.add_argument(
+        "--ena-max-results",
+        type=int,
+        default=25,
+        help="Maximum ENA rows to inspect when --discover-accessions is used.",
+    )
+    parser.add_argument("--max-pairs", type=int, default=20_000)
+    parser.add_argument("--timeout", type=int, default=60)
+    parser.add_argument(
+        "--max-transcripts",
+        type=int,
+        default=5000,
+        help="Reference cap used when a sample does not set max_transcripts; 0 disables capping.",
+    )
+    parser.add_argument(
+        "--min-transcript-len",
+        type=int,
+        default=300,
+        help="Reference length filter used when a sample does not set min_transcript_len.",
+    )
+    parser.add_argument(
+        "--include-biotype",
+        action="append",
+        default=[],
+        help="Override reference biotype filter. May be repeated or comma-separated.",
+    )
+    parser.add_argument(
+        "--copy-group-source",
+        choices=["none", "gene"],
+        default="gene",
+        help="Default copy_group assignment passed to prepare_real_transcriptome.py.",
+    )
+    parser.add_argument(
+        "--gene-expression-mode",
+        choices=["split", "copy"],
+        default="split",
+        help="How gene-level expression is projected to transcripts.",
+    )
+    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--tools",
+        default="mintx",
+        help="Tools passed to bench/compare.py, e.g. mintx,mintx_readext,mintx_adaptive,rnaspades,trinity,rnabloom.",
+    )
+    parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--read-remap", action="store_true")
+    parser.add_argument(
+        "--bowtie2",
+        default="bowtie2",
+        help="Bowtie2 executable forwarded to bench/compare.py when --read-remap is used.",
+    )
+    parser.add_argument(
+        "--bowtie2-build",
+        default="bowtie2-build",
+        help="bowtie2-build executable forwarded to bench/compare.py when --read-remap is used.",
+    )
+    parser.add_argument("--per-transcript-details", action="store_true")
+    parser.add_argument("--per-record-details", action="store_true")
+    parser.add_argument(
+        "--mintx-output",
+        choices=["unitigs", "component", "paths"],
+        default="component",
+        help="MinTx output evaluated by compare.py.",
+    )
+    parser.add_argument(
+        "--mintx-component-preset",
+        choices=[
+            "default",
+            "auto-degraded",
+            "large-clean",
+            "large-recall",
+            "large-skew",
+            "large-degraded",
+            "degraded-recall",
+        ],
+        default="default",
+    )
+    parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="bucket")
+    parser.add_argument("--k", type=int, default=25)
+    parser.add_argument("--min-count", type=int, default=4)
+    parser.add_argument("--min-len", type=int, default=200)
+    parser.add_argument(
+        "--compare-extra",
+        action="append",
+        default=[],
+        help="Extra argument string appended to each bench/compare.py command.",
+    )
+    parser.add_argument(
+        "--compare-variant",
+        action="append",
+        nargs=2,
+        metavar=("LABEL", "EXTRA_ARGS"),
+        default=[],
+        help=(
+            "Run an additional compare.py variant with a label and extra argument string. "
+            "May be repeated; when omitted, one unlabeled default compare is run."
+        ),
+    )
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--reads-only", action="store_true")
+    parser.add_argument("--compare-only", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+
+    validate_args(parser, args)
+    outdir = args.outdir
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    samples = [apply_sample_defaults(spec, args) for spec in load_samples(args)]
+    compare_variants = parse_compare_variants(args.compare_variant)
+    command_rows: list[dict[str, str]] = []
+    manifest_rows: list[dict[str, str]] = []
+
+    for spec in samples:
+        if not spec.accession and not spec.left and args.discover_accessions and not args.dry_run:
+            spec = replace(spec, accession=discover_ena_accession(spec, args))
+
+        ref_dir = outdir / "refs" / spec.label
+        prep_cmd = build_prepare_reference_cmd(spec, ref_dir, args)
+        run_stage("prepare", prep_cmd, command_rows, args, spec, ref_dir)
+
+        read_dir = outdir / "reads" / spec.label
+        read_cmd = build_prepare_reads_cmd(spec, read_dir, args)
+        run_stage("reads", read_cmd, command_rows, args, spec, read_dir)
+
+        left, right = resolved_read_paths(spec, read_dir)
+        base_compare_dir = outdir / "compare" / spec.label
+        if not args.dry_run and not args.prepare_only and not args.reads_only:
+            ensure_compare_inputs(left, right, ref_dir / "real_transcripts.fa")
+        for variant in compare_variants:
+            compare_dir = compare_dir_for(base_compare_dir, variant, args.compare_variant)
+            compare_cmd = build_compare_cmd(left, right, ref_dir, compare_dir, args, variant)
+            run_stage("compare", compare_cmd, command_rows, args, spec, compare_dir, variant.label)
+
+            metadata = read_read_metadata(read_dir / "metadata.json")
+            manifest_rows.append(
+                {
+                    "sample_id": spec.label,
+                    "provider": spec.provider,
+                    "division": spec.division,
+                    "species": spec.species,
+                    "scientific_name": spec.scientific_name,
+                    "accession": spec.accession,
+                    "compare_variant": variant.label,
+                    "reference_dir": str(ref_dir),
+                    "truth": str(ref_dir / "real_transcripts.fa"),
+                    "read_dir": str(read_dir),
+                    "left": str(left),
+                    "right": str(right),
+                    "compare_dir": str(compare_dir),
+                    "ena_scientific_name": metadata.get("metadata", {}).get("scientific_name", ""),
+                    "ena_read_count": metadata.get("metadata", {}).get("read_count", ""),
+                    "ena_base_count": metadata.get("metadata", {}).get("base_count", ""),
+                    "pairs_written": str(metadata.get("pairs_written", "")),
+                    "fastq_urls": ";".join(metadata.get("fastq_urls", [])),
+                }
+            )
+
+    write_tsv(outdir / "real_read_manifest.tsv", manifest_rows)
+    write_tsv(outdir / "real_read_commands.tsv", command_rows)
+    aggregate_panel_summary(outdir, manifest_rows)
+    print(outdir / "real_read_summary.tsv")
+    return 0
+
+
+def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.max_pairs <= 0:
+        parser.error("--max-pairs must be > 0")
+    if args.timeout <= 0:
+        parser.error("--timeout must be > 0")
+    if args.max_transcripts < 0:
+        parser.error("--max-transcripts must be >= 0")
+    if args.min_transcript_len < 0:
+        parser.error("--min-transcript-len must be >= 0")
+    if args.ena_max_results <= 0:
+        parser.error("--ena-max-results must be > 0")
+    active_modes = sum(bool(x) for x in [args.prepare_only, args.reads_only, args.compare_only])
+    if active_modes > 1:
+        parser.error("use at most one of --prepare-only, --reads-only, --compare-only")
+    if args.panel == "none" and not args.sample_tsv:
+        parser.error("--panel none requires at least one --sample-tsv")
+
+
+def load_samples(args: argparse.Namespace) -> list[RealReadSpec]:
+    samples = [] if args.panel == "none" else list(BUILTIN_PANELS[args.panel])
+    for path in args.sample_tsv:
+        samples.extend(read_sample_tsv(path))
+    if not samples:
+        raise SystemExit("no samples selected")
+    labels = [sample.label for sample in samples]
+    duplicates = sorted({label for label in labels if labels.count(label) > 1})
+    if duplicates:
+        raise SystemExit(f"duplicate sample labels: {', '.join(duplicates)}")
+    return samples
+
+
+def read_sample_tsv(path: Path) -> list[RealReadSpec]:
+    samples: list[RealReadSpec] = []
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        required = {"label", "provider", "species"}
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            raise SystemExit(f"{path} is missing required column(s): {', '.join(sorted(missing))}")
+        for line_no, row in enumerate(reader, 2):
+            if not row.get("label") or row["label"].startswith("#"):
+                continue
+            max_transcripts = parse_int_field(path, line_no, row.get("max_transcripts", ""))
+            min_transcript_len = parse_int_field(path, line_no, row.get("min_transcript_len", ""))
+            left = row.get("left", "")
+            right = row.get("right", "")
+            if bool(left) != bool(right):
+                raise SystemExit(f"{path}:{line_no}: both left and right must be set for local reads")
+            samples.append(
+                RealReadSpec(
+                    label=safe_label(row["label"]),
+                    provider=row["provider"],
+                    species=row["species"],
+                    scientific_name=row.get("scientific_name", ""),
+                    division=row.get("division") or "vertebrates",
+                    accession=row.get("accession", ""),
+                    left=left,
+                    right=right,
+                    transcript_fasta=row.get("transcript_fasta", ""),
+                    expression_tsv=row.get("expression_tsv", ""),
+                    expression_gct=row.get("expression_gct", ""),
+                    expression_tissue=row.get("expression_tissue", ""),
+                    include_biotypes=tuple(parse_csv_list(row.get("include_biotype", ""))),
+                    min_transcript_len=min_transcript_len,
+                    max_transcripts=max_transcripts,
+                    copy_group_source=row.get("copy_group_source", ""),
+                )
+            )
+    return samples
+
+
+def parse_int_field(path: Path, line_no: int, value: str | None) -> int:
+    if not value:
+        return 0
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise SystemExit(f"invalid integer at {path}:{line_no}: {value!r}")
+    if parsed < 0:
+        raise SystemExit(f"integer must be >= 0 at {path}:{line_no}: {value!r}")
+    return parsed
+
+
+def apply_sample_defaults(spec: RealReadSpec, args: argparse.Namespace) -> RealReadSpec:
+    include_biotypes = tuple(parse_csv_list(",".join(args.include_biotype))) or spec.include_biotypes
+    max_transcripts = spec.max_transcripts or args.max_transcripts
+    min_transcript_len = spec.min_transcript_len or args.min_transcript_len
+    copy_group_source = spec.copy_group_source or args.copy_group_source
+    scientific_name = spec.scientific_name or spec.species.replace("_", " ").title()
+    return replace(
+        spec,
+        label=safe_label(spec.label),
+        scientific_name=scientific_name,
+        include_biotypes=include_biotypes,
+        max_transcripts=max_transcripts,
+        min_transcript_len=min_transcript_len,
+        copy_group_source=copy_group_source,
+    )
+
+
+def build_prepare_reference_cmd(spec: RealReadSpec, ref_dir: Path, args: argparse.Namespace) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(PREPARE_REFERENCE_SCRIPT),
+        "--provider",
+        spec.provider,
+        "--species",
+        spec.species,
+        "--division",
+        spec.division,
+        "--outdir",
+        str(ref_dir),
+        "--copy-group-source",
+        spec.copy_group_source,
+        "--gene-expression-mode",
+        args.gene_expression_mode,
+    ]
+    if spec.transcript_fasta:
+        cmd.extend(["--transcript-fasta", spec.transcript_fasta])
+    if spec.expression_tsv:
+        cmd.extend(["--expression-tsv", spec.expression_tsv])
+    if spec.expression_gct:
+        cmd.extend(["--expression-gct", spec.expression_gct])
+    if spec.expression_tissue:
+        cmd.extend(["--expression-tissue", spec.expression_tissue])
+    for biotype in spec.include_biotypes:
+        cmd.extend(["--include-biotype", biotype])
+    if spec.min_transcript_len:
+        cmd.extend(["--min-transcript-len", str(spec.min_transcript_len)])
+    if spec.max_transcripts:
+        cmd.extend(["--max-transcripts", str(spec.max_transcripts)])
+    if args.force:
+        cmd.append("--force")
+    return cmd
+
+
+def build_prepare_reads_cmd(spec: RealReadSpec, read_dir: Path, args: argparse.Namespace) -> list[str]:
+    if spec.left:
+        return [
+            "local-reads",
+            "--left",
+            spec.left,
+            "--right",
+            spec.right,
+            "--expected-scientific-name",
+            spec.scientific_name,
+        ]
+    if not spec.accession:
+        if args.dry_run and args.discover_accessions:
+            return [
+                "discover-ena-accession",
+                "--scientific-name",
+                spec.scientific_name,
+                "--then",
+                str(PREPARE_READS_SCRIPT),
+            ]
+        raise SystemExit(
+            f"{spec.label}: set accession, left/right, or use --discover-accessions without --dry-run"
+        )
+    cmd = [
+        sys.executable,
+        str(PREPARE_READS_SCRIPT),
+        "--accession",
+        spec.accession,
+        "--outdir",
+        str(read_dir),
+        "--max-pairs",
+        str(args.max_pairs),
+        "--timeout",
+        str(args.timeout),
+        "--expected-scientific-name",
+        spec.scientific_name,
+    ]
+    if args.force:
+        cmd.append("--force")
+    return cmd
+
+
+def resolved_read_paths(spec: RealReadSpec, read_dir: Path) -> tuple[Path, Path]:
+    if spec.left:
+        return Path(spec.left), Path(spec.right)
+    return read_dir / "reads_1.fq.gz", read_dir / "reads_2.fq.gz"
+
+
+def ensure_compare_inputs(left: Path, right: Path, truth: Path) -> None:
+    missing = [path for path in [left, right, truth] if not path.exists()]
+    if missing:
+        formatted = ", ".join(str(path) for path in missing)
+        raise SystemExit(
+            f"compare inputs are missing: {formatted}. "
+            "Run without --compare-only first, or point --outdir at a panel with prepared reads and truth."
+        )
+
+
+def build_compare_cmd(
+    left: Path,
+    right: Path,
+    ref_dir: Path,
+    compare_dir: Path,
+    args: argparse.Namespace,
+    variant: CompareVariant | None = None,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(COMPARE_SCRIPT),
+        "--left",
+        str(left),
+        "--right",
+        str(right),
+        "--truth",
+        str(ref_dir / "real_transcripts.fa"),
+        "--outdir",
+        str(compare_dir),
+        "--tools",
+        args.tools,
+        "--threads",
+        str(max(1, args.threads)),
+        "--repeats",
+        str(max(1, args.repeats)),
+        "--mintx-bin",
+        args.mintx_bin,
+        "--mintx-revcomp-right",
+        "--mintx-counter",
+        args.mintx_counter,
+        "--k",
+        str(args.k),
+        "--min-count",
+        str(args.min_count),
+        "--min-len",
+        str(args.min_len),
+        "--mintx-component-preset",
+        args.mintx_component_preset,
+    ]
+    if args.mintx_output == "component":
+        cmd.append("--mintx-component-paths")
+    elif args.mintx_output == "paths":
+        cmd.append("--mintx-paths")
+    if args.read_remap:
+        cmd.extend(
+            [
+                "--read-remap",
+                "--bowtie2",
+                args.bowtie2,
+                "--bowtie2-build",
+                args.bowtie2_build,
+            ]
+        )
+    if args.per_transcript_details:
+        cmd.append("--per-transcript-details")
+    if args.per_record_details:
+        cmd.append("--per-record-details")
+    for extra in args.compare_extra:
+        cmd.extend(shlex.split(extra))
+    if variant is not None:
+        cmd.extend(variant.extra_args)
+    return cmd
+
+
+def run_stage(
+    stage: str,
+    cmd: list[str],
+    command_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    spec: RealReadSpec,
+    cwd: Path,
+    compare_variant: str = "",
+) -> None:
+    skip = (
+        (args.prepare_only and stage != "prepare")
+        or (args.reads_only and stage != "reads")
+        or (args.compare_only and stage in {"prepare", "reads"})
+    )
+    is_local_reads = stage == "reads" and cmd and cmd[0] == "local-reads"
+    row = {
+        "stage": stage,
+        "sample_id": spec.label,
+        "provider": spec.provider,
+        "division": spec.division,
+        "species": spec.species,
+        "scientific_name": spec.scientific_name,
+        "accession": spec.accession,
+        "compare_variant": compare_variant,
+        "cwd": str(cwd),
+        "status": "skipped" if skip else "local" if is_local_reads else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run or is_local_reads:
+        return
+    cwd.mkdir(parents=True, exist_ok=True)
+    print(f"[{stage}] {spec.label}", file=sys.stderr)
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(f"{stage} failed for {spec.label}")
+
+
+def parse_compare_variants(values: list[list[str]]) -> list[CompareVariant]:
+    if not values:
+        return [CompareVariant("default")]
+    variants: list[CompareVariant] = []
+    seen: set[str] = set()
+    for label, extra in values:
+        safe = safe_label(label)
+        if safe in seen:
+            raise SystemExit(f"duplicate --compare-variant label: {safe}")
+        seen.add(safe)
+        variants.append(CompareVariant(safe, tuple(shlex.split(extra))))
+    return variants
+
+
+def compare_dir_for(base: Path, variant: CompareVariant, requested_variants: list[list[str]]) -> Path:
+    if not requested_variants:
+        return base
+    return base / variant.label
+
+
+def discover_ena_accession(spec: RealReadSpec, args: argparse.Namespace) -> str:
+    rows, url = search_ena_runs(spec.scientific_name, args)
+    for row in rows:
+        if row.get("library_strategy", "").upper() != "RNA-SEQ":
+            continue
+        if row.get("library_layout", "").upper() != "PAIRED":
+            continue
+        fastqs = [value for value in row.get("fastq_ftp", "").split(";") if value]
+        if len(fastqs) == 2:
+            accession = row.get("run_accession", "")
+            if accession:
+                print(f"[discover] {spec.label}: {accession} from {url}", file=sys.stderr)
+                return accession
+    raise SystemExit(f"{spec.label}: no paired public RNA-seq FASTQ runs found for {spec.scientific_name}")
+
+
+def search_ena_runs(scientific_name: str, args: argparse.Namespace) -> tuple[list[dict[str, str]], str]:
+    query = (
+        f'scientific_name="{scientific_name}" AND library_strategy="RNA-Seq" '
+        'AND library_layout="PAIRED"'
+    )
+    params = {
+        "result": "read_run",
+        "query": query,
+        "fields": ",".join(ENA_SEARCH_FIELDS),
+        "format": "json",
+        "limit": str(args.ena_max_results),
+    }
+    url = "https://www.ebi.ac.uk/ena/portal/api/search?" + urllib.parse.urlencode(params)
+    with urllib.request.urlopen(url, timeout=args.timeout) as response:
+        rows = json.loads(response.read().decode())
+    rows.sort(
+        key=lambda row: (
+            int_or_zero(row.get("read_count", "")),
+            int_or_zero(row.get("base_count", "")),
+            row.get("run_accession", ""),
+        ),
+        reverse=True,
+    )
+    return rows, url
+
+
+def int_or_zero(value: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def read_read_metadata(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except json.JSONDecodeError:
+        return {}
+
+
+def aggregate_panel_summary(outdir: Path, manifest_rows: list[dict[str, str]]) -> None:
+    rows: list[dict[str, str]] = []
+    for manifest in manifest_rows:
+        summary_path = Path(manifest["compare_dir"]) / "summary.tsv"
+        if not summary_path.exists():
+            continue
+        for row in read_tsv_dicts(summary_path):
+            rows.append({**manifest, **row})
+    write_tsv(outdir / "real_read_summary.tsv", rows)
+
+
+def read_tsv_dicts(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames: list[str] = []
+    seen = set()
+    for row in rows:
+        for key in row:
+            if key not in seen:
+                fieldnames.append(key)
+                seen.add(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def parse_csv_list(text: str) -> list[str]:
+    values: list[str] = []
+    for field in text.split(","):
+        stripped = field.strip()
+        if stripped:
+            values.append(stripped)
+    return values
+
+
+def safe_label(text: str) -> str:
+    label = "".join(ch if ch.isalnum() or ch in "._-" else "-" for ch in text.strip())
+    label = label.strip(".-_")
+    if not label:
+        raise SystemExit(f"invalid empty label derived from {text!r}")
+    return label
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

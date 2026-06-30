@@ -1,0 +1,11 @@
+name: mintx-bench
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python>=3.11
+  - trinity
+  - spades
+  - rnabloom
+  - bowtie2
+  - seqkit

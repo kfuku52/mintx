@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+"""Summarize compare-variant panel rows against a baseline variant."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import statistics
+from pathlib import Path
+
+
+IDENTITY_COLUMNS = [
+    "_summary_path",
+    "panel_id",
+    "sample_id",
+    "provider",
+    "division",
+    "species",
+    "scenario",
+    "positional_bias",
+    "degradation_strength",
+    "seed",
+    "scientific_name",
+    "accession",
+    "truth",
+    "left",
+    "right",
+    "replicate",
+]
+
+PREFERRED_QUALITY_METRICS = [
+    "eval_full_interval_or_truth_contained_recall",
+    "eval_path_full_recall",
+    "eval_fragment_weighted_full_interval_or_truth_contained_recall",
+    "eval_expression_weighted_full_interval_or_truth_contained_recall",
+    "eval_full_transcript_recall",
+    "eval_full_transcript_kmer_recall",
+    "remap_overall_alignment_rate",
+]
+
+PREFERRED_METRICS = [
+    "eval_full_interval_or_truth_contained_recall",
+    "eval_full_transcript_recall",
+    "eval_full_transcript_kmer_recall",
+    "eval_mean_transcript_kmer_coverage",
+    "eval_fragment_weighted_full_interval_or_truth_contained_recall",
+    "eval_fragment_weighted_full_transcript_kmer_recall",
+    "eval_expression_weighted_full_interval_or_truth_contained_recall",
+    "eval_expression_weighted_full_transcript_kmer_recall",
+    "eval_path_exact_recall",
+    "eval_path_full_recall",
+    "eval_path_full_record_fraction",
+    "eval_path_isoform_inflation",
+    "eval_path_chimeric_rate",
+    "eval_kmer_multi_gene_record_fraction",
+    "eval_kmer_multi_copy_group_record_fraction",
+    "eval_kmer_chimeric_candidate_record_fraction",
+    "eval_gene_full_recall",
+    "eval_duplicate_group_all_full_recall",
+    "eval_copy_specific_kmer_recall",
+    "eval_kmer_recall",
+    "eval_kmer_precision",
+    "eval_uncontained_truth_kmer_supported_contigs",
+    "eval_uncontained_truth_kmer_supported_fraction",
+    "eval_uncontained_novel_kmer_contigs",
+    "eval_uncontained_novel_kmer_fraction",
+    "eval_uncontained_contigs",
+    "eval_record_inflation",
+    "seconds",
+    "peak_rss_bytes",
+    "tool_output_bytes",
+    "assembly_records",
+    "assembly_bases",
+    "assembly_nonredundant_records",
+    "assembly_nonredundant_bases",
+    "remap_overall_alignment_rate",
+    "remap_per_assembly_mbase",
+    "remap_per_nonredundant_mbase",
+    "assembly_mbase_per_remap",
+    "assembly_nonredundant_mbase_per_remap",
+]
+
+RATIO_METRICS = {
+    "seconds",
+    "peak_rss_bytes",
+    "tool_output_bytes",
+    "assembly_records",
+    "assembly_bases",
+    "assembly_nonredundant_records",
+    "assembly_nonredundant_bases",
+    "assembly_mbase_per_remap",
+    "assembly_nonredundant_mbase_per_remap",
+}
+
+BASE_FIELDS = [
+    "tool",
+    "compare_variant",
+    "baseline_variant",
+    "selection_rank",
+    "recommended",
+    "selection_status",
+    "selection_reason",
+    "quality_metric",
+    "groups",
+    "expected_baseline_groups",
+    "ok_groups",
+    "failed_groups",
+    "paired_groups",
+    "missing_baseline_groups",
+    "missing_variant_groups",
+    "passes_thresholds",
+    "source_paths",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        type=Path,
+        required=True,
+        help="panel_summary.tsv or real_read_summary.tsv; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--baseline-variant",
+        default="default",
+        help="compare_variant label used as the baseline for deltas and ratios",
+    )
+    parser.add_argument(
+        "--quality-metric",
+        default="auto",
+        help="primary metric for --max-quality-loss; 'auto' uses the first available recall/remap metric",
+    )
+    parser.add_argument("--precision-metric", default="eval_kmer_precision")
+    parser.add_argument("--uncontained-metric", default="eval_uncontained_contigs")
+    parser.add_argument("--max-quality-loss", type=float, default=0.0)
+    parser.add_argument("--max-precision-loss", type=float, default=0.0)
+    parser.add_argument("--max-uncontained-delta", type=float, default=0.0)
+    parser.add_argument(
+        "--max-seconds-ratio",
+        type=float,
+        default=0.0,
+        help="optional cap for mean seconds/baseline seconds; 0 disables",
+    )
+    parser.add_argument(
+        "--max-rss-ratio",
+        type=float,
+        default=0.0,
+        help="optional cap for mean RSS/baseline RSS; 0 disables",
+    )
+    parser.add_argument(
+        "--metric",
+        action="append",
+        default=[],
+        help="additional numeric metric column to summarize; may be repeated",
+    )
+    parser.add_argument(
+        "--include-all-numeric",
+        action="store_true",
+        help="summarize every numeric column, not only preferred metrics plus --metric",
+    )
+    parser.add_argument(
+        "--allow-incomplete-variants",
+        action="store_true",
+        help=(
+            "Allow non-baseline variants to pass even when they are absent from "
+            "some ok baseline groups."
+        ),
+    )
+    args = parser.parse_args()
+
+    rows = read_inputs(args.summary)
+    if not rows:
+        raise SystemExit("no input rows")
+    metrics = select_metrics(rows, args.metric, args.include_all_numeric)
+    quality_metric = select_quality_metric(metrics, args.quality_metric)
+    summary_rows = summarize_variants(rows, metrics, quality_metric, args)
+    write_tsv(args.out, summary_rows, metrics)
+    print(args.out)
+    return 0
+
+
+def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for path in paths:
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                copied = dict(row)
+                copied["_summary_path"] = str(path)
+                rows.append(copied)
+    return rows
+
+
+def select_metrics(
+    rows: list[dict[str, str]],
+    extra_metrics: list[str],
+    include_all_numeric: bool,
+) -> list[str]:
+    available = {key for row in rows for key, value in row.items() if parse_float(value) is not None}
+    if include_all_numeric:
+        preferred = [metric for metric in PREFERRED_METRICS if metric in available]
+        remainder = sorted(available - set(preferred))
+        return preferred + remainder
+    requested = PREFERRED_METRICS + extra_metrics
+    seen: set[str] = set()
+    selected: list[str] = []
+    for metric in requested:
+        if metric in seen:
+            continue
+        seen.add(metric)
+        if metric in available or metric in extra_metrics:
+            selected.append(metric)
+    return selected
+
+
+def select_quality_metric(metrics: list[str], requested: str) -> str:
+    if requested != "auto":
+        return requested
+    metric_set = set(metrics)
+    for metric in PREFERRED_QUALITY_METRICS:
+        if metric in metric_set:
+            return metric
+    return ""
+
+
+def summarize_variants(
+    rows: list[dict[str, str]],
+    metrics: list[str],
+    quality_metric: str,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    group_rows = collapse_input_groups(rows, metrics)
+    baseline = {
+        (group["tool"], group["_identity_key"]): group
+        for group in group_rows
+        if group["compare_variant"] == args.baseline_variant
+    }
+    expected_baseline_keys_by_tool: dict[str, set[tuple[str, ...]]] = {}
+    for group in group_rows:
+        if group["compare_variant"] == args.baseline_variant and group.get("status") == "ok":
+            expected_baseline_keys_by_tool.setdefault(str(group["tool"]), set()).add(
+                group["_identity_key"]
+            )
+    by_tool_variant: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for group in group_rows:
+        by_tool_variant.setdefault((group["tool"], group["compare_variant"]), []).append(group)
+
+    out_rows = [
+        summarize_tool_variant(
+            tool,
+            variant,
+            groups,
+            baseline,
+            expected_baseline_keys_by_tool.get(tool, set()),
+            metrics,
+            quality_metric,
+            args,
+        )
+        for (tool, variant), groups in by_tool_variant.items()
+    ]
+    out_rows = sorted(out_rows, key=rank_key)
+    annotate_selection(out_rows, quality_metric, args)
+    return out_rows
+
+
+def collapse_input_groups(rows: list[dict[str, str]], metrics: list[str]) -> list[dict[str, object]]:
+    present_identity_columns = [column for column in IDENTITY_COLUMNS if any(column in row for row in rows)]
+    grouped: dict[tuple[str, str, tuple[str, ...]], list[dict[str, str]]] = {}
+    for row in rows:
+        tool = row.get("tool", "")
+        if not tool:
+            continue
+        variant = row.get("compare_variant") or "default"
+        identity = tuple(row.get(column, "") for column in present_identity_columns)
+        grouped.setdefault((tool, variant, identity), []).append(row)
+
+    collapsed: list[dict[str, object]] = []
+    for (tool, variant, identity), group_rows in grouped.items():
+        statuses = [row.get("status", "") for row in group_rows]
+        collapsed_group: dict[str, object] = {
+            "tool": tool,
+            "compare_variant": variant,
+            "_identity_key": identity,
+            "status": "ok" if statuses and all(status == "ok" for status in statuses) else "failed",
+            "_source_paths": sorted({row.get("_summary_path", "") for row in group_rows if row.get("_summary_path")}),
+        }
+        for metric in metrics:
+            metric_values = values(group_rows, metric)
+            if metric_values:
+                collapsed_group[metric] = statistics.mean(metric_values)
+        collapsed.append(collapsed_group)
+    return collapsed
+
+
+def summarize_tool_variant(
+    tool: str,
+    variant: str,
+    groups: list[dict[str, object]],
+    baseline: dict[tuple[str, tuple[str, ...]], dict[str, object]],
+    expected_baseline_keys: set[tuple[str, ...]],
+    metrics: list[str],
+    quality_metric: str,
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    ok_groups = [group for group in groups if group.get("status") == "ok"]
+    paired = [
+        (group, baseline_group)
+        for group in ok_groups
+        if (baseline_group := baseline.get((tool, group["_identity_key"]))) is not None
+        and baseline_group.get("status") == "ok"
+    ]
+    missing_baseline_groups = len(ok_groups) - len(paired)
+    variant_keys = {group["_identity_key"] for group in groups}
+    missing_variant_groups = len(expected_baseline_keys - variant_keys)
+    row: dict[str, str] = {
+        "tool": tool,
+        "compare_variant": variant,
+        "baseline_variant": args.baseline_variant,
+        "quality_metric": quality_metric,
+        "groups": str(len(groups)),
+        "expected_baseline_groups": str(len(expected_baseline_keys)),
+        "ok_groups": str(len(ok_groups)),
+        "failed_groups": str(len(groups) - len(ok_groups)),
+        "paired_groups": str(len(paired)),
+        "missing_baseline_groups": str(missing_baseline_groups),
+        "missing_variant_groups": str(missing_variant_groups),
+        "source_paths": ",".join(sorted({path for group in groups for path in group.get("_source_paths", [])})),
+    }
+    for metric in metrics:
+        add_metric_summary(row, metric, ok_groups, paired)
+    row["passes_thresholds"] = str(passes_thresholds(row, quality_metric, args)).lower()
+    return row
+
+
+def add_metric_summary(
+    row: dict[str, str],
+    metric: str,
+    groups: list[dict[str, object]],
+    paired: list[tuple[dict[str, object], dict[str, object]]],
+) -> None:
+    absolute = object_values(groups, metric)
+    deltas = [
+        float(group[metric]) - float(baseline_group[metric])
+        for group, baseline_group in paired
+        if metric in group and metric in baseline_group
+    ]
+    ratios = [
+        float(group[metric]) / float(baseline_group[metric])
+        for group, baseline_group in paired
+        if metric in group and metric in baseline_group and float(baseline_group[metric]) != 0.0
+    ]
+    add_stats(row, f"mean_{metric}", f"min_{metric}", f"max_{metric}", absolute)
+    add_stats(row, f"mean_delta_{metric}", f"min_delta_{metric}", f"max_delta_{metric}", deltas)
+    if metric in RATIO_METRICS:
+        add_stats(row, f"mean_ratio_{metric}", f"min_ratio_{metric}", f"max_ratio_{metric}", ratios)
+
+
+def passes_thresholds(row: dict[str, str], quality_metric: str, args: argparse.Namespace) -> bool:
+    if row["ok_groups"] == "0" or row["failed_groups"] != "0" or row["missing_baseline_groups"] != "0":
+        return False
+    if not args.allow_incomplete_variants and row.get("missing_variant_groups", "0") != "0":
+        return False
+    if int(row["paired_groups"]) == 0:
+        return False
+    if quality_metric:
+        quality_delta = parse_float(row.get(f"min_delta_{quality_metric}"))
+        if quality_delta is None or quality_delta < -args.max_quality_loss:
+            return False
+    precision_delta = parse_float(row.get(f"min_delta_{args.precision_metric}"))
+    if args.precision_metric and precision_delta is not None and precision_delta < -args.max_precision_loss:
+        return False
+    uncontained_delta = parse_float(row.get(f"max_delta_{args.uncontained_metric}"))
+    if args.uncontained_metric and uncontained_delta is not None and uncontained_delta > args.max_uncontained_delta:
+        return False
+    seconds_ratio = parse_float(row.get("mean_ratio_seconds"))
+    if args.max_seconds_ratio > 0.0 and seconds_ratio is not None and seconds_ratio > args.max_seconds_ratio:
+        return False
+    rss_ratio = parse_float(row.get("mean_ratio_peak_rss_bytes"))
+    if args.max_rss_ratio > 0.0 and rss_ratio is not None and rss_ratio > args.max_rss_ratio:
+        return False
+    return True
+
+
+def annotate_selection(
+    rows: list[dict[str, str]],
+    quality_metric: str,
+    args: argparse.Namespace,
+) -> None:
+    recommended_by_tool: set[str] = set()
+    rank_by_tool: dict[str, int] = {}
+    for row in rows:
+        tool = row.get("tool", "")
+        if row.get("compare_variant") == row.get("baseline_variant"):
+            row["selection_rank"] = ""
+            row["recommended"] = "false"
+            row["selection_status"] = "baseline_reference"
+            row["selection_reason"] = "baseline_variant_reference"
+            continue
+
+        rank = rank_by_tool.get(tool, 1)
+        row["selection_rank"] = str(rank)
+        rank_by_tool[tool] = rank + 1
+        reasons = threshold_reasons(row, quality_metric, args)
+        if reasons:
+            row["recommended"] = "false"
+            row["selection_status"] = "rejected"
+            row["selection_reason"] = ",".join(reasons)
+            continue
+
+        if tool not in recommended_by_tool:
+            row["recommended"] = "true"
+            row["selection_status"] = "recommended"
+            row["selection_reason"] = "first_passing_nonbaseline_by_rank"
+            recommended_by_tool.add(tool)
+        else:
+            row["recommended"] = "false"
+            row["selection_status"] = "passing_candidate"
+            row["selection_reason"] = "passes_thresholds"
+
+
+def threshold_reasons(
+    row: dict[str, str],
+    quality_metric: str,
+    args: argparse.Namespace,
+) -> list[str]:
+    reasons: list[str] = []
+    if row.get("ok_groups") == "0":
+        reasons.append("no_ok_groups")
+    if row.get("failed_groups") != "0":
+        reasons.append("failed_groups")
+    if row.get("missing_baseline_groups") != "0":
+        reasons.append("missing_baseline_groups")
+    if not args.allow_incomplete_variants and row.get("missing_variant_groups") != "0":
+        reasons.append("missing_variant_groups")
+    paired_groups = parse_float(row.get("paired_groups"))
+    if paired_groups is not None and paired_groups == 0:
+        reasons.append("no_paired_baseline_groups")
+    if quality_metric and below(row, f"min_delta_{quality_metric}", -args.max_quality_loss):
+        reasons.append("quality_loss")
+    if args.precision_metric and below(
+        row,
+        f"min_delta_{args.precision_metric}",
+        -args.max_precision_loss,
+    ):
+        reasons.append("precision_loss")
+    if args.uncontained_metric and above(
+        row,
+        f"max_delta_{args.uncontained_metric}",
+        args.max_uncontained_delta,
+    ):
+        reasons.append("uncontained_increase")
+    if args.max_seconds_ratio > 0.0 and above(
+        row,
+        "mean_ratio_seconds",
+        args.max_seconds_ratio,
+    ):
+        reasons.append("seconds_ratio")
+    if args.max_rss_ratio > 0.0 and above(
+        row,
+        "mean_ratio_peak_rss_bytes",
+        args.max_rss_ratio,
+    ):
+        reasons.append("rss_ratio")
+    if row.get("passes_thresholds") == "false" and not reasons:
+        reasons.append("threshold_failed")
+    return reasons
+
+
+def below(row: dict[str, str], field: str, threshold: float) -> bool:
+    value = parse_float(row.get(field))
+    return value is not None and value < threshold
+
+
+def above(row: dict[str, str], field: str, threshold: float) -> bool:
+    value = parse_float(row.get(field))
+    return value is not None and value > threshold
+
+
+def rank_key(row: dict[str, str]) -> tuple[int, str, int, float, str]:
+    passes_rank = 0 if row["passes_thresholds"] == "true" else 1
+    baseline_rank = 0 if row["compare_variant"] == row["baseline_variant"] else 1
+    seconds_ratio = parse_float(row.get("mean_ratio_seconds"))
+    return (
+        passes_rank,
+        row["tool"],
+        baseline_rank,
+        seconds_ratio if seconds_ratio is not None else float("inf"),
+        row["compare_variant"],
+    )
+
+
+def add_stats(
+    row: dict[str, str],
+    mean_key: str,
+    min_key: str,
+    max_key: str,
+    items: list[float],
+) -> None:
+    row[mean_key] = format_number(statistics.mean(items)) if items else ""
+    row[min_key] = format_number(min(items)) if items else ""
+    row[max_key] = format_number(max(items)) if items else ""
+
+
+def object_values(groups: list[dict[str, object]], metric: str) -> list[float]:
+    return [float(group[metric]) for group in groups if metric in group]
+
+
+def values(rows: list[dict[str, str]], key: str) -> list[float]:
+    parsed = [parse_float(row.get(key)) for row in rows]
+    return [value for value in parsed if value is not None]
+
+
+def parse_float(value: object | None) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def format_number(value: float) -> str:
+    return f"{value:.12g}"
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = BASE_FIELDS + metric_fields(metrics)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def metric_fields(metrics: list[str]) -> list[str]:
+    fields: list[str] = []
+    for metric in metrics:
+        fields.extend(
+            [
+                f"mean_{metric}",
+                f"min_{metric}",
+                f"max_{metric}",
+                f"mean_delta_{metric}",
+                f"min_delta_{metric}",
+                f"max_delta_{metric}",
+            ]
+        )
+        if metric in RATIO_METRICS:
+            fields.extend(
+                [
+                    f"mean_ratio_{metric}",
+                    f"min_ratio_{metric}",
+                    f"max_ratio_{metric}",
+                ]
+            )
+    return fields
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

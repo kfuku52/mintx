@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Tests for compare.py read-remap tool resolution."""
+
+from __future__ import annotations
+
+import argparse
+import tempfile
+import unittest
+from pathlib import Path
+
+from bench import compare
+
+
+class CompareReadRemapTest(unittest.TestCase):
+    def test_explicit_missing_bowtie2_paths_report_missing_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assembly = tmp_path / "assembly.fa"
+            assembly.write_text(">a\nACGT\n")
+            args = argparse.Namespace(
+                bowtie2=str(tmp_path / "missing-bowtie2"),
+                bowtie2_build=str(tmp_path / "missing-bowtie2-build"),
+                left="reads.fq",
+                right=None,
+            )
+
+            result = compare.run_read_remap("mintx", assembly, args, tmp_path, 1)
+
+            self.assertEqual(result["remap_status"], "missing_tool")
+            self.assertEqual(result["remap_bowtie2"], "")
+            self.assertEqual(result["remap_bowtie2_build"], "")
+            self.assertIn("missing-bowtie2-build", (tmp_path / "mintx.remap.log").read_text())
+            self.assertIn("missing-bowtie2", (tmp_path / "mintx.remap.log").read_text())
+
+    def test_explicit_bowtie2_paths_are_used_and_recorded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            assembly = tmp_path / "assembly.fa"
+            reads = tmp_path / "reads.fq"
+            assembly.write_text(">a\nACGTACGTACGT\n")
+            reads.write_text("@r1\nACGT\n+\n!!!!\n")
+            bowtie2_build = tmp_path / "fake-bowtie2-build"
+            bowtie2 = tmp_path / "fake-bowtie2"
+            bowtie2_build.write_text("#!/bin/sh\necho building \"$@\"\n")
+            bowtie2.write_text(
+                "#!/bin/sh\n"
+                "echo '100 reads; of these:'\n"
+                "echo '  87.65% overall alignment rate'\n"
+            )
+            bowtie2_build.chmod(0o755)
+            bowtie2.chmod(0o755)
+            args = argparse.Namespace(
+                bowtie2=str(bowtie2),
+                bowtie2_build=str(bowtie2_build),
+                left=str(reads),
+                right=None,
+            )
+
+            result = compare.run_read_remap("mintx", assembly, args, tmp_path, 1)
+
+            self.assertEqual(result["remap_status"], "ok")
+            self.assertEqual(result["remap_bowtie2"], str(bowtie2))
+            self.assertEqual(result["remap_bowtie2_build"], str(bowtie2_build))
+            self.assertTrue(result["remap_index_command"].startswith(str(bowtie2_build)))
+            self.assertTrue(result["remap_command"].startswith(str(bowtie2)))
+            self.assertEqual(result["remap_bowtie2_input_reads"], "100")
+            self.assertEqual(result["remap_overall_alignment_rate"], "0.8765")
+
+
+if __name__ == "__main__":
+    unittest.main()

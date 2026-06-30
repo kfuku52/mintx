@@ -1,0 +1,370 @@
+#!/usr/bin/env python3
+"""Classify high-k-mer assembly records by their best truth structural relation."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import difflib
+from pathlib import Path
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--truth", required=True, help="truth transcript FASTA")
+    parser.add_argument("--assembly", required=True, help="assembly/component FASTA")
+    parser.add_argument("--confidence-truth", required=True, help="joined confidence/truth TSV")
+    parser.add_argument("--out", required=True, help="per-record structural diagnostics TSV")
+    parser.add_argument("--summary-out", help="optional structure-class summary TSV")
+    parser.add_argument("--min-truth-kmer-precision", type=float, default=0.95)
+    parser.add_argument("--terminal-gap-min-bases", type=int, default=25)
+    parser.add_argument("--only-uncontained", action="store_true")
+    args = parser.parse_args()
+
+    truth = read_fasta(Path(args.truth))
+    assembly = read_fasta(Path(args.assembly))
+    rows = read_tsv(Path(args.confidence_truth))
+    diagnostics = [
+        diagnose_row(row, assembly, truth, args.terminal_gap_min_bases)
+        for row in rows
+        if include_row(row, args.min_truth_kmer_precision, args.only_uncontained)
+    ]
+    fields = diagnostic_fields()
+    write_tsv(Path(args.out), diagnostics, fields)
+    if args.summary_out:
+        write_tsv(Path(args.summary_out), summarize(diagnostics), summary_fields())
+    return 0
+
+
+def include_row(row: dict[str, str], min_precision: float, only_uncontained: bool) -> bool:
+    if only_uncontained and row.get("truth_status") != "uncontained":
+        return False
+    precision = numeric(row.get("truth_truth_kmer_precision"))
+    return precision is not None and precision >= min_precision
+
+
+def diagnose_row(
+    row: dict[str, str],
+    assembly: dict[str, str],
+    truth: dict[str, str],
+    terminal_gap_min_bases: int,
+) -> dict[str, str]:
+    record_id = row.get("record_id", "")
+    truth_id = row.get("truth_best_truth_kmer_transcript", "")
+    record_seq = assembly.get(record_id, "")
+    truth_seq = truth.get(truth_id, "")
+    alignment = best_orientation_alignment(record_seq, truth_seq)
+    missing_truth_side = classify_missing_truth_side(alignment, terminal_gap_min_bases)
+    terminal_truth_gap = alignment.left_truth_gap + alignment.right_truth_gap
+    max_terminal_truth_gap = max(alignment.left_truth_gap, alignment.right_truth_gap)
+    internal_edit_bases = max(
+        alignment.internal_record_unaligned,
+        alignment.internal_truth_unaligned,
+    )
+    result = {
+        "record_id": record_id,
+        "tier": row.get("tier", ""),
+        "truth_status": row.get("truth_status", ""),
+        "truth_kmer_precision": row.get("truth_truth_kmer_precision", ""),
+        "best_truth_kmer_coverage": row.get("truth_best_truth_kmer_coverage", ""),
+        "best_truth_transcript": truth_id,
+        "orientation": alignment.orientation,
+        "record_len": str(len(record_seq)),
+        "truth_len": str(len(truth_seq)),
+        "aligned_bases": str(alignment.aligned_bases),
+        "record_aligned_fraction": format_float(ratio(alignment.aligned_bases, len(record_seq))),
+        "truth_aligned_fraction": format_float(ratio(alignment.aligned_bases, len(truth_seq))),
+        "left_record_overhang": str(alignment.left_record_overhang),
+        "right_record_overhang": str(alignment.right_record_overhang),
+        "left_truth_gap": str(alignment.left_truth_gap),
+        "right_truth_gap": str(alignment.right_truth_gap),
+        "missing_truth_side": missing_truth_side,
+        "terminal_truth_gap_bases": str(terminal_truth_gap),
+        "max_terminal_truth_gap_bases": str(max_terminal_truth_gap),
+        "internal_record_unaligned": str(alignment.internal_record_unaligned),
+        "internal_truth_unaligned": str(alignment.internal_truth_unaligned),
+        "internal_edit_bases": str(internal_edit_bases),
+        "alignment_blocks": str(len(alignment.blocks)),
+        "max_block_bases": str(max((block.size for block in alignment.blocks), default=0)),
+        "structure_class": structure_class(row, alignment, len(record_seq), len(truth_seq)),
+        "pair_consistency_rate": row.get("pair_consistency_rate", ""),
+        "long_pair_rate": row.get("long_pair_rate", ""),
+        "fit_abundance_fraction": row.get("fit_abundance_fraction", ""),
+        "fit_residual_fraction": row.get("fit_residual_fraction", ""),
+        "patch_class": row.get("patch_class", ""),
+        "path": row.get("path", ""),
+    }
+    return result
+
+
+class AlignmentSummary:
+    def __init__(
+        self,
+        orientation: str,
+        blocks: list[difflib.Match],
+        aligned_bases: int,
+        left_record_overhang: int,
+        right_record_overhang: int,
+        left_truth_gap: int,
+        right_truth_gap: int,
+        internal_record_unaligned: int,
+        internal_truth_unaligned: int,
+    ):
+        self.orientation = orientation
+        self.blocks = blocks
+        self.aligned_bases = aligned_bases
+        self.left_record_overhang = left_record_overhang
+        self.right_record_overhang = right_record_overhang
+        self.left_truth_gap = left_truth_gap
+        self.right_truth_gap = right_truth_gap
+        self.internal_record_unaligned = internal_record_unaligned
+        self.internal_truth_unaligned = internal_truth_unaligned
+
+
+def best_orientation_alignment(record_seq: str, truth_seq: str) -> AlignmentSummary:
+    forward = summarize_alignment(record_seq, truth_seq, "+")
+    reverse = summarize_alignment(revcomp(record_seq), truth_seq, "-")
+    forward_score = (forward.aligned_bases, -forward.internal_record_unaligned)
+    reverse_score = (reverse.aligned_bases, -reverse.internal_record_unaligned)
+    return reverse if reverse_score > forward_score else forward
+
+
+def summarize_alignment(record_seq: str, truth_seq: str, orientation: str) -> AlignmentSummary:
+    if not record_seq or not truth_seq:
+        return AlignmentSummary(orientation, [], 0, 0, 0, 0, 0, 0, 0)
+    matcher = difflib.SequenceMatcher(None, record_seq, truth_seq, autojunk=False)
+    blocks = [block for block in matcher.get_matching_blocks() if block.size > 0]
+    if not blocks:
+        return AlignmentSummary(
+            orientation,
+            [],
+            0,
+            len(record_seq),
+            len(record_seq),
+            len(truth_seq),
+            len(truth_seq),
+            len(record_seq),
+            len(truth_seq),
+        )
+    aligned = sum(block.size for block in blocks)
+    first = blocks[0]
+    last = blocks[-1]
+    left_record = first.a
+    right_record = len(record_seq) - (last.a + last.size)
+    left_truth = first.b
+    right_truth = len(truth_seq) - (last.b + last.size)
+    span_record = (last.a + last.size) - first.a
+    span_truth = (last.b + last.size) - first.b
+    return AlignmentSummary(
+        orientation,
+        blocks,
+        aligned,
+        left_record,
+        right_record,
+        left_truth,
+        right_truth,
+        max(0, span_record - aligned),
+        max(0, span_truth - aligned),
+    )
+
+
+def structure_class(
+    row: dict[str, str], alignment: AlignmentSummary, record_len: int, truth_len: int
+) -> str:
+    if row.get("truth_status") == "truth_contained":
+        return "exact_truth_contained"
+    if row.get("truth_status") == "contains_truth":
+        return "contains_truth_with_extra"
+    record_fraction = ratio(alignment.aligned_bases, record_len)
+    truth_fraction = ratio(alignment.aligned_bases, truth_len)
+    terminal_only = (
+        alignment.internal_record_unaligned == 0 and alignment.internal_truth_unaligned == 0
+    )
+    if record_fraction >= 0.95 and truth_fraction >= 0.95 and terminal_only:
+        return "terminal_overhang_or_truncation"
+    if record_fraction >= 0.90 and truth_fraction >= 0.90:
+        return "near_full_internal_variant"
+    if record_fraction >= 0.90 and truth_fraction < 0.90:
+        return "truth_fragment"
+    if record_fraction >= 0.75 and truth_fraction >= 0.75:
+        return "partial_internal_variant"
+    return "low_structural_similarity"
+
+
+def classify_missing_truth_side(
+    alignment: AlignmentSummary, terminal_gap_min_bases: int
+) -> str:
+    left_missing = alignment.left_truth_gap >= terminal_gap_min_bases
+    right_missing = alignment.right_truth_gap >= terminal_gap_min_bases
+    if left_missing and right_missing:
+        return "both"
+    if left_missing:
+        return "left"
+    if right_missing:
+        return "right"
+    return "none"
+
+
+def summarize(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    groups: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for row in rows:
+        groups.setdefault(
+            (row["tier"], row["structure_class"], row["missing_truth_side"]),
+            [],
+        ).append(row)
+    summary = []
+    for (tier, structure, missing_side), items in sorted(groups.items()):
+        summary.append(
+            {
+                "tier": tier,
+                "structure_class": structure,
+                "missing_truth_side": missing_side,
+                "records": str(len(items)),
+                "truth_kmer_precision_median": format_float(
+                    median_numeric(items, "truth_kmer_precision")
+                ),
+                "record_aligned_fraction_median": format_float(
+                    median_numeric(items, "record_aligned_fraction")
+                ),
+                "truth_aligned_fraction_median": format_float(
+                    median_numeric(items, "truth_aligned_fraction")
+                ),
+                "internal_record_unaligned_median": format_float(
+                    median_numeric(items, "internal_record_unaligned")
+                ),
+                "internal_truth_unaligned_median": format_float(
+                    median_numeric(items, "internal_truth_unaligned")
+                ),
+                "terminal_truth_gap_bases_median": format_float(
+                    median_numeric(items, "terminal_truth_gap_bases")
+                ),
+                "max_terminal_truth_gap_bases_median": format_float(
+                    median_numeric(items, "max_terminal_truth_gap_bases")
+                ),
+                "internal_edit_bases_median": format_float(
+                    median_numeric(items, "internal_edit_bases")
+                ),
+                "fit_residual_fraction_median": format_float(
+                    median_numeric(items, "fit_residual_fraction")
+                ),
+            }
+        )
+    return summary
+
+
+def diagnostic_fields() -> list[str]:
+    return [
+        "record_id",
+        "tier",
+        "truth_status",
+        "truth_kmer_precision",
+        "best_truth_kmer_coverage",
+        "best_truth_transcript",
+        "orientation",
+        "record_len",
+        "truth_len",
+        "aligned_bases",
+        "record_aligned_fraction",
+        "truth_aligned_fraction",
+        "left_record_overhang",
+        "right_record_overhang",
+        "left_truth_gap",
+        "right_truth_gap",
+        "missing_truth_side",
+        "terminal_truth_gap_bases",
+        "max_terminal_truth_gap_bases",
+        "internal_record_unaligned",
+        "internal_truth_unaligned",
+        "internal_edit_bases",
+        "alignment_blocks",
+        "max_block_bases",
+        "structure_class",
+        "pair_consistency_rate",
+        "long_pair_rate",
+        "fit_abundance_fraction",
+        "fit_residual_fraction",
+        "patch_class",
+        "path",
+    ]
+
+
+def summary_fields() -> list[str]:
+    return [
+        "tier",
+        "structure_class",
+        "missing_truth_side",
+        "records",
+        "truth_kmer_precision_median",
+        "record_aligned_fraction_median",
+        "truth_aligned_fraction_median",
+        "internal_record_unaligned_median",
+        "internal_truth_unaligned_median",
+        "terminal_truth_gap_bases_median",
+        "max_terminal_truth_gap_bases_median",
+        "internal_edit_bases_median",
+        "fit_residual_fraction_median",
+    ]
+
+
+def read_fasta(path: Path) -> dict[str, str]:
+    records: dict[str, list[str]] = {}
+    name = None
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                name = line[1:].split()[0]
+                records[name] = []
+            elif name is not None:
+                records[name].append(line.upper())
+    return {name: "".join(parts) for name, parts in records.items()}
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def numeric(value: str | None) -> float | None:
+    if value in {None, ""}:
+        return None
+    try:
+        parsed = float(value)
+    except ValueError:
+        return None
+    return parsed if parsed == parsed else None
+
+
+def median_numeric(rows: list[dict[str, str]], key: str) -> float:
+    values = sorted(value for row in rows if (value := numeric(row.get(key))) is not None)
+    if not values:
+        return 0.0
+    mid = len(values) // 2
+    if len(values) % 2:
+        return values[mid]
+    return (values[mid - 1] + values[mid]) / 2.0
+
+
+def ratio(num: int, den: int) -> float:
+    return num / den if den else 0.0
+
+
+def revcomp(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTUN", "TGCAAN"))[::-1]
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

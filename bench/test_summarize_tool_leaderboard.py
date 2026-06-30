@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Tests for summarize_tool_leaderboard.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_tool_leaderboard.py")
+
+
+class SummarizeToolLeaderboardTest(unittest.TestCase):
+    def test_ranks_tools_across_matched_summary_groups(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    row("seed1", "mintx", "0.90", "1.0", "100", "500"),
+                    row("seed1", "rnaspades", "0.80", "2.0", "300", "300"),
+                    row("seed1", "rnabloom", "0.85", "3.0", "900", "400"),
+                    row("seed2", "mintx", "0.70", "1.5", "120", "550"),
+                    row("seed2", "rnaspades", "0.75", "2.5", "320", "320"),
+                    row("seed2", "rnabloom", "0.85", "3.5", "950", "420"),
+                ],
+            )
+            out = root / "leaderboard.tsv"
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
+                check=True,
+            )
+
+            rows = {item["tool_label"]: item for item in read_tsv(out)}
+            self.assertEqual(rows["mintx"]["quality_metric"], "eval_path_full_recall")
+            self.assertEqual(rows["mintx"]["groups"], "2")
+            self.assertEqual(rows["mintx"]["quality_win_groups"], "1")
+            self.assertEqual(rows["rnabloom"]["quality_win_groups"], "1")
+            self.assertEqual(rows["mintx"]["speed_win_groups"], "2")
+            self.assertEqual(rows["mintx"]["rss_win_groups"], "2")
+            self.assertEqual(rows["rnaspades"]["compact_win_groups"], "2")
+            self.assertEqual(rows["mintx"]["mean_quality_rank"], "2")
+            self.assertEqual(rows["rnabloom"]["mean_quality_rank"], "1.5")
+
+    def test_label_column_separates_compare_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    variant_row("high", "0.90", "2.0"),
+                    variant_row("low", "0.88", "1.5"),
+                    {
+                        "dataset": "d1",
+                        "seed": "7",
+                        "tool": "rnaspades",
+                        "compare_variant": "",
+                        "status": "ok",
+                        "seconds": "3.0",
+                        "peak_rss_bytes": "400",
+                        "eval_path_full_recall": "0.50",
+                    },
+                ],
+            )
+            out = root / "leaderboard.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--label-column",
+                    "compare_variant",
+                ],
+                check=True,
+            )
+
+            rows = {item["tool_label"]: item for item in read_tsv(out)}
+            self.assertIn("mintx_multimin:high", rows)
+            self.assertIn("mintx_multimin:low", rows)
+            self.assertEqual(rows["mintx_multimin:high"]["quality_win_groups"], "1")
+            self.assertEqual(rows["mintx_multimin:low"]["speed_win_groups"], "1")
+
+    def test_auto_quality_falls_back_to_remap_for_truth_free_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.aggregate.tsv"
+            write_tsv(
+                summary,
+                [
+                    aggregate_row("mintx_adaptive", "0.30", "1.0"),
+                    aggregate_row("rnaspades", "0.25", "2.0"),
+                ],
+            )
+            out = root / "leaderboard.tsv"
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
+                check=True,
+            )
+
+            rows = {item["tool_label"]: item for item in read_tsv(out)}
+            self.assertEqual(rows["mintx_adaptive"]["quality_metric"], "remap_overall_alignment_rate")
+            self.assertEqual(rows["mintx_adaptive"]["quality_win_groups"], "1")
+            self.assertEqual(rows["mintx_adaptive"]["speed_win_groups"], "1")
+
+    def test_pairs_tools_from_split_summary_files_by_dataset_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = root / "first.tsv"
+            second = root / "second.tsv"
+            mintx_row = row("seed1", "mintx", "0.80", "1.0", "100", "500")
+            trinity_row = row("seed1", "trinity", "0.90", "10.0", "800", "900")
+            mintx_row.update({"truth": "first/truth.fa", "left": "first/r1.fq", "right": "first/r2.fq"})
+            trinity_row.update({"truth": "second/truth.fa", "left": "second/r1.fq", "right": "second/r2.fq"})
+            write_tsv(first, [mintx_row])
+            write_tsv(second, [trinity_row])
+            out = root / "leaderboard.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(first),
+                    "--summary",
+                    str(second),
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {item["tool_label"]: item for item in read_tsv(out)}
+            self.assertEqual(rows["trinity"]["quality_win_groups"], "1")
+            self.assertEqual(rows["mintx"]["speed_win_groups"], "1")
+            self.assertEqual(rows["mintx"]["rss_win_groups"], "1")
+
+
+def row(dataset: str, tool: str, quality: str, seconds: str, rss: str, bases: str) -> dict[str, str]:
+    return {
+        "dataset": dataset,
+        "tool": tool,
+        "status": "ok",
+        "seconds": seconds,
+        "peak_rss_bytes": rss,
+        "assembly_nonredundant_bases": bases,
+        "eval_path_full_recall": quality,
+    }
+
+
+def variant_row(variant: str, quality: str, seconds: str) -> dict[str, str]:
+    return {
+        "dataset": "d1",
+        "seed": "7",
+        "tool": "mintx_multimin",
+        "compare_variant": variant,
+        "status": "ok",
+        "seconds": seconds,
+        "peak_rss_bytes": "100",
+        "eval_path_full_recall": quality,
+    }
+
+
+def aggregate_row(tool: str, remap: str, seconds: str) -> dict[str, str]:
+    return {
+        "tool": tool,
+        "statuses": "ok",
+        "failed_runs": "0",
+        "missing_runs": "0",
+        "seconds_mean": seconds,
+        "remap_overall_alignment_rate_mean": remap,
+    }
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

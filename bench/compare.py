@@ -1,0 +1,3291 @@
+#!/usr/bin/env python3
+"""Run a small assembler comparison and record command availability/results."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import os
+import re
+import shlex
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+
+def mintx_path_approx_overlap_candidates_tsv_args(
+    value: str | None, outdir: Path, stem: str
+) -> list[str]:
+    if not value:
+        return []
+    path = outdir / f"{stem}.path_approx_overlap_candidates.tsv" if value == "auto" else Path(value)
+    return ["--path-approx-overlap-candidates-tsv", str(path)]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--left", required=True)
+    parser.add_argument("--right")
+    parser.add_argument("--outdir", required=True)
+    parser.add_argument("--truth", help="optional truth transcript FASTA for simulated-data evaluation")
+    parser.add_argument("--eval-k", type=int, help="k-mer size for --truth evaluation; defaults to --k")
+    parser.add_argument(
+        "--tools",
+        default="mintx,rnaspades,trinity,rnabloom,translig",
+        help=(
+            "comma-separated tools to include: "
+            "mintx,mintx_adaptive,mintx_multimin,mintx_readext,rnaspades,trinity,rnabloom,translig"
+        ),
+    )
+    parser.add_argument("--threads", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--repeats", type=int, default=1, help="number of repeated runs per selected tool")
+    parser.add_argument("--rnaspades-memory-gb", type=int, default=16)
+    parser.add_argument("--trinity-max-memory", default="16G")
+    parser.add_argument(
+        "--translig-bin",
+        default="TransLiG",
+        help="TransLiG executable or wrapper accepting TransLiG-compatible CLI flags",
+    )
+    parser.add_argument(
+        "--translig-read-type",
+        choices=["fa", "fq"],
+        default="fq",
+        help="TransLiG -s read type; use fa for FASTA input, fq for FASTQ input",
+    )
+    parser.add_argument(
+        "--translig-extra",
+        action="append",
+        default=[],
+        help="Extra argument string appended to the TransLiG command; may be repeated",
+    )
+    parser.add_argument(
+        "--trinity-no-salmon",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="pass --no_salmon to Trinity; useful with current Bioconda Salmon 2.x",
+    )
+    parser.add_argument(
+        "--check-tools-only",
+        action="store_true",
+        help="only record executable/version availability; do not run assemblers",
+    )
+    parser.add_argument(
+        "--per-transcript-details",
+        action="store_true",
+        help="write one per-transcript truth coverage TSV per evaluated assembler",
+    )
+    parser.add_argument(
+        "--per-record-details",
+        action="store_true",
+        help="write one per-assembly-record truth/k-mer support TSV per evaluated assembler",
+    )
+    parser.add_argument(
+        "--read-remap",
+        action="store_true",
+        help="map input reads back to each assembly with bowtie2 and record overall alignment metrics",
+    )
+    parser.add_argument(
+        "--bowtie2",
+        default="bowtie2",
+        help="Bowtie2 executable used by --read-remap; may be a path or PATH-resolved name",
+    )
+    parser.add_argument(
+        "--bowtie2-build",
+        default="bowtie2-build",
+        help="bowtie2-build executable used by --read-remap; may be a path or PATH-resolved name",
+    )
+    parser.add_argument("--mintx-bin", default="mintx")
+    parser.add_argument("--mintx-revcomp-right", action="store_true")
+    parser.add_argument("--mintx-revcomp-left", action="store_true")
+    parser.add_argument(
+        "--mintx-adaptive-selector-mode",
+        choices=["public", "auto", "degraded"],
+        default="public",
+        help="selector used by bench/run_mintx_adaptive.py",
+    )
+    parser.add_argument("--mintx-adaptive-degraded-ratio-cutoff", type=float, default=0.15)
+    parser.add_argument("--mintx-adaptive-degraded-read-len-cutoff", type=float, default=95.0)
+    parser.add_argument(
+        "--mintx-multimin-counts-preset",
+        choices=["manual", "high-recall", "low-resource"],
+        default="manual",
+        help="named min-count subset for mintx_multimin; manual uses --mintx-multimin-counts",
+    )
+    parser.add_argument("--mintx-multimin-counts", default="3,4,5,6")
+    parser.add_argument("--mintx-multimin-k", type=int, default=31)
+    parser.add_argument("--mintx-multimin-merge-min-len", type=int, default=500)
+    parser.add_argument(
+        "--mintx-multimin-drop-contained",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument(
+        "--mintx-multimin-component-preset",
+        choices=[
+            "default",
+            "auto-degraded",
+            "large-clean",
+            "large-recall",
+            "large-skew",
+            "large-degraded",
+            "degraded-recall",
+        ],
+        default="large-clean",
+    )
+    parser.add_argument(
+        "--mintx-multimin-terminal-trim-weak-kmers",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument("--mintx-multimin-terminal-trim-k", type=int, default=31)
+    parser.add_argument("--mintx-multimin-terminal-trim-scan-kmers", type=int, default=64)
+    parser.add_argument("--mintx-multimin-terminal-trim-min-run", type=int, default=2)
+    parser.add_argument("--mintx-multimin-terminal-trim-count-slack", type=int, default=1)
+    parser.add_argument("--mintx-multimin-jobs", type=int, default=1)
+    parser.add_argument("--mintx-readext-k", type=int, default=25)
+    parser.add_argument("--mintx-readext-min-anchor", type=int, default=35)
+    parser.add_argument("--mintx-readext-max-overlap", type=int, default=140)
+    parser.add_argument("--mintx-readext-min-support", type=int, default=1)
+    parser.add_argument("--mintx-readext-min-raw-kmer-count", type=int, default=2)
+    parser.add_argument("--mintx-readext-max-iters", type=int, default=20)
+    parser.add_argument("--mintx-readext-max-add-per-side", type=int, default=1000)
+    parser.add_argument(
+        "--mintx-readext-direction",
+        choices=["prefix", "suffix", "both"],
+        default="prefix",
+    )
+    parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="memory")
+    parser.add_argument("--mintx-minimizer-len", type=int, default=12)
+    parser.add_argument("--mintx-buckets", type=int, default=256)
+    parser.add_argument("--mintx-max-bucket-kmers", type=int, default=1_000_000)
+    parser.add_argument("--mintx-split-buckets", type=int, default=16)
+    parser.add_argument("--mintx-max-split-depth", type=int, default=8)
+    parser.add_argument("--mintx-bucket-overflow", choices=["chunk", "split"], default="chunk")
+    parser.add_argument("--mintx-merge-fan-in", type=int, default=64)
+    parser.add_argument(
+        "--mintx-low-depth-output",
+        choices=["component", "paths"],
+        default="component",
+    )
+    parser.add_argument("--mintx-gfa", action="store_true", help="write MinTx GFA output to mintx.gfa")
+    parser.add_argument("--mintx-bridges", action="store_true", help="write MinTx read-thread bridges to mintx.bridges.tsv")
+    parser.add_argument("--mintx-pair-links", action="store_true", help="write MinTx paired fragment links to mintx.pair_links.tsv")
+    parser.add_argument("--mintx-components", action="store_true", help="write MinTx transcript candidate component TSV")
+    parser.add_argument("--mintx-paths", action="store_true", help="write MinTx sparse path output to mintx.paths.fa")
+    parser.add_argument("--mintx-junction-contigs", action="store_true", help="write MinTx high-confidence junction contig output")
+    parser.add_argument("--mintx-component-paths", action="store_true", help="write MinTx component-solver path output to mintx.component_paths.fa")
+    parser.add_argument(
+        "--mintx-component-preset",
+        choices=[
+            "default",
+            "auto-degraded",
+            "large-clean",
+            "large-recall",
+            "large-skew",
+            "large-degraded",
+            "degraded-recall",
+        ],
+        default="default",
+        help="apply a MinTx component-path tuning preset",
+    )
+    parser.add_argument(
+        "--mintx-path-mode",
+        choices=[
+            "auto",
+            "greedy",
+            "coverage",
+            "bridge-length",
+            "bridge-span",
+            "adaptive",
+            "confident",
+            "safe",
+        ],
+        default="auto",
+    )
+    parser.add_argument("--mintx-path-score-margin", type=int, default=1000)
+    parser.add_argument("--mintx-max-path-edges", type=int, default=0)
+    parser.add_argument("--mintx-min-path-bridge-support", type=int, default=None)
+    parser.add_argument("--mintx-min-path-len", type=int, default=0)
+    parser.add_argument("--mintx-path-min-mean-cov", type=float, default=0.0)
+    parser.add_argument("--mintx-path-min-bridge-support-sum", type=int, default=0)
+    parser.add_argument("--mintx-path-max-output-bases", type=int, default=0)
+    parser.add_argument("--mintx-path-max-output-read-base-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-path-compact-refill-passes", type=int, default=0)
+    parser.add_argument("--mintx-path-min-novel-kmer-fraction", type=float, default=0.0)
+    parser.add_argument(
+        "--mintx-path-compact-preset",
+        choices=[
+            "manual",
+            "d001624-density",
+            "d067136-density",
+            "d16-density",
+            "d16-density-aggressive",
+        ],
+        default="manual",
+        help="adaptive-wrapper compact-output preset; direct mintx runs ignore this",
+    )
+    parser.add_argument(
+        "--mintx-path-output-mode",
+        choices=[
+            "ranked",
+            "length-ranked",
+            "read-kmer-cover",
+            "support-read-kmer-cover",
+            "bridge-read-kmer-cover",
+        ],
+        default="ranked",
+    )
+    parser.add_argument("--mintx-path-read-kmer-weight-cap", type=int, default=20)
+    parser.add_argument("--mintx-path-read-kmer-cover-candidate-limit", type=int, default=0)
+    parser.add_argument("--mintx-path-read-kmer-cover-record-penalty", type=int, default=0)
+    parser.add_argument("--mintx-path-bridge-cover-tail-pure-graph-fill", action="store_true")
+    parser.add_argument(
+        "--mintx-path-bridge-cover-tail-pure-graph-fill-max-len",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-bridge-cover-tail-pure-graph-fill-max-mean-cov",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--mintx-path-overlap-compact-min-overlap", type=int, default=0)
+    parser.add_argument("--mintx-path-overlap-compact-max-overlap", type=int, default=31)
+    parser.add_argument("--mintx-path-approx-overlap-compact-min-overlap", type=int, default=0)
+    parser.add_argument("--mintx-path-approx-overlap-compact-max-overlap", type=int, default=0)
+    parser.add_argument("--mintx-path-approx-overlap-compact-min-identity", type=float, default=0.0)
+    parser.add_argument("--mintx-path-approx-overlap-compact-seed-k", type=int)
+    parser.add_argument("--mintx-path-approx-overlap-compact-max-prefix-hits", type=int, default=32)
+    parser.add_argument("--mintx-path-approx-overlap-compact-max-iterations", type=int, default=1)
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-min-candidate-score-margin",
+        type=int,
+        default=0,
+    )
+    parser.add_argument("--mintx-path-approx-overlap-compact-revcomp", action="store_true")
+    parser.add_argument("--mintx-path-approx-overlap-compact-revcomp-max-overlap", type=int, default=0)
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-require-path-compatible-below-overlap",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-min-pair-support",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-pair-support-below-overlap",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-pair-reciprocal-best",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-min-pair-dominance",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-min-source-bridge-support-sum",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-max-source-bridge-support-sum",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-max-source-bridge-support-sum-min-graph-fill-fraction",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-risk-preset",
+        choices=["none", "source-graph-low-evidence-v1", "source-graph-strict-low-evidence-v1"],
+        default="none",
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-source-bridge-support-below-overlap",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-min-solid-junction-kmers",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-noncompatible-solid-junction-below-overlap",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-min-solid-junction-kmers",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-compact-min-solid-junction-fraction",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-path-approx-overlap-candidates-tsv",
+        help=(
+            "Write approximate path-overlap candidate diagnostics. Use 'auto' "
+            "to place one TSV in each MinTx run directory."
+        ),
+    )
+    parser.add_argument("--mintx-path-near-contained-identity", type=float, default=0.0)
+    parser.add_argument("--mintx-path-near-contained-max-overhang", type=int, default=0)
+    parser.add_argument("--mintx-path-near-contained-seed-k", type=int, default=15)
+    parser.add_argument("--mintx-path-near-contained-max-len", type=int, default=0)
+    parser.add_argument("--mintx-path-near-contained-forward-only", action="store_true")
+    parser.add_argument("--mintx-path-prune-pure-graph-fill-max-len", type=int, default=0)
+    parser.add_argument("--mintx-path-prune-pure-graph-fill-max-mean-cov", type=float, default=0.0)
+    parser.add_argument(
+        "--mintx-path-prune-pure-graph-fill-keep-min-bridge-support-sum",
+        type=int,
+        default=0,
+    )
+    parser.add_argument("--mintx-path-skip-pure-graph-fill-max-len", type=int, default=0)
+    parser.add_argument("--mintx-path-skip-pure-graph-fill-max-mean-cov", type=float, default=0.0)
+    parser.add_argument("--mintx-path-fill-graph", action="store_true")
+    parser.add_argument("--mintx-path-graph-fill-unbridged-endpoints", action="store_true")
+    parser.add_argument("--mintx-path-graph-fill-after-bridge-cover", action="store_true")
+    parser.add_argument("--mintx-path-graph-fill-reciprocal-best", action="store_true")
+    parser.add_argument("--mintx-path-graph-fill-max-coverage-ratio", type=float, default=0.0)
+    parser.add_argument("--mintx-path-graph-fill-min-pair-support", type=int, default=0)
+    parser.add_argument("--mintx-path-graph-fill-pair-span-bonus", type=int, default=0)
+    parser.add_argument("--mintx-junction-min-bridge-support", type=int, default=3)
+    parser.add_argument("--mintx-junction-min-len", type=int, default=0)
+    parser.add_argument("--mintx-component-paths-per-component", type=int, default=10)
+    parser.add_argument("--mintx-component-beam", type=int, default=64)
+    parser.add_argument("--mintx-component-max-edges", type=int, default=0)
+    parser.add_argument("--mintx-component-expand-branch-points", type=int, default=16)
+    parser.add_argument("--mintx-component-max-long-pair-rate", type=float, default=-1.0)
+    parser.add_argument("--mintx-component-recycled-pair-fraction", type=float, default=0.95)
+    parser.add_argument("--mintx-component-min-novel-edge-support", type=int, default=5)
+    parser.add_argument("--mintx-component-min-extra-edges", type=int, default=5)
+    parser.add_argument("--mintx-component-trim-weak-end-bases", type=int, default=32)
+    parser.add_argument("--mintx-component-trim-weak-end-max-cov-ratio", type=float, default=0.55)
+    parser.add_argument("--mintx-component-stitch-overlap-bases", type=int, default=16)
+    parser.add_argument("--mintx-component-contained-trim-bases", type=int, default=4)
+    parser.add_argument("--mintx-component-near-duplicate-max-diffs", type=int, default=1)
+    parser.add_argument("--mintx-component-approx-overlap-compact-min-overlap", type=int, default=0)
+    parser.add_argument("--mintx-component-approx-overlap-compact-max-overlap", type=int, default=0)
+    parser.add_argument("--mintx-component-approx-overlap-compact-min-identity", type=float, default=0.0)
+    parser.add_argument("--mintx-component-approx-overlap-compact-seed-k", type=int, default=10)
+    parser.add_argument("--mintx-component-approx-overlap-compact-max-prefix-hits", type=int, default=32)
+    parser.add_argument("--mintx-component-approx-overlap-compact-max-iterations", type=int, default=1)
+    parser.add_argument("--mintx-component-approx-overlap-compact-cross-component", action="store_true")
+    parser.add_argument("--mintx-component-approx-overlap-compact-cross-min-pair-support", type=int, default=1)
+    parser.add_argument("--mintx-component-approx-overlap-compact-preselect", action="store_true")
+    parser.add_argument(
+        "--mintx-component-terminal-trim-preset",
+        choices=["manual", "off", "degraded-clean"],
+        default="manual",
+    )
+    parser.add_argument("--mintx-component-terminal-trim-weak-kmers", action="store_true")
+    parser.add_argument("--mintx-component-terminal-trim-scan-kmers", type=int, default=64)
+    parser.add_argument("--mintx-component-terminal-trim-min-run", type=int, default=2)
+    parser.add_argument("--mintx-component-terminal-trim-count-slack", type=int, default=0)
+    parser.add_argument("--mintx-component-terminal-trim-max-bases", type=int, default=8)
+    parser.add_argument("--mintx-component-read-terminal-extend", action="store_true")
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-direction",
+        choices=["prefix", "suffix", "both"],
+        default="prefix",
+    )
+    parser.add_argument("--mintx-component-read-terminal-extend-k", type=int, default=25)
+    parser.add_argument("--mintx-component-read-terminal-extend-min-anchor", type=int, default=35)
+    parser.add_argument("--mintx-component-read-terminal-extend-max-overlap", type=int, default=140)
+    parser.add_argument("--mintx-component-read-terminal-extend-min-support", type=int, default=2)
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-min-support",
+        type=int,
+        default=2,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-min-raw-kmer-count",
+        type=int,
+        default=2,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-min-novel-kmer-fraction",
+        type=float,
+        default=0.12,
+    )
+    parser.add_argument("--mintx-component-read-terminal-extend-max-iters", type=int, default=20)
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-max-add-per-side",
+        type=int,
+        default=1000,
+    )
+    parser.add_argument(
+        "--mintx-component-output-mode",
+        choices=["ranked", "read-kmer-cover"],
+        default="ranked",
+    )
+    parser.add_argument("--mintx-component-max-output-bases", type=int, default=0)
+    parser.add_argument("--mintx-component-read-kmer-weight-cap", type=int, default=20)
+    parser.add_argument("--mintx-component-read-kmer-cover-candidate-limit", type=int, default=0)
+    parser.add_argument("--mintx-component-read-kmer-cover-record-penalty", type=int, default=0)
+    parser.add_argument(
+        "--mintx-component-read-kmer-cover-repeat-component-penalty-fraction",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument("--mintx-component-read-kmer-cover-total-weight", type=float, default=0.0)
+    parser.add_argument(
+        "--mintx-component-read-kmer-cover-replacement-weight", type=float, default=0.0
+    )
+    parser.add_argument(
+        "--mintx-component-read-kmer-cover-external-pair-bonus-weight",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--mintx-component-min-novel-kmer-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-component-prune-low-fit-abundance-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-component-prune-high-fit-residual-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-component-prune-fit-soft-only", action="store_true")
+    parser.add_argument(
+        "--mintx-component-compact-preset",
+        choices=["manual", "d001237-density"],
+        default="manual",
+    )
+    parser.add_argument("--mintx-component-prune-short-single-max-edges", type=int, default=4)
+    parser.add_argument("--mintx-component-prune-short-single-max-bases", type=int, default=0)
+    parser.add_argument("--mintx-component-prune-weak-single-max-len-fraction", type=float, default=0.0)
+    parser.add_argument(
+        "--mintx-component-prune-weak-single-min-adj-pair-fraction",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-prune-delete-patch-min-bridge-cov-ratio",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-prune-graph-delete-min-bridge-cov-ratio",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--mintx-component-prune-short-relative-max-len-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-component-prune-short-relative-min-longer-paths", type=int, default=0)
+    parser.add_argument("--mintx-component-prune-short-relative-max-bridge-cov-ratio", type=float, default=0.0)
+    parser.add_argument("--mintx-component-junction-stitch", action="store_true")
+    parser.add_argument("--mintx-component-junction-stitch-overlap-bases", type=int, default=16)
+    parser.add_argument("--mintx-component-junction-delete-min-anchor-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-junction-delete-min-bases", type=int, default=40)
+    parser.add_argument("--mintx-component-junction-delete-max-bases", type=int, default=360)
+    parser.add_argument("--mintx-component-junction-delete-max-patches", type=int, default=8)
+    parser.add_argument("--mintx-component-graph-delete-min-novel-kmers", type=int, default=20)
+    parser.add_argument("--mintx-component-graph-delete-min-bases", type=int, default=40)
+    parser.add_argument("--mintx-component-graph-delete-max-bases", type=int, default=360)
+    parser.add_argument("--mintx-component-graph-delete-max-patches", type=int, default=8)
+    parser.add_argument("--mintx-component-graph-delete-allow-recycled", action="store_true")
+    parser.add_argument("--mintx-component-graph-delete-recycled-min-anchor-parts", type=int, default=2)
+    parser.add_argument("--mintx-component-graph-delete-recycled-emit-min-anchor-parts", type=int, default=2)
+    parser.add_argument("--mintx-component-record-delete-min-source-novel-kmers", type=int, default=20)
+    parser.add_argument("--mintx-component-record-delete-min-bases", type=int, default=40)
+    parser.add_argument("--mintx-component-record-delete-max-bases", type=int, default=360)
+    parser.add_argument("--mintx-component-record-delete-max-patches", type=int, default=0)
+    parser.add_argument("--mintx-component-record-delete-allow-plain-source", action="store_true")
+    parser.add_argument("--mintx-component-reciprocal-chain-min-overlap-bases", type=int, default=0)
+    parser.add_argument("--mintx-component-reciprocal-chain-min-prefix-bases", type=int, default=200)
+    parser.add_argument("--mintx-component-reciprocal-chain-min-suffix-bases", type=int, default=120)
+    parser.add_argument("--mintx-component-reciprocal-chain-min-discard-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-reciprocal-chain-max-patches", type=int, default=0)
+    parser.add_argument("--mintx-component-singleton-chain-min-length", type=int, default=0)
+    parser.add_argument("--mintx-component-singleton-chain-min-bridge-support-sum", type=int, default=0)
+    parser.add_argument("--mintx-component-singleton-chain-max-patches", type=int, default=0)
+    parser.add_argument("--mintx-component-boundary-join-max-patches", type=int, default=0)
+    parser.add_argument("--mintx-component-boundary-join-min-prefix-bases", type=int, default=200)
+    parser.add_argument("--mintx-component-boundary-join-min-suffix-bases", type=int, default=120)
+    parser.add_argument("--mintx-component-boundary-join-min-output-bases", type=int, default=500)
+    parser.add_argument("--mintx-component-boundary-join-max-output-bases", type=int, default=1800)
+    parser.add_argument("--mintx-component-boundary-join-max-exact-overlap", type=int, default=80)
+    parser.add_argument("--mintx-component-boundary-join-max-join-novel-kmers", type=int, default=0)
+    parser.add_argument("--mintx-component-boundary-join-min-local-fit-improvement", type=float, default=0.10)
+    parser.add_argument("--mintx-component-boundary-join-min-pair-consistency-fraction", type=float, default=1.20)
+    parser.add_argument("--mintx-component-boundary-join-min-long-pair-fraction", type=float, default=2.0)
+    parser.add_argument("--mintx-component-boundary-join-max-long-pair-fraction", type=float, default=100.0)
+    parser.add_argument("--mintx-component-boundary-join-min-cross-pair-support-max", type=int, default=100)
+    parser.add_argument("--mintx-component-boundary-join-max-candidates-per-pair", type=int, default=32)
+    parser.add_argument("--mintx-component-boundary-join-max-candidates-per-component", type=int, default=100)
+    parser.add_argument("--mintx-component-boundary-join-max-selected-per-component", type=int, default=2)
+    parser.add_argument("--mintx-component-boundary-join-diagnostics", action="store_true")
+    parser.add_argument("--mintx-component-boundary-join-rescue-min-bridge-support-sum", type=int, default=0)
+    parser.add_argument("--mintx-component-boundary-join-rescue-min-score", type=float, default=0.0)
+    parser.add_argument("--mintx-component-boundary-join-rescue-max-min-bridge-support", type=int, default=1)
+    parser.add_argument("--mintx-component-internal-merge-min-overlap-bases", type=int, default=0)
+    parser.add_argument("--mintx-component-internal-merge-max-overlap-bases", type=int, default=160)
+    parser.add_argument("--mintx-component-internal-merge-min-added-bases", type=int, default=100)
+    parser.add_argument("--mintx-component-internal-merge-max-patches", type=int, default=8)
+    parser.add_argument("--mintx-component-prefix-graft-min-anchor-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-prefix-graft-min-added-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-prefix-graft-max-patches", type=int, default=8)
+    parser.add_argument("--mintx-component-suffix-graft-min-anchor-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-suffix-graft-min-added-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-suffix-graft-max-patches", type=int, default=8)
+    parser.add_argument("--mintx-component-bubble-merge-min-anchor-bases", type=int, default=80)
+    parser.add_argument("--mintx-component-bubble-merge-min-gap-bases", type=int, default=40)
+    parser.add_argument("--mintx-component-bubble-merge-max-gap-bases", type=int, default=360)
+    parser.add_argument("--mintx-component-bubble-merge-min-novel-kmers", type=int, default=20)
+    parser.add_argument("--mintx-component-bubble-merge-max-patches", type=int, default=8)
+    parser.add_argument("--mintx-component-terminal-extend-edges", type=int, default=2)
+    parser.add_argument("--mintx-component-crossover-paths-per-component", type=int, default=8)
+    parser.add_argument("--mintx-component-crossover-min-length-fraction", type=float, default=0.55)
+    parser.add_argument("--mintx-component-crossover-connector-edges", type=int, default=2)
+    parser.add_argument("--mintx-component-crossover-connector-min-support", type=int, default=5)
+    parser.add_argument("--mintx-component-min-residual-coverage-fraction", type=float, default=0.0)
+    parser.add_argument("--mintx-component-min-fit-abundance-fraction", type=float, default=0.0)
+    parser.add_argument("--k", type=int, default=25)
+    parser.add_argument("--min-count", type=int, default=4)
+    parser.add_argument("--min-len", type=int, default=200)
+    args = parser.parse_args()
+
+    outdir = Path(args.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    selected_tools = parse_tool_selection(args.tools)
+    threads = max(1, args.threads)
+    repeats = max(1, args.repeats)
+
+    repeat_ids = [1] if args.check_tools_only else list(range(1, repeats + 1))
+    for repeat_id in repeat_ids:
+        run_dir = outdir if repeats == 1 or args.check_tools_only else outdir / f"rep{repeat_id}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        tools = [tool for tool in build_tools(args, run_dir, threads) if tool[0] in selected_tools]
+
+        for name, exe, version_cmd, cmd in tools:
+            version = probe_version(exe, version_cmd)
+            if not exe:
+                rows.append(
+                    {
+                        "tool": name,
+                        "replicate": repeat_id,
+                        "status": "missing",
+                        "executable": "",
+                        "version_status": version["status"],
+                        "version": version["version"],
+                        "version_command": " ".join(version_cmd),
+                        "seconds": "",
+                        "peak_rss_bytes": "",
+                        "returncode": "",
+                        "assembly": "",
+                        "eval_status": "",
+                        "command": " ".join(cmd),
+                    }
+                )
+                continue
+            if args.check_tools_only:
+                rows.append(
+                    {
+                        "tool": name,
+                        "replicate": repeat_id,
+                        "status": "available",
+                        "executable": exe,
+                        "version_status": version["status"],
+                        "version": version["version"],
+                        "version_command": " ".join(version_cmd),
+                        "seconds": "",
+                        "peak_rss_bytes": "",
+                        "returncode": "",
+                        "assembly": "",
+                        "eval_status": "",
+                        "command": " ".join(cmd),
+                    }
+                )
+                continue
+            result = run_command(name, cmd, run_dir)
+            row = {
+                "tool": name,
+                "replicate": repeat_id,
+                "status": "ok" if result.returncode == 0 else "failed",
+                "executable": exe,
+                "version_status": version["status"],
+                "version": version["version"],
+                "version_command": " ".join(version_cmd),
+                "seconds": f"{result.seconds:.3f}",
+                "peak_rss_bytes": result.peak_rss_bytes or "",
+                "returncode": result.returncode,
+                "assembly": "",
+                "eval_status": "",
+                "remap_status": "",
+                "command": " ".join(cmd),
+            }
+            row.update(tool_output_stats(name, run_dir))
+            if name in {"mintx", "mintx_adaptive", "mintx_multimin", "mintx_readext"}:
+                report_name = {
+                    "mintx": "mintx.report.tsv",
+                    "mintx_adaptive": "mintx_adaptive.report.tsv",
+                    "mintx_multimin": "mintx_multimin.report.tsv",
+                    "mintx_readext": "mintx_readext.report.tsv",
+                }[name]
+                row.update(prefix_keys(read_metric_tsv(run_dir / report_name), "report_"))
+            if result.returncode == 0:
+                assembly = find_assembly_output(name, run_dir, args)
+                if assembly is not None:
+                    row["assembly"] = str(assembly)
+                    row.update(assembly_stats(assembly))
+                if args.read_remap:
+                    if assembly is None:
+                        row["remap_status"] = "missing_assembly"
+                    else:
+                        row.update(
+                            run_read_remap(
+                                name,
+                                assembly,
+                                args,
+                                run_dir,
+                                threads,
+                            )
+                        )
+                if args.truth:
+                    if assembly is None:
+                        row["eval_status"] = "missing_assembly"
+                    else:
+                        eval_path = run_dir / f"{name}.eval.tsv"
+                        details_path = (
+                            run_dir / f"{name}.per_transcript.tsv"
+                            if args.per_transcript_details
+                            else None
+                        )
+                        record_details_path = (
+                            run_dir / f"{name}.per_record.tsv"
+                            if args.per_record_details
+                            else None
+                        )
+                        eval_cmd = [
+                            "python3",
+                            str(Path(__file__).with_name("evaluate_sim.py")),
+                            "--truth",
+                            args.truth,
+                            "--assembly",
+                            str(assembly),
+                            "--out",
+                            str(eval_path),
+                            "-k",
+                            str(args.eval_k or args.k),
+                        ]
+                        if details_path is not None:
+                            eval_cmd.extend(["--per-transcript-out", str(details_path)])
+                        if record_details_path is not None:
+                            eval_cmd.extend(["--per-record-out", str(record_details_path)])
+                        eval_proc = subprocess.run(
+                            eval_cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                        )
+                        row["eval_status"] = "ok" if eval_proc.returncode == 0 else "failed"
+                        if eval_proc.returncode != 0:
+                            (run_dir / f"{name}.evaluate_sim.log").write_text(
+                                eval_proc.stdout + eval_proc.stderr
+                            )
+                        row.update(prefix_keys(read_metric_tsv(eval_path), "eval_"))
+                        if details_path is not None and details_path.exists():
+                            row["eval_per_transcript"] = str(details_path)
+                        if record_details_path is not None and record_details_path.exists():
+                            row["eval_per_record"] = str(record_details_path)
+            row.update(assembly_efficiency_stats(row))
+            rows.append(row)
+
+    write_summary(outdir / "summary.tsv", rows)
+    if not args.check_tools_only and repeats > 1:
+        write_aggregate_summary(outdir / "summary.aggregate.tsv", rows)
+
+    print(outdir / "summary.tsv")
+    return 0
+
+
+def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
+    rnabloom_exe = shutil.which("rnabloom") or shutil.which("RNA-Bloom")
+    rnabloom_cmd = [rnabloom_exe or "rnabloom"]
+    if args.right:
+        rnabloom_cmd += ["-left", args.left, "-right", args.right, "-revcomp-right"]
+    else:
+        rnabloom_cmd += ["-sef", args.left]
+    rnabloom_cmd += ["-t", str(threads), "-outdir", str(outdir / "rnabloom")]
+    translig_exe = resolve_executable(args.translig_bin)
+    translig_cmd = build_translig_command(args, outdir, translig_exe or args.translig_bin)
+
+    return [
+        (
+            "mintx",
+            resolve_executable(args.mintx_bin),
+            [args.mintx_bin, "--version"],
+            [
+                args.mintx_bin,
+                "assemble",
+                "-1",
+                args.left,
+                *([] if not args.right else ["-2", args.right]),
+                "-k",
+                str(args.k),
+                "-m",
+                str(args.min_count),
+                "-l",
+                str(args.min_len),
+                "--counter",
+                args.mintx_counter,
+                "--minimizer-len",
+                str(args.mintx_minimizer_len),
+                "--buckets",
+                str(args.mintx_buckets),
+                "--max-bucket-kmers",
+                str(args.mintx_max_bucket_kmers),
+                "--split-buckets",
+                str(args.mintx_split_buckets),
+                "--max-split-depth",
+                str(args.mintx_max_split_depth),
+                "--bucket-overflow",
+                args.mintx_bucket_overflow,
+                "--merge-fan-in",
+                str(args.mintx_merge_fan_in),
+                "--work-dir",
+                str(outdir / "mintx-buckets"),
+                *(["--revcomp-left"] if args.mintx_revcomp_left else []),
+                *(["--revcomp-right"] if args.mintx_revcomp_right else []),
+                "-o",
+                str(outdir / "mintx.fa"),
+                "--report",
+                str(outdir / "mintx.report.tsv"),
+                *(["--gfa", str(outdir / "mintx.gfa")] if args.mintx_gfa else []),
+                *(["--bridges", str(outdir / "mintx.bridges.tsv")] if args.mintx_bridges else []),
+                *(
+                    ["--pair-links", str(outdir / "mintx.pair_links.tsv")]
+                    if args.mintx_pair_links
+                    else []
+                ),
+                *(
+                    ["--components", str(outdir / "mintx.components.tsv")]
+                    if args.mintx_components
+                    else []
+                ),
+                *(["--paths", str(outdir / "mintx.paths.fa")] if args.mintx_paths else []),
+                *(
+                    ["--junction-contigs", str(outdir / "mintx.junction_contigs.fa")]
+                    if args.mintx_junction_contigs
+                    else []
+                ),
+                *(
+                    ["--component-paths", str(outdir / "mintx.component_paths.fa")]
+                    if args.mintx_component_paths
+                    else []
+                ),
+                "--component-preset",
+                args.mintx_component_preset,
+                "--path-mode",
+                args.mintx_path_mode if args.mintx_path_mode != "auto" else "coverage",
+                "--path-score-margin",
+                str(args.mintx_path_score_margin),
+                "--max-path-edges",
+                str(args.mintx_max_path_edges),
+                "--min-path-bridge-support",
+                str(args.mintx_min_path_bridge_support or 2),
+                "--min-path-len",
+                str(args.mintx_min_path_len),
+                "--path-min-mean-cov",
+                str(args.mintx_path_min_mean_cov),
+                "--path-min-bridge-support-sum",
+                str(args.mintx_path_min_bridge_support_sum),
+                "--path-max-output-bases",
+                str(args.mintx_path_max_output_bases),
+                "--path-max-output-read-base-fraction",
+                str(args.mintx_path_max_output_read_base_fraction),
+                "--path-compact-refill-passes",
+                str(args.mintx_path_compact_refill_passes),
+                "--path-min-novel-kmer-fraction",
+                str(args.mintx_path_min_novel_kmer_fraction),
+                "--path-output-mode",
+                args.mintx_path_output_mode,
+                "--path-read-kmer-weight-cap",
+                str(args.mintx_path_read_kmer_weight_cap),
+                "--path-read-kmer-cover-candidate-limit",
+                str(args.mintx_path_read_kmer_cover_candidate_limit),
+                "--path-read-kmer-cover-record-penalty",
+                str(args.mintx_path_read_kmer_cover_record_penalty),
+                *(
+                    ["--path-bridge-cover-tail-pure-graph-fill"]
+                    if args.mintx_path_bridge_cover_tail_pure_graph_fill
+                    else []
+                ),
+                "--path-bridge-cover-tail-pure-graph-fill-max-len",
+                str(args.mintx_path_bridge_cover_tail_pure_graph_fill_max_len),
+                "--path-bridge-cover-tail-pure-graph-fill-max-mean-cov",
+                f"{args.mintx_path_bridge_cover_tail_pure_graph_fill_max_mean_cov:.12g}",
+                "--path-overlap-compact-min-overlap",
+                str(args.mintx_path_overlap_compact_min_overlap),
+                "--path-overlap-compact-max-overlap",
+                str(args.mintx_path_overlap_compact_max_overlap),
+                "--path-approx-overlap-compact-min-overlap",
+                str(args.mintx_path_approx_overlap_compact_min_overlap),
+                "--path-approx-overlap-compact-max-overlap",
+                str(args.mintx_path_approx_overlap_compact_max_overlap),
+                "--path-approx-overlap-compact-min-identity",
+                str(args.mintx_path_approx_overlap_compact_min_identity),
+                "--path-approx-overlap-compact-seed-k",
+                str(args.mintx_path_approx_overlap_compact_seed_k or 15),
+                "--path-approx-overlap-compact-max-prefix-hits",
+                str(args.mintx_path_approx_overlap_compact_max_prefix_hits),
+                "--path-approx-overlap-compact-max-iterations",
+                str(args.mintx_path_approx_overlap_compact_max_iterations),
+                "--path-approx-overlap-compact-min-candidate-score-margin",
+                str(args.mintx_path_approx_overlap_compact_min_candidate_score_margin),
+                *(
+                    ["--path-approx-overlap-compact-revcomp"]
+                    if args.mintx_path_approx_overlap_compact_revcomp
+                    else []
+                ),
+                "--path-approx-overlap-compact-revcomp-max-overlap",
+                str(args.mintx_path_approx_overlap_compact_revcomp_max_overlap),
+                "--path-approx-overlap-compact-require-path-compatible-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_require_path_compatible_below_overlap
+                ),
+                "--path-approx-overlap-compact-noncompatible-min-pair-support",
+                str(args.mintx_path_approx_overlap_compact_noncompatible_min_pair_support),
+                "--path-approx-overlap-compact-noncompatible-pair-support-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_pair_support_below_overlap
+                ),
+                *(
+                    ["--path-approx-overlap-compact-noncompatible-pair-reciprocal-best"]
+                    if args.mintx_path_approx_overlap_compact_noncompatible_pair_reciprocal_best
+                    else []
+                ),
+                "--path-approx-overlap-compact-noncompatible-min-pair-dominance",
+                str(args.mintx_path_approx_overlap_compact_noncompatible_min_pair_dominance),
+                "--path-approx-overlap-compact-noncompatible-min-source-bridge-support-sum",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_min_source_bridge_support_sum
+                ),
+                "--path-approx-overlap-compact-noncompatible-max-source-bridge-support-sum",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum
+                ),
+                "--path-approx-overlap-compact-noncompatible-max-source-bridge-support-sum-min-graph-fill-fraction",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum_min_graph_fill_fraction
+                ),
+                "--path-approx-overlap-compact-noncompatible-risk-preset",
+                args.mintx_path_approx_overlap_compact_noncompatible_risk_preset,
+                "--path-approx-overlap-compact-noncompatible-source-bridge-support-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_source_bridge_support_below_overlap
+                ),
+                "--path-approx-overlap-compact-noncompatible-min-solid-junction-kmers",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers
+                ),
+                "--path-approx-overlap-compact-noncompatible-solid-junction-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap
+                ),
+                "--path-approx-overlap-compact-min-solid-junction-kmers",
+                str(args.mintx_path_approx_overlap_compact_min_solid_junction_kmers),
+                "--path-approx-overlap-compact-min-solid-junction-fraction",
+                str(args.mintx_path_approx_overlap_compact_min_solid_junction_fraction),
+                *mintx_path_approx_overlap_candidates_tsv_args(
+                    args.mintx_path_approx_overlap_candidates_tsv,
+                    outdir,
+                    "mintx",
+                ),
+                "--path-near-contained-identity",
+                str(args.mintx_path_near_contained_identity),
+                "--path-near-contained-max-overhang",
+                str(args.mintx_path_near_contained_max_overhang),
+                "--path-near-contained-seed-k",
+                str(args.mintx_path_near_contained_seed_k),
+                "--path-near-contained-max-len",
+                str(args.mintx_path_near_contained_max_len),
+                *(
+                    ["--path-near-contained-forward-only"]
+                    if args.mintx_path_near_contained_forward_only
+                    else []
+                ),
+                "--path-prune-pure-graph-fill-max-len",
+                str(args.mintx_path_prune_pure_graph_fill_max_len),
+                "--path-prune-pure-graph-fill-max-mean-cov",
+                str(args.mintx_path_prune_pure_graph_fill_max_mean_cov),
+                "--path-prune-pure-graph-fill-keep-min-bridge-support-sum",
+                str(args.mintx_path_prune_pure_graph_fill_keep_min_bridge_support_sum),
+                "--path-skip-pure-graph-fill-max-len",
+                str(args.mintx_path_skip_pure_graph_fill_max_len),
+                "--path-skip-pure-graph-fill-max-mean-cov",
+                str(args.mintx_path_skip_pure_graph_fill_max_mean_cov),
+                *(["--path-fill-graph"] if args.mintx_path_fill_graph else []),
+                *(
+                    ["--path-graph-fill-unbridged-endpoints"]
+                    if args.mintx_path_graph_fill_unbridged_endpoints
+                    else []
+                ),
+                *(
+                    ["--path-graph-fill-after-bridge-cover"]
+                    if args.mintx_path_graph_fill_after_bridge_cover
+                    else []
+                ),
+                *(
+                    ["--path-graph-fill-reciprocal-best"]
+                    if args.mintx_path_graph_fill_reciprocal_best
+                    else []
+                ),
+                "--path-graph-fill-max-coverage-ratio",
+                str(args.mintx_path_graph_fill_max_coverage_ratio),
+                "--path-graph-fill-min-pair-support",
+                str(args.mintx_path_graph_fill_min_pair_support),
+                "--path-graph-fill-pair-span-bonus",
+                str(args.mintx_path_graph_fill_pair_span_bonus),
+                "--junction-min-bridge-support",
+                str(args.mintx_junction_min_bridge_support),
+                "--junction-min-len",
+                str(args.mintx_junction_min_len),
+                "--component-paths-per-component",
+                str(args.mintx_component_paths_per_component),
+                "--component-beam",
+                str(args.mintx_component_beam),
+                "--component-max-edges",
+                str(args.mintx_component_max_edges),
+                "--component-expand-branch-points",
+                str(args.mintx_component_expand_branch_points),
+                f"--component-max-long-pair-rate={args.mintx_component_max_long_pair_rate}",
+                "--component-recycled-pair-fraction",
+                str(args.mintx_component_recycled_pair_fraction),
+                "--component-min-novel-edge-support",
+                str(args.mintx_component_min_novel_edge_support),
+                "--component-min-extra-edges",
+                str(args.mintx_component_min_extra_edges),
+                "--component-trim-weak-end-bases",
+                str(args.mintx_component_trim_weak_end_bases),
+                "--component-trim-weak-end-max-cov-ratio",
+                str(args.mintx_component_trim_weak_end_max_cov_ratio),
+                "--component-stitch-overlap-bases",
+                str(args.mintx_component_stitch_overlap_bases),
+                "--component-contained-trim-bases",
+                str(args.mintx_component_contained_trim_bases),
+                "--component-near-duplicate-max-diffs",
+                str(args.mintx_component_near_duplicate_max_diffs),
+                "--component-approx-overlap-compact-min-overlap",
+                str(args.mintx_component_approx_overlap_compact_min_overlap),
+                "--component-approx-overlap-compact-max-overlap",
+                str(args.mintx_component_approx_overlap_compact_max_overlap),
+                "--component-approx-overlap-compact-min-identity",
+                str(args.mintx_component_approx_overlap_compact_min_identity),
+                "--component-approx-overlap-compact-seed-k",
+                str(args.mintx_component_approx_overlap_compact_seed_k),
+                "--component-approx-overlap-compact-max-prefix-hits",
+                str(args.mintx_component_approx_overlap_compact_max_prefix_hits),
+                "--component-approx-overlap-compact-max-iterations",
+                str(args.mintx_component_approx_overlap_compact_max_iterations),
+                *(
+                    ["--component-approx-overlap-compact-cross-component"]
+                    if args.mintx_component_approx_overlap_compact_cross_component
+                    else []
+                ),
+                "--component-approx-overlap-compact-cross-min-pair-support",
+                str(args.mintx_component_approx_overlap_compact_cross_min_pair_support),
+                *(
+                    ["--component-approx-overlap-compact-preselect"]
+                    if args.mintx_component_approx_overlap_compact_preselect
+                    else []
+                ),
+                "--component-terminal-trim-preset",
+                args.mintx_component_terminal_trim_preset,
+                *(
+                    ["--component-terminal-trim-weak-kmers"]
+                    if args.mintx_component_terminal_trim_weak_kmers
+                    else []
+                ),
+                "--component-terminal-trim-scan-kmers",
+                str(args.mintx_component_terminal_trim_scan_kmers),
+                "--component-terminal-trim-min-run",
+                str(args.mintx_component_terminal_trim_min_run),
+                "--component-terminal-trim-count-slack",
+                str(args.mintx_component_terminal_trim_count_slack),
+                "--component-terminal-trim-max-bases",
+                str(args.mintx_component_terminal_trim_max_bases),
+                *(
+                    ["--component-read-terminal-extend"]
+                    if args.mintx_component_read_terminal_extend
+                    else []
+                ),
+                "--component-read-terminal-extend-k",
+                str(args.mintx_component_read_terminal_extend_k),
+                "--component-read-terminal-extend-direction",
+                args.mintx_component_read_terminal_extend_direction,
+                "--component-read-terminal-extend-min-anchor",
+                str(args.mintx_component_read_terminal_extend_min_anchor),
+                "--component-read-terminal-extend-max-overlap",
+                str(args.mintx_component_read_terminal_extend_max_overlap),
+                "--component-read-terminal-extend-min-support",
+                str(args.mintx_component_read_terminal_extend_min_support),
+                "--component-read-terminal-extend-suffix-min-support",
+                str(args.mintx_component_read_terminal_extend_suffix_min_support),
+                "--component-read-terminal-extend-min-raw-kmer-count",
+                str(args.mintx_component_read_terminal_extend_min_raw_kmer_count),
+                "--component-read-terminal-extend-min-novel-kmer-fraction",
+                str(args.mintx_component_read_terminal_extend_min_novel_kmer_fraction),
+                "--component-read-terminal-extend-max-iters",
+                str(args.mintx_component_read_terminal_extend_max_iters),
+                "--component-read-terminal-extend-max-add-per-side",
+                str(args.mintx_component_read_terminal_extend_max_add_per_side),
+                "--component-output-mode",
+                args.mintx_component_output_mode,
+                "--component-max-output-bases",
+                str(args.mintx_component_max_output_bases),
+                "--component-read-kmer-weight-cap",
+                str(args.mintx_component_read_kmer_weight_cap),
+                "--component-read-kmer-cover-candidate-limit",
+                str(args.mintx_component_read_kmer_cover_candidate_limit),
+                "--component-read-kmer-cover-record-penalty",
+                str(args.mintx_component_read_kmer_cover_record_penalty),
+                "--component-read-kmer-cover-repeat-component-penalty-fraction",
+                str(args.mintx_component_read_kmer_cover_repeat_component_penalty_fraction),
+                "--component-read-kmer-cover-total-weight",
+                str(args.mintx_component_read_kmer_cover_total_weight),
+                "--component-read-kmer-cover-replacement-weight",
+                str(args.mintx_component_read_kmer_cover_replacement_weight),
+                "--component-read-kmer-cover-external-pair-bonus-weight",
+                str(args.mintx_component_read_kmer_cover_external_pair_bonus_weight),
+                "--component-min-novel-kmer-fraction",
+                str(args.mintx_component_min_novel_kmer_fraction),
+                "--component-min-residual-coverage-fraction",
+                str(args.mintx_component_min_residual_coverage_fraction),
+                "--component-min-fit-abundance-fraction",
+                str(args.mintx_component_min_fit_abundance_fraction),
+                "--component-prune-low-fit-abundance-fraction",
+                str(args.mintx_component_prune_low_fit_abundance_fraction),
+                "--component-prune-high-fit-residual-fraction",
+                str(args.mintx_component_prune_high_fit_residual_fraction),
+                *(["--component-prune-fit-soft-only"] if args.mintx_component_prune_fit_soft_only else []),
+                "--component-prune-short-single-max-edges",
+                str(args.mintx_component_prune_short_single_max_edges),
+                "--component-prune-short-single-max-bases",
+                str(args.mintx_component_prune_short_single_max_bases),
+                "--component-prune-weak-single-max-len-fraction",
+                str(args.mintx_component_prune_weak_single_max_len_fraction),
+                "--component-prune-weak-single-min-adj-pair-fraction",
+                str(args.mintx_component_prune_weak_single_min_adj_pair_fraction),
+                "--component-prune-delete-patch-min-bridge-cov-ratio",
+                str(args.mintx_component_prune_delete_patch_min_bridge_cov_ratio),
+                "--component-prune-graph-delete-min-bridge-cov-ratio",
+                str(args.mintx_component_prune_graph_delete_min_bridge_cov_ratio),
+                "--component-prune-short-relative-max-len-fraction",
+                str(args.mintx_component_prune_short_relative_max_len_fraction),
+                "--component-prune-short-relative-min-longer-paths",
+                str(args.mintx_component_prune_short_relative_min_longer_paths),
+                "--component-prune-short-relative-max-bridge-cov-ratio",
+                str(args.mintx_component_prune_short_relative_max_bridge_cov_ratio),
+                *(["--component-junction-stitch"] if args.mintx_component_junction_stitch else []),
+                "--component-junction-stitch-overlap-bases",
+                str(args.mintx_component_junction_stitch_overlap_bases),
+                "--component-junction-delete-min-anchor-bases",
+                str(args.mintx_component_junction_delete_min_anchor_bases),
+                "--component-junction-delete-min-bases",
+                str(args.mintx_component_junction_delete_min_bases),
+                "--component-junction-delete-max-bases",
+                str(args.mintx_component_junction_delete_max_bases),
+                "--component-junction-delete-max-patches",
+                str(args.mintx_component_junction_delete_max_patches),
+                "--component-graph-delete-min-novel-kmers",
+                str(args.mintx_component_graph_delete_min_novel_kmers),
+                "--component-graph-delete-min-bases",
+                str(args.mintx_component_graph_delete_min_bases),
+                "--component-graph-delete-max-bases",
+                str(args.mintx_component_graph_delete_max_bases),
+                "--component-graph-delete-max-patches",
+                str(args.mintx_component_graph_delete_max_patches),
+                *(
+                    ["--component-graph-delete-allow-recycled"]
+                    if args.mintx_component_graph_delete_allow_recycled
+                    else []
+                ),
+                "--component-graph-delete-recycled-min-anchor-parts",
+                str(args.mintx_component_graph_delete_recycled_min_anchor_parts),
+                "--component-graph-delete-recycled-emit-min-anchor-parts",
+                str(args.mintx_component_graph_delete_recycled_emit_min_anchor_parts),
+                "--component-record-delete-min-source-novel-kmers",
+                str(args.mintx_component_record_delete_min_source_novel_kmers),
+                "--component-record-delete-min-bases",
+                str(args.mintx_component_record_delete_min_bases),
+                "--component-record-delete-max-bases",
+                str(args.mintx_component_record_delete_max_bases),
+                "--component-record-delete-max-patches",
+                str(args.mintx_component_record_delete_max_patches),
+                *(
+                    ["--component-record-delete-allow-plain-source"]
+                    if args.mintx_component_record_delete_allow_plain_source
+                    else []
+                ),
+                "--component-reciprocal-chain-min-overlap-bases",
+                str(args.mintx_component_reciprocal_chain_min_overlap_bases),
+                "--component-reciprocal-chain-min-prefix-bases",
+                str(args.mintx_component_reciprocal_chain_min_prefix_bases),
+                "--component-reciprocal-chain-min-suffix-bases",
+                str(args.mintx_component_reciprocal_chain_min_suffix_bases),
+                "--component-reciprocal-chain-min-discard-bases",
+                str(args.mintx_component_reciprocal_chain_min_discard_bases),
+                "--component-reciprocal-chain-max-patches",
+                str(args.mintx_component_reciprocal_chain_max_patches),
+                "--component-singleton-chain-min-length",
+                str(args.mintx_component_singleton_chain_min_length),
+                "--component-singleton-chain-min-bridge-support-sum",
+                str(args.mintx_component_singleton_chain_min_bridge_support_sum),
+                "--component-singleton-chain-max-patches",
+                str(args.mintx_component_singleton_chain_max_patches),
+                "--component-boundary-join-max-patches",
+                str(args.mintx_component_boundary_join_max_patches),
+                "--component-boundary-join-min-prefix-bases",
+                str(args.mintx_component_boundary_join_min_prefix_bases),
+                "--component-boundary-join-min-suffix-bases",
+                str(args.mintx_component_boundary_join_min_suffix_bases),
+                "--component-boundary-join-min-output-bases",
+                str(args.mintx_component_boundary_join_min_output_bases),
+                "--component-boundary-join-max-output-bases",
+                str(args.mintx_component_boundary_join_max_output_bases),
+                "--component-boundary-join-max-exact-overlap",
+                str(args.mintx_component_boundary_join_max_exact_overlap),
+                "--component-boundary-join-max-join-novel-kmers",
+                str(args.mintx_component_boundary_join_max_join_novel_kmers),
+                "--component-boundary-join-min-local-fit-improvement",
+                str(args.mintx_component_boundary_join_min_local_fit_improvement),
+                "--component-boundary-join-min-pair-consistency-fraction",
+                str(args.mintx_component_boundary_join_min_pair_consistency_fraction),
+                "--component-boundary-join-min-long-pair-fraction",
+                str(args.mintx_component_boundary_join_min_long_pair_fraction),
+                "--component-boundary-join-max-long-pair-fraction",
+                str(args.mintx_component_boundary_join_max_long_pair_fraction),
+                "--component-boundary-join-min-cross-pair-support-max",
+                str(args.mintx_component_boundary_join_min_cross_pair_support_max),
+                "--component-boundary-join-max-candidates-per-pair",
+                str(args.mintx_component_boundary_join_max_candidates_per_pair),
+                "--component-boundary-join-max-candidates-per-component",
+                str(args.mintx_component_boundary_join_max_candidates_per_component),
+                "--component-boundary-join-max-selected-per-component",
+                str(args.mintx_component_boundary_join_max_selected_per_component),
+                *(
+                    ["--component-boundary-join-diagnostics"]
+                    if args.mintx_component_boundary_join_diagnostics
+                    else []
+                ),
+                "--component-boundary-join-rescue-min-bridge-support-sum",
+                str(args.mintx_component_boundary_join_rescue_min_bridge_support_sum),
+                "--component-boundary-join-rescue-min-score",
+                str(args.mintx_component_boundary_join_rescue_min_score),
+                "--component-boundary-join-rescue-max-min-bridge-support",
+                str(args.mintx_component_boundary_join_rescue_max_min_bridge_support),
+                "--component-internal-merge-min-overlap-bases",
+                str(args.mintx_component_internal_merge_min_overlap_bases),
+                "--component-internal-merge-max-overlap-bases",
+                str(args.mintx_component_internal_merge_max_overlap_bases),
+                "--component-internal-merge-min-added-bases",
+                str(args.mintx_component_internal_merge_min_added_bases),
+                "--component-internal-merge-max-patches",
+                str(args.mintx_component_internal_merge_max_patches),
+                "--component-prefix-graft-min-anchor-bases",
+                str(args.mintx_component_prefix_graft_min_anchor_bases),
+                "--component-prefix-graft-min-added-bases",
+                str(args.mintx_component_prefix_graft_min_added_bases),
+                "--component-prefix-graft-max-patches",
+                str(args.mintx_component_prefix_graft_max_patches),
+                "--component-suffix-graft-min-anchor-bases",
+                str(args.mintx_component_suffix_graft_min_anchor_bases),
+                "--component-suffix-graft-min-added-bases",
+                str(args.mintx_component_suffix_graft_min_added_bases),
+                "--component-suffix-graft-max-patches",
+                str(args.mintx_component_suffix_graft_max_patches),
+                "--component-bubble-merge-min-anchor-bases",
+                str(args.mintx_component_bubble_merge_min_anchor_bases),
+                "--component-bubble-merge-min-gap-bases",
+                str(args.mintx_component_bubble_merge_min_gap_bases),
+                "--component-bubble-merge-max-gap-bases",
+                str(args.mintx_component_bubble_merge_max_gap_bases),
+                "--component-bubble-merge-min-novel-kmers",
+                str(args.mintx_component_bubble_merge_min_novel_kmers),
+                "--component-bubble-merge-max-patches",
+                str(args.mintx_component_bubble_merge_max_patches),
+                "--component-terminal-extend-edges",
+                str(args.mintx_component_terminal_extend_edges),
+                "--component-crossover-paths-per-component",
+                str(args.mintx_component_crossover_paths_per_component),
+                "--component-crossover-min-length-fraction",
+                str(args.mintx_component_crossover_min_length_fraction),
+                "--component-crossover-connector-edges",
+                str(args.mintx_component_crossover_connector_edges),
+                "--component-crossover-connector-min-support",
+                str(args.mintx_component_crossover_connector_min_support),
+            ],
+        ),
+        (
+            "mintx_adaptive",
+            resolve_executable(args.mintx_bin),
+            [args.mintx_bin, "--version"],
+            [
+                "python3",
+                str(Path(__file__).with_name("run_mintx_adaptive.py")),
+                "--left",
+                args.left,
+                *([] if not args.right else ["--right", args.right]),
+                "--outdir",
+                str(outdir),
+                "--mintx-bin",
+                args.mintx_bin,
+                *(["--revcomp-left"] if args.mintx_revcomp_left else []),
+                *(["--revcomp-right"] if args.mintx_revcomp_right else []),
+                "--selector-mode",
+                args.mintx_adaptive_selector_mode,
+                "--degraded-ratio-cutoff",
+                str(args.mintx_adaptive_degraded_ratio_cutoff),
+                "--degraded-read-len-cutoff",
+                str(args.mintx_adaptive_degraded_read_len_cutoff),
+                "--counter",
+                args.mintx_counter,
+                "--minimizer-len",
+                str(args.mintx_minimizer_len),
+                "--buckets",
+                str(args.mintx_buckets),
+                "--max-bucket-kmers",
+                str(args.mintx_max_bucket_kmers),
+                "--split-buckets",
+                str(args.mintx_split_buckets),
+                "--max-split-depth",
+                str(args.mintx_max_split_depth),
+                "--bucket-overflow",
+                args.mintx_bucket_overflow,
+                "--merge-fan-in",
+                str(args.mintx_merge_fan_in),
+                *(["--bridges"] if args.mintx_bridges else []),
+                *(["--pair-links"] if args.mintx_pair_links else []),
+                *(["--components"] if args.mintx_components else []),
+                "--low-depth-output",
+                args.mintx_low_depth_output,
+                "--component-output-mode",
+                args.mintx_component_output_mode,
+                "--component-max-output-bases",
+                str(args.mintx_component_max_output_bases),
+                "--component-read-kmer-weight-cap",
+                str(args.mintx_component_read_kmer_weight_cap),
+                "--component-read-kmer-cover-candidate-limit",
+                str(args.mintx_component_read_kmer_cover_candidate_limit),
+                "--component-read-kmer-cover-record-penalty",
+                str(args.mintx_component_read_kmer_cover_record_penalty),
+                "--component-read-kmer-cover-repeat-component-penalty-fraction",
+                str(args.mintx_component_read_kmer_cover_repeat_component_penalty_fraction),
+                "--component-read-kmer-cover-total-weight",
+                str(args.mintx_component_read_kmer_cover_total_weight),
+                "--component-read-kmer-cover-replacement-weight",
+                str(args.mintx_component_read_kmer_cover_replacement_weight),
+                "--component-read-kmer-cover-external-pair-bonus-weight",
+                str(args.mintx_component_read_kmer_cover_external_pair_bonus_weight),
+                "--component-min-novel-kmer-fraction",
+                str(args.mintx_component_min_novel_kmer_fraction),
+                "--component-min-residual-coverage-fraction",
+                str(args.mintx_component_min_residual_coverage_fraction),
+                "--component-min-fit-abundance-fraction",
+                str(args.mintx_component_min_fit_abundance_fraction),
+                "--component-prune-low-fit-abundance-fraction",
+                str(args.mintx_component_prune_low_fit_abundance_fraction),
+                "--component-prune-high-fit-residual-fraction",
+                str(args.mintx_component_prune_high_fit_residual_fraction),
+                *(["--component-prune-fit-soft-only"] if args.mintx_component_prune_fit_soft_only else []),
+                "--component-compact-preset",
+                args.mintx_component_compact_preset,
+                "--component-stitch-overlap-bases",
+                str(args.mintx_component_stitch_overlap_bases),
+                "--component-contained-trim-bases",
+                str(args.mintx_component_contained_trim_bases),
+                "--component-near-duplicate-max-diffs",
+                str(args.mintx_component_near_duplicate_max_diffs),
+                "--component-approx-overlap-compact-min-overlap",
+                str(args.mintx_component_approx_overlap_compact_min_overlap),
+                "--component-approx-overlap-compact-max-overlap",
+                str(args.mintx_component_approx_overlap_compact_max_overlap),
+                "--component-approx-overlap-compact-min-identity",
+                str(args.mintx_component_approx_overlap_compact_min_identity),
+                "--component-approx-overlap-compact-seed-k",
+                str(args.mintx_component_approx_overlap_compact_seed_k),
+                "--component-approx-overlap-compact-max-prefix-hits",
+                str(args.mintx_component_approx_overlap_compact_max_prefix_hits),
+                "--component-approx-overlap-compact-max-iterations",
+                str(args.mintx_component_approx_overlap_compact_max_iterations),
+                *(
+                    ["--component-approx-overlap-compact-cross-component"]
+                    if args.mintx_component_approx_overlap_compact_cross_component
+                    else []
+                ),
+                "--component-approx-overlap-compact-cross-min-pair-support",
+                str(args.mintx_component_approx_overlap_compact_cross_min_pair_support),
+                *(
+                    ["--component-approx-overlap-compact-preselect"]
+                    if args.mintx_component_approx_overlap_compact_preselect
+                    else []
+                ),
+                "--component-terminal-trim-preset",
+                args.mintx_component_terminal_trim_preset,
+                *(
+                    ["--component-terminal-trim-weak-kmers"]
+                    if args.mintx_component_terminal_trim_weak_kmers
+                    else []
+                ),
+                "--component-terminal-trim-scan-kmers",
+                str(args.mintx_component_terminal_trim_scan_kmers),
+                "--component-terminal-trim-min-run",
+                str(args.mintx_component_terminal_trim_min_run),
+                "--component-terminal-trim-count-slack",
+                str(args.mintx_component_terminal_trim_count_slack),
+                "--component-terminal-trim-max-bases",
+                str(args.mintx_component_terminal_trim_max_bases),
+                "--path-mode",
+                args.mintx_path_mode,
+                *(
+                    [
+                        "--min-path-bridge-support",
+                        str(args.mintx_min_path_bridge_support),
+                    ]
+                    if args.mintx_min_path_bridge_support is not None
+                    else []
+                ),
+                "--path-max-output-bases",
+                str(args.mintx_path_max_output_bases),
+                "--path-max-output-read-base-fraction",
+                str(args.mintx_path_max_output_read_base_fraction),
+                "--path-compact-refill-passes",
+                str(args.mintx_path_compact_refill_passes),
+                "--path-min-novel-kmer-fraction",
+                str(args.mintx_path_min_novel_kmer_fraction),
+                "--path-compact-preset",
+                args.mintx_path_compact_preset,
+                "--path-output-mode",
+                args.mintx_path_output_mode,
+                "--path-read-kmer-weight-cap",
+                str(args.mintx_path_read_kmer_weight_cap),
+                "--path-read-kmer-cover-candidate-limit",
+                str(args.mintx_path_read_kmer_cover_candidate_limit),
+                "--path-read-kmer-cover-record-penalty",
+                str(args.mintx_path_read_kmer_cover_record_penalty),
+                *(
+                    ["--path-bridge-cover-tail-pure-graph-fill"]
+                    if args.mintx_path_bridge_cover_tail_pure_graph_fill
+                    else []
+                ),
+                "--path-bridge-cover-tail-pure-graph-fill-max-len",
+                str(args.mintx_path_bridge_cover_tail_pure_graph_fill_max_len),
+                "--path-bridge-cover-tail-pure-graph-fill-max-mean-cov",
+                f"{args.mintx_path_bridge_cover_tail_pure_graph_fill_max_mean_cov:.12g}",
+                "--path-overlap-compact-min-overlap",
+                str(args.mintx_path_overlap_compact_min_overlap),
+                "--path-overlap-compact-max-overlap",
+                str(args.mintx_path_overlap_compact_max_overlap),
+                "--path-approx-overlap-compact-min-overlap",
+                str(args.mintx_path_approx_overlap_compact_min_overlap),
+                "--path-approx-overlap-compact-max-overlap",
+                str(args.mintx_path_approx_overlap_compact_max_overlap),
+                "--path-approx-overlap-compact-min-identity",
+                str(args.mintx_path_approx_overlap_compact_min_identity),
+                *(
+                    [
+                        "--path-approx-overlap-compact-seed-k",
+                        str(args.mintx_path_approx_overlap_compact_seed_k),
+                    ]
+                    if args.mintx_path_approx_overlap_compact_seed_k is not None
+                    else []
+                ),
+                "--path-approx-overlap-compact-max-prefix-hits",
+                str(args.mintx_path_approx_overlap_compact_max_prefix_hits),
+                "--path-approx-overlap-compact-max-iterations",
+                str(args.mintx_path_approx_overlap_compact_max_iterations),
+                "--path-approx-overlap-compact-min-candidate-score-margin",
+                str(args.mintx_path_approx_overlap_compact_min_candidate_score_margin),
+                *(
+                    ["--path-approx-overlap-compact-revcomp"]
+                    if args.mintx_path_approx_overlap_compact_revcomp
+                    else []
+                ),
+                "--path-approx-overlap-compact-revcomp-max-overlap",
+                str(args.mintx_path_approx_overlap_compact_revcomp_max_overlap),
+                "--path-approx-overlap-compact-require-path-compatible-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_require_path_compatible_below_overlap
+                ),
+                "--path-approx-overlap-compact-noncompatible-min-pair-support",
+                str(args.mintx_path_approx_overlap_compact_noncompatible_min_pair_support),
+                "--path-approx-overlap-compact-noncompatible-pair-support-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_pair_support_below_overlap
+                ),
+                *(
+                    ["--path-approx-overlap-compact-noncompatible-pair-reciprocal-best"]
+                    if args.mintx_path_approx_overlap_compact_noncompatible_pair_reciprocal_best
+                    else []
+                ),
+                "--path-approx-overlap-compact-noncompatible-min-pair-dominance",
+                str(args.mintx_path_approx_overlap_compact_noncompatible_min_pair_dominance),
+                "--path-approx-overlap-compact-noncompatible-min-source-bridge-support-sum",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_min_source_bridge_support_sum
+                ),
+                "--path-approx-overlap-compact-noncompatible-max-source-bridge-support-sum",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum
+                ),
+                "--path-approx-overlap-compact-noncompatible-max-source-bridge-support-sum-min-graph-fill-fraction",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum_min_graph_fill_fraction
+                ),
+                "--path-approx-overlap-compact-noncompatible-risk-preset",
+                args.mintx_path_approx_overlap_compact_noncompatible_risk_preset,
+                "--path-approx-overlap-compact-noncompatible-source-bridge-support-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_source_bridge_support_below_overlap
+                ),
+                "--path-approx-overlap-compact-noncompatible-min-solid-junction-kmers",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers
+                ),
+                "--path-approx-overlap-compact-noncompatible-solid-junction-below-overlap",
+                str(
+                    args.mintx_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap
+                ),
+                "--path-approx-overlap-compact-min-solid-junction-kmers",
+                str(args.mintx_path_approx_overlap_compact_min_solid_junction_kmers),
+                "--path-approx-overlap-compact-min-solid-junction-fraction",
+                str(args.mintx_path_approx_overlap_compact_min_solid_junction_fraction),
+                *mintx_path_approx_overlap_candidates_tsv_args(
+                    args.mintx_path_approx_overlap_candidates_tsv,
+                    outdir,
+                    "mintx_adaptive",
+                ),
+                "--path-near-contained-identity",
+                str(args.mintx_path_near_contained_identity),
+                "--path-near-contained-max-overhang",
+                str(args.mintx_path_near_contained_max_overhang),
+                "--path-near-contained-seed-k",
+                str(args.mintx_path_near_contained_seed_k),
+                "--path-near-contained-max-len",
+                str(args.mintx_path_near_contained_max_len),
+                *(
+                    ["--path-near-contained-forward-only"]
+                    if args.mintx_path_near_contained_forward_only
+                    else []
+                ),
+                "--path-prune-pure-graph-fill-max-len",
+                str(args.mintx_path_prune_pure_graph_fill_max_len),
+                "--path-prune-pure-graph-fill-max-mean-cov",
+                str(args.mintx_path_prune_pure_graph_fill_max_mean_cov),
+                "--path-prune-pure-graph-fill-keep-min-bridge-support-sum",
+                str(args.mintx_path_prune_pure_graph_fill_keep_min_bridge_support_sum),
+                "--path-skip-pure-graph-fill-max-len",
+                str(args.mintx_path_skip_pure_graph_fill_max_len),
+                "--path-skip-pure-graph-fill-max-mean-cov",
+                str(args.mintx_path_skip_pure_graph_fill_max_mean_cov),
+                *(
+                    ["--path-graph-fill-unbridged-endpoints"]
+                    if args.mintx_path_graph_fill_unbridged_endpoints
+                    else []
+                ),
+                *(
+                    ["--path-graph-fill-after-bridge-cover"]
+                    if args.mintx_path_graph_fill_after_bridge_cover
+                    else []
+                ),
+                *(
+                    ["--path-graph-fill-reciprocal-best"]
+                    if args.mintx_path_graph_fill_reciprocal_best
+                    else []
+                ),
+                "--path-graph-fill-max-coverage-ratio",
+                str(args.mintx_path_graph_fill_max_coverage_ratio),
+                "--path-graph-fill-min-pair-support",
+                str(args.mintx_path_graph_fill_min_pair_support),
+                "--path-graph-fill-pair-span-bonus",
+                str(args.mintx_path_graph_fill_pair_span_bonus),
+            ],
+        ),
+        (
+            "mintx_multimin",
+            resolve_executable(args.mintx_bin),
+            [args.mintx_bin, "--version"],
+            [
+                "python3",
+                str(Path(__file__).with_name("run_mintx_multimin.py")),
+                "--left",
+                args.left,
+                *([] if not args.right else ["--right", args.right]),
+                "--outdir",
+                str(outdir),
+                "--mintx-bin",
+                args.mintx_bin,
+                *(["--revcomp-left"] if args.mintx_revcomp_left else []),
+                *(["--revcomp-right"] if args.mintx_revcomp_right else []),
+                "-k",
+                str(args.mintx_multimin_k),
+                "--counts-preset",
+                args.mintx_multimin_counts_preset,
+                "--min-counts",
+                args.mintx_multimin_counts,
+                "--min-len",
+                str(args.min_len),
+                "--merge-min-len",
+                str(args.mintx_multimin_merge_min_len),
+                (
+                    "--drop-contained"
+                    if args.mintx_multimin_drop_contained
+                    else "--no-drop-contained"
+                ),
+                "--component-preset",
+                args.mintx_multimin_component_preset,
+                (
+                    "--terminal-trim-weak-kmers"
+                    if args.mintx_multimin_terminal_trim_weak_kmers
+                    else "--no-terminal-trim-weak-kmers"
+                ),
+                "--terminal-trim-k",
+                str(args.mintx_multimin_terminal_trim_k),
+                "--terminal-trim-scan-kmers",
+                str(args.mintx_multimin_terminal_trim_scan_kmers),
+                "--terminal-trim-min-run",
+                str(args.mintx_multimin_terminal_trim_min_run),
+                "--terminal-trim-count-slack",
+                str(args.mintx_multimin_terminal_trim_count_slack),
+                "--jobs",
+                str(args.mintx_multimin_jobs),
+                "--counter",
+                args.mintx_counter,
+                "--minimizer-len",
+                str(args.mintx_minimizer_len),
+                "--buckets",
+                str(args.mintx_buckets),
+                "--max-bucket-kmers",
+                str(args.mintx_max_bucket_kmers),
+                "--split-buckets",
+                str(args.mintx_split_buckets),
+                "--max-split-depth",
+                str(args.mintx_max_split_depth),
+                "--bucket-overflow",
+                args.mintx_bucket_overflow,
+                "--merge-fan-in",
+                str(args.mintx_merge_fan_in),
+            ],
+        ),
+        (
+            "mintx_readext",
+            resolve_executable(args.mintx_bin),
+            [args.mintx_bin, "--version"],
+            [
+                "python3",
+                str(Path(__file__).with_name("run_mintx_readext.py")),
+                "--left",
+                args.left,
+                *([] if not args.right else ["--right", args.right]),
+                "--outdir",
+                str(outdir),
+                "--mintx-bin",
+                args.mintx_bin,
+                *(["--revcomp-left"] if args.mintx_revcomp_left else []),
+                *(["--revcomp-right"] if args.mintx_revcomp_right else []),
+                "-k",
+                str(args.k),
+                "-m",
+                str(args.min_count),
+                "--min-len",
+                str(args.min_len),
+                "--component-preset",
+                args.mintx_component_preset,
+                "--counter",
+                args.mintx_counter,
+                "--minimizer-len",
+                str(args.mintx_minimizer_len),
+                "--buckets",
+                str(args.mintx_buckets),
+                "--max-bucket-kmers",
+                str(args.mintx_max_bucket_kmers),
+                "--split-buckets",
+                str(args.mintx_split_buckets),
+                "--max-split-depth",
+                str(args.mintx_max_split_depth),
+                "--bucket-overflow",
+                args.mintx_bucket_overflow,
+                "--merge-fan-in",
+                str(args.mintx_merge_fan_in),
+                "--readext-k",
+                str(args.mintx_readext_k),
+                "--readext-min-anchor",
+                str(args.mintx_readext_min_anchor),
+                "--readext-max-overlap",
+                str(args.mintx_readext_max_overlap),
+                "--readext-min-support",
+                str(args.mintx_readext_min_support),
+                "--readext-min-raw-kmer-count",
+                str(args.mintx_readext_min_raw_kmer_count),
+                "--readext-max-iters",
+                str(args.mintx_readext_max_iters),
+                "--readext-max-add-per-side",
+                str(args.mintx_readext_max_add_per_side),
+                "--readext-direction",
+                args.mintx_readext_direction,
+            ],
+        ),
+        (
+            "rnaspades",
+            shutil.which("rnaspades.py"),
+            ["rnaspades.py", "--version"],
+            [
+                "rnaspades.py",
+                "-1",
+                args.left,
+                *([] if not args.right else ["-2", args.right]),
+                "-t",
+                str(threads),
+                "-m",
+                str(args.rnaspades_memory_gb),
+                "-o",
+                str(outdir / "rnaspades"),
+            ],
+        ),
+        (
+            "trinity",
+            shutil.which("Trinity"),
+            ["Trinity", "--version"],
+            [
+                "Trinity",
+                "--seqType",
+                "fq",
+                "--left",
+                args.left,
+                *([] if not args.right else ["--right", args.right]),
+                "--CPU",
+                str(threads),
+                "--max_memory",
+                args.trinity_max_memory,
+                *(["--no_salmon"] if args.trinity_no_salmon else []),
+                "--output",
+                str(outdir / "trinity"),
+            ],
+        ),
+        (
+            "rnabloom",
+            rnabloom_exe,
+            [rnabloom_exe or "rnabloom", "--version"],
+            rnabloom_cmd,
+        ),
+        (
+            "translig",
+            translig_exe,
+            [translig_exe or args.translig_bin, "-v"],
+            translig_cmd,
+        ),
+    ]
+
+
+def build_translig_command(args: argparse.Namespace, outdir: Path, executable: str) -> list[str]:
+    cmd = [
+        executable,
+        "-s",
+        args.translig_read_type,
+        "-p",
+        "pair" if args.right else "single",
+    ]
+    if args.right:
+        cmd.extend(["-l", args.left, "-r", args.right])
+    else:
+        cmd.extend(["-u", args.left])
+    cmd.extend(["-o", str(outdir / "translig"), "-t", str(args.min_len), "-k", str(args.k)])
+    for extra in args.translig_extra:
+        cmd.extend(shlex.split(extra))
+    return cmd
+
+
+def run_read_remap(
+    tool: str,
+    assembly: Path,
+    args: argparse.Namespace,
+    run_dir: Path,
+    threads: int,
+) -> dict[str, str]:
+    bowtie2_build = resolve_executable(args.bowtie2_build)
+    bowtie2 = resolve_executable(args.bowtie2)
+    log = run_dir / f"{tool}.remap.log"
+    result = {
+        "remap_status": "",
+        "remap_seconds": "",
+        "remap_bowtie2": bowtie2 or "",
+        "remap_bowtie2_build": bowtie2_build or "",
+        "remap_bowtie2_input_reads": "",
+        "remap_overall_alignment_rate": "",
+        "remap_log": str(log),
+        "remap_index_command": "",
+        "remap_command": "",
+    }
+    if not bowtie2_build or not bowtie2:
+        result["remap_status"] = "missing_tool"
+        missing = []
+        if not bowtie2_build:
+            missing.append(args.bowtie2_build)
+        if not bowtie2:
+            missing.append(args.bowtie2)
+        log.write_text("missing: " + ", ".join(missing) + "\n")
+        return result
+
+    index_prefix = run_dir / f"{tool}.remap.bt2"
+    build_cmd = [bowtie2_build, str(assembly), str(index_prefix)]
+    align_cmd = [
+        bowtie2,
+        "-x",
+        str(index_prefix),
+        "-p",
+        str(max(1, threads)),
+        "-S",
+        os.devnull,
+    ]
+    if args.right:
+        align_cmd.extend(["-1", args.left, "-2", args.right])
+    else:
+        align_cmd.extend(["-U", args.left])
+    result["remap_index_command"] = " ".join(build_cmd)
+    result["remap_command"] = " ".join(align_cmd)
+
+    start = time.perf_counter()
+    with log.open("w") as handle:
+        handle.write("$ " + " ".join(build_cmd) + "\n")
+        handle.flush()
+        build_proc = subprocess.run(
+            build_cmd,
+            env=tool_env(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if build_proc.returncode != 0:
+            result["remap_status"] = "failed_build"
+            result["remap_seconds"] = f"{time.perf_counter() - start:.3f}"
+            return result
+
+        handle.write("$ " + " ".join(align_cmd) + "\n")
+        handle.flush()
+        align_proc = subprocess.run(
+            align_cmd,
+            env=tool_env(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    result["remap_seconds"] = f"{time.perf_counter() - start:.3f}"
+    result["remap_status"] = "ok" if align_proc.returncode == 0 else "failed_align"
+    result.update(parse_bowtie2_remap_log(log.read_text(errors="replace")))
+    return result
+
+
+def parse_bowtie2_remap_log(text: str) -> dict[str, str]:
+    metrics = {
+        "remap_bowtie2_input_reads": "",
+        "remap_overall_alignment_rate": "",
+    }
+    read_match = re.search(r"^\s*([0-9,]+)\s+reads; of these:", text, re.MULTILINE)
+    if read_match:
+        metrics["remap_bowtie2_input_reads"] = read_match.group(1).replace(",", "")
+    rate_match = re.search(r"^\s*([0-9.]+)%\s+overall alignment rate", text, re.MULTILINE)
+    if rate_match:
+        metrics["remap_overall_alignment_rate"] = format_number(float(rate_match.group(1)) / 100.0)
+    return metrics
+
+
+def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
+    with path.open("w", newline="") as handle:
+        preferred = [
+            "tool",
+            "replicate",
+            "status",
+            "seconds",
+            "peak_rss_bytes",
+            "tool_output_bytes",
+            "tool_output_files",
+            "returncode",
+            "executable",
+            "version_status",
+            "version",
+            "assembly",
+            "assembly_file_bytes",
+            "assembly_records",
+            "assembly_bases",
+            "assembly_unique_sequences",
+            "assembly_exact_duplicate_records",
+            "assembly_exact_duplicate_bases",
+            "assembly_contained_unique_sequences",
+            "assembly_contained_records",
+            "assembly_contained_bases",
+            "assembly_nonredundant_records",
+            "assembly_nonredundant_bases",
+            "assembly_redundant_records",
+            "assembly_redundant_bases",
+            "assembly_redundant_record_fraction",
+            "assembly_redundant_base_fraction",
+            "assembly_n50",
+            "assembly_l50",
+            "assembly_n90",
+            "assembly_l90",
+            "assembly_max_len",
+            "assembly_mean_len",
+            "assembly_gc_fraction",
+            "eval_status",
+            "remap_status",
+            "remap_seconds",
+            "remap_bowtie2",
+            "remap_bowtie2_build",
+            "remap_bowtie2_input_reads",
+            "remap_overall_alignment_rate",
+            "remap_per_assembly_mbase",
+            "remap_per_nonredundant_mbase",
+            "assembly_mbase_per_remap",
+            "assembly_nonredundant_mbase_per_remap",
+            "report_counter",
+            "report_k",
+            "report_min_count",
+            "report_min_len",
+            "report_component_preset",
+            "report_component_terminal_trim_preset",
+            "report_component_auto_degraded_selected_preset",
+            "report_component_auto_degraded_decision_reason",
+            "report_component_auto_degraded_preflight_solid_distinct_ratio",
+            "report_component_auto_degraded_preflight_mean_read_len",
+            "report_component_auto_degraded_preflight_ms",
+            "report_phase_total_ms",
+            "report_phase_count_kmers_ms",
+            "report_phase_build_unitigs_ms",
+            "report_phase_write_unitigs_ms",
+            "report_phase_write_gfa_ms",
+            "report_phase_thread_bridges_ms",
+            "report_phase_write_evidence_ms",
+            "report_phase_junction_contigs_ms",
+            "report_phase_infer_paths_ms",
+            "report_phase_component_analysis_ms",
+            "report_phase_write_paths_ms",
+            "report_phase_infer_component_paths_ms",
+            "report_phase_component_junction_paths_ms",
+            "report_phase_write_component_paths_ms",
+            "report_component_path_phase_boundary_join_ms",
+            "report_phase_write_source_sink_ms",
+            "report_path_output_mode",
+            "report_path_min_mean_cov",
+            "report_path_min_bridge_support_sum",
+            "report_path_max_output_read_base_fraction",
+            "report_path_compact_refill_passes",
+            "report_path_min_novel_kmer_fraction",
+            "report_path_read_kmer_weight_cap",
+            "report_path_read_kmer_cover_candidate_limit",
+            "report_path_read_kmer_cover_record_penalty",
+            "report_path_bridge_cover_tail_pure_graph_fill",
+            "report_path_bridge_cover_tail_pure_graph_fill_max_len",
+            "report_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+            "report_path_overlap_compact_min_overlap",
+            "report_path_overlap_compact_max_overlap",
+            "report_path_approx_overlap_compact_min_overlap",
+            "report_path_approx_overlap_compact_max_overlap",
+            "report_path_approx_overlap_compact_min_identity",
+            "report_path_approx_overlap_compact_seed_k",
+            "report_path_approx_overlap_compact_max_prefix_hits",
+            "report_path_approx_overlap_compact_max_iterations",
+            "report_path_approx_overlap_compact_min_candidate_score_margin",
+            "report_path_approx_overlap_compact_revcomp",
+            "report_path_approx_overlap_compact_revcomp_max_overlap",
+            "report_path_approx_overlap_compact_require_path_compatible_below_overlap",
+            "report_path_approx_overlap_compact_noncompatible_min_pair_support",
+            "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap",
+            "report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+            "report_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+            "report_path_approx_overlap_compact_noncompatible_min_source_bridge_support_sum",
+            "report_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum",
+            "report_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum_min_graph_fill_fraction",
+            "report_path_approx_overlap_compact_noncompatible_risk_preset",
+            "report_path_approx_overlap_compact_noncompatible_source_bridge_support_below_overlap",
+            "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers",
+            "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap",
+            "report_path_approx_overlap_compact_min_solid_junction_kmers",
+            "report_path_approx_overlap_compact_min_solid_junction_fraction",
+            "report_path_near_contained_identity",
+            "report_path_near_contained_max_overhang",
+            "report_path_near_contained_seed_k",
+            "report_path_near_contained_max_len",
+            "report_path_near_contained_forward_only",
+            "report_path_prune_pure_graph_fill_max_len",
+            "report_path_prune_pure_graph_fill_max_mean_cov",
+            "report_path_prune_pure_graph_fill_keep_min_bridge_support_sum",
+            "report_path_skip_pure_graph_fill_max_len",
+            "report_path_skip_pure_graph_fill_max_mean_cov",
+            "report_path_graph_fill_unbridged_endpoints",
+            "report_path_graph_fill_after_bridge_cover",
+            "report_path_graph_fill_reciprocal_best",
+            "report_path_graph_fill_max_coverage_ratio",
+            "report_path_graph_fill_min_pair_support",
+            "report_path_graph_fill_pair_span_bonus",
+            "report_path_max_output_bases",
+            "report_adaptive_selector_mode",
+            "report_adaptive_degraded_ratio_cutoff",
+            "report_adaptive_degraded_read_len_cutoff",
+            "report_adaptive_revcomp_left",
+            "report_adaptive_revcomp_right",
+            "report_adaptive_low_depth_output",
+            "report_adaptive_component_output_mode",
+            "report_adaptive_component_compact_preset",
+            "report_adaptive_component_max_output_bases",
+            "report_adaptive_component_read_kmer_weight_cap",
+            "report_adaptive_component_read_kmer_cover_candidate_limit",
+            "report_adaptive_component_read_kmer_cover_record_penalty",
+            "report_adaptive_component_read_kmer_cover_repeat_component_penalty_fraction",
+            "report_adaptive_component_read_kmer_cover_total_weight",
+            "report_adaptive_component_read_kmer_cover_replacement_weight",
+            "report_adaptive_component_read_kmer_cover_external_pair_bonus_weight",
+            "report_adaptive_component_min_novel_kmer_fraction",
+            "report_adaptive_component_min_residual_coverage_fraction",
+            "report_adaptive_component_min_fit_abundance_fraction",
+            "report_adaptive_component_prune_low_fit_abundance_fraction",
+            "report_adaptive_component_prune_high_fit_residual_fraction",
+            "report_adaptive_component_prune_fit_soft_only",
+            "report_adaptive_component_stitch_overlap_bases",
+            "report_adaptive_component_contained_trim_bases",
+            "report_adaptive_component_near_duplicate_max_diffs",
+            "report_adaptive_component_approx_overlap_compact_min_overlap",
+            "report_adaptive_component_approx_overlap_compact_max_overlap",
+            "report_adaptive_component_approx_overlap_compact_min_identity",
+            "report_adaptive_component_approx_overlap_compact_seed_k",
+            "report_adaptive_component_approx_overlap_compact_max_prefix_hits",
+            "report_adaptive_component_approx_overlap_compact_max_iterations",
+            "report_adaptive_component_approx_overlap_compact_cross_component",
+            "report_adaptive_component_approx_overlap_compact_cross_min_pair_support",
+            "report_adaptive_component_approx_overlap_compact_preselect",
+            "report_adaptive_component_terminal_trim_preset",
+            "report_adaptive_component_terminal_trim_weak_kmers",
+            "report_adaptive_component_terminal_trim_scan_kmers",
+            "report_adaptive_component_terminal_trim_min_run",
+            "report_adaptive_component_terminal_trim_count_slack",
+            "report_adaptive_component_terminal_trim_max_bases",
+            "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_len",
+            "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+            "report_path_output_filtered_paths",
+            "report_path_novelty_filtered_paths",
+            "report_path_budget_filtered_paths",
+            "report_path_overlap_compacted_records",
+            "report_path_approx_overlap_compacted_records",
+            "report_path_approx_overlap_revcomp_compacted_records",
+            "report_path_near_contained_filtered_records",
+            "report_path_pure_graph_fill_skipped_paths",
+            "report_path_pure_graph_fill_filtered_records",
+            "report_path_zero_bridge_support_records",
+            "report_path_zero_bridge_support_bases",
+            "report_path_no_edge_records",
+            "report_path_no_edge_bases",
+            "report_path_graph_fill_records",
+            "report_path_graph_fill_bases",
+            "report_path_pure_graph_fill_records",
+            "report_path_pure_graph_fill_bases",
+            "report_paths",
+            "report_path_bases",
+            "report_path_n50",
+            "report_junction_min_bridge_support",
+            "report_junction_min_len",
+            "report_junction_contigs",
+            "report_junction_bases",
+            "report_junction_n50",
+            "report_component_paths",
+            "report_component_path_output_mode",
+            "report_component_path_max_output_bases",
+            "report_component_path_read_kmer_weight_cap",
+            "report_component_path_read_kmer_cover_candidate_limit",
+            "report_component_path_read_kmer_cover_record_penalty",
+            "report_component_path_read_kmer_cover_repeat_component_penalty_fraction",
+            "report_component_path_read_kmer_cover_total_weight",
+            "report_component_path_read_kmer_cover_replacement_weight",
+            "report_component_path_min_novel_kmer_fraction",
+            "report_component_path_output_filtered_paths",
+            "report_component_path_novelty_filtered_paths",
+            "report_component_path_budget_filtered_paths",
+            "report_component_path_fit_prune_low_abundance_fraction",
+            "report_component_path_fit_prune_high_residual_fraction",
+            "report_component_path_fit_prune_low_abundance_paths",
+            "report_component_path_fit_prune_high_residual_paths",
+            "report_component_path_fit_prune_protected_paths",
+            "report_component_path_fit_prune_tier_protected_paths",
+            "report_component_path_fit_prune_soft_only",
+            "report_component_path_fit_abundance_sum",
+            "report_component_path_fit_zero_abundance_paths",
+            "report_component_path_fit_abundance_fraction_median",
+            "report_component_path_fit_residual_fraction_median",
+            "report_component_path_final_pair_consistency_median",
+            "report_component_path_final_long_pair_rate_median",
+            "report_component_path_confidence_hard_paths",
+            "report_component_path_confidence_normal_paths",
+            "report_component_path_confidence_soft_paths",
+            "report_component_path_beam",
+            "report_component_paths_per_component",
+            "report_component_path_max_edges",
+            "report_component_path_expand_branch_points",
+            "report_component_path_bases",
+            "report_component_path_n50",
+            "report_component_path_crossover_paths",
+            "report_component_path_crossover_min_length_fraction",
+            "report_component_path_crossover_connector_edges",
+            "report_component_path_crossover_connector_min_support",
+            "report_component_path_crossover_connector_raw_paths",
+            "report_component_path_crossover_connector_paths",
+            "report_component_path_crossover_connector_rejected_paths",
+            "report_component_path_contained_filtered_paths",
+            "report_component_path_terminal_overhang_filtered_paths",
+            "report_component_path_contained_trim_bases",
+            "report_component_path_near_duplicate_filtered_paths",
+            "report_component_path_near_duplicate_max_diffs",
+            "report_component_path_preselect_approx_overlap_compacted_paths",
+            "report_component_path_preselect_approx_overlap_compact_cross_pair_rejected_candidates",
+            "report_component_path_approx_overlap_compacted_paths",
+            "report_component_path_approx_overlap_compact_min_overlap",
+            "report_component_path_approx_overlap_compact_max_overlap",
+            "report_component_path_approx_overlap_compact_min_identity",
+            "report_component_path_approx_overlap_compact_seed_k",
+            "report_component_path_approx_overlap_compact_max_prefix_hits",
+            "report_component_path_approx_overlap_compact_max_iterations",
+            "report_component_path_approx_overlap_compact_cross_component",
+            "report_component_path_approx_overlap_compact_cross_min_pair_support",
+            "report_component_path_approx_overlap_compact_preselect",
+            "report_component_path_approx_overlap_compact_cross_pair_rejected_candidates",
+            "report_component_path_terminal_trimmed_paths",
+            "report_component_path_terminal_trimmed_bases",
+            "report_component_path_terminal_trim_scan_kmers",
+            "report_component_path_terminal_trim_min_run",
+            "report_component_path_terminal_trim_count_slack",
+            "report_component_path_terminal_trim_max_count",
+            "report_component_path_terminal_trim_max_bases",
+            "report_component_path_short_single_filtered_paths",
+            "report_component_path_short_single_max_edges",
+            "report_component_path_short_single_max_bases",
+            "report_component_path_weak_single_filtered_paths",
+            "report_component_path_weak_single_max_len_fraction",
+            "report_component_path_weak_single_min_adj_pair_fraction",
+            "report_component_path_weak_delete_patch_filtered_paths",
+            "report_component_path_weak_graph_delete_filtered_paths",
+            "report_component_path_underanchored_recycled_graph_delete_filtered_paths",
+            "report_component_path_delete_patch_min_bridge_cov_ratio",
+            "report_component_path_graph_delete_min_bridge_cov_ratio",
+            "report_component_path_short_relative_filtered_paths",
+            "report_component_path_short_relative_max_len_fraction",
+            "report_component_path_short_relative_min_longer_paths",
+            "report_component_path_short_relative_max_bridge_cov_ratio",
+            "report_component_path_junction_stitch_input_paths",
+            "report_component_path_junction_stitched_paths",
+            "report_component_path_junction_stitch_edges",
+            "report_component_path_junction_stitch_min_bases",
+            "report_component_path_junction_unanchored_filtered_paths",
+            "report_component_path_junction_delete_patch_candidates",
+            "report_component_path_junction_delete_patch_paths",
+            "report_component_path_junction_delete_patch_min_anchor_bases",
+            "report_component_path_junction_delete_patch_min_bases",
+            "report_component_path_junction_delete_patch_max_bases",
+            "report_component_path_junction_delete_patch_max_patches",
+            "report_component_path_graph_delete_patch_candidates",
+            "report_component_path_graph_delete_patch_paths",
+            "report_component_path_graph_delete_patch_min_novel_kmers",
+            "report_component_path_graph_delete_patch_min_bases",
+            "report_component_path_graph_delete_patch_max_bases",
+            "report_component_path_graph_delete_patch_max_patches",
+            "report_component_path_graph_delete_patch_allow_recycled",
+            "report_component_path_graph_delete_patch_recycled_min_anchor_parts",
+            "report_component_path_graph_delete_patch_recycled_emit_min_anchor_parts",
+            "report_component_path_record_delete_patch_candidates",
+            "report_component_path_record_delete_patch_paths",
+            "report_component_path_record_delete_patch_min_source_novel_kmers",
+            "report_component_path_record_delete_patch_min_bases",
+            "report_component_path_record_delete_patch_max_bases",
+            "report_component_path_record_delete_patch_max_patches",
+            "report_component_path_record_delete_patch_allow_plain_source",
+            "report_component_path_reciprocal_chain_patch_candidates",
+            "report_component_path_reciprocal_chain_patch_paths",
+            "report_component_path_reciprocal_chain_patch_min_overlap_bases",
+            "report_component_path_reciprocal_chain_patch_min_prefix_bases",
+            "report_component_path_reciprocal_chain_patch_min_suffix_bases",
+            "report_component_path_reciprocal_chain_patch_min_discard_bases",
+            "report_component_path_reciprocal_chain_patch_max_patches",
+            "report_component_path_singleton_chain_patch_candidates",
+            "report_component_path_singleton_chain_patch_paths",
+            "report_component_path_singleton_chain_patch_min_length",
+            "report_component_path_singleton_chain_patch_min_bridge_support_sum",
+            "report_component_path_singleton_chain_patch_max_patches",
+            "report_component_path_boundary_join_candidate_pairs",
+            "report_component_path_boundary_join_cross_supported_pairs",
+            "report_component_path_boundary_join_rate_supported_pairs",
+            "report_component_path_boundary_join_diagnostics",
+            "report_component_path_boundary_join_cutpoint_candidates",
+            "report_component_path_boundary_join_length_skipped_candidates",
+            "report_component_path_boundary_join_pending_candidates",
+            "report_component_path_boundary_join_top_bound_skipped_candidates",
+            "report_component_path_boundary_join_novel_rejected_candidates",
+            "report_component_path_boundary_join_first_novel_rejected_candidates",
+            "report_component_path_boundary_join_last_novel_rejected_candidates",
+            "report_component_path_boundary_join_middle_novel_rejected_candidates",
+            "report_component_path_boundary_join_raw_candidates",
+            "report_component_path_boundary_join_prefit_candidates",
+            "report_component_path_phase_boundary_join_setup_ms",
+            "report_component_path_phase_boundary_join_enumerate_ms",
+            "report_component_path_phase_boundary_join_pair_scan_ms",
+            "report_component_path_phase_boundary_join_pair_gate_ms",
+            "report_component_path_phase_boundary_join_candidate_generation_ms",
+            "report_component_path_phase_boundary_join_component_finalize_ms",
+            "report_component_path_phase_boundary_join_fit_ms",
+            "report_component_path_phase_boundary_join_select_ms",
+            "report_component_path_phase_boundary_join_containment_ms",
+            "report_component_path_boundary_join_patch_candidates",
+            "report_component_path_boundary_join_patch_paths",
+            "report_component_path_boundary_join_contained_filtered_paths",
+            "report_component_path_boundary_join_terminal_overhang_filtered_paths",
+            "report_component_path_boundary_join_no_containment_rejected_paths",
+            "report_component_path_boundary_join_nonconsolidating_rescued_paths",
+            "report_component_path_boundary_join_patch_max_patches",
+            "report_component_path_boundary_join_patch_min_prefix_bases",
+            "report_component_path_boundary_join_patch_min_suffix_bases",
+            "report_component_path_boundary_join_patch_min_output_bases",
+            "report_component_path_boundary_join_patch_max_output_bases",
+            "report_component_path_boundary_join_patch_max_exact_overlap",
+            "report_component_path_boundary_join_patch_max_join_novel_kmers",
+            "report_component_path_boundary_join_patch_min_local_fit_improvement",
+            "report_component_path_boundary_join_patch_min_pair_consistency_fraction",
+            "report_component_path_boundary_join_patch_min_long_pair_fraction",
+            "report_component_path_boundary_join_patch_max_long_pair_fraction",
+            "report_component_path_boundary_join_patch_min_cross_pair_support_max",
+            "report_component_path_boundary_join_patch_max_candidates_per_pair",
+            "report_component_path_boundary_join_patch_max_candidates_per_component",
+            "report_component_path_boundary_join_patch_max_selected_per_component",
+            "report_component_path_boundary_join_rescue_min_bridge_support_sum",
+            "report_component_path_boundary_join_rescue_min_score",
+            "report_component_path_boundary_join_rescue_max_min_bridge_support",
+            "report_component_path_internal_merge_patch_candidates",
+            "report_component_path_internal_merge_patch_paths",
+            "report_component_path_internal_merge_patch_min_overlap_bases",
+            "report_component_path_internal_merge_patch_max_overlap_bases",
+            "report_component_path_internal_merge_patch_min_added_bases",
+            "report_component_path_internal_merge_patch_max_patches",
+            "report_component_path_prefix_graft_patch_candidates",
+            "report_component_path_prefix_graft_patch_paths",
+            "report_component_path_prefix_graft_patch_min_anchor_bases",
+            "report_component_path_prefix_graft_patch_min_added_bases",
+            "report_component_path_prefix_graft_patch_max_patches",
+            "report_component_path_suffix_graft_patch_candidates",
+            "report_component_path_suffix_graft_patch_paths",
+            "report_component_path_suffix_graft_patch_min_anchor_bases",
+            "report_component_path_suffix_graft_patch_min_added_bases",
+            "report_component_path_suffix_graft_patch_max_patches",
+            "report_component_path_bubble_merge_patch_candidates",
+            "report_component_path_bubble_merge_patch_paths",
+            "report_component_path_bubble_merge_patch_min_anchor_bases",
+            "report_component_path_bubble_merge_patch_min_gap_bases",
+            "report_component_path_bubble_merge_patch_max_gap_bases",
+            "report_component_path_bubble_merge_patch_min_novel_kmers",
+            "report_component_path_bubble_merge_patch_max_patches",
+            "report_component_path_pruned_long_pair_paths",
+            "report_component_path_pruned_low_novelty_paths",
+            "report_component_path_pruned_short_extra_paths",
+            "report_component_path_pruned_pair_inconsistent_paths",
+            "report_component_path_pruned_low_residual_coverage_paths",
+            "report_component_path_pruned_low_fit_abundance_paths",
+            "report_component_path_min_novel_edge_support",
+            "report_component_path_min_extra_edges",
+            "report_component_path_selected_paths",
+            "report_component_path_selected_pair_consistency_median",
+            "report_component_path_selected_long_pair_rate_median",
+            "report_component_path_selected_graph_fill_fraction_median",
+            "eval_kmer_recall",
+            "eval_kmer_precision",
+            "eval_contained_contig_fraction",
+            "eval_uncontained_contigs",
+            "eval_record_inflation",
+            "eval_path_exact_recall",
+            "eval_path_full_recall",
+            "eval_path_full_record_fraction",
+            "eval_path_isoform_inflation",
+            "eval_path_chimeric_rate",
+            "eval_kmer_multi_gene_records",
+            "eval_kmer_multi_gene_record_fraction",
+            "eval_kmer_multi_copy_group_records",
+            "eval_kmer_multi_copy_group_record_fraction",
+            "eval_kmer_multi_gene_noncontained_records",
+            "eval_kmer_multi_copy_group_noncontained_records",
+            "eval_kmer_chimeric_candidate_records",
+            "eval_kmer_chimeric_candidate_record_fraction",
+            "eval_full_transcript_recall",
+            "eval_mean_transcript_coverage",
+            "eval_full_transcript_kmer_recall",
+            "eval_mean_transcript_kmer_coverage",
+            "eval_full_kmer_not_full_interval_transcripts",
+            "eval_missing_interval_full_kmer_transcripts",
+            "eval_partial_interval_full_kmer_transcripts",
+            "eval_mean_largest_gap_bases",
+            "eval_per_transcript",
+            "eval_per_record",
+            "remap_log",
+            "remap_index_command",
+            "remap_command",
+            "version_command",
+            "command",
+        ]
+        fieldnames = preferred + sorted({key for row in rows for key in row if key not in preferred})
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fieldnames,
+            delimiter="\t",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
+    preferred_metrics = [
+        "seconds",
+        "peak_rss_bytes",
+        "tool_output_bytes",
+        "tool_output_files",
+        "assembly_file_bytes",
+        "assembly_records",
+        "assembly_bases",
+        "assembly_unique_sequences",
+        "assembly_exact_duplicate_records",
+        "assembly_exact_duplicate_bases",
+        "assembly_contained_unique_sequences",
+        "assembly_contained_records",
+        "assembly_contained_bases",
+        "assembly_nonredundant_records",
+        "assembly_nonredundant_bases",
+        "assembly_redundant_records",
+        "assembly_redundant_bases",
+        "assembly_redundant_record_fraction",
+        "assembly_redundant_base_fraction",
+        "assembly_n50",
+        "assembly_l50",
+        "assembly_n90",
+        "assembly_l90",
+        "assembly_max_len",
+        "assembly_mean_len",
+        "assembly_gc_fraction",
+        "report_component_auto_degraded_preflight_solid_distinct_ratio",
+        "report_component_auto_degraded_preflight_mean_read_len",
+        "report_component_auto_degraded_preflight_ms",
+        "report_phase_total_ms",
+        "report_phase_count_kmers_ms",
+        "report_phase_build_unitigs_ms",
+        "report_phase_write_unitigs_ms",
+        "report_phase_write_gfa_ms",
+        "report_phase_thread_bridges_ms",
+        "report_phase_write_evidence_ms",
+        "report_phase_junction_contigs_ms",
+        "report_phase_infer_paths_ms",
+        "report_phase_component_analysis_ms",
+        "report_phase_write_paths_ms",
+        "report_phase_infer_component_paths_ms",
+        "report_phase_component_junction_paths_ms",
+        "report_phase_write_component_paths_ms",
+        "report_component_path_phase_boundary_join_ms",
+        "report_phase_write_source_sink_ms",
+        "report_path_output_mode",
+        "report_path_min_mean_cov",
+        "report_path_min_bridge_support_sum",
+        "report_path_max_output_read_base_fraction",
+        "report_path_compact_refill_passes",
+        "report_path_min_novel_kmer_fraction",
+        "report_path_read_kmer_weight_cap",
+        "report_path_read_kmer_cover_candidate_limit",
+        "report_path_read_kmer_cover_record_penalty",
+        "report_path_bridge_cover_tail_pure_graph_fill",
+        "report_path_bridge_cover_tail_pure_graph_fill_max_len",
+        "report_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+        "report_path_overlap_compact_min_overlap",
+        "report_path_overlap_compact_max_overlap",
+        "report_path_approx_overlap_compact_min_overlap",
+        "report_path_approx_overlap_compact_max_overlap",
+        "report_path_approx_overlap_compact_min_identity",
+        "report_path_approx_overlap_compact_seed_k",
+        "report_path_approx_overlap_compact_max_prefix_hits",
+        "report_path_approx_overlap_compact_max_iterations",
+        "report_path_approx_overlap_compact_min_candidate_score_margin",
+        "report_path_approx_overlap_compact_revcomp",
+        "report_path_approx_overlap_compact_revcomp_max_overlap",
+        "report_path_approx_overlap_compact_require_path_compatible_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_min_pair_support",
+        "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+        "report_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+        "report_path_approx_overlap_compact_noncompatible_min_source_bridge_support_sum",
+        "report_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum",
+        "report_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum_min_graph_fill_fraction",
+            "report_path_approx_overlap_compact_noncompatible_risk_preset",
+        "report_path_approx_overlap_compact_noncompatible_source_bridge_support_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers",
+        "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap",
+        "report_path_approx_overlap_compact_min_solid_junction_kmers",
+        "report_path_approx_overlap_compact_min_solid_junction_fraction",
+        "report_path_near_contained_identity",
+        "report_path_near_contained_max_overhang",
+        "report_path_near_contained_seed_k",
+        "report_path_near_contained_max_len",
+        "report_path_near_contained_forward_only",
+        "report_path_prune_pure_graph_fill_max_len",
+        "report_path_prune_pure_graph_fill_max_mean_cov",
+        "report_path_prune_pure_graph_fill_keep_min_bridge_support_sum",
+        "report_path_skip_pure_graph_fill_max_len",
+        "report_path_skip_pure_graph_fill_max_mean_cov",
+        "report_path_graph_fill_unbridged_endpoints",
+        "report_path_graph_fill_after_bridge_cover",
+        "report_path_graph_fill_reciprocal_best",
+        "report_path_graph_fill_max_coverage_ratio",
+        "report_path_graph_fill_min_pair_support",
+        "report_path_graph_fill_pair_span_bonus",
+        "report_path_max_output_bases",
+        "report_adaptive_degraded_ratio_cutoff",
+        "report_adaptive_degraded_read_len_cutoff",
+        "report_adaptive_low_depth_output",
+        "report_adaptive_component_output_mode",
+        "report_adaptive_component_compact_preset",
+        "report_adaptive_component_max_output_bases",
+        "report_adaptive_component_read_kmer_weight_cap",
+        "report_adaptive_component_read_kmer_cover_candidate_limit",
+        "report_adaptive_component_read_kmer_cover_record_penalty",
+        "report_adaptive_component_read_kmer_cover_repeat_component_penalty_fraction",
+        "report_adaptive_component_read_kmer_cover_total_weight",
+        "report_adaptive_component_read_kmer_cover_replacement_weight",
+        "report_adaptive_component_read_kmer_cover_external_pair_bonus_weight",
+        "report_adaptive_component_read_kmer_cover_total_weight",
+        "report_adaptive_component_read_kmer_cover_replacement_weight",
+        "report_adaptive_component_min_novel_kmer_fraction",
+        "report_adaptive_component_min_residual_coverage_fraction",
+        "report_adaptive_component_min_fit_abundance_fraction",
+        "report_adaptive_component_prune_low_fit_abundance_fraction",
+        "report_adaptive_component_prune_high_fit_residual_fraction",
+        "report_adaptive_component_prune_fit_soft_only",
+        "report_adaptive_component_stitch_overlap_bases",
+        "report_adaptive_component_contained_trim_bases",
+        "report_adaptive_component_near_duplicate_max_diffs",
+        "report_adaptive_component_approx_overlap_compact_min_overlap",
+        "report_adaptive_component_approx_overlap_compact_max_overlap",
+        "report_adaptive_component_approx_overlap_compact_min_identity",
+        "report_adaptive_component_approx_overlap_compact_seed_k",
+        "report_adaptive_component_approx_overlap_compact_max_prefix_hits",
+        "report_adaptive_component_approx_overlap_compact_max_iterations",
+        "report_adaptive_component_approx_overlap_compact_cross_component",
+        "report_adaptive_component_approx_overlap_compact_cross_min_pair_support",
+        "report_adaptive_component_approx_overlap_compact_preselect",
+        "report_adaptive_component_terminal_trim_preset",
+        "report_adaptive_component_terminal_trim_weak_kmers",
+        "report_adaptive_component_terminal_trim_scan_kmers",
+        "report_adaptive_component_terminal_trim_min_run",
+        "report_adaptive_component_terminal_trim_count_slack",
+        "report_adaptive_component_terminal_trim_max_bases",
+        "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_len",
+        "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+        "report_path_output_filtered_paths",
+        "report_path_novelty_filtered_paths",
+        "report_path_budget_filtered_paths",
+        "report_path_overlap_compacted_records",
+        "report_path_approx_overlap_compacted_records",
+        "report_path_approx_overlap_revcomp_compacted_records",
+        "report_path_near_contained_filtered_records",
+        "report_path_pure_graph_fill_skipped_paths",
+        "report_path_pure_graph_fill_filtered_records",
+        "report_path_zero_bridge_support_records",
+        "report_path_zero_bridge_support_bases",
+        "report_path_no_edge_records",
+        "report_path_no_edge_bases",
+        "report_path_graph_fill_records",
+        "report_path_graph_fill_bases",
+        "report_path_pure_graph_fill_records",
+        "report_path_pure_graph_fill_bases",
+        "report_paths",
+        "report_path_bases",
+        "report_path_n50",
+        "report_junction_contigs",
+        "report_junction_bases",
+        "report_junction_n50",
+        "report_component_paths",
+        "report_component_path_output_mode",
+        "report_component_path_max_output_bases",
+        "report_component_path_read_kmer_weight_cap",
+        "report_component_path_read_kmer_cover_candidate_limit",
+        "report_component_path_read_kmer_cover_record_penalty",
+        "report_component_path_read_kmer_cover_repeat_component_penalty_fraction",
+        "report_component_path_min_novel_kmer_fraction",
+        "report_component_path_output_filtered_paths",
+        "report_component_path_novelty_filtered_paths",
+        "report_component_path_budget_filtered_paths",
+        "report_component_path_fit_prune_low_abundance_fraction",
+        "report_component_path_fit_prune_high_residual_fraction",
+        "report_component_path_fit_prune_low_abundance_paths",
+        "report_component_path_fit_prune_high_residual_paths",
+        "report_component_path_fit_prune_protected_paths",
+        "report_component_path_fit_prune_tier_protected_paths",
+        "report_component_path_fit_prune_soft_only",
+        "report_component_path_fit_abundance_sum",
+        "report_component_path_fit_zero_abundance_paths",
+        "report_component_path_fit_abundance_fraction_median",
+        "report_component_path_fit_residual_fraction_median",
+        "report_component_path_final_pair_consistency_median",
+        "report_component_path_final_long_pair_rate_median",
+        "report_component_path_confidence_hard_paths",
+        "report_component_path_confidence_normal_paths",
+        "report_component_path_confidence_soft_paths",
+        "report_component_path_beam",
+        "report_component_paths_per_component",
+        "report_component_path_max_edges",
+        "report_component_path_expand_branch_points",
+        "report_component_path_bases",
+        "report_component_path_n50",
+        "report_component_path_crossover_paths",
+        "report_component_path_crossover_min_length_fraction",
+        "report_component_path_crossover_connector_edges",
+        "report_component_path_crossover_connector_min_support",
+        "report_component_path_crossover_connector_raw_paths",
+        "report_component_path_crossover_connector_paths",
+        "report_component_path_crossover_connector_rejected_paths",
+        "report_component_path_contained_filtered_paths",
+        "report_component_path_terminal_overhang_filtered_paths",
+        "report_component_path_contained_trim_bases",
+        "report_component_path_near_duplicate_filtered_paths",
+        "report_component_path_near_duplicate_max_diffs",
+        "report_component_path_preselect_approx_overlap_compacted_paths",
+        "report_component_path_preselect_approx_overlap_compact_cross_pair_rejected_candidates",
+        "report_component_path_approx_overlap_compacted_paths",
+        "report_component_path_approx_overlap_compact_min_overlap",
+        "report_component_path_approx_overlap_compact_max_overlap",
+        "report_component_path_approx_overlap_compact_min_identity",
+        "report_component_path_approx_overlap_compact_seed_k",
+        "report_component_path_approx_overlap_compact_max_prefix_hits",
+        "report_component_path_approx_overlap_compact_max_iterations",
+        "report_component_path_approx_overlap_compact_cross_component",
+        "report_component_path_approx_overlap_compact_cross_min_pair_support",
+        "report_component_path_approx_overlap_compact_preselect",
+        "report_component_path_approx_overlap_compact_cross_pair_rejected_candidates",
+        "report_component_path_terminal_trimmed_paths",
+        "report_component_path_terminal_trimmed_bases",
+        "report_component_path_terminal_trim_scan_kmers",
+        "report_component_path_terminal_trim_min_run",
+        "report_component_path_terminal_trim_count_slack",
+        "report_component_path_terminal_trim_max_count",
+        "report_component_path_terminal_trim_max_bases",
+        "report_component_path_short_single_filtered_paths",
+        "report_component_path_short_single_max_edges",
+        "report_component_path_short_single_max_bases",
+        "report_component_path_weak_single_filtered_paths",
+        "report_component_path_weak_single_max_len_fraction",
+        "report_component_path_weak_single_min_adj_pair_fraction",
+        "report_component_path_weak_delete_patch_filtered_paths",
+        "report_component_path_weak_graph_delete_filtered_paths",
+        "report_component_path_underanchored_recycled_graph_delete_filtered_paths",
+        "report_component_path_delete_patch_min_bridge_cov_ratio",
+        "report_component_path_graph_delete_min_bridge_cov_ratio",
+        "report_component_path_short_relative_filtered_paths",
+        "report_component_path_short_relative_max_len_fraction",
+        "report_component_path_short_relative_min_longer_paths",
+        "report_component_path_short_relative_max_bridge_cov_ratio",
+        "report_component_path_junction_stitch_input_paths",
+        "report_component_path_junction_stitched_paths",
+        "report_component_path_junction_stitch_edges",
+        "report_component_path_junction_stitch_min_bases",
+        "report_component_path_junction_unanchored_filtered_paths",
+        "report_component_path_junction_delete_patch_candidates",
+        "report_component_path_junction_delete_patch_paths",
+        "report_component_path_junction_delete_patch_min_anchor_bases",
+        "report_component_path_junction_delete_patch_min_bases",
+        "report_component_path_junction_delete_patch_max_bases",
+        "report_component_path_junction_delete_patch_max_patches",
+        "report_component_path_graph_delete_patch_candidates",
+        "report_component_path_graph_delete_patch_paths",
+        "report_component_path_graph_delete_patch_min_novel_kmers",
+        "report_component_path_graph_delete_patch_min_bases",
+        "report_component_path_graph_delete_patch_max_bases",
+        "report_component_path_graph_delete_patch_max_patches",
+        "report_component_path_record_delete_patch_candidates",
+        "report_component_path_record_delete_patch_paths",
+        "report_component_path_record_delete_patch_min_source_novel_kmers",
+        "report_component_path_record_delete_patch_min_bases",
+        "report_component_path_record_delete_patch_max_bases",
+        "report_component_path_record_delete_patch_max_patches",
+        "report_component_path_boundary_join_candidate_pairs",
+        "report_component_path_boundary_join_cross_supported_pairs",
+        "report_component_path_boundary_join_rate_supported_pairs",
+        "report_component_path_boundary_join_diagnostics",
+        "report_component_path_boundary_join_cutpoint_candidates",
+        "report_component_path_boundary_join_length_skipped_candidates",
+        "report_component_path_boundary_join_pending_candidates",
+        "report_component_path_boundary_join_top_bound_skipped_candidates",
+        "report_component_path_boundary_join_novel_rejected_candidates",
+        "report_component_path_boundary_join_first_novel_rejected_candidates",
+        "report_component_path_boundary_join_last_novel_rejected_candidates",
+        "report_component_path_boundary_join_middle_novel_rejected_candidates",
+        "report_component_path_boundary_join_raw_candidates",
+        "report_component_path_boundary_join_prefit_candidates",
+        "report_component_path_phase_boundary_join_setup_ms",
+        "report_component_path_phase_boundary_join_enumerate_ms",
+        "report_component_path_phase_boundary_join_pair_scan_ms",
+        "report_component_path_phase_boundary_join_pair_gate_ms",
+        "report_component_path_phase_boundary_join_candidate_generation_ms",
+        "report_component_path_phase_boundary_join_component_finalize_ms",
+        "report_component_path_phase_boundary_join_fit_ms",
+        "report_component_path_phase_boundary_join_select_ms",
+        "report_component_path_phase_boundary_join_containment_ms",
+        "report_component_path_boundary_join_patch_candidates",
+        "report_component_path_boundary_join_patch_paths",
+        "report_component_path_boundary_join_contained_filtered_paths",
+        "report_component_path_boundary_join_terminal_overhang_filtered_paths",
+        "report_component_path_boundary_join_no_containment_rejected_paths",
+        "report_component_path_boundary_join_nonconsolidating_rescued_paths",
+        "report_component_path_boundary_join_patch_max_patches",
+        "report_component_path_boundary_join_rescue_min_bridge_support_sum",
+        "report_component_path_boundary_join_rescue_min_score",
+        "report_component_path_boundary_join_rescue_max_min_bridge_support",
+        "report_component_path_internal_merge_patch_candidates",
+        "report_component_path_internal_merge_patch_paths",
+        "report_component_path_internal_merge_patch_min_overlap_bases",
+        "report_component_path_internal_merge_patch_max_overlap_bases",
+        "report_component_path_internal_merge_patch_min_added_bases",
+        "report_component_path_internal_merge_patch_max_patches",
+        "report_component_path_prefix_graft_patch_candidates",
+        "report_component_path_prefix_graft_patch_paths",
+        "report_component_path_prefix_graft_patch_min_anchor_bases",
+        "report_component_path_prefix_graft_patch_min_added_bases",
+        "report_component_path_prefix_graft_patch_max_patches",
+        "report_component_path_suffix_graft_patch_candidates",
+        "report_component_path_suffix_graft_patch_paths",
+        "report_component_path_suffix_graft_patch_min_anchor_bases",
+        "report_component_path_suffix_graft_patch_min_added_bases",
+        "report_component_path_suffix_graft_patch_max_patches",
+        "report_component_path_bubble_merge_patch_candidates",
+        "report_component_path_bubble_merge_patch_paths",
+        "report_component_path_bubble_merge_patch_min_anchor_bases",
+        "report_component_path_bubble_merge_patch_min_gap_bases",
+        "report_component_path_bubble_merge_patch_max_gap_bases",
+        "report_component_path_bubble_merge_patch_min_novel_kmers",
+        "report_component_path_bubble_merge_patch_max_patches",
+        "report_component_path_pruned_long_pair_paths",
+        "report_component_path_pruned_low_novelty_paths",
+        "report_component_path_pruned_short_extra_paths",
+        "report_component_path_pruned_pair_inconsistent_paths",
+        "report_component_path_pruned_low_residual_coverage_paths",
+        "report_component_path_pruned_low_fit_abundance_paths",
+        "report_component_path_min_novel_edge_support",
+        "report_component_path_min_extra_edges",
+        "report_component_path_selected_paths",
+        "report_component_path_selected_pair_consistency_median",
+        "report_component_path_selected_long_pair_rate_median",
+        "report_component_path_selected_graph_fill_fraction_median",
+        "remap_seconds",
+        "remap_bowtie2_input_reads",
+        "remap_overall_alignment_rate",
+        "remap_per_assembly_mbase",
+        "remap_per_nonredundant_mbase",
+        "assembly_mbase_per_remap",
+        "assembly_nonredundant_mbase_per_remap",
+        "eval_kmer_recall",
+        "eval_kmer_precision",
+        "eval_contained_contig_fraction",
+        "eval_uncontained_contigs",
+        "eval_record_inflation",
+        "eval_path_exact_recall",
+        "eval_path_full_recall",
+        "eval_path_full_record_fraction",
+        "eval_path_isoform_inflation",
+        "eval_path_chimeric_rate",
+        "eval_kmer_multi_gene_records",
+        "eval_kmer_multi_gene_record_fraction",
+        "eval_kmer_multi_copy_group_records",
+        "eval_kmer_multi_copy_group_record_fraction",
+        "eval_kmer_multi_gene_noncontained_records",
+        "eval_kmer_multi_copy_group_noncontained_records",
+        "eval_kmer_chimeric_candidate_records",
+        "eval_kmer_chimeric_candidate_record_fraction",
+        "eval_full_transcript_recall",
+        "eval_mean_transcript_coverage",
+        "eval_full_transcript_kmer_recall",
+        "eval_mean_transcript_kmer_coverage",
+        "eval_full_kmer_not_full_interval_transcripts",
+        "eval_missing_interval_full_kmer_transcripts",
+        "eval_partial_interval_full_kmer_transcripts",
+        "eval_mean_largest_gap_bases",
+    ]
+    ignored_numeric = {"replicate", "returncode"}
+    numeric_metrics = {
+        key
+        for row in rows
+        for key, value in row.items()
+        if key not in ignored_numeric and is_number(value)
+    }
+    metrics = [key for key in preferred_metrics if key in numeric_metrics]
+    metrics.extend(sorted(numeric_metrics - set(preferred_metrics)))
+
+    representative_fields = [
+        "report_adaptive_selector",
+        "report_adaptive_selector_mode",
+        "report_adaptive_variant",
+        "report_adaptive_low_depth_output",
+        "report_adaptive_decision_reason",
+        "report_adaptive_preflight_skipped",
+        "report_adaptive_degraded_ratio_cutoff",
+        "report_adaptive_degraded_read_len_cutoff",
+        "report_adaptive_revcomp_left",
+        "report_adaptive_revcomp_right",
+        "report_component_preset",
+        "report_component_terminal_trim_preset",
+        "report_component_auto_degraded_selected_preset",
+        "report_component_auto_degraded_decision_reason",
+        "report_multimin_min_counts",
+        "report_multimin_counts_preset",
+        "report_multimin_component_preset",
+        "report_multimin_jobs",
+        "report_multimin_drop_contained",
+        "report_multimin_terminal_trim_weak_kmers",
+        "report_multimin_output_records_by_count",
+        "report_multimin_output_bases_by_count",
+        "report_multimin_contained_filtered_records_by_count",
+        "report_multimin_terminal_trimmed_records_by_count",
+        "report_adaptive_path_compact_preset",
+        "report_adaptive_path_mode_requested",
+        "report_adaptive_path_mode",
+        "report_adaptive_path_mode_reason",
+        "report_adaptive_path_output_mode",
+        "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_len",
+        "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+        "report_adaptive_path_approx_overlap_compact_revcomp",
+        "report_adaptive_path_approx_overlap_compact_revcomp_max_overlap",
+        "report_adaptive_path_approx_overlap_compact_require_path_compatible_below_overlap",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_support",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_pair_support_below_overlap",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_source_bridge_support_sum",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum_min_graph_fill_fraction",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_risk_preset",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_source_bridge_support_below_overlap",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap",
+        "report_adaptive_path_approx_overlap_compact_min_candidate_score_margin",
+        "report_adaptive_path_approx_overlap_compact_min_solid_junction_kmers",
+        "report_adaptive_path_approx_overlap_compact_min_solid_junction_fraction",
+        "report_adaptive_path_graph_fill_unbridged_endpoints",
+        "report_adaptive_path_graph_fill_after_bridge_cover",
+        "report_adaptive_path_graph_fill_reciprocal_best",
+        "report_adaptive_component_output_mode",
+        "report_adaptive_component_compact_preset",
+        "report_adaptive_component_max_output_bases",
+        "report_adaptive_component_read_kmer_cover_candidate_limit",
+        "report_adaptive_component_read_kmer_cover_record_penalty",
+        "report_adaptive_component_read_kmer_cover_repeat_component_penalty_fraction",
+        "report_adaptive_component_read_kmer_cover_total_weight",
+        "report_adaptive_component_read_kmer_cover_replacement_weight",
+        "report_adaptive_component_read_kmer_cover_external_pair_bonus_weight",
+        "report_adaptive_component_min_novel_kmer_fraction",
+        "report_adaptive_component_min_residual_coverage_fraction",
+        "report_adaptive_component_min_fit_abundance_fraction",
+        "report_adaptive_component_approx_overlap_compact_min_overlap",
+        "report_adaptive_component_approx_overlap_compact_max_overlap",
+        "report_adaptive_component_approx_overlap_compact_min_identity",
+        "report_adaptive_component_approx_overlap_compact_seed_k",
+        "report_adaptive_component_approx_overlap_compact_cross_component",
+        "report_adaptive_component_approx_overlap_compact_cross_min_pair_support",
+        "report_adaptive_component_approx_overlap_compact_preselect",
+        "report_path_mode",
+        "report_path_output_mode",
+        "report_path_bridge_cover_tail_pure_graph_fill",
+        "report_path_bridge_cover_tail_pure_graph_fill_max_len",
+        "report_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+        "report_path_approx_overlap_compact_revcomp",
+        "report_path_approx_overlap_compact_revcomp_max_overlap",
+        "report_path_approx_overlap_compact_require_path_compatible_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_min_pair_support",
+        "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+        "report_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+        "report_path_approx_overlap_compact_noncompatible_min_source_bridge_support_sum",
+        "report_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum",
+        "report_path_approx_overlap_compact_noncompatible_max_source_bridge_support_sum_min_graph_fill_fraction",
+            "report_path_approx_overlap_compact_noncompatible_risk_preset",
+        "report_path_approx_overlap_compact_noncompatible_source_bridge_support_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers",
+        "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap",
+        "report_path_approx_overlap_compact_min_solid_junction_kmers",
+        "report_path_approx_overlap_compact_min_solid_junction_fraction",
+        "report_path_graph_fill_unbridged_endpoints",
+        "report_path_graph_fill_after_bridge_cover",
+        "report_path_graph_fill_reciprocal_best",
+        "report_component_path_output_mode",
+        "report_component_path_approx_overlap_compact_cross_component",
+        "report_component_path_approx_overlap_compact_cross_min_pair_support",
+        "report_component_path_approx_overlap_compact_preselect",
+        "report_component_path_preselect_approx_overlap_compacted_paths",
+        "report_component_path_approx_overlap_compact_cross_pair_rejected_candidates",
+        "remap_bowtie2",
+        "remap_bowtie2_build",
+        "remap_index_command",
+        "remap_command",
+    ]
+    fieldnames = [
+        "tool",
+        "runs",
+        "ok_runs",
+        "failed_runs",
+        "missing_runs",
+        "statuses",
+        "executable",
+        "version_status",
+        "version",
+    ]
+    fieldnames.extend(
+        field
+        for field in representative_fields
+        if any(row.get(field) not in (None, "") for row in rows)
+    )
+    for metric in metrics:
+        fieldnames.extend(
+            [
+                f"{metric}_mean",
+                f"{metric}_stdev",
+                f"{metric}_min",
+                f"{metric}_max",
+                f"{metric}_n",
+            ]
+        )
+
+    groups: dict[str, list[dict[str, object]]] = {}
+    for row in rows:
+        groups.setdefault(str(row.get("tool", "")), []).append(row)
+
+    aggregate_rows = []
+    for tool in sorted(groups):
+        tool_rows = groups[tool]
+        statuses = status_counts(tool_rows)
+        aggregate = {
+            "tool": tool,
+            "runs": len(tool_rows),
+            "ok_runs": statuses.get("ok", 0),
+            "failed_runs": statuses.get("failed", 0),
+            "missing_runs": statuses.get("missing", 0),
+            "statuses": ";".join(f"{status}:{count}" for status, count in sorted(statuses.items())),
+            "executable": first_nonempty(tool_rows, "executable"),
+            "version_status": first_nonempty(tool_rows, "version_status"),
+            "version": first_nonempty(tool_rows, "version"),
+        }
+        for field in representative_fields:
+            if field in fieldnames:
+                aggregate[field] = first_nonempty(tool_rows, field)
+        for metric in metrics:
+            values = [float(row[metric]) for row in tool_rows if is_number(row.get(metric))]
+            if not values:
+                continue
+            aggregate[f"{metric}_mean"] = format_number(statistics.fmean(values))
+            aggregate[f"{metric}_stdev"] = format_number(statistics.stdev(values) if len(values) > 1 else 0.0)
+            aggregate[f"{metric}_min"] = format_number(min(values))
+            aggregate[f"{metric}_max"] = format_number(max(values))
+            aggregate[f"{metric}_n"] = len(values)
+        aggregate_rows.append(aggregate)
+
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(aggregate_rows)
+
+
+def status_counts(rows: list[dict[str, object]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        status = str(row.get("status", ""))
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def first_nonempty(rows: list[dict[str, object]], key: str) -> str:
+    for row in rows:
+        value = row.get(key)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+def assembly_efficiency_stats(row: dict[str, object]) -> dict[str, str]:
+    if not is_number(row.get("remap_overall_alignment_rate")) or not is_number(row.get("assembly_bases")):
+        return {}
+    remap = float(row["remap_overall_alignment_rate"])
+    assembly_mbase = float(row["assembly_bases"]) / 1_000_000.0
+    stats = {
+        "remap_per_assembly_mbase": format_number(remap / assembly_mbase if assembly_mbase else 0.0),
+        "assembly_mbase_per_remap": format_number(assembly_mbase / remap if remap else 0.0),
+    }
+    if is_number(row.get("assembly_nonredundant_bases")):
+        nonredundant_mbase = float(row["assembly_nonredundant_bases"]) / 1_000_000.0
+        stats["remap_per_nonredundant_mbase"] = format_number(
+            remap / nonredundant_mbase if nonredundant_mbase else 0.0
+        )
+        stats["assembly_nonredundant_mbase_per_remap"] = format_number(
+            nonredundant_mbase / remap if remap else 0.0
+        )
+    return stats
+
+
+def tool_output_stats(tool: str, outdir: Path) -> dict[str, str]:
+    files: set[Path] = set()
+    for path in tool_output_roots(tool, outdir):
+        collect_files(path, files)
+    total_bytes = 0
+    existing_files = 0
+    for path in files:
+        try:
+            total_bytes += path.stat().st_size
+            existing_files += 1
+        except OSError:
+            continue
+    return {
+        "tool_output_bytes": str(total_bytes),
+        "tool_output_files": str(existing_files),
+    }
+
+
+def tool_output_roots(tool: str, outdir: Path) -> list[Path]:
+    if tool == "mintx":
+        names = [
+            "mintx.fa",
+            "mintx.report.tsv",
+            "mintx.gfa",
+            "mintx.bridges.tsv",
+            "mintx.pair_links.tsv",
+            "mintx.components.tsv",
+            "mintx.paths.fa",
+            "mintx.junction_contigs.fa",
+            "mintx.component_paths.fa",
+            "mintx.source_sink_candidates.fa",
+            "mintx-buckets",
+        ]
+        return [outdir / name for name in names]
+    if tool == "mintx_adaptive":
+        names = [
+            "mintx_adaptive.fa",
+            "mintx_adaptive.report.tsv",
+            "mintx_adaptive.decision.tsv",
+            "mintx_adaptive.preflight.report.tsv",
+            "mintx_adaptive.pair_links.tsv",
+            "mintx_adaptive.components.tsv",
+            "mintx_adaptive.paths.fa",
+            "mintx_adaptive.component_paths.fa",
+            "mintx_adaptive-buckets",
+            "mintx_adaptive-preflight-buckets",
+        ]
+        return [outdir / name for name in names]
+    if tool == "mintx_multimin":
+        names = [
+            "mintx_multimin.fa",
+            "mintx_multimin.report.tsv",
+            "mintx_multimin.runs.tsv",
+            "mintx_multimin.contribution.tsv",
+        ]
+        roots = [outdir / name for name in names]
+        roots.extend(sorted(outdir.glob("m[0-9]*")))
+        return roots
+    if tool == "mintx_readext":
+        names = [
+            "mintx_readext.fa",
+            "mintx_readext.report.tsv",
+            "mintx_readext.extension.report.tsv",
+            "mintx_readext.raw.fa",
+            "mintx_readext.raw_component_paths.fa",
+            "mintx_readext.raw_mintx.report.tsv",
+            "mintx_readext-buckets",
+        ]
+        return [outdir / name for name in names]
+    if tool == "rnaspades":
+        return [outdir / "rnaspades"]
+    if tool == "trinity":
+        return [
+            outdir / "trinity",
+            *sorted(outdir.glob("trinity.Trinity.fasta*")),
+            *sorted(outdir.glob("Trinity.fasta*")),
+        ]
+    if tool == "rnabloom":
+        return [outdir / "rnabloom"]
+    if tool == "translig":
+        return [outdir / "translig"]
+    return []
+
+
+def collect_files(path: Path, files: set[Path]) -> None:
+    if not path.exists():
+        return
+    if path.is_file():
+        files.add(path.resolve())
+        return
+    if path.is_dir():
+        for child in path.rglob("*"):
+            if child.is_file():
+                files.add(child.resolve())
+
+
+def assembly_stats(path: Path) -> dict[str, str]:
+    sequences: list[str] = []
+    lengths: list[int] = []
+    current_parts: list[str] = []
+    gc_bases = 0
+    acgt_bases = 0
+
+    def finish_record() -> None:
+        if not current_parts:
+            return
+        sequence = "".join(current_parts)
+        sequences.append(sequence)
+        lengths.append(len(sequence))
+        current_parts.clear()
+
+    with path.open() as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                finish_record()
+                continue
+            seq = line.upper()
+            current_parts.append(seq)
+            gc_bases += seq.count("G") + seq.count("C")
+            acgt_bases += seq.count("A") + seq.count("C") + seq.count("G") + seq.count("T")
+    finish_record()
+
+    total_bases = sum(lengths)
+    n50, l50 = nx_lx(lengths, 0.5)
+    n90, l90 = nx_lx(lengths, 0.9)
+    mean_len = total_bases / len(lengths) if lengths else 0.0
+    gc_fraction = gc_bases / acgt_bases if acgt_bases else 0.0
+    stats = {
+        "assembly_file_bytes": str(path.stat().st_size),
+        "assembly_records": str(len(lengths)),
+        "assembly_bases": str(total_bases),
+        "assembly_n50": str(n50),
+        "assembly_l50": str(l50),
+        "assembly_n90": str(n90),
+        "assembly_l90": str(l90),
+        "assembly_max_len": str(max(lengths) if lengths else 0),
+        "assembly_mean_len": format_number(mean_len),
+        "assembly_gc_fraction": format_number(gc_fraction),
+    }
+    stats.update(assembly_redundancy_stats(sequences))
+    return stats
+
+
+def assembly_redundancy_stats(sequences: list[str]) -> dict[str, str]:
+    counts = Counter(sequences)
+    by_length: dict[int, list[str]] = {}
+    for sequence in counts:
+        by_length.setdefault(len(sequence), []).append(sequence)
+
+    contained_sequences: set[str] = set()
+    longer_sequences: list[str] = []
+    seed_index: dict[str, list[int]] = {}
+    seed_len = 24
+
+    def add_longer_sequence(sequence: str) -> None:
+        index = len(longer_sequences)
+        longer_sequences.append(sequence)
+        if len(sequence) < seed_len:
+            return
+        seen_seeds: set[str] = set()
+        for offset in range(0, len(sequence) - seed_len + 1):
+            seed = sequence[offset : offset + seed_len]
+            if seed in seen_seeds:
+                continue
+            seed_index.setdefault(seed, []).append(index)
+            seen_seeds.add(seed)
+
+    def is_contained_in_longer(sequence: str) -> bool:
+        if len(sequence) >= seed_len:
+            candidates = seed_index.get(sequence[:seed_len], [])
+            return any(sequence in longer_sequences[index] for index in candidates)
+        return any(sequence in longer for longer in longer_sequences)
+
+    for length in sorted(by_length, reverse=True):
+        for sequence in by_length[length]:
+            if is_contained_in_longer(sequence):
+                contained_sequences.add(sequence)
+        for sequence in by_length[length]:
+            add_longer_sequence(sequence)
+
+    exact_duplicate_records = sum(count - 1 for count in counts.values())
+    exact_duplicate_bases = sum((count - 1) * len(sequence) for sequence, count in counts.items())
+    contained_records = sum(counts[sequence] for sequence in contained_sequences)
+    contained_bases = sum(counts[sequence] * len(sequence) for sequence in contained_sequences)
+    nonredundant_records = sum(1 for sequence in counts if sequence not in contained_sequences)
+    nonredundant_bases = sum(len(sequence) for sequence in counts if sequence not in contained_sequences)
+    redundant_records = sum(
+        counts[sequence] if sequence in contained_sequences else counts[sequence] - 1
+        for sequence in counts
+    )
+    redundant_bases = sum(
+        counts[sequence] * len(sequence)
+        if sequence in contained_sequences
+        else (counts[sequence] - 1) * len(sequence)
+        for sequence in counts
+    )
+    total_records = len(sequences)
+    total_bases = sum(len(sequence) for sequence in sequences)
+    return {
+        "assembly_unique_sequences": str(len(counts)),
+        "assembly_exact_duplicate_records": str(exact_duplicate_records),
+        "assembly_exact_duplicate_bases": str(exact_duplicate_bases),
+        "assembly_contained_unique_sequences": str(len(contained_sequences)),
+        "assembly_contained_records": str(contained_records),
+        "assembly_contained_bases": str(contained_bases),
+        "assembly_nonredundant_records": str(nonredundant_records),
+        "assembly_nonredundant_bases": str(nonredundant_bases),
+        "assembly_redundant_records": str(redundant_records),
+        "assembly_redundant_bases": str(redundant_bases),
+        "assembly_redundant_record_fraction": format_number(
+            redundant_records / total_records if total_records else 0.0
+        ),
+        "assembly_redundant_base_fraction": format_number(redundant_bases / total_bases if total_bases else 0.0),
+    }
+
+
+def nx_lx(lengths: list[int], fraction: float) -> tuple[int, int]:
+    if not lengths:
+        return 0, 0
+    target = sum(lengths) * fraction
+    cumulative = 0
+    for index, length in enumerate(sorted(lengths, reverse=True), start=1):
+        cumulative += length
+        if cumulative >= target:
+            return length, index
+    return 0, 0
+
+
+def is_number(value: object) -> bool:
+    if value in (None, ""):
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(number)
+
+
+def format_number(value: float) -> str:
+    return f"{value:.12g}"
+
+
+def resolve_executable(value: str) -> str | None:
+    path = Path(value)
+    if path.exists():
+        return str(path)
+    return shutil.which(value)
+
+
+def parse_tool_selection(value: str) -> set[str]:
+    known = {
+        "mintx",
+        "mintx_adaptive",
+        "mintx_multimin",
+        "mintx_readext",
+        "rnaspades",
+        "trinity",
+        "rnabloom",
+        "translig",
+    }
+    selected = {part.strip().lower() for part in value.split(",") if part.strip()}
+    unknown = selected - known
+    if unknown:
+        raise SystemExit(f"unknown --tools entries: {', '.join(sorted(unknown))}")
+    if not selected:
+        raise SystemExit("--tools must select at least one tool")
+    return selected
+
+
+def find_assembly_output(tool: str, outdir: Path, args: argparse.Namespace) -> Path | None:
+    if tool == "mintx":
+        candidates = [
+            outdir / "mintx.component_paths.fa",
+            outdir / "mintx.paths.fa",
+            outdir / "mintx.fa",
+        ]
+        return first_existing(candidates)
+    if tool == "mintx_adaptive":
+        candidates = [
+            outdir / "mintx_adaptive.component_paths.fa",
+            outdir / "mintx_adaptive.paths.fa",
+            outdir / "mintx_adaptive.fa",
+        ]
+        return first_existing(candidates)
+    if tool == "mintx_multimin":
+        return first_existing([outdir / "mintx_multimin.fa"])
+    if tool == "mintx_readext":
+        return first_existing([outdir / "mintx_readext.fa"])
+    if tool == "rnaspades":
+        tool_dir = outdir / "rnaspades"
+        candidates = [
+            tool_dir / "transcripts.fasta",
+            tool_dir / "hard_filtered_transcripts.fasta",
+        ]
+        return first_existing(candidates) or largest_fasta_under(tool_dir)
+    if tool == "trinity":
+        tool_dir = outdir / "trinity"
+        candidates = [
+            outdir / "trinity.Trinity.fasta",
+            outdir / "Trinity.fasta",
+            tool_dir / "Trinity.fasta",
+            tool_dir / "trinity_out_dir" / "Trinity.fasta",
+        ]
+        return first_existing(candidates) or largest_fasta_under(tool_dir)
+    if tool == "rnabloom":
+        tool_dir = outdir / "rnabloom"
+        candidates = [
+            tool_dir / "transcripts.fa",
+            tool_dir / "transcripts.fasta",
+            tool_dir / "assembly.fa",
+            tool_dir / "assembly.fasta",
+        ]
+        return first_existing(candidates) or largest_fasta_under(tool_dir)
+    if tool == "translig":
+        tool_dir = outdir / "translig"
+        candidates = [
+            tool_dir / "transcripts.fa",
+            tool_dir / "transcripts.fasta",
+            tool_dir / "TransLiG.fa",
+            tool_dir / "TransLiG.fasta",
+        ]
+        return first_existing(candidates) or largest_fasta_under(tool_dir)
+    return None
+
+
+def first_existing(paths: list[Path]) -> Path | None:
+    for path in paths:
+        if path.exists() and path.stat().st_size > 0:
+            return path
+    return None
+
+
+def largest_fasta_under(path: Path) -> Path | None:
+    if not path.exists():
+        return None
+    suffixes = {".fa", ".fasta", ".fna"}
+    candidates = [
+        candidate
+        for candidate in path.rglob("*")
+        if candidate.is_file() and candidate.suffix.lower() in suffixes and candidate.stat().st_size > 0
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda candidate: (candidate.stat().st_size, str(candidate)), reverse=True)
+    return candidates[0]
+
+
+def read_metric_tsv(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    rows = {}
+    with path.open(newline="") as handle:
+        reader = csv.reader(handle, delimiter="\t")
+        header = next(reader, None)
+        if header != ["metric", "value"]:
+            return {}
+        for metric, value in reader:
+            rows[metric] = value
+    return rows
+
+
+def prefix_keys(values: dict[str, str], prefix: str) -> dict[str, str]:
+    return {prefix + key: value for key, value in values.items()}
+
+
+def probe_version(exe: str | None, cmd: list[str]) -> dict[str, str]:
+    if not exe:
+        return {"status": "missing", "version": ""}
+    try:
+        proc = subprocess.run(
+            cmd,
+            env=tool_env(),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=15,
+        )
+    except FileNotFoundError:
+        return {"status": "missing", "version": ""}
+    except subprocess.TimeoutExpired as exc:
+        text = exc.stdout or ""
+        return {"status": "timeout", "version": normalize_version_text(text)}
+    except OSError as exc:
+        return {"status": "failed", "version": str(exc)}
+    status = "ok" if proc.returncode == 0 else f"failed:{proc.returncode}"
+    return {"status": status, "version": normalize_version_text(proc.stdout)}
+
+
+def normalize_version_text(text: str | bytes | None) -> str:
+    if isinstance(text, bytes):
+        text = text.decode(errors="replace")
+    words = (text or "").replace("\t", " ").split()
+    return " ".join(words)[:500]
+
+
+class RunResult:
+    def __init__(self, seconds: float, returncode: int, peak_rss_bytes: str | None):
+        self.seconds = seconds
+        self.returncode = returncode
+        self.peak_rss_bytes = peak_rss_bytes
+
+
+def run_command(name: str, cmd: list[str], outdir: Path) -> RunResult:
+    log = outdir / f"{name}.log"
+    start = time.perf_counter()
+    timed_cmd = time_prefix() + cmd
+    with log.open("w") as handle:
+        handle.write("$ " + " ".join(timed_cmd) + "\n")
+        handle.flush()
+        proc = subprocess.run(
+            timed_cmd,
+            env=tool_env(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    seconds = time.perf_counter() - start
+    return RunResult(seconds, proc.returncode, parse_peak_rss_bytes(log))
+
+
+def tool_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONNOUSERSITE"] = "1"
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    conda_prefix = env.get("CONDA_PREFIX")
+    if conda_prefix:
+        conda_bin = str(Path(conda_prefix) / "bin")
+        path_parts = [part for part in env.get("PATH", "").split(os.pathsep) if part]
+        env["PATH"] = os.pathsep.join([conda_bin] + [part for part in path_parts if part != conda_bin])
+    return env
+
+
+def time_prefix() -> list[str]:
+    time_bin = shutil.which("time") or "/usr/bin/time"
+    if sys.platform == "darwin":
+        return [time_bin, "-l"]
+    return [time_bin, "-v"]
+
+
+def parse_peak_rss_bytes(log: Path) -> str | None:
+    text = log.read_text(errors="replace")
+    for line in text.splitlines():
+        stripped = line.strip()
+        lower = stripped.lower()
+        if "maximum resident set size" in lower and ":" in stripped:
+            value_kb = stripped.rsplit(":", 1)[-1].strip()
+            return str(int(value_kb) * 1024)
+        if "maximum resident set size" in lower:
+            return stripped.split()[0]
+    return None
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Merge truth-free public RNA-seq benchmark summaries into one panel TSV."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+
+PREFERRED_COLUMNS = [
+    "dataset",
+    "accession",
+    "scientific_name",
+    "pairs_written",
+    "summary_kind",
+    "tool",
+    "tool_variant",
+    "tool_label",
+    "runs",
+    "ok_runs",
+    "seconds_mean",
+    "peak_rss_bytes_mean",
+    "tool_output_bytes_mean",
+    "tool_output_files_mean",
+    "assembly_records_mean",
+    "assembly_bases_mean",
+    "assembly_nonredundant_records_mean",
+    "assembly_nonredundant_bases_mean",
+    "assembly_redundant_record_fraction_mean",
+    "assembly_redundant_base_fraction_mean",
+    "assembly_n50_mean",
+    "remap_overall_alignment_rate_mean",
+    "remap_per_assembly_mbase_mean",
+    "remap_per_nonredundant_mbase_mean",
+    "assembly_mbase_per_remap_mean",
+    "assembly_nonredundant_mbase_per_remap_mean",
+    "remap_bowtie2",
+    "remap_bowtie2_build",
+    "remap_index_command",
+    "remap_command",
+    "report_adaptive_variant",
+    "report_adaptive_low_depth_output",
+    "report_adaptive_component_compact_preset",
+    "report_adaptive_component_output_mode",
+    "report_adaptive_component_max_output_bases_mean",
+    "report_adaptive_component_read_kmer_weight_cap_mean",
+    "report_adaptive_component_read_kmer_cover_candidate_limit_mean",
+    "report_adaptive_component_read_kmer_cover_record_penalty_mean",
+    "report_adaptive_component_read_kmer_cover_repeat_component_penalty_fraction_mean",
+    "report_adaptive_component_read_kmer_cover_total_weight_mean",
+    "report_adaptive_component_read_kmer_cover_replacement_weight_mean",
+    "report_adaptive_component_read_kmer_cover_external_pair_bonus_weight_mean",
+    "report_adaptive_component_min_novel_kmer_fraction_mean",
+    "report_adaptive_component_min_residual_coverage_fraction_mean",
+    "report_adaptive_component_min_fit_abundance_fraction_mean",
+    "report_adaptive_component_stitch_overlap_bases_mean",
+    "report_adaptive_component_contained_trim_bases_mean",
+    "report_adaptive_component_near_duplicate_max_diffs_mean",
+    "report_adaptive_component_approx_overlap_compact_min_overlap_mean",
+    "report_adaptive_component_approx_overlap_compact_max_overlap_mean",
+    "report_adaptive_component_approx_overlap_compact_min_identity_mean",
+    "report_adaptive_component_approx_overlap_compact_seed_k_mean",
+    "report_adaptive_component_approx_overlap_compact_max_prefix_hits_mean",
+    "report_adaptive_component_approx_overlap_compact_max_iterations_mean",
+    "report_adaptive_component_approx_overlap_compact_preselect",
+    "report_adaptive_component_approx_overlap_compact_cross_component",
+    "report_adaptive_component_approx_overlap_compact_cross_min_pair_support_mean",
+    "report_component_path_preselect_approx_overlap_compacted_paths_mean",
+    "report_component_path_preselect_approx_overlap_compact_cross_pair_rejected_candidates_mean",
+    "report_component_path_approx_overlap_compact_preselect",
+    "report_component_path_approx_overlap_compacted_paths_mean",
+    "report_component_path_approx_overlap_compact_min_overlap_mean",
+    "report_component_path_approx_overlap_compact_max_overlap_mean",
+    "report_component_path_approx_overlap_compact_min_identity_mean",
+    "report_component_path_approx_overlap_compact_seed_k_mean",
+    "report_component_path_approx_overlap_compact_cross_component",
+    "report_component_path_approx_overlap_compact_cross_min_pair_support_mean",
+    "report_component_path_approx_overlap_compact_cross_pair_rejected_candidates_mean",
+    "report_adaptive_path_compact_preset",
+    "report_adaptive_path_compact_refill_passes_mean",
+    "report_path_mode",
+    "report_path_output_mode",
+    "report_path_min_bridge_support_mean",
+    "report_path_max_output_bases_mean",
+    "report_path_compact_refill_passes_mean",
+    "report_path_min_novel_kmer_fraction_mean",
+    "report_path_read_kmer_cover_candidate_limit_mean",
+    "report_path_read_kmer_cover_record_penalty_mean",
+    "report_path_bridge_cover_tail_pure_graph_fill",
+    "report_path_bridge_cover_tail_pure_graph_fill_max_len_mean",
+    "report_path_bridge_cover_tail_pure_graph_fill_max_mean_cov_mean",
+    "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_len_mean",
+    "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_mean_cov_mean",
+    "report_path_approx_overlap_compact_min_overlap_mean",
+    "report_path_approx_overlap_compact_max_overlap_mean",
+    "report_path_approx_overlap_compact_min_identity_mean",
+    "report_path_approx_overlap_compact_seed_k_mean",
+    "report_path_approx_overlap_compact_max_prefix_hits_mean",
+    "report_path_approx_overlap_compact_min_candidate_score_margin_mean",
+    "report_path_approx_overlap_compact_revcomp",
+    "report_path_approx_overlap_compact_revcomp_max_overlap_mean",
+    "report_path_approx_overlap_compact_require_path_compatible_below_overlap_mean",
+    "report_path_approx_overlap_compact_noncompatible_min_pair_support_mean",
+    "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap_mean",
+    "report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+    "report_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+    "report_path_approx_overlap_compact_noncompatible_min_pair_dominance_mean",
+    "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers_mean",
+    "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap_mean",
+    "report_path_approx_overlap_compact_min_solid_junction_kmers_mean",
+    "report_path_approx_overlap_compact_min_solid_junction_fraction_mean",
+    "report_adaptive_path_approx_overlap_compact_min_candidate_score_margin_mean",
+    "report_adaptive_path_approx_overlap_compact_revcomp",
+    "report_adaptive_path_approx_overlap_compact_revcomp_max_overlap_mean",
+    "report_adaptive_path_approx_overlap_compact_require_path_compatible_below_overlap_mean",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_support_mean",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_pair_support_below_overlap_mean",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_dominance_mean",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers_mean",
+    "report_adaptive_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap_mean",
+    "report_adaptive_path_approx_overlap_compact_min_solid_junction_kmers_mean",
+    "report_adaptive_path_approx_overlap_compact_min_solid_junction_fraction_mean",
+    "report_path_near_contained_identity_mean",
+    "report_path_near_contained_max_overhang_mean",
+    "report_path_near_contained_seed_k_mean",
+    "report_path_near_contained_max_len_mean",
+    "report_path_near_contained_filtered_records_mean",
+    "report_adaptive_path_near_contained_identity_mean",
+    "report_adaptive_path_near_contained_max_overhang_mean",
+    "report_adaptive_path_near_contained_seed_k_mean",
+    "report_adaptive_path_near_contained_max_len_mean",
+    "report_path_approx_overlap_compacted_records_mean",
+    "report_path_approx_overlap_revcomp_compacted_records_mean",
+    "report_path_graph_fill_max_coverage_ratio_mean",
+    "report_path_graph_fill_after_bridge_cover",
+    "report_path_graph_fill_reciprocal_best",
+    "report_adaptive_path_graph_fill_after_bridge_cover",
+    "report_adaptive_path_graph_fill_reciprocal_best",
+    "report_path_zero_bridge_support_records_mean",
+    "report_path_zero_bridge_support_bases_mean",
+    "report_path_no_edge_records_mean",
+    "report_path_no_edge_bases_mean",
+    "report_path_graph_fill_records_mean",
+    "report_path_graph_fill_bases_mean",
+    "report_path_pure_graph_fill_records_mean",
+    "report_path_pure_graph_fill_bases_mean",
+    "report_component_path_output_mode",
+    "report_component_path_max_output_bases_mean",
+    "report_component_path_read_kmer_weight_cap_mean",
+    "report_component_path_read_kmer_cover_candidate_limit_mean",
+    "report_component_path_read_kmer_cover_record_penalty_mean",
+    "report_component_path_read_kmer_cover_total_weight_mean",
+    "report_component_path_read_kmer_cover_replacement_weight_mean",
+    "report_component_path_min_novel_kmer_fraction_mean",
+    "report_component_path_output_filtered_paths_mean",
+    "report_component_path_novelty_filtered_paths_mean",
+    "report_component_path_budget_filtered_paths_mean",
+    "summary_path",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", required=True)
+    parser.add_argument(
+        "--aggregate",
+        nargs=3,
+        action="append",
+        metavar=("DATASET", "METADATA_JSON", "SUMMARY_AGGREGATE_TSV"),
+        help="add a repeated-run summary.aggregate.tsv",
+    )
+    parser.add_argument(
+        "--single",
+        nargs=4,
+        action="append",
+        metavar=("DATASET", "METADATA_JSON", "SUMMARY_TSV", "TOOL"),
+        help="add one tool row from a non-aggregate summary.tsv",
+    )
+    parser.add_argument(
+        "--tool-variant",
+        nargs=3,
+        action="append",
+        metavar=("SUMMARY_TSV", "TOOL", "VARIANT"),
+        help="label a specific tool row from a specific summary path, e.g. mintx public_remap",
+    )
+    args = parser.parse_args()
+
+    variant_rules = {
+        (str(Path(summary_path)), tool): variant
+        for summary_path, tool, variant in args.tool_variant or []
+    }
+    rows: list[dict[str, str]] = []
+    for dataset, metadata_path, summary_path in args.aggregate or []:
+        metadata = read_metadata(Path(metadata_path))
+        for row in read_tsv(Path(summary_path)):
+            rows.append(public_row(dataset, metadata, row, Path(summary_path), "aggregate", variant_rules))
+    for dataset, metadata_path, summary_path, tool in args.single or []:
+        metadata = read_metadata(Path(metadata_path))
+        matches = [row for row in read_tsv(Path(summary_path)) if row.get("tool") == tool]
+        if not matches:
+            raise SystemExit(f"{summary_path}: no row for tool {tool!r}")
+        rows.append(
+            public_row(
+                dataset,
+                metadata,
+                single_to_mean_row(matches[0]),
+                Path(summary_path),
+                "single",
+                variant_rules,
+            )
+        )
+
+    if not rows:
+        raise SystemExit("provide at least one --aggregate or --single input")
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = PREFERRED_COLUMNS + sorted({key for row in rows for key in row if key not in PREFERRED_COLUMNS})
+    with out.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+    print(out)
+    return 0
+
+
+def read_metadata(path: Path) -> dict[str, str]:
+    data = json.loads(path.read_text())
+    metadata = data.get("metadata", {})
+    return {
+        "accession": str(data.get("accession", metadata.get("run_accession", ""))),
+        "scientific_name": str(metadata.get("scientific_name", "")),
+        "pairs_written": str(data.get("pairs_written", "")),
+    }
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def single_to_mean_row(row: dict[str, str]) -> dict[str, str]:
+    mapped = dict(row)
+    for key in [
+        "seconds",
+        "peak_rss_bytes",
+        "tool_output_bytes",
+        "tool_output_files",
+        "assembly_records",
+        "assembly_bases",
+        "assembly_nonredundant_records",
+        "assembly_nonredundant_bases",
+        "assembly_redundant_record_fraction",
+        "assembly_redundant_base_fraction",
+        "assembly_n50",
+        "remap_overall_alignment_rate",
+        "remap_per_assembly_mbase",
+        "remap_per_nonredundant_mbase",
+        "assembly_mbase_per_remap",
+        "assembly_nonredundant_mbase_per_remap",
+        "report_adaptive_component_max_output_bases",
+        "report_adaptive_component_read_kmer_weight_cap",
+        "report_adaptive_component_read_kmer_cover_candidate_limit",
+        "report_adaptive_component_read_kmer_cover_record_penalty",
+        "report_adaptive_component_read_kmer_cover_repeat_component_penalty_fraction",
+        "report_adaptive_component_read_kmer_cover_total_weight",
+        "report_adaptive_component_read_kmer_cover_replacement_weight",
+        "report_adaptive_component_read_kmer_cover_external_pair_bonus_weight",
+        "report_adaptive_component_min_novel_kmer_fraction",
+        "report_adaptive_component_min_residual_coverage_fraction",
+        "report_adaptive_component_min_fit_abundance_fraction",
+        "report_adaptive_component_stitch_overlap_bases",
+        "report_adaptive_component_contained_trim_bases",
+        "report_adaptive_component_near_duplicate_max_diffs",
+        "report_adaptive_component_approx_overlap_compact_min_overlap",
+        "report_adaptive_component_approx_overlap_compact_max_overlap",
+        "report_adaptive_component_approx_overlap_compact_min_identity",
+        "report_adaptive_component_approx_overlap_compact_seed_k",
+        "report_adaptive_component_approx_overlap_compact_max_prefix_hits",
+        "report_adaptive_component_approx_overlap_compact_max_iterations",
+        "report_adaptive_component_approx_overlap_compact_cross_min_pair_support",
+        "report_component_path_preselect_approx_overlap_compacted_paths",
+        "report_component_path_preselect_approx_overlap_compact_cross_pair_rejected_candidates",
+        "report_component_path_approx_overlap_compacted_paths",
+        "report_component_path_approx_overlap_compact_min_overlap",
+        "report_component_path_approx_overlap_compact_max_overlap",
+        "report_component_path_approx_overlap_compact_min_identity",
+        "report_component_path_approx_overlap_compact_seed_k",
+        "report_component_path_approx_overlap_compact_cross_min_pair_support",
+        "report_component_path_approx_overlap_compact_cross_pair_rejected_candidates",
+        "report_path_min_bridge_support",
+        "report_path_max_output_bases",
+        "report_path_compact_refill_passes",
+        "report_path_min_novel_kmer_fraction",
+        "report_path_read_kmer_cover_candidate_limit",
+        "report_path_read_kmer_cover_record_penalty",
+        "report_path_bridge_cover_tail_pure_graph_fill_max_len",
+        "report_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+        "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_len",
+        "report_adaptive_path_bridge_cover_tail_pure_graph_fill_max_mean_cov",
+        "report_path_approx_overlap_compact_min_overlap",
+        "report_path_approx_overlap_compact_max_overlap",
+        "report_path_approx_overlap_compact_min_identity",
+        "report_path_approx_overlap_compact_seed_k",
+        "report_path_approx_overlap_compact_max_prefix_hits",
+        "report_path_approx_overlap_compact_min_candidate_score_margin",
+        "report_path_approx_overlap_compact_revcomp_max_overlap",
+        "report_path_approx_overlap_compact_noncompatible_min_pair_support",
+        "report_path_approx_overlap_compact_noncompatible_pair_support_below_overlap",
+        "report_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+        "report_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+        "report_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers",
+        "report_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap",
+        "report_path_approx_overlap_compact_min_solid_junction_kmers",
+        "report_path_approx_overlap_compact_min_solid_junction_fraction",
+        "report_adaptive_path_approx_overlap_compact_min_candidate_score_margin",
+        "report_adaptive_path_approx_overlap_compact_revcomp_max_overlap",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_support",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_pair_support_below_overlap",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_pair_reciprocal_best",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_pair_dominance",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_min_solid_junction_kmers",
+        "report_adaptive_path_approx_overlap_compact_noncompatible_solid_junction_below_overlap",
+        "report_adaptive_path_approx_overlap_compact_min_solid_junction_kmers",
+        "report_adaptive_path_approx_overlap_compact_min_solid_junction_fraction",
+        "report_path_approx_overlap_compacted_records",
+        "report_path_approx_overlap_revcomp_compacted_records",
+        "report_path_near_contained_identity",
+        "report_path_near_contained_max_overhang",
+        "report_path_near_contained_seed_k",
+        "report_path_near_contained_max_len",
+        "report_path_near_contained_filtered_records",
+        "report_adaptive_path_near_contained_identity",
+        "report_adaptive_path_near_contained_max_overhang",
+        "report_adaptive_path_near_contained_seed_k",
+        "report_adaptive_path_near_contained_max_len",
+        "report_path_graph_fill_max_coverage_ratio",
+        "report_path_zero_bridge_support_records",
+        "report_path_zero_bridge_support_bases",
+        "report_path_no_edge_records",
+        "report_path_no_edge_bases",
+        "report_path_graph_fill_records",
+        "report_path_graph_fill_bases",
+        "report_path_pure_graph_fill_records",
+        "report_path_pure_graph_fill_bases",
+        "report_component_path_max_output_bases",
+        "report_component_path_read_kmer_weight_cap",
+        "report_component_path_read_kmer_cover_candidate_limit",
+        "report_component_path_read_kmer_cover_record_penalty",
+        "report_component_path_read_kmer_cover_total_weight",
+        "report_component_path_read_kmer_cover_replacement_weight",
+        "report_component_path_min_novel_kmer_fraction",
+        "report_component_path_output_filtered_paths",
+        "report_component_path_novelty_filtered_paths",
+        "report_component_path_budget_filtered_paths",
+    ]:
+        if key in row:
+            mapped[f"{key}_mean"] = row.get(key, "")
+    mapped["runs"] = "1"
+    mapped["ok_runs"] = "1" if row.get("status") == "ok" else "0"
+    return mapped
+
+
+def public_row(
+    dataset: str,
+    metadata: dict[str, str],
+    row: dict[str, str],
+    summary_path: Path,
+    summary_kind: str,
+    variant_rules: dict[tuple[str, str], str],
+) -> dict[str, str]:
+    tool = row.get("tool", "")
+    variant = variant_rules.get((str(summary_path), tool), "default")
+    merged = {
+        "dataset": dataset,
+        "summary_kind": summary_kind,
+        "summary_path": str(summary_path),
+        "tool_variant": variant,
+        "tool_label": f"{tool}:{variant}" if variant != "default" else tool,
+        **metadata,
+    }
+    merged.update(row)
+    return merged
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

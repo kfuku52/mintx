@@ -1,0 +1,16 @@
+[package]
+name = "mintx"
+version = "0.1.0"
+edition = "2021"
+description = "MinTx (min-tex): low-memory de novo transcriptome assembly experiments"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+flate2 = "1.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

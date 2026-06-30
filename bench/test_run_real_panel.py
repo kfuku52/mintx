@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Tests for run_real_panel.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("run_real_panel.py")
+
+
+class RunRealPanelTest(unittest.TestCase):
+    def test_custom_reference_dry_run_writes_manifest_and_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                "\n".join(
+                    [
+                        ">tx1 gene:gene1 transcript_biotype:protein_coding",
+                        "ACGTACGTACGTACGTACGTACGTACGTACGT",
+                        ">tx2 gene:gene2 transcript_biotype:protein_coding",
+                        "TGCATGCATGCATGCATGCATGCATGCATGCA",
+                    ]
+                )
+                + "\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "2",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7,11",
+                    "--fragments",
+                    "12",
+                    "--read-remap",
+                    "--bowtie2",
+                    "/opt/mintx-bench/bin/bowtie2",
+                    "--bowtie2-build",
+                    "/opt/mintx-bench/bin/bowtie2-build",
+                    "--per-record-details",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            manifest = read_tsv(outdir / "panel_manifest.tsv")
+            self.assertEqual(len(manifest), 2)
+            self.assertEqual(manifest[0]["panel_id"], "local-panel")
+            self.assertEqual(manifest[0]["scenario"], "fresh")
+            self.assertEqual(manifest[1]["seed"], "11")
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            self.assertEqual([row["stage"] for row in commands], ["prepare", "simulate", "compare", "simulate", "compare"])
+            self.assertTrue(all(row["status"] == "dry_run" for row in commands))
+            self.assertIn("prepare_real_transcriptome.py", commands[0]["command"])
+            self.assertIn("compare.py", commands[-1]["command"])
+            self.assertIn("--per-record-details", commands[-1]["command"])
+            self.assertIn("--read-remap", commands[-1]["command"])
+            self.assertIn("--bowtie2 /opt/mintx-bench/bin/bowtie2", commands[-1]["command"])
+            self.assertIn(
+                "--bowtie2-build /opt/mintx-bench/bin/bowtie2-build",
+                commands[-1]["command"],
+            )
+
+    def test_compare_variants_dry_run_write_labeled_compare_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx_multimin",
+                    "--compare-variant",
+                    "high",
+                    "--mintx-multimin-counts-preset high-recall",
+                    "--compare-variant",
+                    "low",
+                    "--mintx-multimin-counts-preset low-resource",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            manifest = read_tsv(outdir / "panel_manifest.tsv")
+            self.assertEqual([row["compare_variant"] for row in manifest], ["high", "low"])
+            self.assertTrue(manifest[0]["compare_dir"].endswith("/high"))
+            self.assertTrue(manifest[1]["compare_dir"].endswith("/low"))
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            compare_commands = [row for row in commands if row["stage"] == "compare"]
+            self.assertEqual([row["compare_variant"] for row in compare_commands], ["high", "low"])
+            self.assertIn("--mintx-multimin-counts-preset high-recall", compare_commands[0]["command"])
+            self.assertIn("--mintx-multimin-counts-preset low-resource", compare_commands[1]["command"])
+
+    def test_compare_only_requires_existing_simulation_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--tools",
+                    "mintx_multimin",
+                    "--compare-only",
+                ],
+                text=True,
+                capture_output=True,
+            )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("compare inputs are missing", result.stderr)
+        self.assertIn("Run without --compare-only first", result.stderr)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()
