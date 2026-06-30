@@ -836,6 +836,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 1)]
     pub component_boundary_join_rescue_max_min_bridge_support: u32,
 
+    /// Allow rescuing non-consolidating boundary joins without graph-fill evidence.
+    #[arg(long)]
+    pub component_boundary_join_rescue_allow_graph_fill_free: bool,
+
     /// Minimum exact overlap for component internal-merge patches. Zero derives k-1.
     #[arg(long, default_value_t = 0)]
     pub component_internal_merge_min_overlap_bases: usize,
@@ -1582,6 +1586,7 @@ struct ComponentPathStats {
     boundary_join_rescue_min_score: f64,
     boundary_join_rescue_min_local_fit_abundance_fraction: f64,
     boundary_join_rescue_max_min_bridge_support: u32,
+    boundary_join_rescue_allow_graph_fill_free: bool,
     internal_merge_patch_candidates: usize,
     internal_merge_patch_paths: usize,
     internal_merge_patch_min_overlap_bases: usize,
@@ -1808,6 +1813,7 @@ struct ComponentPathWriteConfig<'a> {
     boundary_join_rescue_min_score: f64,
     boundary_join_rescue_min_local_fit_abundance_fraction: f64,
     boundary_join_rescue_max_min_bridge_support: u32,
+    boundary_join_rescue_allow_graph_fill_free: bool,
     boundary_join_candidates_path: Option<&'a Path>,
     internal_merge_min_overlap_bases: usize,
     internal_merge_max_overlap_bases: usize,
@@ -2581,6 +2587,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_boundary_join_rescue_min_local_fit_abundance_fraction,
                     boundary_join_rescue_max_min_bridge_support: args
                         .component_boundary_join_rescue_max_min_bridge_support,
+                    boundary_join_rescue_allow_graph_fill_free: args
+                        .component_boundary_join_rescue_allow_graph_fill_free,
                     boundary_join_candidates_path: args
                         .component_boundary_join_candidates
                         .as_deref(),
@@ -5999,6 +6007,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_boundary_join_rescue_max_min_bridge_support\t{}",
             paths.boundary_join_rescue_max_min_bridge_support
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_rescue_allow_graph_fill_free\t{}",
+            paths.boundary_join_rescue_allow_graph_fill_free
         )?;
         writeln!(
             writer,
@@ -16126,6 +16139,7 @@ fn boundary_join_rescues_nonconsolidating_patch(
     min_score: f64,
     min_abundance_fraction: f64,
     max_min_bridge_support: u32,
+    allow_graph_fill_free: bool,
 ) -> bool {
     boundary_join_rescue_diagnostic(
         record,
@@ -16133,6 +16147,7 @@ fn boundary_join_rescues_nonconsolidating_patch(
         min_score,
         min_abundance_fraction,
         max_min_bridge_support,
+        allow_graph_fill_free,
     )
     .0
 }
@@ -16143,6 +16158,7 @@ fn boundary_join_rescue_diagnostic(
     min_score: f64,
     min_abundance_fraction: f64,
     max_min_bridge_support: u32,
+    allow_graph_fill_free: bool,
 ) -> (bool, String) {
     let support_gate_enabled = min_bridge_support_sum > 0;
     let score_gate_enabled = min_score > 0.0;
@@ -16151,7 +16167,7 @@ fn boundary_join_rescue_diagnostic(
     if !support_gate_enabled && !score_gate_enabled && !abundance_gate_enabled {
         reasons.push("no_rescue_gate_enabled");
     }
-    if record.graph_fill_edges == 0 {
+    if record.graph_fill_edges == 0 && !allow_graph_fill_free {
         reasons.push("graph_fill_absent");
     }
     if record.min_bridge_support == 0 {
@@ -16576,6 +16592,7 @@ fn update_boundary_join_candidate_statuses(
     rescue_min_score: f64,
     rescue_min_abundance_fraction: f64,
     rescue_max_min_bridge_support: u32,
+    rescue_allow_graph_fill_free: bool,
 ) {
     for diagnostic in diagnostics {
         if diagnostic.status != BoundaryJoinCandidateStatus::Selected {
@@ -16591,6 +16608,7 @@ fn update_boundary_join_candidate_statuses(
                 rescue_min_score,
                 rescue_min_abundance_fraction,
                 rescue_max_min_bridge_support,
+                rescue_allow_graph_fill_free,
             );
         } else if rejected_sequences.contains(&diagnostic.record.seq) {
             diagnostic.status = BoundaryJoinCandidateStatus::NoContainmentRejected;
@@ -16600,6 +16618,7 @@ fn update_boundary_join_candidate_statuses(
                 rescue_min_score,
                 rescue_min_abundance_fraction,
                 rescue_max_min_bridge_support,
+                rescue_allow_graph_fill_free,
             );
         }
     }
@@ -16611,6 +16630,7 @@ fn annotate_boundary_join_rescue_diagnostic(
     min_score: f64,
     min_abundance_fraction: f64,
     max_min_bridge_support: u32,
+    allow_graph_fill_free: bool,
 ) {
     let (eligible, reason) = boundary_join_rescue_diagnostic(
         record,
@@ -16618,6 +16638,7 @@ fn annotate_boundary_join_rescue_diagnostic(
         min_score,
         min_abundance_fraction,
         max_min_bridge_support,
+        allow_graph_fill_free,
     );
     record.path = format!(
         "{}|boundary_join_rescue:rescue_eligible={},rescue_reason={}",
@@ -22700,6 +22721,7 @@ fn write_component_paths(
                             config.boundary_join_rescue_min_score,
                             config.boundary_join_rescue_min_local_fit_abundance_fraction,
                             config.boundary_join_rescue_max_min_bridge_support,
+                            config.boundary_join_rescue_allow_graph_fill_free,
                         )
                     })
                     .cloned()
@@ -22758,6 +22780,7 @@ fn write_component_paths(
                 config.boundary_join_rescue_min_score,
                 config.boundary_join_rescue_min_local_fit_abundance_fraction,
                 config.boundary_join_rescue_max_min_bridge_support,
+                config.boundary_join_rescue_allow_graph_fill_free,
             );
         }
         write_timings.boundary_join_containment_ms = elapsed_ms(containment_start);
@@ -23118,6 +23141,8 @@ fn write_component_paths(
             .boundary_join_rescue_min_local_fit_abundance_fraction,
         boundary_join_rescue_max_min_bridge_support: config
             .boundary_join_rescue_max_min_bridge_support,
+        boundary_join_rescue_allow_graph_fill_free: config
+            .boundary_join_rescue_allow_graph_fill_free,
         internal_merge_patch_candidates: internal_merge_patch_stats.candidates,
         internal_merge_patch_paths: internal_merge_patch_stats.patch_paths,
         internal_merge_patch_min_overlap_bases: internal_merge_patch_stats.min_overlap_bases,
@@ -30747,6 +30772,7 @@ mod tests {
             25.0,
             0.1,
             1,
+            false,
         );
         let mut out = Vec::new();
         write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
@@ -30771,40 +30797,72 @@ mod tests {
         record.bridge_support_sum = 50_000;
 
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 0.0, 0.0, 1
+            &record, 50_000, 0.0, 0.0, 1, false
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_001, 0.0, 0.0, 1
+            &record, 50_001, 0.0, 0.0, 1, false
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 45.0, 0.0, 1
+            &record, 0, 45.0, 0.0, 1, false
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 45.001, 0.0, 1
+            &record, 0, 45.001, 0.0, 1, false
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 0.0, 0.2, 1
+            &record, 0, 0.0, 0.2, 1, false
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 0, 0.0, 0.2001, 1
+            &record, 0, 0.0, 0.2001, 1, false
         ));
         assert!(boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.0, 0.2, 1
+            &record, 50_000, 45.0, 0.2, 1, false
         ));
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 45.001, 0.2, 1
+            &record, 50_000, 45.001, 0.2, 1, false
         ));
 
         record.graph_fill_edges = 0;
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 0.0, 0.0, 1
+            &record, 50_000, 0.0, 0.0, 1, false
         ));
 
         record.graph_fill_edges = 2;
         record.min_bridge_support = 2;
         assert!(!boundary_join_rescues_nonconsolidating_patch(
-            &record, 50_000, 0.0, 0.0, 1
+            &record, 50_000, 0.0, 0.0, 1, false
         ));
+    }
+
+    #[test]
+    fn boundary_join_rescue_allows_graph_fill_free_only_when_opted_in() {
+        let mut record = test_path_sequence_record(
+            0,
+            b"AAAACCCCGGGG",
+            "boundary_join|boundary_join_evidence:fit=0.100000,abundance_fraction=0.200000,score=45.000000,cross_max=1,cross_sum=1",
+        );
+        record.graph_fill_edges = 0;
+        record.min_bridge_support = 4;
+        record.bridge_support_sum = 50_000;
+
+        assert!(!boundary_join_rescues_nonconsolidating_patch(
+            &record, 50_000, 45.0, 0.2, 4, false
+        ));
+        assert!(!boundary_join_rescues_nonconsolidating_patch(
+            &record, 50_000, 45.0, 0.2, 1, true
+        ));
+        assert!(boundary_join_rescues_nonconsolidating_patch(
+            &record, 50_000, 45.0, 0.2, 4, true
+        ));
+
+        let (eligible, reason) =
+            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 4, true);
+        assert!(eligible);
+        assert_eq!(reason, "passed");
+
+        let (eligible, reason) =
+            boundary_join_rescue_diagnostic(&record, 50_000, 45.0, 0.2, 1, true);
+        assert!(!eligible);
+        assert_eq!(reason, "min_bridge_support_above_max");
     }
 
     #[test]
@@ -32695,6 +32753,7 @@ mod tests {
             component_boundary_join_rescue_min_score: 0.0,
             component_boundary_join_rescue_min_local_fit_abundance_fraction: 0.0,
             component_boundary_join_rescue_max_min_bridge_support: 1,
+            component_boundary_join_rescue_allow_graph_fill_free: false,
             component_internal_merge_min_overlap_bases: 0,
             component_internal_merge_max_overlap_bases: 160,
             component_internal_merge_min_added_bases: 100,
@@ -32946,6 +33005,7 @@ mod tests {
             component_boundary_join_rescue_min_score: 0.0,
             component_boundary_join_rescue_min_local_fit_abundance_fraction: 0.0,
             component_boundary_join_rescue_max_min_bridge_support: 1,
+            component_boundary_join_rescue_allow_graph_fill_free: false,
             component_internal_merge_min_overlap_bases: 0,
             component_internal_merge_max_overlap_bases: 160,
             component_internal_merge_min_added_bases: 100,
@@ -33211,6 +33271,7 @@ mod tests {
             component_boundary_join_rescue_min_score: 0.0,
             component_boundary_join_rescue_min_local_fit_abundance_fraction: 0.0,
             component_boundary_join_rescue_max_min_bridge_support: 1,
+            component_boundary_join_rescue_allow_graph_fill_free: false,
             component_internal_merge_min_overlap_bases: 0,
             component_internal_merge_max_overlap_bases: 160,
             component_internal_merge_min_added_bases: 100,

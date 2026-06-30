@@ -143,6 +143,35 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             self.assertEqual(args[old_indices[0] + 1], "1000")
             self.assertEqual(args[args.index(new_flag) + 1], "0.1")
 
+    def test_append_arg_adds_valueless_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            flag = "--component-boundary-join-rescue-allow-graph-fill-free"
+            write_matrix(root / "base-59" / "matrix.tsv", command_for(root / "base-59"))
+            out = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "59",
+                    "--dry-run",
+                    f"--append-arg={flag}",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            args = shlex.split(read_tsv(out)[0]["command"])
+            self.assertEqual(args.count(flag), 1)
+            self.assertEqual(args[-1], flag)
+
 
 def command_for(run_root: Path, extra_args: list[str] | None = None) -> str:
     report = run_root / "bucket" / "mintx.report.tsv"

@@ -67,6 +67,13 @@ def main() -> int:
         metavar="FLAG=VALUE",
         help="set or append a command-line argument before rerunning; may be repeated",
     )
+    parser.add_argument(
+        "--append-arg",
+        action="append",
+        default=[],
+        metavar="ARG",
+        help="append one command-line argument before rerunning; useful for valueless flags; may be repeated",
+    )
     args = parser.parse_args()
 
     seeds = parse_seed_args(args.seeds, args.seed)
@@ -104,7 +111,7 @@ def rerun_matrix_commands(args: argparse.Namespace, seeds: list[str]) -> list[di
             new_root,
             args.allow_missing_replacement,
         )
-        command = set_command_args(command, args.set_arg)
+        command = set_command_args(command, args.set_arg, args.append_arg)
         run_dir = run_output_dir(new_root, args.run_subdir)
         report_path = run_dir / args.report_name
         log_path = run_dir / args.log_name
@@ -214,14 +221,24 @@ def rewrite_command_path(
     return command.replace(base_text, new_text)
 
 
-def set_command_args(command: str, set_args: list[str]) -> str:
-    if not set_args:
+def set_command_args(command: str, set_args: list[str], append_args: list[str]) -> str:
+    if not set_args and not append_args:
         return command
     command_args = shlex.split(command)
     for spec in set_args:
         flag, value = parse_set_arg(spec)
         command_args = set_command_arg(command_args, flag, value)
+    command_args.extend(parse_append_args(append_args))
     return shlex.join(command_args)
+
+
+def parse_append_args(args: list[str]) -> list[str]:
+    output: list[str] = []
+    for arg in args:
+        if not arg:
+            raise SystemExit("--append-arg value is empty")
+        output.extend(shlex.split(arg))
+    return output
 
 
 def parse_set_arg(spec: str) -> tuple[str, str]:
