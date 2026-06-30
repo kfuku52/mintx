@@ -27,7 +27,15 @@ FIELDNAMES = [
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-pattern", required=True, help="existing run root pattern; may contain {seed}")
+    parser.add_argument(
+        "--base-pattern",
+        action="append",
+        required=True,
+        help=(
+            "existing run root pattern; may contain {seed}; may be repeated and "
+            "the first pattern with matrix-name present is used for each seed"
+        ),
+    )
     parser.add_argument("--new-pattern", required=True, help="new run root pattern; may contain {seed}")
     parser.add_argument(
         "--seeds",
@@ -91,7 +99,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--boundary-candidate-per-record-pattern",
-        help="optional evaluate_sim.py per-record truth pattern; may contain {seed}",
+        action="append",
+        default=[],
+        help=(
+            "optional evaluate_sim.py per-record truth pattern; may contain {seed}; "
+            "may be repeated and the first existing TSV is used for each seed"
+        ),
     )
     parser.add_argument(
         "--boundary-candidate-label-pattern",
@@ -204,7 +217,7 @@ def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
 def rerun_matrix_commands(args: argparse.Namespace, seeds: list[str]) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for seed in seeds:
-        base_root = expand_pattern(args.base_pattern, seed)
+        base_root = select_base_root(args.base_pattern, seed, args.matrix_name)
         new_root = expand_pattern(args.new_pattern, seed)
         matrix_path = base_root / args.matrix_name
         command = matrix_command(matrix_path, args.matrix_variant)
@@ -387,9 +400,11 @@ def summarize_boundary_candidates(args: argparse.Namespace, rows: list[dict[str,
             raise SystemExit(f"missing boundary candidate FASTA for seed {seed}: {candidate_path}")
         candidate_specs.append(f"{label}={candidate_path}")
         if args.boundary_candidate_per_record_pattern:
-            per_record_path = expand_pattern(args.boundary_candidate_per_record_pattern, seed)
-            if not per_record_path.is_file():
-                raise SystemExit(f"missing boundary candidate truth TSV for seed {seed}: {per_record_path}")
+            per_record_path = select_existing_pattern_path(
+                args.boundary_candidate_per_record_pattern,
+                seed,
+                f"boundary candidate truth TSV for seed {seed}",
+            )
             per_record_specs.append(f"{label}={per_record_path}")
     if not candidate_specs:
         raise SystemExit("no successful or skipped rerun rows to summarize")
@@ -500,6 +515,24 @@ def format_seed_pattern(pattern: str, seed: str) -> str:
         return pattern.format(seed=seed)
     except KeyError as exc:
         raise SystemExit(f"unknown format key in label pattern: {exc}") from exc
+
+
+def select_base_root(patterns: list[str], seed: str, matrix_name: str) -> Path:
+    candidates = [expand_pattern(pattern, seed) for pattern in patterns]
+    for root in candidates:
+        if (root / matrix_name).is_file():
+            return root
+    paths = ", ".join(str(root / matrix_name) for root in candidates)
+    raise SystemExit(f"missing matrix for seed {seed}; checked: {paths}")
+
+
+def select_existing_pattern_path(patterns: list[str], seed: str, description: str) -> Path:
+    candidates = [expand_pattern(pattern, seed) for pattern in patterns]
+    for path in candidates:
+        if path.is_file():
+            return path
+    paths = ", ".join(str(path) for path in candidates)
+    raise SystemExit(f"missing {description}; checked: {paths}")
 
 
 def format_seconds(value: float) -> str:

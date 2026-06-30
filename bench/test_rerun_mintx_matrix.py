@@ -172,6 +172,38 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             self.assertEqual(args.count(flag), 1)
             self.assertEqual(args[-1], flag)
 
+    def test_repeated_base_pattern_uses_first_existing_matrix_per_seed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_matrix(root / "group-a-31" / "matrix.tsv", command_for(root / "group-a-31"))
+            write_matrix(root / "group-b-37" / "matrix.tsv", command_for(root / "group-b-37"))
+            out = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "group-a-{seed}"),
+                    "--base-pattern",
+                    str(root / "group-b-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seeds",
+                    "31,37",
+                    "--dry-run",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["seed"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["31"]["base_root"], str(root / "group-a-31"))
+            self.assertEqual(rows["37"]["base_root"], str(root / "group-b-37"))
+            self.assertIn(str(root / "new-31"), rows["31"]["command"])
+            self.assertIn(str(root / "new-37"), rows["37"]["command"])
+
     def test_boundary_candidate_summary_uses_label_specific_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -195,8 +227,8 @@ class RerunMinTxMatrixTest(unittest.TestCase):
                     ),
                 ),
             )
-            write_per_record_truth(root / "truth-43.tsv", "MinTx_bj1", "uncontained")
-            write_per_record_truth(root / "truth-47.tsv", "MinTx_bj1", "truth_contained")
+            write_per_record_truth(root / "truth-a-43.tsv", "MinTx_bj1", "uncontained")
+            write_per_record_truth(root / "truth-b-47.tsv", "MinTx_bj1", "truth_contained")
             out = root / "summary.tsv"
             candidate_summary = root / "candidate_summary.tsv"
             candidate_records = root / "candidate_records.tsv"
@@ -218,7 +250,9 @@ class RerunMinTxMatrixTest(unittest.TestCase):
                     "--boundary-candidate-records-out",
                     str(candidate_records),
                     "--boundary-candidate-per-record-pattern",
-                    str(root / "truth-{seed}.tsv"),
+                    str(root / "truth-a-{seed}.tsv"),
+                    "--boundary-candidate-per-record-pattern",
+                    str(root / "truth-b-{seed}.tsv"),
                     "--boundary-candidate-thresholds",
                     "0",
                 ],
