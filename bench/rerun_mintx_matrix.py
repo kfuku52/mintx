@@ -102,6 +102,74 @@ def main() -> int:
         "--boundary-candidate-thresholds",
         help="optional comma-separated abundance thresholds passed to the candidate summarizer",
     )
+    parser.add_argument(
+        "--boundary-candidate-analysis-out",
+        type=Path,
+        help="optionally analyze parsed boundary candidate records to this TSV",
+    )
+    parser.add_argument(
+        "--boundary-candidate-analysis-label",
+        default="labeled",
+        help="input label used when passing parsed records to the candidate analyzer",
+    )
+    parser.add_argument(
+        "--boundary-candidate-gates-out",
+        type=Path,
+        help="optional numeric gate grid TSV for boundary candidate analysis",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-out",
+        type=Path,
+        help="optional recommended gate TSV for boundary candidate analysis",
+    )
+    parser.add_argument(
+        "--boundary-candidate-gate",
+        action="append",
+        default=[],
+        help="numeric lower-bound analyzer gate as FIELD=t1,t2,...; may be repeated",
+    )
+    parser.add_argument(
+        "--boundary-candidate-max-gate",
+        action="append",
+        default=[],
+        help="numeric upper-bound analyzer gate as FIELD=t1,t2,...; may be repeated",
+    )
+    parser.add_argument(
+        "--boundary-candidate-compound-gate",
+        action="append",
+        default=[],
+        help="compound analyzer AND gate; may be repeated",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-min-positive-recall",
+        type=float,
+        help="forwarded analyzer recommendation positive-status recall floor",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-min-truth-supported-recall",
+        type=float,
+        help="forwarded analyzer recommendation truth-supported recall floor",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-min-truth-contained-recall",
+        type=float,
+        help="forwarded analyzer recommendation truth-contained recall floor",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-min-records",
+        type=int,
+        help="forwarded analyzer minimum total records for recommendation",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-min-truth-supported-records",
+        type=int,
+        help="forwarded analyzer minimum truth-supported records for recommendation",
+    )
+    parser.add_argument(
+        "--boundary-candidate-recommend-min-truth-uncontained-records",
+        type=int,
+        help="forwarded analyzer minimum truth-uncontained records for recommendation",
+    )
     args = parser.parse_args()
 
     seeds = parse_seed_args(args.seeds, args.seed)
@@ -109,10 +177,13 @@ def main() -> int:
         raise SystemExit("at least one seed is required via --seeds or --seed")
     if args.boundary_candidate_records_out and not args.boundary_candidate_summary_out:
         raise SystemExit("--boundary-candidate-records-out requires --boundary-candidate-summary-out")
+    validate_boundary_candidate_analysis_args(args)
 
     rows = rerun_matrix_commands(args, seeds)
     if args.boundary_candidate_summary_out:
         summarize_boundary_candidates(args, rows)
+    if args.boundary_candidate_analysis_out:
+        analyze_boundary_candidates(args)
     write_tsv(args.out, rows)
     return 1 if any(row["status"] == "failed" for row in rows) else 0
 
@@ -337,6 +408,91 @@ def summarize_boundary_candidates(args: argparse.Namespace, rows: list[dict[str,
     for spec in per_record_specs:
         cmd.extend(["--per-record", spec])
     subprocess.run(cmd, check=True)
+
+
+def validate_boundary_candidate_analysis_args(args: argparse.Namespace) -> None:
+    analysis_options = [
+        args.boundary_candidate_gates_out,
+        args.boundary_candidate_recommend_out,
+        *args.boundary_candidate_gate,
+        *args.boundary_candidate_max_gate,
+        *args.boundary_candidate_compound_gate,
+        args.boundary_candidate_recommend_min_positive_recall,
+        args.boundary_candidate_recommend_min_truth_supported_recall,
+        args.boundary_candidate_recommend_min_truth_contained_recall,
+        args.boundary_candidate_recommend_min_records,
+        args.boundary_candidate_recommend_min_truth_supported_records,
+        args.boundary_candidate_recommend_min_truth_uncontained_records,
+    ]
+    if any(item is not None and item != "" for item in analysis_options):
+        if not args.boundary_candidate_analysis_out:
+            raise SystemExit(
+                "boundary candidate analysis options require --boundary-candidate-analysis-out"
+            )
+    if args.boundary_candidate_analysis_out and not args.boundary_candidate_records_out:
+        raise SystemExit(
+            "--boundary-candidate-analysis-out requires --boundary-candidate-records-out"
+        )
+
+
+def analyze_boundary_candidates(args: argparse.Namespace) -> None:
+    if not args.boundary_candidate_records_out.is_file():
+        raise SystemExit(
+            f"missing boundary candidate records TSV: {args.boundary_candidate_records_out}"
+        )
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("analyze_boundary_join_candidate_records.py")),
+        f"{args.boundary_candidate_analysis_label}={args.boundary_candidate_records_out}",
+        "--out",
+        str(args.boundary_candidate_analysis_out),
+    ]
+    if args.boundary_candidate_gates_out:
+        cmd.extend(["--gates-out", str(args.boundary_candidate_gates_out)])
+    if args.boundary_candidate_recommend_out:
+        cmd.extend(["--recommend-out", str(args.boundary_candidate_recommend_out)])
+    for gate in args.boundary_candidate_gate:
+        cmd.extend(["--gate", gate])
+    for gate in args.boundary_candidate_max_gate:
+        cmd.extend(["--max-gate", gate])
+    for gate in args.boundary_candidate_compound_gate:
+        cmd.extend(["--compound-gate", gate])
+    append_optional_analysis_arg(
+        cmd,
+        "--recommend-min-positive-recall",
+        args.boundary_candidate_recommend_min_positive_recall,
+    )
+    append_optional_analysis_arg(
+        cmd,
+        "--recommend-min-truth-supported-recall",
+        args.boundary_candidate_recommend_min_truth_supported_recall,
+    )
+    append_optional_analysis_arg(
+        cmd,
+        "--recommend-min-truth-contained-recall",
+        args.boundary_candidate_recommend_min_truth_contained_recall,
+    )
+    append_optional_analysis_arg(
+        cmd,
+        "--recommend-min-records",
+        args.boundary_candidate_recommend_min_records,
+    )
+    append_optional_analysis_arg(
+        cmd,
+        "--recommend-min-truth-supported-records",
+        args.boundary_candidate_recommend_min_truth_supported_records,
+    )
+    append_optional_analysis_arg(
+        cmd,
+        "--recommend-min-truth-uncontained-records",
+        args.boundary_candidate_recommend_min_truth_uncontained_records,
+    )
+    subprocess.run(cmd, check=True)
+
+
+def append_optional_analysis_arg(cmd: list[str], flag: str, value: float | int | None) -> None:
+    if value is not None:
+        cmd.extend([flag, str(value)])
 
 
 def format_seed_pattern(pattern: str, seed: str) -> str:

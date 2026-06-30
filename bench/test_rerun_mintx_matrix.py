@@ -231,6 +231,91 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             self.assertEqual(parsed[("seed47", "MinTx_bj1")]["truth_status"], "truth_contained")
             self.assertEqual(parsed[("seed47", "MinTx_bj1")]["truth_class"], "truth_supported")
 
+    def test_boundary_candidate_analysis_runs_from_generated_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_matrix(
+                root / "base-43" / "matrix.tsv",
+                command_for(
+                    root / "base-43",
+                    candidate_header=(
+                        ">MinTx_bj1 len=100 boundary_join_evidence:abundance_fraction=0.2,"
+                        "bridge_support_sum=1000|boundary_join_effect:"
+                        "effect_prefix_suffix_overlap_bases=30|"
+                        "boundary_join_candidate_status=no_containment_rejected\nAAAA\n"
+                    ),
+                ),
+            )
+            write_matrix(
+                root / "base-47" / "matrix.tsv",
+                command_for(
+                    root / "base-47",
+                    candidate_header=(
+                        ">MinTx_bj1 len=100 boundary_join_evidence:abundance_fraction=0.4,"
+                        "bridge_support_sum=1000|boundary_join_effect:"
+                        "effect_prefix_suffix_overlap_bases=10|"
+                        "boundary_join_candidate_status=rescued\nCCCC\n"
+                    ),
+                ),
+            )
+            write_per_record_truth(root / "truth-43.tsv", "MinTx_bj1", "uncontained")
+            write_per_record_truth(root / "truth-47.tsv", "MinTx_bj1", "truth_contained")
+            out = root / "summary.tsv"
+            candidate_summary = root / "candidate_summary.tsv"
+            candidate_records = root / "candidate_records.tsv"
+            analysis = root / "candidate_analysis.tsv"
+            gates = root / "candidate_gates.tsv"
+            recommendations = root / "candidate_recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seeds",
+                    "43,47",
+                    "--out",
+                    str(out),
+                    "--boundary-candidate-summary-out",
+                    str(candidate_summary),
+                    "--boundary-candidate-records-out",
+                    str(candidate_records),
+                    "--boundary-candidate-analysis-out",
+                    str(analysis),
+                    "--boundary-candidate-gates-out",
+                    str(gates),
+                    "--boundary-candidate-recommend-out",
+                    str(recommendations),
+                    "--boundary-candidate-per-record-pattern",
+                    str(root / "truth-{seed}.tsv"),
+                    "--boundary-candidate-max-gate",
+                    "effect_prefix_suffix_overlap_fraction=0.25",
+                    "--boundary-candidate-compound-gate",
+                    "bridge_support_sum=1000+effect_prefix_suffix_overlap_fraction<=0.25",
+                    "--boundary-candidate-recommend-min-positive-recall",
+                    "0",
+                    "--boundary-candidate-recommend-min-truth-supported-records",
+                    "1",
+                    "--boundary-candidate-recommend-min-truth-uncontained-records",
+                    "1",
+                ],
+                check=True,
+            )
+
+            self.assertTrue(analysis.is_file())
+            gate = single_row(
+                read_tsv(recommendations),
+                "gate_field",
+                "effect_prefix_suffix_overlap_fraction",
+            )
+            self.assertEqual(gate["threshold"], "<=0.25")
+            self.assertEqual(gate["kept_truth_supported_records"], "1")
+            self.assertEqual(gate["dropped_truth_uncontained_records"], "1")
+            self.assertEqual(gate["recommended"], "true")
+
 
 def command_for(
     run_root: Path,
@@ -300,6 +385,13 @@ def write_per_record_truth(path: Path, record: str, status: str) -> None:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def single_row(rows: list[dict[str, str]], field: str, value: str) -> dict[str, str]:
+    matches = [row for row in rows if row[field] == value]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one {field}={value} row, got {len(matches)}")
+    return matches[0]
 
 
 if __name__ == "__main__":
