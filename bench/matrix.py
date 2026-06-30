@@ -306,6 +306,7 @@ def main() -> int:
     )
     parser.add_argument("--component-boundary-join-rescue-min-bridge-support-sum", type=int, default=0)
     parser.add_argument("--component-boundary-join-rescue-min-score", type=float, default=0.0)
+    parser.add_argument("--component-boundary-join-rescue-min-local-fit-abundance-fraction", type=float, default=0.0)
     parser.add_argument("--component-boundary-join-rescue-max-min-bridge-support", type=int, default=1)
     parser.add_argument("--component-internal-merge-min-overlap-bases", type=int, default=0)
     parser.add_argument("--component-internal-merge-max-overlap-bases", type=int, default=160)
@@ -1052,6 +1053,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(args.component_boundary_join_rescue_min_bridge_support_sum),
             "--component-boundary-join-rescue-min-score",
             str(args.component_boundary_join_rescue_min_score),
+            "--component-boundary-join-rescue-min-local-fit-abundance-fraction",
+            str(args.component_boundary_join_rescue_min_local_fit_abundance_fraction),
             "--component-boundary-join-rescue-max-min-bridge-support",
             str(args.component_boundary_join_rescue_max_min_bridge_support),
             "--component-internal-merge-min-overlap-bases",
@@ -1463,6 +1466,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_patch_max_selected_per_component",
         "report_component_path_boundary_join_rescue_min_bridge_support_sum",
         "report_component_path_boundary_join_rescue_min_score",
+        "report_component_path_boundary_join_rescue_min_local_fit_abundance_fraction",
         "report_component_path_boundary_join_rescue_max_min_bridge_support",
         "boundary_join_candidate_sweep_status",
         "boundary_join_candidate_sweep",
