@@ -168,7 +168,10 @@ present, `bench/evaluate_sim.py` also emits `eval_expression_weighted_*`
 reference-coverage metrics. The same `--compare-variant` mechanism is available
 for real-read panels, so high-recall and low-resource wrappers can be compared
 on identical ENA or local FASTQ subsets and summarized with
-`bench/summarize_compare_variants.py`. Raw GTEx sequencing reads may require
+`bench/summarize_compare_variants.py`, or directly from the runner with
+`--variant-summary-out PATH` and optional
+`--variant-summary-require-report-sum KEY>=VALUE` exercised-candidate gates.
+Raw GTEx sequencing reads may require
 controlled-access approval; authorized GTEx FASTQs should be supplied as local
 `left`/`right` files rather than assuming public download. The real-read runner
 also forwards `--bowtie2` and `--bowtie2-build` to `bench/compare.py` when

@@ -20,6 +20,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PREPARE_REFERENCE_SCRIPT = SCRIPT_DIR / "prepare_real_transcriptome.py"
 PREPARE_READS_SCRIPT = SCRIPT_DIR / "prepare_public_reads.py"
 COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
+VARIANT_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_compare_variants.py"
 
 
 ENA_SEARCH_FIELDS = [
@@ -239,6 +240,39 @@ def main() -> int:
             "May be repeated; when omitted, one unlabeled default compare is run."
         ),
     )
+    parser.add_argument(
+        "--variant-summary-out",
+        type=Path,
+        help="After real_read_summary.tsv is written, run compare-variant summary ranking here.",
+    )
+    parser.add_argument(
+        "--variant-summary-baseline",
+        default="default",
+        help="baseline compare_variant label for --variant-summary-out",
+    )
+    parser.add_argument("--variant-summary-quality-metric", default="auto")
+    parser.add_argument("--variant-summary-precision-metric", default="eval_kmer_precision")
+    parser.add_argument("--variant-summary-uncontained-metric", default="eval_uncontained_contigs")
+    parser.add_argument("--variant-summary-max-quality-loss", type=float, default=0.0)
+    parser.add_argument("--variant-summary-max-precision-loss", type=float, default=0.0)
+    parser.add_argument("--variant-summary-max-uncontained-delta", type=float, default=0.0)
+    parser.add_argument("--variant-summary-max-seconds-ratio", type=float, default=0.0)
+    parser.add_argument("--variant-summary-max-rss-ratio", type=float, default=0.0)
+    parser.add_argument(
+        "--variant-summary-metric",
+        action="append",
+        default=[],
+        help="additional metric forwarded to summarize_compare_variants.py; may be repeated",
+    )
+    parser.add_argument(
+        "--variant-summary-require-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="candidate report-sum requirement forwarded to summarize_compare_variants.py",
+    )
+    parser.add_argument("--variant-summary-include-all-numeric", action="store_true")
+    parser.add_argument("--variant-summary-allow-incomplete-variants", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--reads-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -301,8 +335,11 @@ def main() -> int:
             )
 
     write_tsv(outdir / "real_read_manifest.tsv", manifest_rows)
-    write_tsv(outdir / "real_read_commands.tsv", command_rows)
-    aggregate_panel_summary(outdir, manifest_rows)
+    try:
+        aggregate_panel_summary(outdir, manifest_rows)
+        run_variant_summary(outdir, args, command_rows)
+    finally:
+        write_tsv(outdir / "real_read_commands.tsv", command_rows)
     print(outdir / "real_read_summary.tsv")
     return 0
 
@@ -603,6 +640,76 @@ def run_stage(
     row["status"] = "ok" if result.returncode == 0 else "failed"
     if result.returncode != 0:
         raise SystemExit(f"{stage} failed for {spec.label}")
+
+
+def run_variant_summary(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.variant_summary_out:
+        return
+    cmd = build_variant_summary_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "variant_summary",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scientific_name": "",
+        "accession": "",
+        "compare_variant": args.variant_summary_baseline,
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(f"variant summary failed: {args.variant_summary_out}")
+
+
+def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(VARIANT_SUMMARY_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--out",
+        str(args.variant_summary_out),
+        "--baseline-variant",
+        args.variant_summary_baseline,
+        "--quality-metric",
+        args.variant_summary_quality_metric,
+        "--precision-metric",
+        args.variant_summary_precision_metric,
+        "--uncontained-metric",
+        args.variant_summary_uncontained_metric,
+        "--max-quality-loss",
+        str(args.variant_summary_max_quality_loss),
+        "--max-precision-loss",
+        str(args.variant_summary_max_precision_loss),
+        "--max-uncontained-delta",
+        str(args.variant_summary_max_uncontained_delta),
+        "--max-seconds-ratio",
+        str(args.variant_summary_max_seconds_ratio),
+        "--max-rss-ratio",
+        str(args.variant_summary_max_rss_ratio),
+    ]
+    for metric in args.variant_summary_metric:
+        cmd.extend(["--metric", metric])
+    for requirement in args.variant_summary_require_report_sum:
+        cmd.extend(["--require-report-sum", requirement])
+    if args.variant_summary_include_all_numeric:
+        cmd.append("--include-all-numeric")
+    if args.variant_summary_allow_incomplete_variants:
+        cmd.append("--allow-incomplete-variants")
+    return cmd
 
 
 def parse_compare_variants(values: list[list[str]]) -> list[CompareVariant]:
