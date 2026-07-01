@@ -773,6 +773,11 @@ def main() -> int:
         type=int,
         default=0,
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-contained-records",
+        type=int,
+        default=0,
+    )
     parser.add_argument("--mintx-component-read-terminal-candidates")
     parser.add_argument(
         "--mintx-component-read-terminal-candidate-summary",
@@ -1675,6 +1680,10 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-read-terminal-post-prefix-graft-min-replaced-sources",
                 str(
                     args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources
+                ),
+                "--component-read-terminal-post-prefix-graft-min-contained-records",
+                str(
+                    args.mintx_component_read_terminal_post_prefix_graft_min_contained_records
                 ),
                 *mintx_component_read_terminal_candidates_args(
                     mintx_component_read_terminal_candidate_output_value(args),
@@ -4037,10 +4046,18 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
             "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
             "report_component_path_read_terminal_post_prefix_graft_replacement_filtered_candidates",
+            "report_component_path_read_terminal_post_prefix_graft_contained_record_filtered_candidates",
+            "report_component_path_read_terminal_post_prefix_graft_replaced_source_records",
+            "report_component_path_read_terminal_post_prefix_graft_one_source_patch_paths",
+            "report_component_path_read_terminal_post_prefix_graft_two_source_patch_paths",
+            "report_component_path_read_terminal_post_prefix_graft_contained_source_records",
+            "report_component_path_read_terminal_post_prefix_graft_one_contained_record_patch_paths",
+            "report_component_path_read_terminal_post_prefix_graft_multi_contained_record_patch_paths",
             "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
             "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
             "report_component_path_read_terminal_post_prefix_graft_max_patches",
             "report_component_path_read_terminal_post_prefix_graft_min_replaced_sources",
+            "report_component_path_read_terminal_post_prefix_graft_min_contained_records",
             "report_component_auto_degraded_selected_preset",
             "report_component_auto_degraded_decision_reason",
             "report_component_auto_degraded_preflight_solid_distinct_ratio",
@@ -5091,10 +5108,18 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
         "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
         "report_component_path_read_terminal_post_prefix_graft_replacement_filtered_candidates",
+        "report_component_path_read_terminal_post_prefix_graft_contained_record_filtered_candidates",
+        "report_component_path_read_terminal_post_prefix_graft_replaced_source_records",
+        "report_component_path_read_terminal_post_prefix_graft_one_source_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_two_source_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_contained_source_records",
+        "report_component_path_read_terminal_post_prefix_graft_one_contained_record_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_multi_contained_record_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
         "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
         "report_component_path_read_terminal_post_prefix_graft_max_patches",
         "report_component_path_read_terminal_post_prefix_graft_min_replaced_sources",
+        "report_component_path_read_terminal_post_prefix_graft_min_contained_records",
         "report_component_auto_degraded_selected_preset",
         "report_component_auto_degraded_decision_reason",
         "report_multimin_min_counts",

@@ -190,6 +190,12 @@ def main() -> int:
         help="minimum newly replaced prefix/suffix source records per post-read-terminal prefix-graft patch",
     )
     parser.add_argument(
+        "--component-read-terminal-post-prefix-graft-min-contained-records",
+        type=int,
+        default=0,
+        help="minimum newly contained same-component records per post-read-terminal prefix-graft patch",
+    )
+    parser.add_argument(
         "--path-mode",
         choices=[
             "greedy",
@@ -937,6 +943,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(args.component_read_terminal_post_prefix_graft_max_patches),
             "--component-read-terminal-post-prefix-graft-min-replaced-sources",
             str(args.component_read_terminal_post_prefix_graft_min_replaced_sources),
+            "--component-read-terminal-post-prefix-graft-min-contained-records",
+            str(args.component_read_terminal_post_prefix_graft_min_contained_records),
         ]
     )
     cmd.extend(["--path-mode", args.path_mode])
@@ -1448,10 +1456,18 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
         "report_component_path_read_terminal_post_prefix_graft_terminal_overhang_filtered_paths",
         "report_component_path_read_terminal_post_prefix_graft_replacement_filtered_candidates",
+        "report_component_path_read_terminal_post_prefix_graft_contained_record_filtered_candidates",
+        "report_component_path_read_terminal_post_prefix_graft_replaced_source_records",
+        "report_component_path_read_terminal_post_prefix_graft_one_source_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_two_source_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_contained_source_records",
+        "report_component_path_read_terminal_post_prefix_graft_one_contained_record_patch_paths",
+        "report_component_path_read_terminal_post_prefix_graft_multi_contained_record_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_min_anchor_bases",
         "report_component_path_read_terminal_post_prefix_graft_min_added_bases",
         "report_component_path_read_terminal_post_prefix_graft_max_patches",
         "report_component_path_read_terminal_post_prefix_graft_min_replaced_sources",
+        "report_component_path_read_terminal_post_prefix_graft_min_contained_records",
         "report_component_prune_exact_delete_preset",
         "report_counter",
         "report_bucket_overflow",

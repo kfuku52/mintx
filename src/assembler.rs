@@ -657,6 +657,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_read_terminal_post_prefix_graft_min_replaced_sources: usize,
 
+    /// Minimum not-yet-contained same-component records a post-read-terminal prefix-graft patch must contain.
+    #[arg(long, default_value_t = 0)]
+    pub component_read_terminal_post_prefix_graft_min_contained_records: usize,
+
     /// Output selection strategy for final --component-paths records.
     #[arg(long, value_enum, default_value_t = ComponentOutputMode::Ranked)]
     pub component_output_mode: ComponentOutputMode,
@@ -1788,13 +1792,18 @@ struct ComponentPathStats {
     read_terminal_post_prefix_graft_contained_filtered_paths: usize,
     read_terminal_post_prefix_graft_terminal_overhang_filtered_paths: usize,
     read_terminal_post_prefix_graft_replacement_filtered_candidates: usize,
+    read_terminal_post_prefix_graft_contained_record_filtered_candidates: usize,
     read_terminal_post_prefix_graft_replaced_source_records: usize,
     read_terminal_post_prefix_graft_one_source_patch_paths: usize,
     read_terminal_post_prefix_graft_two_source_patch_paths: usize,
+    read_terminal_post_prefix_graft_contained_source_records: usize,
+    read_terminal_post_prefix_graft_one_contained_record_patch_paths: usize,
+    read_terminal_post_prefix_graft_multi_contained_record_patch_paths: usize,
     read_terminal_post_prefix_graft_min_anchor_bases: usize,
     read_terminal_post_prefix_graft_min_added_bases: usize,
     read_terminal_post_prefix_graft_max_patches: usize,
     read_terminal_post_prefix_graft_min_replaced_sources: usize,
+    read_terminal_post_prefix_graft_min_contained_records: usize,
     short_single_filtered_paths: usize,
     short_single_max_edges: usize,
     short_single_max_bases: usize,
@@ -2095,6 +2104,7 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_post_prefix_graft_min_added_bases: usize,
     read_terminal_post_prefix_graft_max_patches: usize,
     read_terminal_post_prefix_graft_min_replaced_sources: usize,
+    read_terminal_post_prefix_graft_min_contained_records: usize,
     read_terminal_candidates_path: Option<&'a Path>,
     read_terminal_applied_path: Option<&'a Path>,
     short_single_max_edges: usize,
@@ -2913,6 +2923,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_read_terminal_post_prefix_graft_max_patches,
                     read_terminal_post_prefix_graft_min_replaced_sources: args
                         .component_read_terminal_post_prefix_graft_min_replaced_sources,
+                    read_terminal_post_prefix_graft_min_contained_records: args
+                        .component_read_terminal_post_prefix_graft_min_contained_records,
                     read_terminal_candidates_path: args.component_read_terminal_candidates.as_deref(),
                     read_terminal_applied_path: args.component_read_terminal_applied.as_deref(),
                     short_single_max_edges: args.component_prune_short_single_max_edges,
@@ -6440,6 +6452,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_read_terminal_post_prefix_graft_contained_record_filtered_candidates\t{}",
+            paths.read_terminal_post_prefix_graft_contained_record_filtered_candidates
+        )?;
+        writeln!(
+            writer,
             "component_path_read_terminal_post_prefix_graft_replaced_source_records\t{}",
             paths.read_terminal_post_prefix_graft_replaced_source_records
         )?;
@@ -6452,6 +6469,21 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_post_prefix_graft_two_source_patch_paths\t{}",
             paths.read_terminal_post_prefix_graft_two_source_patch_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_contained_source_records\t{}",
+            paths.read_terminal_post_prefix_graft_contained_source_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_one_contained_record_patch_paths\t{}",
+            paths.read_terminal_post_prefix_graft_one_contained_record_patch_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_multi_contained_record_patch_paths\t{}",
+            paths.read_terminal_post_prefix_graft_multi_contained_record_patch_paths
         )?;
         writeln!(
             writer,
@@ -6472,6 +6504,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_post_prefix_graft_min_replaced_sources\t{}",
             paths.read_terminal_post_prefix_graft_min_replaced_sources
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_min_contained_records\t{}",
+            paths.read_terminal_post_prefix_graft_min_contained_records
         )?;
         writeln!(
             writer,
@@ -13573,6 +13610,7 @@ struct PathSequencePrefixGraftPatchConfig {
     min_added_bases: usize,
     max_patches: usize,
     min_replaced_source_records: usize,
+    min_contained_source_records: usize,
     replacement_contained_trim_bases: usize,
 }
 
@@ -13581,13 +13619,18 @@ struct PathSequencePrefixGraftPatchStats {
     candidates: usize,
     patch_paths: usize,
     replacement_filtered_candidates: usize,
+    contained_record_filtered_candidates: usize,
     replaced_source_records: usize,
     one_source_patch_paths: usize,
     two_source_patch_paths: usize,
+    contained_source_records: usize,
+    one_contained_record_patch_paths: usize,
+    multi_contained_record_patch_paths: usize,
     min_anchor_bases: usize,
     min_added_bases: usize,
     max_patches: usize,
     min_replaced_source_records: usize,
+    min_contained_source_records: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -22100,13 +22143,18 @@ where
         candidates: 0,
         patch_paths: 0,
         replacement_filtered_candidates: 0,
+        contained_record_filtered_candidates: 0,
         replaced_source_records: 0,
         one_source_patch_paths: 0,
         two_source_patch_paths: 0,
+        contained_source_records: 0,
+        one_contained_record_patch_paths: 0,
+        multi_contained_record_patch_paths: 0,
         min_anchor_bases: config.min_anchor_bases,
         min_added_bases: config.min_added_bases,
         max_patches: config.max_patches,
         min_replaced_source_records: config.min_replaced_source_records,
+        min_contained_source_records: config.min_contained_source_records,
     };
     if records.len() <= 1
         || config.max_patches == 0
@@ -22237,6 +22285,7 @@ where
     });
     let mut seen = existing_seqs;
     let mut replaced_source_indices = HashSet::<usize>::new();
+    let mut contained_source_indices = HashSet::<usize>::new();
     let mut patches = Vec::new();
     for candidate in candidates {
         if !seen.insert(candidate.record.seq.clone()) {
@@ -22257,6 +22306,22 @@ where
                 continue;
             }
         }
+        let contained_sources = prefix_graft_candidate_contained_source_indices(
+            records,
+            &candidate,
+            config.replacement_contained_trim_bases,
+        );
+        if config.min_contained_source_records > 0 {
+            let newly_contained_sources = contained_sources
+                .iter()
+                .filter(|idx| !contained_source_indices.contains(idx))
+                .count();
+            if newly_contained_sources < config.min_contained_source_records {
+                stats.contained_record_filtered_candidates =
+                    stats.contained_record_filtered_candidates.saturating_add(1);
+                continue;
+            }
+        }
         let newly_replaced_sources = replaceable_sources
             .iter()
             .filter(|idx| !replaced_source_indices.contains(idx))
@@ -22270,6 +22335,21 @@ where
             stats.two_source_patch_paths = stats.two_source_patch_paths.saturating_add(1);
         }
         replaced_source_indices.extend(replaceable_sources);
+        let newly_contained_sources = contained_sources
+            .iter()
+            .filter(|idx| !contained_source_indices.contains(idx))
+            .count();
+        stats.contained_source_records = stats
+            .contained_source_records
+            .saturating_add(newly_contained_sources);
+        if newly_contained_sources == 1 {
+            stats.one_contained_record_patch_paths =
+                stats.one_contained_record_patch_paths.saturating_add(1);
+        } else if newly_contained_sources >= 2 {
+            stats.multi_contained_record_patch_paths =
+                stats.multi_contained_record_patch_paths.saturating_add(1);
+        }
+        contained_source_indices.extend(contained_sources);
         patches.push(candidate.record);
         if patches.len() >= config.max_patches {
             break;
@@ -22310,6 +22390,29 @@ fn prefix_graft_candidate_replaced_source_indices(
                             )))
             })
         })
+        .collect()
+}
+
+fn prefix_graft_candidate_contained_source_indices(
+    records: &[PathSequenceRecord],
+    candidate: &PathSequencePrefixGraftPatchCandidate,
+    terminal_trim_bases: usize,
+) -> Vec<usize> {
+    records
+        .iter()
+        .enumerate()
+        .filter(|(_, source)| {
+            source.component_id == candidate.record.component_id
+                && (sequence_contains(&candidate.record.seq, &source.seq)
+                    || (terminal_trim_bases > 0
+                        && candidate.record.seq.len() > source.seq.len()
+                        && sequence_contains_with_terminal_trim(
+                            &candidate.record.seq,
+                            &source.seq,
+                            terminal_trim_bases,
+                        )))
+        })
+        .map(|(idx, _)| idx)
         .collect()
 }
 
@@ -26331,13 +26434,18 @@ fn write_component_paths(
         candidates: 0,
         patch_paths: 0,
         replacement_filtered_candidates: 0,
+        contained_record_filtered_candidates: 0,
         replaced_source_records: 0,
         one_source_patch_paths: 0,
         two_source_patch_paths: 0,
+        contained_source_records: 0,
+        one_contained_record_patch_paths: 0,
+        multi_contained_record_patch_paths: 0,
         min_anchor_bases: config.prefix_graft_min_anchor_bases,
         min_added_bases: config.prefix_graft_min_added_bases,
         max_patches: config.prefix_graft_max_patches,
         min_replaced_source_records: 0,
+        min_contained_source_records: 0,
     };
     let mut suffix_graft_containment_stats = PathSequenceContainmentFilterStats {
         contained_paths: 0,
@@ -26463,13 +26571,18 @@ fn write_component_paths(
         candidates: 0,
         patch_paths: 0,
         replacement_filtered_candidates: 0,
+        contained_record_filtered_candidates: 0,
         replaced_source_records: 0,
         one_source_patch_paths: 0,
         two_source_patch_paths: 0,
+        contained_source_records: 0,
+        one_contained_record_patch_paths: 0,
+        multi_contained_record_patch_paths: 0,
         min_anchor_bases: config.read_terminal_post_prefix_graft_min_anchor_bases,
         min_added_bases: config.read_terminal_post_prefix_graft_min_added_bases,
         max_patches: config.read_terminal_post_prefix_graft_max_patches,
         min_replaced_source_records: config.read_terminal_post_prefix_graft_min_replaced_sources,
+        min_contained_source_records: config.read_terminal_post_prefix_graft_min_contained_records,
     };
     let mut junction_records_for_delete = Vec::new();
     let junction_stitch_enabled = config.junction_stitch
@@ -26613,6 +26726,7 @@ fn write_component_paths(
                 min_added_bases: config.prefix_graft_min_added_bases,
                 max_patches: config.prefix_graft_max_patches,
                 min_replaced_source_records: 0,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
         );
@@ -27152,6 +27266,8 @@ fn write_component_paths(
                 max_patches: config.read_terminal_post_prefix_graft_max_patches,
                 min_replaced_source_records: config
                     .read_terminal_post_prefix_graft_min_replaced_sources,
+                min_contained_source_records: config
+                    .read_terminal_post_prefix_graft_min_contained_records,
                 replacement_contained_trim_bases: config.contained_trim_bases,
             },
             config.contained_trim_bases,
@@ -27358,12 +27474,20 @@ fn write_component_paths(
             read_terminal_post_prefix_graft_containment_stats.terminal_overhang_paths,
         read_terminal_post_prefix_graft_replacement_filtered_candidates:
             read_terminal_post_prefix_graft_patch_stats.replacement_filtered_candidates,
+        read_terminal_post_prefix_graft_contained_record_filtered_candidates:
+            read_terminal_post_prefix_graft_patch_stats.contained_record_filtered_candidates,
         read_terminal_post_prefix_graft_replaced_source_records:
             read_terminal_post_prefix_graft_patch_stats.replaced_source_records,
         read_terminal_post_prefix_graft_one_source_patch_paths:
             read_terminal_post_prefix_graft_patch_stats.one_source_patch_paths,
         read_terminal_post_prefix_graft_two_source_patch_paths:
             read_terminal_post_prefix_graft_patch_stats.two_source_patch_paths,
+        read_terminal_post_prefix_graft_contained_source_records:
+            read_terminal_post_prefix_graft_patch_stats.contained_source_records,
+        read_terminal_post_prefix_graft_one_contained_record_patch_paths:
+            read_terminal_post_prefix_graft_patch_stats.one_contained_record_patch_paths,
+        read_terminal_post_prefix_graft_multi_contained_record_patch_paths:
+            read_terminal_post_prefix_graft_patch_stats.multi_contained_record_patch_paths,
         read_terminal_post_prefix_graft_min_anchor_bases:
             read_terminal_post_prefix_graft_patch_stats.min_anchor_bases,
         read_terminal_post_prefix_graft_min_added_bases:
@@ -27372,6 +27496,8 @@ fn write_component_paths(
             .max_patches,
         read_terminal_post_prefix_graft_min_replaced_sources:
             read_terminal_post_prefix_graft_patch_stats.min_replaced_source_records,
+        read_terminal_post_prefix_graft_min_contained_records:
+            read_terminal_post_prefix_graft_patch_stats.min_contained_source_records,
         short_single_filtered_paths,
         short_single_max_edges: config.short_single_max_edges,
         short_single_max_bases: config.short_single_max_bases,
@@ -37323,6 +37449,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 0,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
         );
@@ -37350,6 +37477,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 0,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
         );
@@ -37371,6 +37499,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 0,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
         );
@@ -37391,6 +37520,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 0,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
             0,
@@ -37420,6 +37550,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 0,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
             0,
@@ -37445,6 +37576,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 2,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
             0,
@@ -37477,6 +37609,7 @@ mod tests {
                 min_added_bases: 4,
                 max_patches: 4,
                 min_replaced_source_records: 2,
+                min_contained_source_records: 0,
                 replacement_contained_trim_bases: 0,
             },
             0,
@@ -37491,6 +37624,65 @@ mod tests {
         assert_eq!(patch_stats.two_source_patch_paths, 0);
         assert_eq!(containment_stats.filtered_paths(), 0);
         assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn post_prefix_graft_contained_record_gate_requires_extra_partial() {
+        let prefix = test_path_sequence_record(0, b"AAAACCCCGGGG", "prefix");
+        let suffix = test_path_sequence_record(0, b"CCCCGGGGTTTT", "suffix|read_terminal_prefix=4");
+
+        let (records, patch_stats, containment_stats) = apply_prefix_graft_patches_with_containment(
+            vec![prefix, suffix],
+            PathSequencePrefixGraftPatchConfig {
+                min_anchor_bases: 4,
+                min_added_bases: 4,
+                max_patches: 4,
+                min_replaced_source_records: 2,
+                min_contained_source_records: 3,
+                replacement_contained_trim_bases: 0,
+            },
+            0,
+            0,
+        );
+
+        assert_eq!(patch_stats.candidates, 1);
+        assert_eq!(patch_stats.patch_paths, 0);
+        assert_eq!(patch_stats.replacement_filtered_candidates, 0);
+        assert_eq!(patch_stats.contained_record_filtered_candidates, 1);
+        assert_eq!(patch_stats.contained_source_records, 0);
+        assert_eq!(containment_stats.filtered_paths(), 0);
+        assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn post_prefix_graft_contained_record_gate_accepts_extra_partial() {
+        let prefix = test_path_sequence_record(0, b"AAAACCCCGGGG", "prefix");
+        let suffix = test_path_sequence_record(0, b"CCCCGGGGTTTT", "suffix|read_terminal_prefix=4");
+        let partial = test_path_sequence_record(0, b"CCCGGGGTTT", "partial");
+
+        let (records, patch_stats, containment_stats) = apply_prefix_graft_patches_with_containment(
+            vec![prefix, suffix, partial],
+            PathSequencePrefixGraftPatchConfig {
+                min_anchor_bases: 4,
+                min_added_bases: 4,
+                max_patches: 4,
+                min_replaced_source_records: 2,
+                min_contained_source_records: 3,
+                replacement_contained_trim_bases: 0,
+            },
+            0,
+            0,
+        );
+
+        assert_eq!(patch_stats.candidates, 1);
+        assert_eq!(patch_stats.patch_paths, 1);
+        assert_eq!(patch_stats.replaced_source_records, 2);
+        assert_eq!(patch_stats.contained_source_records, 3);
+        assert_eq!(patch_stats.one_contained_record_patch_paths, 0);
+        assert_eq!(patch_stats.multi_contained_record_patch_paths, 1);
+        assert_eq!(containment_stats.contained_paths, 3);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].seq, b"AAAACCCCGGGGTTTT");
     }
 
     #[test]
@@ -39376,6 +39568,7 @@ mod tests {
             component_read_terminal_post_prefix_graft_min_added_bases: 80,
             component_read_terminal_post_prefix_graft_max_patches: 0,
             component_read_terminal_post_prefix_graft_min_replaced_sources: 0,
+            component_read_terminal_post_prefix_graft_min_contained_records: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -39659,6 +39852,7 @@ mod tests {
             component_read_terminal_post_prefix_graft_min_added_bases: 80,
             component_read_terminal_post_prefix_graft_max_patches: 0,
             component_read_terminal_post_prefix_graft_min_replaced_sources: 0,
+            component_read_terminal_post_prefix_graft_min_contained_records: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,
@@ -39956,6 +40150,7 @@ mod tests {
             component_read_terminal_post_prefix_graft_min_added_bases: 80,
             component_read_terminal_post_prefix_graft_max_patches: 0,
             component_read_terminal_post_prefix_graft_min_replaced_sources: 0,
+            component_read_terminal_post_prefix_graft_min_contained_records: 0,
             component_output_mode: ComponentOutputMode::Ranked,
             component_max_output_bases: 0,
             component_read_kmer_weight_cap: 20,

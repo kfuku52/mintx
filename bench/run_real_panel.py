@@ -581,6 +581,12 @@ def main() -> int:
         default=0,
         help="Forward the post-read-terminal prefix-graft source-replacement gate.",
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-post-prefix-graft-min-contained-records",
+        type=int,
+        default=0,
+        help="Forward the post-read-terminal prefix-graft same-component containment gate.",
+    )
     parser.add_argument("--mintx-counter", choices=["memory", "bucket"], default="bucket")
     parser.add_argument(
         "--compare-extra",
@@ -2577,6 +2583,8 @@ def build_compare_cmd(
         str(args.mintx_component_read_terminal_post_prefix_graft_max_patches),
         "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
         str(args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources),
+        "--mintx-component-read-terminal-post-prefix-graft-min-contained-records",
+        str(args.mintx_component_read_terminal_post_prefix_graft_min_contained_records),
     ]
     applied_summary = read_terminal_applied_summary_value(args)
     if applied_summary:
