@@ -47,6 +47,11 @@ DEFAULT_VARIANT_DELTA_NONNEGATIVE = [
 ]
 DEFAULT_VARIANT_DELTA_NONINCREASING = ["uncontained_contigs", "path_chimeric_records"]
 DEFAULT_VARIANT_REPORT_SUM_GROUPS = ["scenario", "species"]
+PARTIAL_COMPLETION_NEXT_STAGES = [
+    "boundary_join_candidate_sweeps",
+    "read_terminal_candidate_recommendations",
+    "read_terminal_mate_union_recommendations",
+]
 
 
 @dataclass
@@ -722,6 +727,7 @@ def main() -> int:
     parser.add_argument(
         "--partial-completion-plan-summary-next-recommendation-stage",
         action="append",
+        choices=PARTIAL_COMPLETION_NEXT_STAGES,
         default=[],
         help=(
             "next_recommendation_stage filter forwarded to "

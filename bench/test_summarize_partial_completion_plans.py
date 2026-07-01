@@ -599,6 +599,41 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--boundary-join-candidate-sweeps-variant-plan-out",
             )
 
+    def test_rejects_unknown_next_recommendation_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                    )
+                ],
+            )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--next-recommendation-stage",
+                    "typo_stage",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("invalid choice", result.stderr)
+
 
 def summary_row(species: str, seed: str, plan: str) -> dict[str, str]:
     return {

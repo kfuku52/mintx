@@ -108,6 +108,7 @@ FOLLOWUP_HINTS = {
         "component_path_boundary_join_patch_paths>=1",
     ),
 }
+FOLLOWUP_STAGES = sorted({hint[0] for hint in FOLLOWUP_HINTS.values()})
 
 
 def main() -> int:
@@ -184,6 +185,7 @@ def main() -> int:
     parser.add_argument(
         "--next-recommendation-stage",
         action="append",
+        choices=FOLLOWUP_STAGES,
         default=[],
         help=(
             "keep rows whose completion_family maps to this next_recommendation_stage; "

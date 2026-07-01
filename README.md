@@ -497,7 +497,8 @@ panel runners, or `--next-recommendation-stage STAGE` in the summarizer, when a
 discovery pass should emit and require only one follow-up branch. The runner
 sidecar auto-enable checks respect that stage filter, so an extend-only partial
 queue does not request mate-union summaries just because another family would
-use them.
+use them. Unknown stage names are rejected by the CLI instead of producing an
+empty queue after a typo.
 Partial-completion aggregate and recommendation rows also include
 `next_recommendation_stage`, `next_variant_plan_option`, and
 `next_required_report_sum` hints: terminal-extend backlogs point to the
