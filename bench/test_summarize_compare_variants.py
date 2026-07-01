@@ -407,6 +407,92 @@ class SummarizeCompareVariantsTest(unittest.TestCase):
             self.assertEqual(min_fast["selection_metric_improvement"], "1")
             self.assertIn("selection_metric_delta", min_fast["selection_reason"])
 
+    def test_selection_metric_can_use_partial_to_full_conversion_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    row(
+                        "7",
+                        "base",
+                        "0.40",
+                        "10.0",
+                        "1000",
+                        "0",
+                        mean_coverage="0.80",
+                        full_kmer="0.50",
+                        mean_kmer_coverage="0.90",
+                    ),
+                    row(
+                        "7",
+                        "fast",
+                        "0.42",
+                        "8.0",
+                        "800",
+                        "0",
+                        mean_coverage="0.81",
+                        full_kmer="0.52",
+                        mean_kmer_coverage="0.91",
+                    ),
+                    row(
+                        "7",
+                        "closer",
+                        "0.48",
+                        "9.0",
+                        "900",
+                        "0",
+                        mean_coverage="0.76",
+                        full_kmer="0.64",
+                        mean_kmer_coverage="0.88",
+                    ),
+                ],
+            )
+            out = root / "variant_summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--baseline-variant",
+                    "base",
+                    "--selection-metric",
+                    "full_interval_or_truth_contained_coverage_gap",
+                    "--selection-metric-direction",
+                    "min",
+                    "--min-selection-delta",
+                    "0.05",
+                ],
+                check=True,
+            )
+
+            rows = {(item["tool"], item["compare_variant"]): item for item in read_tsv(out)}
+            closer = rows[("mintx_multimin", "closer")]
+            fast = rows[("mintx_multimin", "fast")]
+            self.assertEqual(closer["recommended"], "true")
+            self.assertEqual(closer["selection_rank"], "1")
+            self.assertEqual(
+                closer["selection_metric"],
+                "eval_full_interval_or_truth_contained_coverage_gap",
+            )
+            self.assertEqual(closer["mean_eval_full_interval_or_truth_contained_coverage_gap"], "0.28")
+            self.assertEqual(
+                closer["mean_delta_eval_full_interval_or_truth_contained_coverage_gap"],
+                "-0.12",
+            )
+            self.assertEqual(closer["selection_metric_improvement"], "0.12")
+            self.assertEqual(fast["passes_thresholds"], "false")
+            self.assertEqual(fast["selection_metric_improvement"], "0.01")
+            self.assertIn("selection_metric_delta", fast["selection_reason"])
+            self.assertEqual(
+                closer["mean_eval_full_transcript_kmer_conversion_rate"],
+                "0.727272727273",
+            )
+
 
 def row(
     seed: str,
@@ -420,6 +506,9 @@ def row(
     boundary_patch_paths: str = "",
     boundary_rescued_paths: str = "",
     interval75: str = "",
+    mean_coverage: str = "",
+    full_kmer: str = "",
+    mean_kmer_coverage: str = "",
 ) -> dict[str, str]:
     item = {
         "panel_id": "arabidopsis",
@@ -442,6 +531,12 @@ def row(
     }
     if interval75:
         item["eval_interval_covered_75_recall"] = interval75
+    if mean_coverage:
+        item["eval_mean_transcript_coverage"] = mean_coverage
+    if full_kmer:
+        item["eval_full_transcript_kmer_recall"] = full_kmer
+    if mean_kmer_coverage:
+        item["eval_mean_transcript_kmer_coverage"] = mean_kmer_coverage
     return item
 
 

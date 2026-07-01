@@ -55,6 +55,10 @@ PREFERRED_METRICS = [
     "eval_partial_interval_transcripts",
     "eval_mean_transcript_coverage",
     "eval_mean_transcript_kmer_coverage",
+    "eval_full_interval_or_truth_contained_coverage_gap",
+    "eval_full_interval_or_truth_contained_conversion_rate",
+    "eval_full_transcript_kmer_coverage_gap",
+    "eval_full_transcript_kmer_conversion_rate",
     "eval_fragment_weighted_full_interval_or_truth_contained_recall",
     "eval_fragment_weighted_full_transcript_kmer_recall",
     "eval_expression_weighted_full_interval_or_truth_contained_recall",
@@ -293,7 +297,7 @@ def select_metrics(
 ) -> list[str]:
     available = {key for row in rows for key, value in row.items() if parse_float(value) is not None}
     if include_all_numeric:
-        preferred = [metric for metric in PREFERRED_METRICS if metric in available]
+        preferred = [metric for metric in PREFERRED_METRICS if metric_available(rows, metric)]
         remainder = sorted(available - set(preferred))
         return preferred + remainder
     requested = PREFERRED_METRICS + extra_metrics
@@ -303,7 +307,7 @@ def select_metrics(
         if metric in seen:
             continue
         seen.add(metric)
-        if metric in available or metric in extra_metrics:
+        if metric in extra_metrics or metric_available(rows, metric):
             selected.append(metric)
     return selected
 
@@ -412,7 +416,7 @@ def resolve_metric_argument(rows: list[dict[str, str]], key: str, option_name: s
     }:
         candidates.append(f"eval_{key}")
     for candidate in candidates:
-        if candidate in headers:
+        if candidate in headers or metric_available(rows, candidate):
             return candidate
     raise SystemExit(
         f"metric column not found for {option_name} {key!r}; "
@@ -815,8 +819,63 @@ def object_values(groups: list[dict[str, object]], metric: str) -> list[float]:
 
 
 def values(rows: list[dict[str, str]], key: str) -> list[float]:
-    parsed = [parse_float(row.get(key)) for row in rows]
+    parsed = [metric_value(row, key) for row in rows]
     return [value for value in parsed if value is not None]
+
+
+def metric_available(rows: list[dict[str, str]], metric: str) -> bool:
+    return any(metric_value(row, metric) is not None for row in rows)
+
+
+def metric_value(row: dict[str, str], metric: str) -> float | None:
+    derived = derived_metric_value(row, metric)
+    if derived is not None:
+        return derived
+    return parse_float(row.get(metric))
+
+
+def derived_metric_value(row: dict[str, str], metric: str) -> float | None:
+    if metric == "eval_full_interval_or_truth_contained_coverage_gap":
+        return metric_gap(
+            row,
+            "eval_mean_transcript_coverage",
+            "eval_full_interval_or_truth_contained_recall",
+        )
+    if metric == "eval_full_interval_or_truth_contained_conversion_rate":
+        return metric_ratio(
+            row,
+            "eval_full_interval_or_truth_contained_recall",
+            "eval_mean_transcript_coverage",
+        )
+    if metric == "eval_full_transcript_kmer_coverage_gap":
+        return metric_gap(
+            row,
+            "eval_mean_transcript_kmer_coverage",
+            "eval_full_transcript_kmer_recall",
+        )
+    if metric == "eval_full_transcript_kmer_conversion_rate":
+        return metric_ratio(
+            row,
+            "eval_full_transcript_kmer_recall",
+            "eval_mean_transcript_kmer_coverage",
+        )
+    return None
+
+
+def metric_gap(row: dict[str, str], coverage_metric: str, full_metric: str) -> float | None:
+    coverage = parse_float(row.get(coverage_metric))
+    full = parse_float(row.get(full_metric))
+    if coverage is None or full is None:
+        return None
+    return coverage - full
+
+
+def metric_ratio(row: dict[str, str], numerator_metric: str, denominator_metric: str) -> float | None:
+    numerator = parse_float(row.get(numerator_metric))
+    denominator = parse_float(row.get(denominator_metric))
+    if numerator is None or denominator is None or denominator <= 0.0:
+        return None
+    return numerator / denominator
 
 
 def parse_float(value: object | None) -> float | None:

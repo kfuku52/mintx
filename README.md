@@ -150,7 +150,12 @@ global exercised-candidate checks or
 `--variant-summary-variant-require-report-sum` for manual variant-specific
 checks. Add `--selection-metric
 interval_covered_75_recall` when passing rescue variants should be ranked by
-partial-coverage gain before wall time, and add `--min-selection-delta` (or
+partial-coverage gain before wall time. When full-recall and mean-coverage
+columns are present, derived metrics such as
+`full_interval_or_truth_contained_coverage_gap` and
+`full_interval_or_truth_contained_conversion_rate` can also be selected, so a
+bridge/extend/stitch probe can be ranked by how much covered partial sequence
+it converts into full single-record recovery. Add `--min-selection-delta` (or
 runner-side `--variant-summary-min-selection-delta`) when an opt-in rescue must
 clear a minimum selected-metric improvement before it can be recommended. For
 strict no-regression acceptance gates, pass
