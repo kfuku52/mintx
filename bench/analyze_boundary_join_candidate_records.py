@@ -7,6 +7,7 @@ import argparse
 import csv
 import shlex
 import statistics
+import sys
 from collections import Counter, defaultdict
 from itertools import product
 from pathlib import Path
@@ -170,6 +171,11 @@ def main() -> int:
         help="prefix for compare_variant labels written to --variant-plan-out",
     )
     parser.add_argument(
+        "--require-variant-plan",
+        action="store_true",
+        help="exit nonzero when --variant-plan-out has no replay-ready row",
+    )
+    parser.add_argument(
         "--include-combined",
         action="store_true",
         help="also append a combined row across all input records",
@@ -265,6 +271,8 @@ def main() -> int:
         raise SystemExit(
             "--variant-plan-out requires --base-compare-arg to avoid a no-op replay"
         )
+    if args.require_variant_plan and not args.variant_plan_out:
+        raise SystemExit("--require-variant-plan requires --variant-plan-out")
 
     grouped_records = []
     for spec in args.records:
@@ -301,11 +309,15 @@ def main() -> int:
         if args.variant_plan_out:
             plan_rows = [dict(row) for row in gate_rows]
             annotate_recommendations(plan_rows, args)
-            write_tsv(
-                Path(args.variant_plan_out),
-                variant_plan_rows(plan_rows, args),
-                VARIANT_PLAN_FIELDS,
-            )
+            replay_rows = variant_plan_rows(plan_rows, args)
+            write_tsv(Path(args.variant_plan_out), replay_rows, VARIANT_PLAN_FIELDS)
+            if args.require_variant_plan and not has_ready_replay_row(replay_rows):
+                print(
+                    "--require-variant-plan found no replay-ready boundary candidate "
+                    "recommendation",
+                    file=sys.stderr,
+                )
+                return 1
     return 0
 
 
@@ -725,6 +737,16 @@ def variant_plan_rows(
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     return [variant_plan_row(row, args) for row in rows]
+
+
+def has_ready_replay_row(rows: list[dict[str, str]]) -> bool:
+    return any(
+        row.get("recommended") == "true"
+        and row.get("replay_status") == "ready"
+        and row.get("compare_variant")
+        and row.get("compare_arg")
+        for row in rows
+    )
 
 
 def variant_plan_row(row: dict[str, str], args: argparse.Namespace) -> dict[str, str]:

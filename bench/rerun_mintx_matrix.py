@@ -154,6 +154,11 @@ def main() -> int:
         help="compare_variant prefix forwarded to the boundary candidate analyzer",
     )
     parser.add_argument(
+        "--boundary-candidate-analysis-require-variant-plan",
+        action="store_true",
+        help="fail when analyzer variant-plan output has no replay-ready row",
+    )
+    parser.add_argument(
         "--boundary-candidate-gate",
         action="append",
         default=[],
@@ -484,6 +489,14 @@ def validate_boundary_candidate_analysis_args(args: argparse.Namespace) -> None:
             "--boundary-candidate-analysis-variant-plan-out requires "
             "--boundary-candidate-analysis-base-compare-arg"
         )
+    if (
+        args.boundary_candidate_analysis_require_variant_plan
+        and not args.boundary_candidate_analysis_variant_plan_out
+    ):
+        raise SystemExit(
+            "--boundary-candidate-analysis-require-variant-plan requires "
+            "--boundary-candidate-analysis-variant-plan-out"
+        )
 
 
 def analyze_boundary_candidates(args: argparse.Namespace) -> None:
@@ -513,6 +526,8 @@ def analyze_boundary_candidates(args: argparse.Namespace) -> None:
                 args.boundary_candidate_analysis_compare_variant_prefix,
             ]
         )
+    if args.boundary_candidate_analysis_require_variant_plan:
+        cmd.append("--require-variant-plan")
     for gate in args.boundary_candidate_gate:
         cmd.extend(["--gate", gate])
     for gate in args.boundary_candidate_max_gate:

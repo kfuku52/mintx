@@ -334,6 +334,7 @@ class RerunMinTxMatrixTest(unittest.TestCase):
                     ),
                     "--boundary-candidate-analysis-compare-variant-prefix",
                     "bjrerun",
+                    "--boundary-candidate-analysis-require-variant-plan",
                     "--boundary-candidate-per-record-pattern",
                     str(root / "truth-{seed}.tsv"),
                     "--boundary-candidate-max-gate",
@@ -417,6 +418,40 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             self.assertIn(
                 "--boundary-candidate-analysis-variant-plan-out requires "
                 "--boundary-candidate-analysis-base-compare-arg",
+                result.stderr,
+            )
+
+    def test_boundary_candidate_require_variant_plan_requires_variant_plan_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_matrix(root / "base-43" / "matrix.tsv", command_for(root / "base-43"))
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "43",
+                    "--boundary-candidate-summary-out",
+                    str(root / "candidate_summary.tsv"),
+                    "--boundary-candidate-records-out",
+                    str(root / "candidate_records.tsv"),
+                    "--boundary-candidate-analysis-out",
+                    str(root / "candidate_analysis.tsv"),
+                    "--boundary-candidate-analysis-require-variant-plan",
+                ],
+                check=False,
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "--boundary-candidate-analysis-require-variant-plan requires "
+                "--boundary-candidate-analysis-variant-plan-out",
                 result.stderr,
             )
 

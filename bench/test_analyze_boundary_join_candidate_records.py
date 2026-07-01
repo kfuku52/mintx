@@ -415,6 +415,55 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("--variant-plan-out requires --base-compare-arg", result.stderr)
 
+    def test_require_variant_plan_fails_without_ready_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            variant_plan = root / "variant_plan.tsv"
+            write_tsv(
+                records,
+                [
+                    record(
+                        "bj1",
+                        "accepted",
+                        "positive",
+                        "truth_contained",
+                        "truth_supported",
+                        "0.5",
+                        "60",
+                        "3",
+                    )
+                ],
+            )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"smoke={records}",
+                    "--out",
+                    str(root / "summary.tsv"),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--base-compare-arg",
+                    "--mintx-component-boundary-join-max-patches 8",
+                    "--gate",
+                    "min_bridge_support=1",
+                    "--recommend-min-truth-supported-records",
+                    "1",
+                    "--require-variant-plan",
+                ],
+                check=False,
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--require-variant-plan found no replay-ready", result.stderr)
+            plan_row = single_row(read_tsv(variant_plan), "recommended", "true")
+            self.assertEqual(plan_row["replay_status"], "unsupported")
+            self.assertIn("unsupported_gate:min_bridge_support>=", plan_row["replay_reason"])
+
 
 def record(
     name: str,
@@ -527,6 +576,13 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def single_row(rows: list[dict[str, str]], field: str, value: str) -> dict[str, str]:
+    matches = [row for row in rows if row[field] == value]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one {field}={value} row, got {len(matches)}")
+    return matches[0]
 
 
 if __name__ == "__main__":
