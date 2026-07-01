@@ -65,6 +65,7 @@ RECOMMENDATION_FIELDS = [
     "missing_side",
     "priority_rank",
     "summary_filter_args",
+    "next_summary_filter_group_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -539,6 +540,10 @@ def recommendation_row(
         f"rank_{row.get('priority_rank') or '?'}_partial_completion_plan"
     )
     output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    output["next_summary_filter_group_args"] = next_summary_filter_group_args(
+        args.recommendation_out,
+        row.get("next_recommendation_stage", ""),
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -556,6 +561,10 @@ def rejected_recommendation_row(
         ";".join(reasons) or "no_passing_partial_completion_plan"
     )
     output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    output["next_summary_filter_group_args"] = next_summary_filter_group_args(
+        args.recommendation_out,
+        row.get("next_recommendation_stage", ""),
+    )
     return output
 
 
@@ -607,6 +616,19 @@ def summary_filter_args(group: str) -> str:
             return ""
         tokens.extend(["--variant-delta-summary-filter", item])
     return shlex.join(tokens)
+
+
+def next_summary_filter_group_args(groups_path: Path | None, next_stage: str) -> str:
+    if not groups_path or not next_stage:
+        return ""
+    return shlex.join(
+        [
+            "--summary-filter-groups",
+            str(groups_path),
+            "--summary-filter-group-next-stage",
+            next_stage,
+        ]
+    )
 
 
 def split_group_items(group: str) -> list[str]:

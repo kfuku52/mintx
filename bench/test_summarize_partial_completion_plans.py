@@ -237,6 +237,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--variant-delta-summary-filter scenario=degraded",
             )
             self.assertEqual(
+                arabidopsis_recommendation["next_summary_filter_group_args"],
+                f"--summary-filter-groups {recommendations} "
+                "--summary-filter-group-next-stage "
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
@@ -441,6 +447,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(rejected_rows[0]["recommended"], "false")
             self.assertEqual(rejected_rows[0]["recommendation_status"], "rejected")
             self.assertIn("transcripts_below_min", rejected_rows[0]["recommendation_reason"])
+            self.assertEqual(
+                rejected_rows[0]["next_summary_filter_group_args"],
+                f"--summary-filter-groups {rejected} "
+                "--summary-filter-group-next-stage "
+                "read_terminal_candidate_recommendations",
+            )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -510,6 +522,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "required_report_sum"
                 ],
                 "component_path_read_terminal_extended_paths>=1",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
+                    "next_summary_filter_group_args"
+                ],
+                f"--summary-filter-groups {recommendations} "
+                "--summary-filter-group-next-stage "
+                "read_terminal_candidate_recommendations",
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
