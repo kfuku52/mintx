@@ -1062,6 +1062,119 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(requirements["species=yeast"]["status"], "failed")
             self.assertEqual(requirements["species=yeast"]["delta"], "0")
 
+    def test_compare_delta_group_gates_are_enforced_per_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            delta_groups = root / "compare-delta-groups.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.8",
+                            "2",
+                            "base",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "3"}
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.82",
+                            "2",
+                            "guarded",
+                            "2",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "1"}
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                delta_groups,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "row_type": "report_sum",
+                        "passes_requirement": "true",
+                        "required_report_sum": "component_path_exact_delete_pruned_paths>=1",
+                    },
+                    {
+                        "group": "species=arabidopsis",
+                        "row_type": "summary_sum_delta",
+                        "passes_requirement": "true",
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
+                ],
+            )
+
+            out = root / "compare-filtered-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(delta_groups),
+                    "--require-summary-filter-group-candidate-delta-gates",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            summary_requirement = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            )
+            self.assertEqual(summary_requirement["seed"], "species=arabidopsis")
+            self.assertEqual(
+                summary_requirement["metric"],
+                "recall_failure_completion_extend_transcripts",
+            )
+            self.assertEqual(summary_requirement["status"], "ok")
+            self.assertEqual(summary_requirement["delta"], "-2")
+            report_requirement = next(
+                row
+                for row in rows
+                if row["row_type"] == "summary_filter_group_report_sum_requirement"
+            )
+            self.assertEqual(report_requirement["seed"], "species=arabidopsis")
+            self.assertEqual(
+                report_requirement["metric"],
+                "component_path_exact_delete_pruned_paths",
+            )
+            self.assertEqual(report_requirement["status"], "ok")
+            self.assertEqual(report_requirement["new"], "2")
+
 
 def write_run(
     run_dir: Path,

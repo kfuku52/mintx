@@ -204,7 +204,10 @@ runners can run the same paired discovery with
 `--variant-delta-require-aggregate-eval-sum-delta` requirements plus any
 summary-delta requirements; add `--variant-delta-filter-to-compare-passing-groups`
 to feed only those exercised and metric-moving groups into the strict delta
-gate. For read-terminal
+gate. Passing compare-group rows now also carry `required_report_sum` and, for
+raw summary deltas, `candidate_delta_gate`, so the strict delta summarizer can
+recheck activity and partial-backlog movement inside each selected group instead
+of relying only on the global aggregate gate. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant

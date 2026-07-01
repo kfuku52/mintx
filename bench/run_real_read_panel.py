@@ -3428,7 +3428,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
                 str(args.partial_completion_plan_summary_recommendation_out),
             ]
         )
-    if args.variant_delta_require_partial_completion_candidate_delta_gates:
+    if (
+        args.variant_delta_require_partial_completion_candidate_delta_gates
+        or (
+            args.variant_delta_filter_to_compare_passing_groups
+            and args.variant_delta_require_aggregate_summary_sum_delta
+        )
+    ):
         cmd.append("--require-summary-filter-group-candidate-delta-gates")
     if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
         cmd.extend(

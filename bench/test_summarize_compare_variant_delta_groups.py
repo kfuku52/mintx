@@ -78,6 +78,10 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             self.assertEqual(arabidopsis_report["passes_requirement"], "true")
             self.assertEqual(arabidopsis_report["candidate_sum"], "2")
             self.assertEqual(arabidopsis_report["candidate_nonzero_rows"], "1")
+            self.assertEqual(
+                arabidopsis_report["required_report_sum"],
+                "component_path_exact_delete_pruned_paths>=1",
+            )
 
             yeast_eval = by_key[("species=yeast", "eval_sum_delta")]
             self.assertEqual(yeast_eval["passes_requirement"], "false")
@@ -94,6 +98,10 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             self.assertEqual(arabidopsis_summary["base_sum"], "3")
             self.assertEqual(arabidopsis_summary["candidate_sum"], "1")
             self.assertEqual(arabidopsis_summary["delta_sum"], "-2")
+            self.assertEqual(
+                arabidopsis_summary["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
             self.assertEqual(arabidopsis_summary["passes_requirement"], "true")
 
             yeast_summary = by_key[("species=yeast", "summary_sum_delta")]
