@@ -499,6 +499,12 @@ sidecar auto-enable checks respect that stage filter, so an extend-only partial
 queue does not request mate-union summaries just because another family would
 use them. Unknown stage names are rejected by the CLI instead of producing an
 empty queue after a typo.
+When strict delta also consumes the partial recommendation TSV with
+`--variant-delta-filter-to-partial-completion-plan-recommendations`, a single
+partial queue stage is forwarded automatically as
+`--summary-filter-group-next-stage`; use
+`--variant-delta-summary-filter-group-next-stage` only when overriding that
+inference or when reading a mixed recommendation TSV.
 Partial-completion aggregate and recommendation rows also include
 `next_recommendation_stage`, `next_variant_plan_option`, and
 `next_required_report_sum` hints: terminal-extend backlogs point to the

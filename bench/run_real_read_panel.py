@@ -1336,6 +1336,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--variant-delta-summary-filter-group-next-stage",
+        choices=PARTIAL_COMPLETION_NEXT_STAGES,
         default="",
         help=(
             "forwarded to summarize_mintx_run_deltas.py "
@@ -3648,11 +3649,12 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
                 str(args.partial_completion_plan_summary_recommendation_out),
             ]
         )
-    if args.variant_delta_summary_filter_group_next_stage:
+    next_stage = variant_delta_summary_filter_group_next_stage(args)
+    if next_stage:
         cmd.extend(
             [
                 "--summary-filter-group-next-stage",
-                args.variant_delta_summary_filter_group_next_stage,
+                next_stage,
             ]
         )
     if (
@@ -3711,6 +3713,33 @@ def variant_delta_required_new_report_sums(args: argparse.Namespace) -> list[str
         )
     )
     return unique_nonempty(values)
+
+
+def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> str:
+    if args.variant_delta_summary_filter_group_next_stage:
+        return args.variant_delta_summary_filter_group_next_stage
+    if not args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        return ""
+    partial_stages = set(args.partial_completion_plan_summary_next_recommendation_stage)
+    if len(partial_stages) == 1:
+        return next(iter(partial_stages))
+    if partial_stages:
+        return ""
+    downstream_stages = variant_delta_recommendation_filter_next_stages(args)
+    if len(downstream_stages) == 1:
+        return next(iter(downstream_stages))
+    return ""
+
+
+def variant_delta_recommendation_filter_next_stages(args: argparse.Namespace) -> set[str]:
+    stages = set()
+    if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
+        stages.add("read_terminal_candidate_recommendations")
+    if args.variant_delta_filter_to_read_terminal_mate_union_recommendations:
+        stages.add("read_terminal_mate_union_recommendations")
+    if args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations:
+        stages.add("boundary_join_candidate_sweeps")
+    return stages
 
 
 def variant_delta_required_aggregate_eval_sum_deltas(args: argparse.Namespace) -> list[str]:

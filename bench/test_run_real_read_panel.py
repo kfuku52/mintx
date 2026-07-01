@@ -421,8 +421,6 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "read_terminal_mate_union_summary_terminal_gap_improved>=1",
                     "--variant-delta-require-aggregate-summary-sum-delta",
                     "read_terminal_applied_summary_replacement_contains_truth>=1",
-                    "--variant-delta-summary-filter-group-next-stage",
-                    "read_terminal_candidate_recommendations",
                     "--variant-delta-report-sum-groups-out",
                     str(outdir / "report_sum_groups.tsv"),
                     "--variant-delta-report-sum-group-by",
