@@ -119,6 +119,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             rnaspades = row("seed1", "rnaspades", "0.50", "2.0", "300", "600")
             mintx.update(
                 {
+                    "eval_full_interval_or_truth_contained_recall": "0.40",
                     "eval_interval_covered_recall": "0.90",
                     "eval_interval_covered_75_recall": "0.70",
                     "eval_mean_transcript_coverage": "0.80",
@@ -128,6 +129,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             )
             rnaspades.update(
                 {
+                    "eval_full_interval_or_truth_contained_recall": "0.50",
                     "eval_interval_covered_recall": "0.80",
                     "eval_interval_covered_75_recall": "0.60",
                     "eval_mean_transcript_coverage": "0.70",
@@ -148,6 +150,22 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             self.assertEqual(rows["mintx"]["mean_rank_eval_mean_transcript_coverage"], "1")
             self.assertEqual(rows["rnaspades"]["mean_rank_eval_full_transcript_kmer_recall"], "1")
             self.assertEqual(rows["rnaspades"]["win_groups_eval_mean_transcript_kmer_coverage"], "1")
+            self.assertEqual(
+                rows["mintx"]["mean_eval_full_interval_or_truth_contained_coverage_gap"],
+                "0.4",
+            )
+            self.assertEqual(
+                rows["mintx"]["mean_eval_full_interval_or_truth_contained_conversion_rate"],
+                "0.5",
+            )
+            self.assertEqual(
+                rows["rnaspades"]["mean_rank_eval_full_interval_or_truth_contained_coverage_gap"],
+                "1",
+            )
+            self.assertEqual(
+                rows["rnaspades"]["mean_rank_eval_full_transcript_kmer_conversion_rate"],
+                "1",
+            )
 
     def test_pairs_tools_from_split_summary_files_by_dataset_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

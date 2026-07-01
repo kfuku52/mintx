@@ -892,7 +892,10 @@ It pairs tools by dataset/sample/seed/replicate, chooses a truth-aware quality
 metric when available or read-remap otherwise, and reports win counts plus mean
 ranks for quality, partial-inclusive interval recovery, mean transcript
 coverage, transcript k-mer recovery, time, RSS, compactness, and remap density
-whenever those columns are present.
+whenever those columns are present. When full-recall and mean-coverage columns
+are both available, it also reports full-recovery coverage gaps and conversion
+rates, making it easier to spot tools that already cover transcript sequence but
+still need bridge/extend/stitch work to emit full single-record transcripts.
 
 ## CLI
 

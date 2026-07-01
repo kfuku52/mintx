@@ -695,11 +695,15 @@ auto-selects a truth-aware quality metric when present and otherwise falls back
 to `remap_overall_alignment_rate`, then reports win counts and mean ranks for
 quality, partial-inclusive interval recovery, mean transcript coverage,
 transcript k-mer recovery, wall time, peak RSS, compactness, and remap density
-whenever those columns exist in the input summaries. Add `--label-column
-compare_variant` when a panel intentionally treats MinTx operating points such
-as `high` and `low` as separate contenders; otherwise compare variants are
-averaged under the same tool label and should be inspected with
-`bench/summarize_compare_variants.py`.
+whenever those columns exist in the input summaries. If full-recall and
+mean-coverage columns are both available, it also derives full-recovery
+coverage gaps and conversion rates. These columns separate "sequence is already
+partly covered" from "one full transcript record was recovered", which is useful
+when calibrating bridge, terminal-extension, and stitch candidates. Add
+`--label-column compare_variant` when a panel intentionally treats MinTx
+operating points such as `high` and `low` as separate contenders; otherwise
+compare variants are averaged under the same tool label and should be inspected
+with `bench/summarize_compare_variants.py`.
 
 When multiple partial summary files cover the same panel rows, the default
 leaderboard pairing uses panel/sample/species/scenario/seed metadata before

@@ -52,6 +52,10 @@ METRIC_SPECS = [
     ("eval_mean_transcript_coverage", "higher"),
     ("eval_full_transcript_kmer_recall", "higher"),
     ("eval_mean_transcript_kmer_coverage", "higher"),
+    ("eval_full_interval_or_truth_contained_coverage_gap", "lower"),
+    ("eval_full_interval_or_truth_contained_conversion_rate", "higher"),
+    ("eval_full_transcript_kmer_coverage_gap", "lower"),
+    ("eval_full_transcript_kmer_conversion_rate", "higher"),
     ("seconds", "lower"),
     ("peak_rss_bytes", "lower"),
     ("tool_output_bytes", "lower"),
@@ -383,6 +387,61 @@ def row_status(row: dict[str, str]) -> str:
 
 
 def metric_value(row: dict[str, str], metric: str) -> float | None:
+    derived = derived_metric_value(row, metric)
+    if derived is not None:
+        return derived
+    for key in [metric, f"{metric}_mean"]:
+        value = parse_float(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def derived_metric_value(row: dict[str, str], metric: str) -> float | None:
+    if metric == "eval_full_interval_or_truth_contained_coverage_gap":
+        return metric_gap(
+            row,
+            "eval_mean_transcript_coverage",
+            "eval_full_interval_or_truth_contained_recall",
+        )
+    if metric == "eval_full_interval_or_truth_contained_conversion_rate":
+        return metric_ratio(
+            row,
+            "eval_full_interval_or_truth_contained_recall",
+            "eval_mean_transcript_coverage",
+        )
+    if metric == "eval_full_transcript_kmer_coverage_gap":
+        return metric_gap(
+            row,
+            "eval_mean_transcript_kmer_coverage",
+            "eval_full_transcript_kmer_recall",
+        )
+    if metric == "eval_full_transcript_kmer_conversion_rate":
+        return metric_ratio(
+            row,
+            "eval_full_transcript_kmer_recall",
+            "eval_mean_transcript_kmer_coverage",
+        )
+    return None
+
+
+def metric_gap(row: dict[str, str], coverage_metric: str, full_metric: str) -> float | None:
+    coverage = raw_metric_value(row, coverage_metric)
+    full = raw_metric_value(row, full_metric)
+    if coverage is None or full is None:
+        return None
+    return coverage - full
+
+
+def metric_ratio(row: dict[str, str], numerator_metric: str, denominator_metric: str) -> float | None:
+    numerator = raw_metric_value(row, numerator_metric)
+    denominator = raw_metric_value(row, denominator_metric)
+    if numerator is None or denominator is None or denominator <= 0.0:
+        return None
+    return numerator / denominator
+
+
+def raw_metric_value(row: dict[str, str], metric: str) -> float | None:
     for key in [metric, f"{metric}_mean"]:
         value = parse_float(row.get(key))
         if value is not None:
