@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Tests for write_post_prefix_graft_variant_plan.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("write_post_prefix_graft_variant_plan.py")
+
+
+class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
+    def test_writes_contained_record_activity_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "plans" / "postprefix.variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--out",
+                    str(out),
+                    "--base-compare-arg=--mintx-component-read-terminal-extend-preset "
+                    "degraded-prefix1-longest-source",
+                    "--min-anchor-bases",
+                    "80",
+                    "--min-added-bases",
+                    "80",
+                    "--max-patches",
+                    "8",
+                    "--min-replaced-sources",
+                    "2",
+                    "--min-contained-records",
+                    "3",
+                    "--candidate-delta-gate",
+                    "recall_failure_completion_extend_then_stitch_transcripts<=-1",
+                    "--required-eval-sum-delta",
+                    "interval_covered_75_recall>=0",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["compare_variant"], "postprefix_a80_add80_max8_r2_c3")
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-preset "
+                "degraded-prefix1-longest-source",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-post-prefix-graft-min-contained-records 3",
+                row["compare_arg"],
+            )
+            self.assertEqual(
+                row["required_report_sum"],
+                "component_path_read_terminal_post_prefix_graft_contained_source_records>=3",
+            )
+            self.assertEqual(
+                row["candidate_delta_gate"],
+                "recall_failure_completion_extend_then_stitch_transcripts<=-1",
+            )
+            self.assertEqual(
+                row["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
+            self.assertIn(
+                "--compare-variant postprefix_a80_add80_max8_r2_c3",
+                row["compare_variant_arg"],
+            )
+
+    def test_falls_back_to_replaced_source_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--out",
+                    str(out),
+                    "--base-compare-arg=--mintx-component-read-terminal-extend",
+                    "--min-contained-records",
+                    "0",
+                    "--min-replaced-sources",
+                    "1",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(
+                row["required_report_sum"],
+                "component_path_read_terminal_post_prefix_graft_replaced_source_records>=1",
+            )
+
+    def test_rejects_empty_base_compare_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--out",
+                    str(root / "variant_plan.tsv"),
+                    "--base-compare-arg",
+                    "",
+                ],
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--base-compare-arg must not be empty", result.stderr)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

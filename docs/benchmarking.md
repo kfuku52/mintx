@@ -432,6 +432,18 @@ and forwards the recommendation TSV as another `--summary-filter-groups` source.
 
 `--component-read-terminal-post-prefix-graft-min-contained-records` is the first explicit full-containing replacement hook for that probe. It counts all same-component source records contained by a candidate graft, not only the prefix/suffix pair, and filters retained grafts unless enough newly contained records are consolidated. Use `min_replaced_sources=2,min_contained_records=3` to require the two graft sources plus at least one additional existing partial before a post-prefix completion is retained. Reports add `component_path_read_terminal_post_prefix_graft_contained_record_filtered_candidates`, `*_contained_source_records`, `*_one_contained_record_patch_paths`, `*_multi_contained_record_patch_paths`, and `*_min_contained_records`; `bench/compare.py`, `bench/matrix.py`, `bench/run_real_panel.py`, and `bench/run_real_read_panel.py` all forward the knob and surface the report fields in summaries, so report-sum discovery can require contained-record consolidation before strict delta validation.
 
+`bench/write_post_prefix_graft_variant_plan.py` creates the matching strict replay plan without hand-copying the long compare argument. For example:
+
+```bash
+python bench/write_post_prefix_graft_variant_plan.py \
+  --out work/postprefix.contained.variant_plan.tsv \
+  --base-compare-arg="--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-source" \
+  --min-replaced-sources 2 \
+  --min-contained-records 3
+```
+
+The output can be passed to both panel runners with `--compare-variant-plan`; by default it carries `required_report_sum=component_path_read_terminal_post_prefix_graft_contained_source_records>=3`, so variant summaries and strict deltas fail if the replay never retains a contained-record-consolidating graft.
+
 For `--read-remap`, `bench/compare.py --bowtie2` and `--bowtie2-build` can point at a non-active conda environment or local build. The resolved paths and commands are recorded as `remap_bowtie2`, `remap_bowtie2_build`, `remap_index_command`, and `remap_command`, and `summary.aggregate.tsv` keeps representative values for repeated runs.
 
 ## Interpreting Results
