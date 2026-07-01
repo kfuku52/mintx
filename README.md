@@ -162,7 +162,11 @@ add that `--passing-only` filter automatically when
 records each applied passing group as `row_type=summary_filter_group`. Add
 `--variant-delta-require-aggregate-eval-sum-delta KEY<=VALUE` (or `KEY>=VALUE`)
 when the strict gate should prove an aggregate eval-count change, such as
-`uncontained_contigs<=-1`, in addition to per-row no-regression checks. For read-terminal
+`uncontained_contigs<=-1`, in addition to per-row no-regression checks.
+`bench/summarize_compare_variant_delta_groups.py` is the paired discovery
+counterpart: it compares baseline/candidate rows by `--pair-key`, groups them
+by species/scenario/sample, and emits only groups satisfying both candidate
+report sums and aggregate eval deltas when `--passing-only` is set. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant
