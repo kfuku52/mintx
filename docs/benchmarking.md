@@ -31,6 +31,13 @@ Primary assembly metrics:
 - BUSCO completeness for biological datasets;
 - isoform inflation relative to truth or annotation when available, reported as `path_isoform_inflation` on simulated truth.
 
+Guarded bridge/extend/stitch sweeps should keep strict full-recall metrics next
+to partial-inclusive recovery and guard-retention metrics. When panel runners
+aggregate read-terminal relation-guard sidecars, use
+`--read-terminal-guard-effects-min-contains-truth-retention` to require
+automatic guard recommendations to preserve applied rows that already contain a
+full truth transcript.
+
 ## Suggested Smoke Benchmark
 
 ```bash

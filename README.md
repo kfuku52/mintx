@@ -182,6 +182,10 @@ to aggregate the applied guard sidecars by guard, species, scenario, or variant
 before launching a mutating guard sweep, or let `bench/run_real_panel.py` /
 `bench/run_real_read_panel.py` write that aggregate directly with
 `--read-terminal-guard-effects-out PATH` plus `--read-terminal-guard-effects-recommend`.
+Add `--read-terminal-guard-effects-min-contains-truth-retention R` when an
+automatic recommendation must preserve rows whose applied sequence already
+contains a full truth transcript; this forwards to
+`bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`.
 Add `--read-terminal-guard-effects-min-truth-uncontained-reject-rows N` or the
 matching fraction threshold when a recommended guard must prove that it rejects
 labeled unsafe rows, not only unlabeled or truth-neutral rows; add
