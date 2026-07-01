@@ -11340,24 +11340,21 @@ fn path_sequence_pair_dominance_passes(
     if min_dominance <= 0.0 {
         return true;
     }
-    let right_unitig_set = right_unitigs.iter().copied().collect::<HashSet<_>>();
-    let shared_unitigs = left_unitigs
-        .iter()
-        .copied()
-        .filter(|unitig| right_unitig_set.contains(unitig))
-        .collect::<HashSet<_>>();
+    let shared_unitigs = sorted_shared_unitigs(left_unitigs, right_unitigs);
     let left_start = left_unitigs.len().saturating_sub(64);
     let left_window = left_unitigs[left_start..]
         .iter()
         .copied()
-        .filter(|unitig| !shared_unitigs.contains(unitig))
+        .filter(|&unitig| !sorted_unitigs_contains(&shared_unitigs, unitig))
         .collect::<Vec<_>>();
-    let right_window = right_unitigs
+    let mut right_window = right_unitigs
         .iter()
         .take(64)
         .copied()
-        .filter(|unitig| !shared_unitigs.contains(unitig))
-        .collect::<HashSet<_>>();
+        .filter(|&unitig| !sorted_unitigs_contains(&shared_unitigs, unitig))
+        .collect::<Vec<_>>();
+    right_window.sort_unstable();
+    right_window.dedup();
     if left_window.is_empty() || right_window.is_empty() {
         return false;
     }
@@ -11369,12 +11366,12 @@ fn path_sequence_pair_dominance_passes(
             continue;
         };
         for &(to, edge_support) in edges {
-            if shared_unitigs.contains(&to) {
+            if sorted_unitigs_contains(&shared_unitigs, to) {
                 continue;
             }
             let edge_support = u64::from(edge_support);
             outgoing_total = outgoing_total.saturating_add(edge_support);
-            if right_window.contains(&to) {
+            if sorted_unitigs_contains(&right_window, to) {
                 support = support.saturating_add(edge_support);
             }
         }
@@ -11386,7 +11383,7 @@ fn path_sequence_pair_dominance_passes(
             continue;
         };
         for &(from, edge_support) in edges {
-            if shared_unitigs.contains(&from) {
+            if sorted_unitigs_contains(&shared_unitigs, from) {
                 continue;
             }
             incoming_total = incoming_total.saturating_add(u64::from(edge_support));
@@ -15729,20 +15726,15 @@ fn path_sequence_cross_pair_support(
     let Some(pair_links) = pair_links else {
         return 0;
     };
-    let right_unitig_set = right_unitigs.iter().copied().collect::<HashSet<_>>();
-    let shared_unitigs = left_unitigs
-        .iter()
-        .copied()
-        .filter(|unitig| right_unitig_set.contains(unitig))
-        .collect::<HashSet<_>>();
+    let shared_unitigs = sorted_shared_unitigs(left_unitigs, right_unitigs);
     let left_start = left_unitigs.len().saturating_sub(64);
     let mut support = 0_u64;
     for &from in &left_unitigs[left_start..] {
-        if shared_unitigs.contains(&from) {
+        if sorted_unitigs_contains(&shared_unitigs, from) {
             continue;
         }
         for &to in right_unitigs.iter().take(64) {
-            if shared_unitigs.contains(&to) {
+            if sorted_unitigs_contains(&shared_unitigs, to) {
                 continue;
             }
             support = support
@@ -15750,6 +15742,55 @@ fn path_sequence_cross_pair_support(
         }
     }
     support
+}
+
+fn sorted_shared_unitigs(left_unitigs: &[usize], right_unitigs: &[usize]) -> Vec<usize> {
+    if left_unitigs.is_empty() || right_unitigs.is_empty() {
+        return Vec::new();
+    }
+    let (shorter, longer) = if left_unitigs.len() <= right_unitigs.len() {
+        (left_unitigs, right_unitigs)
+    } else {
+        (right_unitigs, left_unitigs)
+    };
+    if shorter.len().saturating_mul(longer.len()) <= 4096 {
+        let mut shared = Vec::new();
+        for &unitig in shorter {
+            if longer.contains(&unitig) {
+                shared.push(unitig);
+            }
+        }
+        shared.sort_unstable();
+        shared.dedup();
+        return shared;
+    }
+
+    let mut left_sorted = left_unitigs.to_vec();
+    left_sorted.sort_unstable();
+    left_sorted.dedup();
+    let mut right_sorted = right_unitigs.to_vec();
+    right_sorted.sort_unstable();
+    right_sorted.dedup();
+
+    let mut shared = Vec::new();
+    let mut left_idx = 0_usize;
+    let mut right_idx = 0_usize;
+    while left_idx < left_sorted.len() && right_idx < right_sorted.len() {
+        match left_sorted[left_idx].cmp(&right_sorted[right_idx]) {
+            Ordering::Less => left_idx += 1,
+            Ordering::Greater => right_idx += 1,
+            Ordering::Equal => {
+                shared.push(left_sorted[left_idx]);
+                left_idx += 1;
+                right_idx += 1;
+            }
+        }
+    }
+    shared
+}
+
+fn sorted_unitigs_contains(sorted_unitigs: &[usize], unitig: usize) -> bool {
+    !sorted_unitigs.is_empty() && sorted_unitigs.binary_search(&unitig).is_ok()
 }
 
 fn component_read_kmer_cover_effective_record_penalty(
@@ -35619,6 +35660,30 @@ mod tests {
         let support = path_sequence_cross_pair_support(&[0, 1], &[2, 3, 1], Some(&pair_links));
 
         assert_eq!(support, 7);
+    }
+
+    #[test]
+    fn component_approx_overlap_cross_pair_support_preserves_nonshared_duplicates() {
+        let mut pair_links = HashMap::new();
+        pair_links.insert((0, 2), 5);
+        pair_links.insert((1, 2), 100);
+
+        let support = path_sequence_cross_pair_support(&[0, 0, 1], &[2, 1], Some(&pair_links));
+
+        assert_eq!(support, 10);
+    }
+
+    #[test]
+    fn component_pair_dominance_deduplicates_right_window() {
+        let pair_links = HashMap::from([((0, 2), 10)]);
+        let pair_adjacency = PairLinkAdjacency::new(3, Some(&pair_links));
+
+        assert!(path_sequence_pair_dominance_passes(
+            &[0],
+            &[2, 2],
+            &pair_adjacency,
+            0.75,
+        ));
     }
 
     #[test]
