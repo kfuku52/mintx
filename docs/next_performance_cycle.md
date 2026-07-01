@@ -598,6 +598,13 @@ calibration emit a runner-ready guarded-extend replay that explicitly requires
 the accepted read-terminal extension to absorb at least one same-component
 partial record, rather than only relying on source coverage or shared-fraction
 ambiguity guards.
+Candidate replay recommendations can now append the terminal-relation guard in
+the same pass with `--recommendation-require-max-shared-path-relation
+terminal-extension-or-overlap`. `bench/compare.py` and both panel runners forward
+that as
+`--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation`,
+so the emitted `mintx_arg`, `compare_arg`, `panel_arg`, and compare-variant plan
+are already relation-guarded when strict replay consumes them.
 
 `bench/compare.py` now copies that rank-1 candidate recommendation into
 `summary.tsv` as `read_terminal_candidate_summary_recommended_mintx_arg`,

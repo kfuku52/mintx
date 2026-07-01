@@ -815,6 +815,21 @@ def main() -> int:
             "--compound-gate; may be repeated"
         ),
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        default="any",
+        help=(
+            "path-relation guard appended to read-terminal candidate summary "
+            "recommendation replay args"
+        ),
+    )
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
         "--mintx-component-read-terminal-applied-summary",
@@ -3139,6 +3154,16 @@ def read_terminal_candidate_summary_command(
         cmd.extend(["--compound-gate-summary-out", str(compound_gates_path)])
         for gate in compound_gates:
             cmd.extend(["--compound-gate", gate])
+    relation_guard = (
+        args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
+    )
+    if relation_guard != "any":
+        cmd.extend(
+            [
+                "--recommendation-require-max-shared-path-relation",
+                relation_guard,
+            ]
+        )
     if per_record_path is not None:
         cmd.extend(["--per-record", f"mintx={per_record_path}"])
     return cmd

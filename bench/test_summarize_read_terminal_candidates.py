@@ -329,6 +329,8 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                     str(recommendations),
                     "--variant-plan-out",
                     str(variant_plan),
+                    "--recommendation-require-max-shared-path-relation",
+                    "terminal-extension-or-overlap",
                     "--per-record",
                     f"sample={per_record}",
                 ],
@@ -422,6 +424,8 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                     str(recommendations),
                     "--variant-plan-out",
                     str(variant_plan),
+                    "--recommendation-require-max-shared-path-relation",
+                    "terminal-extension-or-overlap",
                     "--per-record",
                     f"sample={per_record}",
                 ],
@@ -447,6 +451,14 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "--mintx-component-read-terminal-extend-suffix-min-contained-records 1",
                 row["compare_arg"],
             )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation terminal-extension-or-overlap",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--component-read-terminal-extend-require-max-shared-path-relation terminal-extension-or-overlap",
+                row["mintx_arg"],
+            )
             self.assertEqual(
                 row["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
@@ -460,6 +472,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
             self.assertEqual(plan[0]["compare_variant"], row["compare_variant"])
             self.assertIn("candidate_contains_same_component_records", plan[0]["compare_variant"])
+            self.assertIn("guard_terminal-extension-or-overlap", plan[0]["compare_variant"])
 
     def test_recommends_novelty_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

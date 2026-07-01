@@ -456,6 +456,21 @@ def main() -> int:
         help="Forward a read-terminal candidate summary compound gate.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        default="any",
+        help=(
+            "Forward the path-relation guard appended to read-terminal candidate "
+            "recommendation replay args."
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary",
         nargs="?",
         const="auto",
@@ -2810,6 +2825,16 @@ def build_compare_cmd(
                     gate,
                 ]
             )
+        relation_guard = (
+            args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
+        )
+        if relation_guard != "any":
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+                    relation_guard,
+                ]
+            )
     mate_union_summary = read_terminal_mate_union_summary_value(args)
     if mate_union_summary:
         cmd.extend(
@@ -3037,6 +3062,10 @@ def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
         args.read_terminal_candidate_recommendations_out
         or args.mintx_component_read_terminal_candidate_summary_gate_field
         or args.mintx_component_read_terminal_candidate_summary_compound_gate
+        or (
+            args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
+            != "any"
+        )
     ):
         return "auto"
     return ""

@@ -167,6 +167,13 @@ PLAN_GATE_FIELDS = [
 ]
 
 DEFAULT_READ_TERMINAL_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+READ_TERMINAL_PATH_RELATION_GUARDS = [
+    "any",
+    "non-internal-variant",
+    "terminal-extension",
+    "terminal-overlap",
+    "terminal-extension-or-overlap",
+]
 
 RECOMMENDATION_FIELDS = [
     "label",
@@ -303,6 +310,15 @@ def main() -> int:
         type=float,
         default=0.0,
         help="minimum truth-uncontained drop fraction required for recommendation",
+    )
+    parser.add_argument(
+        "--recommendation-require-max-shared-path-relation",
+        choices=READ_TERMINAL_PATH_RELATION_GUARDS,
+        default="any",
+        help=(
+            "append a native/compare max-shared path-relation guard to emitted "
+            "read-terminal replay args"
+        ),
     )
     parser.add_argument(
         "--require-recommendation",
@@ -808,7 +824,7 @@ def recommend_gate_rows(
 ) -> list[dict[str, str]]:
     by_label: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in rows:
-        annotated = recommendation_base_row(row)
+        annotated = recommendation_base_row(row, args)
         status, reason = recommendation_status(annotated, args)
         annotated["recommendation_status"] = status
         annotated["recommendation_reason"] = reason
@@ -847,9 +863,17 @@ def recommend_gate_rows(
     return out
 
 
-def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
+def recommendation_base_row(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
     terms = gate_terms_from_row(row)
     mintx_arg, compare_arg, unsupported = replay_args_for_terms(terms)
+    mintx_arg, compare_arg = append_path_relation_guard_args(
+        mintx_arg,
+        compare_arg,
+        args.recommendation_require_max_shared_path_relation,
+    )
     out = {
         field: row.get(field, "")
         for field in [
@@ -969,7 +993,11 @@ def empty_recommendation_row(
 
 
 def add_variant_plan_fields(row: dict[str, str]) -> None:
-    compare_variant = gate_variant_label(row.get("label", ""), row.get("gate", ""))
+    compare_variant = gate_variant_label(
+        row.get("label", ""),
+        row.get("gate", ""),
+        row.get("compare_arg", ""),
+    )
     row["compare_variant"] = compare_variant
     row["compare_variant_arg"] = compare_variant_arg(
         compare_variant,
@@ -1018,6 +1046,30 @@ def replay_args_for_terms(
         mintx_parts.extend(mapped[0])
         compare_parts.extend(mapped[1])
     return " ".join(mintx_parts), " ".join(compare_parts), unsupported
+
+
+def append_path_relation_guard_args(
+    mintx_arg: str,
+    compare_arg: str,
+    guard: str,
+) -> tuple[str, str]:
+    if not compare_arg or not guard or guard == "any":
+        return mintx_arg, compare_arg
+    mintx_parts = shlex.split(mintx_arg) if mintx_arg else []
+    compare_parts = shlex.split(compare_arg)
+    mintx_parts.extend(
+        [
+            "--component-read-terminal-extend-require-max-shared-path-relation",
+            guard,
+        ]
+    )
+    compare_parts.extend(
+        [
+            "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
+            guard,
+        ]
+    )
+    return " ".join(mintx_parts), " ".join(compare_parts)
 
 
 def replay_args_for_term(
@@ -1106,13 +1158,26 @@ def format_cli_int(value: float) -> str:
     return str(int(round(value)))
 
 
-def gate_variant_label(label: str, gate: str) -> str:
+def gate_variant_label(label: str, gate: str, compare_arg: str = "") -> str:
     parts = ["rtgate"]
     if label:
         parts.append(safe_id(label))
     if gate:
         parts.append(safe_id(gate))
+    guard = compare_arg_path_relation_guard(compare_arg)
+    if guard and guard != "any":
+        parts.append(f"guard_{safe_id(guard)}")
     return "_".join(parts)
+
+
+def compare_arg_path_relation_guard(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    tokens = shlex.split(compare_arg)
+    for idx, token in enumerate(tokens[:-1]):
+        if token == "--mintx-component-read-terminal-extend-require-max-shared-path-relation":
+            return tokens[idx + 1]
+    return ""
 
 
 def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:

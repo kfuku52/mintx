@@ -120,6 +120,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "source_mean_cov",
                     "--mintx-component-read-terminal-candidate-summary-compound-gate",
                     "source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2",
+                    "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+                    "terminal-extension-or-overlap",
                     "--mintx-component-read-terminal-mate-union-summary",
                     "auto",
                     "--mintx-component-read-terminal-mate-union-min-overlap",
@@ -236,6 +238,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--mintx-component-read-terminal-candidate-summary-compound-gate "
                 "'source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2'",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
+                "terminal-extension-or-overlap",
                 commands[2]["command"],
             )
             self.assertIn(

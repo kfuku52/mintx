@@ -271,7 +271,12 @@ that aggregate auto-enables per-run
 also lifts the rank-1 candidate recommendation's native `mintx_arg`, compare
 `compare_arg`, panel-runner `panel_arg`, and `compare_variant_arg` fields, so a
 contained-record or source-support terminal-extend gate can be replayed without
-opening the recommendation sidecar.
+opening the recommendation sidecar. Add
+`--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation terminal-extension-or-overlap`
+through `bench/compare.py` or either panel runner when those emitted replay args
+should also carry the native/compare read-terminal max-shared path-relation guard;
+the candidate summarizer exposes the same switch as
+`--recommendation-require-max-shared-path-relation`.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require
@@ -599,6 +604,10 @@ The read-terminal candidate, mate-union, and boundary-join branch aggregators
 preserve those values as `summary_filter_group_replay_phase` and
 `summary_filter_group_replay_order` on their aggregate and rank-1 rows, so the
 chosen partial replay order remains visible after branch calibration.
+Use that order as the current bridge/extend/stitch plan for already recovered
+partials: first relation-guarded terminal extend on the partial subset with
+contained same-component evidence, then mate-union stitch for residual terminal
+gap cases, then boundary-join bridge sweeps for internal stitch/bridge cases.
 Add `--partial-completion-plan-summary-next-branch-min-runs` and
 `--partial-completion-plan-summary-next-branch-min-input-rows` when those
 copy/paste branch handoffs should also require repeated evidence in the next
