@@ -484,6 +484,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--read-terminal-candidate-recommendations-fail-on-missing",
                     "--read-terminal-candidate-recommendations-require-recommendation",
+                    "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
                     "--read-terminal-mate-union-recommendations-out",
                     str(outdir / "readterm_mate_union_recommendations.tsv"),
                     "--read-terminal-mate-union-recommendations-per-run-out",
@@ -944,6 +945,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--tool mintx", candidate_recommendation_commands[0]["command"])
             self.assertIn("--group-by columns", candidate_recommendation_commands[0]["command"])
             self.assertIn("--group-column species", candidate_recommendation_commands[0]["command"])
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                candidate_recommendation_commands[0]["command"],
+            )
             self.assertIn("--fail-on-missing", candidate_recommendation_commands[0]["command"])
             self.assertIn("--require-recommendation", candidate_recommendation_commands[0]["command"])
 

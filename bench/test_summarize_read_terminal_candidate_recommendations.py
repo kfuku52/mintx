@@ -190,6 +190,72 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 "recall_failure_completion_extend_transcripts<=-1",
             )
 
+    def test_summary_filter_groups_limit_summary_sidecars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tsv(root / "arabidopsis.tsv", [recommendation_row()])
+            write_tsv(root / "yeast.tsv", [recommendation_row(uncontained_dropped="0")])
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row("arabidopsis", "seed1", "arabidopsis.tsv"),
+                    summary_row("yeast", "seed1", "yeast.tsv"),
+                ],
+            )
+            filters = root / "partial_completion_plan_summary.recommendations.tsv"
+            write_tsv(
+                filters,
+                [
+                    {
+                        "group": "species=arabidopsis,scenario=degraded",
+                        "recommended": "true",
+                    },
+                    {
+                        "group": "species=yeast,scenario=degraded",
+                        "recommended": "false",
+                    },
+                ],
+            )
+            out = root / "aggregate.tsv"
+            per_run = root / "per_run.tsv"
+            recommendations = root / "rank1.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--summary-filter-groups",
+                    str(filters),
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--require-recommendation",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(
+                [row["group"] for row in aggregate],
+                ["species=arabidopsis,scenario=degraded"],
+            )
+            self.assertEqual(len(read_tsv(per_run)), 1)
+            rank1 = read_tsv(recommendations)
+            self.assertEqual(len(rank1), 1)
+            self.assertEqual(rank1[0]["group"], "species=arabidopsis,scenario=degraded")
+
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

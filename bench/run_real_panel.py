@@ -785,6 +785,14 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+        action="store_true",
+        help=(
+            "restrict read-terminal candidate recommendation aggregation to "
+            "groups recommended by --partial-completion-plan-summary-recommendation-out"
+        ),
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-out",
         type=Path,
         help=(
@@ -1654,6 +1662,19 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--variant-delta-require-partial-completion-candidate-delta-gates "
             "requires --variant-delta-filter-to-partial-completion-plan-recommendations"
         )
+    if (
+        args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
+    ):
+        if not args.read_terminal_candidate_recommendations_out:
+            parser.error(
+                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
+                "requires --read-terminal-candidate-recommendations-out"
+            )
+        if not args.partial_completion_plan_summary_recommendation_out:
+            parser.error(
+                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
+                "requires --partial-completion-plan-summary-recommendation-out"
+            )
     if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
         if not args.variant_delta_out:
             parser.error(
@@ -2403,6 +2424,7 @@ def has_partial_completion_plan_summary_request(args: argparse.Namespace) -> boo
         args.partial_completion_plan_summary_out
         or args.partial_completion_plan_summary_recommendation_out
         or args.variant_delta_filter_to_partial_completion_plan_recommendations
+        or args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
     )
 
 
@@ -2861,6 +2883,15 @@ def build_read_terminal_candidate_recommendations_cmd(
         )
     for column in args.read_terminal_candidate_recommendations_group_column:
         cmd.extend(["--group-column", column])
+    if (
+        args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
+    ):
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
     if args.read_terminal_candidate_recommendations_fail_on_missing:
         cmd.append("--fail-on-missing")
     if (
