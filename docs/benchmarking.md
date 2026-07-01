@@ -248,7 +248,11 @@ audit rows by replay order when the metadata is present. The same handoff keeps
 compound semicolon-separated gates in `required_eval_sum_delta` and the other
 plan-gate columns, so a branch aggregate can be scoped by the partial TSV while
 still requiring both nonnegative partial coverage and a negative
-`full_interval_or_truth_contained_coverage_gap` delta in the replay plan.
+`full_interval_or_truth_contained_coverage_gap` delta in the replay plan. The
+strict-delta audit row now writes those consumed gates back out in
+`summary_filter_group_required_*` and `summary_filter_group_candidate_delta_gate`
+columns, making copied replay TSVs self-describing after the command log scrolls
+away.
 For the current partial-recovery cycle, promote only the first runnable stage at a
 time: relation-guarded terminal extend for contained same-component partials,
 mate-union stitch for the remaining terminal-gap subset, then boundary-join

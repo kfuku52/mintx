@@ -2040,6 +2040,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                             "0",
                         )
                         | {"recall_failure_completion_extend_transcripts": "3"}
+                        | {"eval_interval_covered_50_recall": "0.7"}
                     ),
                 ],
             )
@@ -2058,6 +2059,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                             "2",
                         )
                         | {"recall_failure_completion_extend_transcripts": "1"}
+                        | {"eval_interval_covered_50_recall": "0.75"}
                     ),
                 ],
             )
@@ -2074,7 +2076,9 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         "group": "species=arabidopsis",
                         "row_type": "eval_sum_delta",
                         "passes_requirement": "true",
-                        "required_eval_sum_delta": "uncontained_contigs<=0",
+                        "required_eval_sum_delta": (
+                            "interval_covered_50_recall>=0;uncontained_contigs<=0"
+                        ),
                     },
                     {
                         "group": "species=arabidopsis",
@@ -2113,6 +2117,23 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             )
 
             rows = read_tsv(out)
+            audit = next(row for row in rows if row["row_type"] == "summary_filter_group")
+            self.assertEqual(
+                audit["summary_filter_group_required_report_sum"],
+                "component_path_exact_delete_pruned_paths>=1",
+            )
+            self.assertEqual(
+                audit["summary_filter_group_required_eval_sum_delta"],
+                "interval_covered_50_recall>=0;uncontained_contigs<=0",
+            )
+            self.assertEqual(
+                audit["summary_filter_group_candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertEqual(
+                audit["summary_filter_group_required_summary_sum_delta"],
+                "",
+            )
             summary_requirement = next(
                 row
                 for row in rows
@@ -2126,16 +2147,39 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(summary_requirement["status"], "ok")
             self.assertEqual(summary_requirement["delta"], "-2")
             self.assertEqual(summary_requirement["base_path"], str(delta_groups))
-            eval_requirement = next(
-                row
+            eval_requirements = {
+                row["metric"]: row
                 for row in rows
                 if row["row_type"] == "summary_filter_group_eval_sum_delta_requirement"
+            }
+            self.assertEqual(
+                set(eval_requirements),
+                {"interval_covered_50_recall", "uncontained_contigs"},
             )
-            self.assertEqual(eval_requirement["seed"], "species=arabidopsis")
-            self.assertEqual(eval_requirement["metric"], "uncontained_contigs")
-            self.assertEqual(eval_requirement["status"], "ok")
-            self.assertEqual(eval_requirement["delta"], "0")
-            self.assertEqual(eval_requirement["base_path"], str(delta_groups))
+            self.assertEqual(
+                eval_requirements["interval_covered_50_recall"]["seed"],
+                "species=arabidopsis",
+            )
+            self.assertEqual(
+                eval_requirements["interval_covered_50_recall"]["status"], "ok"
+            )
+            self.assertEqual(
+                eval_requirements["interval_covered_50_recall"]["delta"], "0.05"
+            )
+            self.assertEqual(
+                eval_requirements["interval_covered_50_recall"]["base_path"],
+                str(delta_groups),
+            )
+            self.assertEqual(
+                eval_requirements["uncontained_contigs"]["seed"],
+                "species=arabidopsis",
+            )
+            self.assertEqual(eval_requirements["uncontained_contigs"]["status"], "ok")
+            self.assertEqual(eval_requirements["uncontained_contigs"]["delta"], "0")
+            self.assertEqual(
+                eval_requirements["uncontained_contigs"]["base_path"],
+                str(delta_groups),
+            )
             report_requirement = next(
                 row
                 for row in rows

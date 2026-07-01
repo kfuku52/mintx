@@ -381,8 +381,14 @@ audit rows also preserve `summary_filter_group_paths`,
 `summary_filter_group_replay_phase`, and `summary_filter_group_replay_order`,
 reading either partial `summary_filter_group_paths` plus
 `next_recommendation_stage`/`next_replay_*` columns or branch/post-prefix
-`summary_filter_group_*` columns, and those audit rows are sorted by replay
-order when the metadata is present.
+`summary_filter_group_*` columns. The same audit rows now also write
+`summary_filter_group_required_report_sum`,
+`summary_filter_group_required_eval_sum_delta`,
+`summary_filter_group_candidate_delta_gate`, and
+`summary_filter_group_required_summary_sum_delta`, so a strict replay TSV shows
+the exact activity, eval, and backlog gates it consumed instead of only counting
+them in the note column. Audit rows are sorted by replay order when the metadata
+is present.
 When applied read-terminal rows already point at same-component mate records,
 `bench/compare.py --mintx-component-read-terminal-mate-union-summary auto`
 now runs the mate-union probe from the same compare invocation, auto-enables the

@@ -565,6 +565,16 @@ directly when replay-order metadata is present, while older TSVs without the
 columns retain the previous group-label order and still record the consumed
 group TSV path.
 
+Strict-delta summary-filter audit rows now also expose the consumed gate strings
+directly as `summary_filter_group_required_report_sum`,
+`summary_filter_group_required_eval_sum_delta`,
+`summary_filter_group_candidate_delta_gate`, and
+`summary_filter_group_required_summary_sum_delta`. The focused unit check uses
+a compound `required_eval_sum_delta` with both
+`interval_covered_50_recall>=0` and `uncontained_contigs<=0`, verifies that both
+requirement rows are evaluated, and confirms the original semicolon-separated
+gate remains visible on the audit row.
+
 The post-read-terminal prefix-graft replay helper is now wired into both panel runners as its own post-processing stage. `--post-prefix-graft-variant-plan-out PATH` runs after partial-completion recommendation generation, the base read-terminal replay now defaults to `--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-terminal-contained-source`, and `--post-prefix-graft-base-compare-arg "..."` only needs to be supplied for non-default bases. `--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations` feeds the generated or supplied partial recommendation TSV into `bench/write_post_prefix_graft_variant_plan.py`. The stage forwards the min-anchor, min-added, max-patches, min-replaced-sources, and min-contained-records knobs plus any explicit strict-delta gate columns, and the emitted plan keeps or derives `summary_filter_group_paths`, so a terminal-extend subset can be replayed immediately as a relation-guarded contained-record post-prefix graft probe without hand-copying partial-backlog gates or losing which partial queue scoped the evidence.
 
 That handoff is now stage-scoped end to end. `bench/write_post_prefix_graft_variant_plan.py --recommendation-next-stage read_terminal_candidate_recommendations` keeps terminal-extend recommendations while dropping mate-union and boundary-join rows from mixed partial queues, and both panel runners add that filter whenever they feed a partial recommendation TSV into the post-prefix plan writer. `bench/summarize_partial_completion_plans.py` also emits `next_post_prefix_graft_compare_variant`, `next_post_prefix_graft_variant_plan_out`, and `next_post_prefix_graft_variant_plan_panel_args` for terminal-extend recommendation rows by default, giving automation a ready runner handoff for the contained-record post-prefix replay without parsing or rewriting the generic branch-calibration columns. The partial-summary handoff now preserves explicit post-prefix report, eval, candidate-delta, and raw-summary gate options, so a copied recommendation can reproduce the same strict replay plan as the runner-owned post-processing stage.

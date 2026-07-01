@@ -70,6 +70,10 @@ FIELDNAMES = [
     "base_path",
     "new_path",
     "note",
+    "summary_filter_group_required_report_sum",
+    "summary_filter_group_required_eval_sum_delta",
+    "summary_filter_group_candidate_delta_gate",
+    "summary_filter_group_required_summary_sum_delta",
     "summary_filter_group_paths",
     "summary_filter_group_next_stage",
     "summary_filter_group_replay_phase",
@@ -1095,6 +1099,18 @@ def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str
             note=summary_filter_group_note(group),
         )
         row["summary_filter_group_next_stage"] = ";".join(group.next_stages)
+        row["summary_filter_group_required_report_sum"] = ";".join(
+            group.required_report_sums
+        )
+        row["summary_filter_group_required_eval_sum_delta"] = ";".join(
+            group.required_eval_sum_deltas
+        )
+        row["summary_filter_group_candidate_delta_gate"] = ";".join(
+            group.candidate_delta_gates
+        )
+        row["summary_filter_group_required_summary_sum_delta"] = ";".join(
+            group.required_summary_sum_deltas
+        )
         row["summary_filter_group_paths"] = ";".join(group.summary_filter_group_paths)
         row["summary_filter_group_replay_phase"] = ";".join(group.replay_phases)
         row["summary_filter_group_replay_order"] = ";".join(group.replay_orders)
