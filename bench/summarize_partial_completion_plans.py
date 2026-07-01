@@ -72,6 +72,8 @@ RECOMMENDATION_FIELDS = [
     "summary_filter_args",
     "next_summary_filter_group_args",
     "next_panel_filter_args",
+    "next_branch_aggregate_out",
+    "next_branch_rank1_recommendation_out",
     "next_branch_recommendation_panel_args",
     "next_branch_strict_delta_filter_args",
     "next_applied_replacement_panel_filter_args",
@@ -617,6 +619,10 @@ def recommendation_row(
         args.recommendation_out,
         row.get("next_partial_filter_option", ""),
     )
+    (
+        output["next_branch_aggregate_out"],
+        output["next_branch_rank1_recommendation_out"],
+    ) = branch_recommendation_outputs(args.recommendation_out, row)
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
@@ -666,6 +672,10 @@ def rejected_recommendation_row(
         args.recommendation_out,
         row.get("next_partial_filter_option", ""),
     )
+    (
+        output["next_branch_aggregate_out"],
+        output["next_branch_rank1_recommendation_out"],
+    ) = branch_recommendation_outputs(args.recommendation_out, row)
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
@@ -788,15 +798,17 @@ def next_branch_recommendation_panel_args(
         require_recommendation_option,
         output_stem,
     ) = options
-    output_prefix = branch_recommendation_output_prefix(groups_path, output_stem)
+    aggregate_out, rank1_out = branch_recommendation_outputs(groups_path, row)
+    if not aggregate_out or not rank1_out:
+        return ""
     tokens = [
         "--partial-completion-plan-summary-recommendation-in",
         str(groups_path),
         filter_option,
         out_option,
-        f"{output_prefix}.tsv",
+        aggregate_out,
         recommendation_out_option,
-        f"{output_prefix}.rank1.tsv",
+        rank1_out,
     ]
     group_columns = summary_group_columns(row.get("group", ""))
     if group_columns:
@@ -813,6 +825,19 @@ def branch_recommendation_output_prefix(groups_path: Path, output_stem: str) -> 
     return f"{groups_path.with_suffix('')}.{output_stem}"
 
 
+def branch_recommendation_outputs(
+    groups_path: Path | None,
+    row: dict[str, str],
+) -> tuple[str, str]:
+    if not groups_path:
+        return "", ""
+    output_stem = branch_recommendation_output_stem(row)
+    if not output_stem:
+        return "", ""
+    output_prefix = branch_recommendation_output_prefix(groups_path, output_stem)
+    return f"{output_prefix}.tsv", f"{output_prefix}.rank1.tsv"
+
+
 def next_branch_strict_delta_filter_args(
     groups_path: Path | None,
     row: dict[str, str],
@@ -820,13 +845,13 @@ def next_branch_strict_delta_filter_args(
     if not groups_path:
         return ""
     stage = row.get("next_recommendation_stage", "")
-    output_stem = branch_recommendation_output_stem(row)
-    if not stage or not output_stem:
+    _aggregate_out, rank1_out = branch_recommendation_outputs(groups_path, row)
+    if not stage or not rank1_out:
         return ""
     return shlex.join(
         [
             "--summary-filter-groups",
-            f"{branch_recommendation_output_prefix(groups_path, output_stem)}.rank1.tsv",
+            rank1_out,
             "--summary-filter-group-next-stage",
             stage,
         ]

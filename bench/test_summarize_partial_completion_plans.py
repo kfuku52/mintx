@@ -277,6 +277,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
             )
+            aggregate_out, rank1_out = branch_output_paths(
+                recommendations,
+                "read_terminal_candidate",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["next_branch_aggregate_out"],
+                aggregate_out,
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["next_branch_rank1_recommendation_out"],
+                rank1_out,
+            )
             self.assertEqual(
                 arabidopsis_recommendation[
                     "next_branch_recommendation_panel_args"
@@ -559,6 +571,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
             )
+            rejected_aggregate_out, rejected_rank1_out = branch_output_paths(
+                rejected,
+                "read_terminal_candidate",
+            )
+            self.assertEqual(
+                rejected_rows[0]["next_branch_aggregate_out"],
+                rejected_aggregate_out,
+            )
+            self.assertEqual(
+                rejected_rows[0]["next_branch_rank1_recommendation_out"],
+                rejected_rank1_out,
+            )
             self.assertEqual(
                 rejected_rows[0]["next_branch_recommendation_panel_args"],
                 branch_recommendation_args(
@@ -717,6 +741,22 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
                 "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
             )
+            mate_union_aggregate_out, mate_union_rank1_out = branch_output_paths(
+                recommendations,
+                "read_terminal_mate_union",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_aggregate_out"
+                ],
+                mate_union_aggregate_out,
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_rank1_recommendation_out"
+                ],
+                mate_union_rank1_out,
+            )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
                     "next_branch_recommendation_panel_args"
@@ -787,6 +827,22 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 by_stage["boundary_join_candidate_sweeps"]["next_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
                 "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
+            )
+            boundary_aggregate_out, boundary_rank1_out = branch_output_paths(
+                recommendations,
+                "boundary_join_candidate",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_aggregate_out"
+                ],
+                boundary_aggregate_out,
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_rank1_recommendation_out"
+                ],
+                boundary_rank1_out,
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
@@ -1029,15 +1085,15 @@ def branch_recommendation_args(
     output_stem: str,
     group_columns: list[str],
 ) -> str:
-    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     tokens = [
         "--partial-completion-plan-summary-recommendation-in",
         str(recommendations),
         filter_option,
         out_option,
-        f"{output_prefix}.tsv",
+        aggregate_out,
         recommendation_out_option,
-        f"{output_prefix}.rank1.tsv",
+        rank1_out,
     ]
     if group_columns:
         tokens.extend([group_by_option, "columns"])
@@ -1049,15 +1105,23 @@ def branch_recommendation_args(
     return " ".join(tokens)
 
 
+def branch_output_paths(
+    recommendations: Path,
+    output_stem: str,
+) -> tuple[str, str]:
+    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    return f"{output_prefix}.tsv", f"{output_prefix}.rank1.tsv"
+
+
 def branch_strict_delta_filter_args(
     recommendations: Path,
     *,
     output_stem: str,
     stage: str,
 ) -> str:
-    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    _aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     return (
-        f"--summary-filter-groups {output_prefix}.rank1.tsv "
+        f"--summary-filter-groups {rank1_out} "
         f"--summary-filter-group-next-stage {stage}"
     )
 
