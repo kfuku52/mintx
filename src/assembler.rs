@@ -11342,11 +11342,6 @@ fn path_sequence_pair_dominance_passes(
     }
     let shared_unitigs = sorted_shared_unitigs(left_unitigs, right_unitigs);
     let left_start = left_unitigs.len().saturating_sub(64);
-    let left_window = left_unitigs[left_start..]
-        .iter()
-        .copied()
-        .filter(|&unitig| !sorted_unitigs_contains(&shared_unitigs, unitig))
-        .collect::<Vec<_>>();
     let mut right_window = right_unitigs
         .iter()
         .take(64)
@@ -11355,13 +11350,18 @@ fn path_sequence_pair_dominance_passes(
         .collect::<Vec<_>>();
     right_window.sort_unstable();
     right_window.dedup();
-    if left_window.is_empty() || right_window.is_empty() {
+    if right_window.is_empty() {
         return false;
     }
 
     let mut support = 0_u64;
     let mut outgoing_total = 0_u64;
-    for from in left_window.iter().copied() {
+    let mut left_window_has_unshared_unitig = false;
+    for &from in &left_unitigs[left_start..] {
+        if sorted_unitigs_contains(&shared_unitigs, from) {
+            continue;
+        }
+        left_window_has_unshared_unitig = true;
         let Some(edges) = pair_adjacency.outgoing.get(from) else {
             continue;
         };
@@ -11375,6 +11375,9 @@ fn path_sequence_pair_dominance_passes(
                 support = support.saturating_add(edge_support);
             }
         }
+    }
+    if !left_window_has_unshared_unitig {
+        return false;
     }
 
     let mut incoming_total = 0_u64;
@@ -35681,6 +35684,19 @@ mod tests {
         assert!(path_sequence_pair_dominance_passes(
             &[0],
             &[2, 2],
+            &pair_adjacency,
+            0.75,
+        ));
+    }
+
+    #[test]
+    fn component_pair_dominance_rejects_shared_only_left_window() {
+        let pair_links = HashMap::from([((1, 2), 10)]);
+        let pair_adjacency = PairLinkAdjacency::new(3, Some(&pair_links));
+
+        assert!(!path_sequence_pair_dominance_passes(
+            &[1],
+            &[1, 2],
             &pair_adjacency,
             0.75,
         ));
