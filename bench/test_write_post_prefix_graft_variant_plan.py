@@ -126,6 +126,8 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                         "required_summary_sum_delta": (
                             "recall_failure_completion_extend_then_stitch_transcripts<=-1"
                         ),
+                        "next_replay_phase": "mate_union_stitch",
+                        "next_replay_order": "2",
                     },
                     {
                         "group": "species=yeast,scenario=degraded",
@@ -178,6 +180,50 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                 row["required_summary_sum_delta"],
                 "recall_failure_completion_extend_then_stitch_transcripts<=-1",
             )
+            self.assertEqual(
+                row["summary_filter_group_replay_phase"],
+                "mate_union_stitch",
+            )
+            self.assertEqual(row["summary_filter_group_replay_order"], "2")
+
+    def test_recommendation_rows_can_carry_branch_replay_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recommendations = root / "branch.rank1.tsv"
+            write_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "summary_filter_group_replay_phase": (
+                            "guarded_terminal_extend"
+                        ),
+                        "summary_filter_group_replay_order": "1",
+                    },
+                ],
+            )
+            out = root / "postprefix.variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--out",
+                    str(out),
+                    "--recommendation-in",
+                    str(recommendations),
+                    "--base-compare-arg=--mintx-component-read-terminal-extend",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(
+                row["summary_filter_group_replay_phase"],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(row["summary_filter_group_replay_order"], "1")
 
     def test_recommendation_next_stage_filters_mixed_partial_queues(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

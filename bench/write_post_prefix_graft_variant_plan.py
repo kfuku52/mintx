@@ -14,6 +14,8 @@ FIELDS = [
     "group",
     "summary_filter_args",
     "next_recommendation_stage",
+    "summary_filter_group_replay_phase",
+    "summary_filter_group_replay_order",
     "compare_variant",
     "compare_arg",
     "compare_variant_arg",
@@ -167,6 +169,16 @@ def plan_row(
             recommendation,
             "next_recommendation_stage",
         ),
+        "summary_filter_group_replay_phase": recommendation_metadata_value(
+            recommendation,
+            "next_replay_phase",
+            "summary_filter_group_replay_phase",
+        ),
+        "summary_filter_group_replay_order": recommendation_metadata_value(
+            recommendation,
+            "next_replay_order",
+            "summary_filter_group_replay_order",
+        ),
         "compare_variant": compare_variant,
         "compare_arg": compare_arg,
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
@@ -275,6 +287,16 @@ def joined_requirement_values(
 
 def recommendation_value(row: dict[str, str] | None, field: str) -> str:
     return "" if row is None else row.get(field, "")
+
+
+def recommendation_metadata_value(
+    row: dict[str, str] | None,
+    primary_field: str,
+    fallback_field: str,
+) -> str:
+    if row is None:
+        return ""
+    return row.get(primary_field, "") or row.get(fallback_field, "")
 
 
 def split_required_values(value: str) -> list[str]:
