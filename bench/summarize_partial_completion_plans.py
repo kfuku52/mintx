@@ -90,6 +90,12 @@ RECOMMENDATION_FIELDS = [
     "next_terminal_extend_panel_filter_args",
     "next_terminal_extend_calibration_panel_args",
     "next_terminal_extend_calibration_out_prefix",
+    "next_terminal_extend_calibration_candidate_rank1_recommendation_out",
+    "next_terminal_extend_calibration_replacement_rank1_recommendation_out",
+    "next_terminal_extend_calibration_guard_rank1_recommendation_out",
+    "next_terminal_extend_calibration_candidate_variant_plan_out",
+    "next_terminal_extend_calibration_replacement_variant_plan_out",
+    "next_terminal_extend_calibration_guard_variant_plan_out",
     "next_terminal_extend_calibration_compare_variant_plan_args",
     "next_terminal_extend_calibration_strict_delta_out",
     "next_terminal_extend_calibration_strict_delta_filter_args",
@@ -136,6 +142,26 @@ READ_TERMINAL_PATH_RELATION_GUARDS = [
 DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD = (
     "terminal-extension-or-overlap"
 )
+TERMINAL_EXTEND_CALIBRATION_OUTPUT_SUFFIXES = {
+    "next_terminal_extend_calibration_candidate_rank1_recommendation_out": (
+        ".candidate.rank1.tsv"
+    ),
+    "next_terminal_extend_calibration_replacement_rank1_recommendation_out": (
+        ".replacement.rank1.tsv"
+    ),
+    "next_terminal_extend_calibration_guard_rank1_recommendation_out": (
+        ".guard.recommendations.tsv"
+    ),
+    "next_terminal_extend_calibration_candidate_variant_plan_out": (
+        ".candidate.variant_plan.tsv"
+    ),
+    "next_terminal_extend_calibration_replacement_variant_plan_out": (
+        ".replacement.variant_plan.tsv"
+    ),
+    "next_terminal_extend_calibration_guard_variant_plan_out": (
+        ".guard.variant_plan.tsv"
+    ),
+}
 
 FOLLOWUP_HINTS = {
     "extend": (
@@ -842,29 +868,10 @@ def recommendation_row(
             args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
-    output["next_terminal_extend_calibration_out_prefix"] = (
-        terminal_extend_calibration_output_prefix_value(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
-    )
-    output["next_terminal_extend_calibration_compare_variant_plan_args"] = (
-        terminal_extend_calibration_compare_variant_plan_args(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
-    )
-    output["next_terminal_extend_calibration_strict_delta_out"] = (
-        terminal_extend_calibration_strict_delta_output(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
-    )
-    output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
-        terminal_extend_calibration_strict_delta_filter_args(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
+    add_terminal_extend_calibration_output_fields(
+        output,
+        args.recommendation_out,
+        row.get("completion_family", ""),
     )
     output["next_post_prefix_graft_compare_variant"] = (
         post_prefix_graft_compare_variant(args.recommendation_out, row, args)
@@ -967,29 +974,10 @@ def rejected_recommendation_row(
             args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
-    output["next_terminal_extend_calibration_out_prefix"] = (
-        terminal_extend_calibration_output_prefix_value(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
-    )
-    output["next_terminal_extend_calibration_compare_variant_plan_args"] = (
-        terminal_extend_calibration_compare_variant_plan_args(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
-    )
-    output["next_terminal_extend_calibration_strict_delta_out"] = (
-        terminal_extend_calibration_strict_delta_output(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
-    )
-    output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
-        terminal_extend_calibration_strict_delta_filter_args(
-            args.recommendation_out,
-            row.get("completion_family", ""),
-        )
+    add_terminal_extend_calibration_output_fields(
+        output,
+        args.recommendation_out,
+        row.get("completion_family", ""),
     )
     output["next_post_prefix_graft_compare_variant"] = (
         post_prefix_graft_compare_variant(args.recommendation_out, row, args)
@@ -1470,6 +1458,42 @@ def terminal_extend_calibration_output_prefix_value(
     if not groups_path or family != "extend":
         return ""
     return terminal_extend_calibration_output_prefix(groups_path)
+
+
+def add_terminal_extend_calibration_output_fields(
+    output: dict[str, str],
+    groups_path: Path | None,
+    family: str,
+) -> None:
+    output["next_terminal_extend_calibration_out_prefix"] = (
+        terminal_extend_calibration_output_prefix_value(groups_path, family)
+    )
+    for column, suffix in TERMINAL_EXTEND_CALIBRATION_OUTPUT_SUFFIXES.items():
+        output[column] = terminal_extend_calibration_output_path(
+            groups_path,
+            family,
+            suffix,
+        )
+    output["next_terminal_extend_calibration_compare_variant_plan_args"] = (
+        terminal_extend_calibration_compare_variant_plan_args(groups_path, family)
+    )
+    output["next_terminal_extend_calibration_strict_delta_out"] = (
+        terminal_extend_calibration_strict_delta_output(groups_path, family)
+    )
+    output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
+        terminal_extend_calibration_strict_delta_filter_args(groups_path, family)
+    )
+
+
+def terminal_extend_calibration_output_path(
+    groups_path: Path | None,
+    family: str,
+    suffix: str,
+) -> str:
+    prefix = terminal_extend_calibration_output_prefix_value(groups_path, family)
+    if not prefix:
+        return ""
+    return f"{prefix}{suffix}"
 
 
 def terminal_extend_calibration_compare_variant_plan_args(

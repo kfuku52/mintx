@@ -17,6 +17,32 @@ DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
     "degraded-prefix1-longest-terminal-contained-source"
 )
+TERMINAL_EXTEND_CALIBRATION_OUTPUT_COLUMNS = [
+    (
+        "next_terminal_extend_calibration_candidate_rank1_recommendation_out",
+        ".candidate.rank1.tsv",
+    ),
+    (
+        "next_terminal_extend_calibration_replacement_rank1_recommendation_out",
+        ".replacement.rank1.tsv",
+    ),
+    (
+        "next_terminal_extend_calibration_guard_rank1_recommendation_out",
+        ".guard.recommendations.tsv",
+    ),
+    (
+        "next_terminal_extend_calibration_candidate_variant_plan_out",
+        ".candidate.variant_plan.tsv",
+    ),
+    (
+        "next_terminal_extend_calibration_replacement_variant_plan_out",
+        ".replacement.variant_plan.tsv",
+    ),
+    (
+        "next_terminal_extend_calibration_guard_variant_plan_out",
+        ".guard.variant_plan.tsv",
+    ),
+]
 
 
 class SummarizePartialCompletionPlansTest(unittest.TestCase):
@@ -463,6 +489,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 terminal_extend_calibration_prefix(recommendations),
             )
+            for column, suffix in TERMINAL_EXTEND_CALIBRATION_OUTPUT_COLUMNS:
+                self.assertEqual(
+                    arabidopsis_recommendation[column],
+                    terminal_extend_calibration_path(recommendations, suffix),
+                )
             self.assertEqual(
                 arabidopsis_recommendation[
                     "next_terminal_extend_calibration_compare_variant_plan_args"
@@ -838,6 +869,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 rejected_rows[0]["next_terminal_extend_calibration_out_prefix"],
                 terminal_extend_calibration_prefix(rejected),
             )
+            for column, suffix in TERMINAL_EXTEND_CALIBRATION_OUTPUT_COLUMNS:
+                self.assertEqual(
+                    rejected_rows[0][column],
+                    terminal_extend_calibration_path(rejected, suffix),
+                )
             self.assertEqual(
                 rejected_rows[0][
                     "next_terminal_extend_calibration_compare_variant_plan_args"
@@ -1164,6 +1200,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+            for column, _suffix in TERMINAL_EXTEND_CALIBRATION_OUTPUT_COLUMNS:
+                self.assertEqual(
+                    by_stage["read_terminal_mate_union_recommendations"][column],
+                    "",
+                )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
                     "next_terminal_extend_calibration_compare_variant_plan_args"
@@ -1311,6 +1352,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+            for column, _suffix in TERMINAL_EXTEND_CALIBRATION_OUTPUT_COLUMNS:
+                self.assertEqual(
+                    by_stage["boundary_join_candidate_sweeps"][column],
+                    "",
+                )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_terminal_extend_calibration_compare_variant_plan_args"
@@ -1781,6 +1827,10 @@ def branch_strict_delta_path(
 
 def terminal_extend_calibration_prefix(recommendations: Path) -> str:
     return f"{recommendations.with_suffix('')}.terminal_extend_calibration"
+
+
+def terminal_extend_calibration_path(recommendations: Path, suffix: str) -> str:
+    return f"{terminal_extend_calibration_prefix(recommendations)}{suffix}"
 
 
 def terminal_extend_calibration_strict_delta_path(recommendations: Path) -> str:
