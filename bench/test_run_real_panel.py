@@ -406,6 +406,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "--variant-delta-report-sum-require-passing-group",
                     "--variant-delta-filter-to-report-sum-passing-groups",
                     "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--variant-delta-filter-to-read-terminal-candidate-recommendations",
                     "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
                     "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
                     "--partial-completion-plan-summary-out",
@@ -683,6 +684,11 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn(
                 f"--summary-filter-groups "
                 f"{outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{outdir / 'readterm_candidate_recommendations.rank1.tsv'}",
                 delta_commands[0]["command"],
             )
             self.assertIn(

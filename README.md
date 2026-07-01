@@ -209,6 +209,10 @@ run's candidate recommendation sidecar, plus
 `--read-terminal-candidate-recommendations-recommendation-out PATH` and
 `--read-terminal-candidate-recommendations-variant-plan-out PATH` to emit the
 rank-1 guarded extend replay rows accepted by `--compare-variant-plan`.
+`--variant-delta-filter-to-read-terminal-candidate-recommendations` forwards the
+rank-1 recommendation groups into strict delta validation, so an extend replay
+can be judged only on the subset where the candidate gate had supporting
+evidence.
 When applied read-terminal rows already point at same-component mate records,
 `bench/compare.py --mintx-component-read-terminal-mate-union-summary auto`
 now runs the mate-union probe from the same compare invocation, auto-enables the
