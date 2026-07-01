@@ -511,6 +511,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "0",
                     "--read-terminal-mate-union-recommendations-fail-on-missing",
                     "--read-terminal-mate-union-recommendations-require-recommendation",
+                    "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
                     "--read-terminal-applied-replacement-signals-out",
                     str(outdir / "readterm_replacement_signals.tsv"),
                     "--read-terminal-applied-replacement-signals-per-run-out",
@@ -584,6 +585,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "1",
                     "--boundary-join-candidate-sweeps-recommend",
                     "--boundary-join-candidate-sweeps-fail-on-missing",
+                    "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
                     "--read-terminal-guard-effects-out",
                     str(outdir / "readterm_guard_effects.tsv"),
                     "--read-terminal-guard-effects-per-run-out",
@@ -973,6 +975,10 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--tool mintx", mate_union_recommendation_commands[0]["command"])
             self.assertIn("--group-by columns", mate_union_recommendation_commands[0]["command"])
             self.assertIn("--group-column species", mate_union_recommendation_commands[0]["command"])
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
             self.assertIn("--min-runs 2", mate_union_recommendation_commands[0]["command"])
             self.assertIn(
                 "--min-recommended-runs 2",
@@ -1117,6 +1123,10 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--compare-variant-prefix bjfitquick", boundary_join_commands[0]["command"])
             self.assertIn("--group-by columns", boundary_join_commands[0]["command"])
             self.assertIn("--group-column species", boundary_join_commands[0]["command"])
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                boundary_join_commands[0]["command"],
+            )
             self.assertIn("--thresholds 0,0.1", boundary_join_commands[0]["command"])
             self.assertIn("--min-positive-recall 0.95", boundary_join_commands[0]["command"])
             self.assertIn(

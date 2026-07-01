@@ -845,6 +845,14 @@ def main() -> int:
         "--read-terminal-mate-union-recommendations-require-recommendation",
         action="store_true",
     )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
+        action="store_true",
+        help=(
+            "restrict read-terminal mate-union recommendation aggregation to "
+            "groups recommended by --partial-completion-plan-summary-recommendation-out"
+        ),
+    )
     parser.add_argument("--read-terminal-mate-union-recommendations-min-runs", type=float, default=1.0)
     parser.add_argument(
         "--read-terminal-mate-union-recommendations-min-recommended-runs",
@@ -1074,6 +1082,14 @@ def main() -> int:
     parser.add_argument("--boundary-join-candidate-sweeps-recommend", action="store_true")
     parser.add_argument("--boundary-join-candidate-sweeps-fail-on-missing", action="store_true")
     parser.add_argument("--boundary-join-candidate-sweeps-require-recommendation", action="store_true")
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
+        action="store_true",
+        help=(
+            "restrict boundary-join candidate sweep aggregation to groups "
+            "recommended by --partial-completion-plan-summary-recommendation-out"
+        ),
+    )
     parser.add_argument(
         "--boundary-join-candidate-sweeps-min-positive-recall",
         type=float,
@@ -1673,6 +1689,32 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         if not args.partial_completion_plan_summary_recommendation_out:
             parser.error(
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
+                "requires --partial-completion-plan-summary-recommendation-out"
+            )
+    if (
+        args.read_terminal_mate_union_recommendations_filter_to_partial_completion_plan_recommendations
+    ):
+        if not args.read_terminal_mate_union_recommendations_out:
+            parser.error(
+                "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations "
+                "requires --read-terminal-mate-union-recommendations-out"
+            )
+        if not args.partial_completion_plan_summary_recommendation_out:
+            parser.error(
+                "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations "
+                "requires --partial-completion-plan-summary-recommendation-out"
+            )
+    if (
+        args.boundary_join_candidate_sweeps_filter_to_partial_completion_plan_recommendations
+    ):
+        if not args.boundary_join_candidate_sweeps_out:
+            parser.error(
+                "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations "
+                "requires --boundary-join-candidate-sweeps-out"
+            )
+        if not args.partial_completion_plan_summary_recommendation_out:
+            parser.error(
+                "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations "
                 "requires --partial-completion-plan-summary-recommendation-out"
             )
     if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
@@ -2425,6 +2467,8 @@ def has_partial_completion_plan_summary_request(args: argparse.Namespace) -> boo
         or args.partial_completion_plan_summary_recommendation_out
         or args.variant_delta_filter_to_partial_completion_plan_recommendations
         or args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
+        or args.read_terminal_mate_union_recommendations_filter_to_partial_completion_plan_recommendations
+        or args.boundary_join_candidate_sweeps_filter_to_partial_completion_plan_recommendations
     )
 
 
@@ -3000,6 +3044,15 @@ def build_read_terminal_mate_union_recommendations_cmd(
         )
     for column in args.read_terminal_mate_union_recommendations_group_column:
         cmd.extend(["--group-column", column])
+    if (
+        args.read_terminal_mate_union_recommendations_filter_to_partial_completion_plan_recommendations
+    ):
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
     if args.read_terminal_mate_union_recommendations_min_coverage_delta_median is not None:
         cmd.extend(
             [
@@ -3228,6 +3281,15 @@ def build_boundary_join_candidate_sweeps_cmd(
         )
     for column in args.boundary_join_candidate_sweeps_group_column:
         cmd.extend(["--group-column", column])
+    if (
+        args.boundary_join_candidate_sweeps_filter_to_partial_completion_plan_recommendations
+    ):
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
     for threshold in args.boundary_join_candidate_sweeps_threshold:
         cmd.extend(["--threshold", threshold])
     if args.boundary_join_candidate_sweeps_thresholds:

@@ -159,6 +159,68 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(rows[yeast_group]["truth_uncontained_drop_rate"], "0")
             self.assertEqual(rows[yeast_group]["recommended"], "true")
 
+    def test_summary_filter_groups_limit_summary_sidecars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            arabidopsis = root / "arabidopsis.tsv"
+            yeast = root / "yeast.tsv"
+            write_sweep(arabidopsis, "1", "1", "3", "2", "3", "1")
+            write_sweep(yeast, "1", "1", "5", "5", "5", "0")
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row("mintx", "arabidopsis_thaliana", "fresh", arabidopsis),
+                    summary_row("mintx", "saccharomyces_cerevisiae", "fresh", yeast),
+                ],
+            )
+            filters = root / "partial_completion_plan_summary.recommendations.tsv"
+            write_tsv(
+                filters,
+                [
+                    {
+                        "group": "species=arabidopsis_thaliana,scenario=fresh",
+                        "recommended": "true",
+                    },
+                    {
+                        "group": "species=saccharomyces_cerevisiae,scenario=fresh",
+                        "recommended": "false",
+                    },
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            per_run = root / "per_run.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--summary-filter-groups",
+                    str(filters),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
+                    "--recommend",
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(
+                [row["group"] for row in rows],
+                ["species=arabidopsis_thaliana|scenario=fresh"],
+            )
+            self.assertEqual(len(read_tsv(per_run)), 1)
+
     def test_recommendation_outputs_replay_variant_plan(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

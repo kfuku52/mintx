@@ -168,6 +168,16 @@ def main() -> int:
         help="required read_terminal_mate_union_summary_status; empty disables the filter",
     )
     parser.add_argument(
+        "--summary-filter-groups",
+        action="append",
+        default=[],
+        type=Path,
+        help=(
+            "restrict summary rows to passing/recommended groups from this TSV; "
+            "may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--fail-on-missing",
         action="store_true",
         help="return non-zero if a summary row points to a missing or failed sidecar",
@@ -192,6 +202,7 @@ def main() -> int:
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
     parser.add_argument("--max-candidate-uncontained-novel", type=float, default=0.0)
     args = parser.parse_args()
+    args._summary_filter_groups = read_summary_filter_groups(args.summary_filter_groups)
 
     rows, skipped = collect_rows(args)
     if args.per_run_out:
@@ -252,6 +263,11 @@ def rows_from_summary(
         return [], [f"missing summary: {summary_path}"]
     for idx, summary_row in enumerate(read_tsv(summary_path), start=1):
         if args.tool and summary_row.get("tool", "") != args.tool:
+            continue
+        if not row_matches_summary_filter_groups(
+            summary_row,
+            args._summary_filter_groups,
+        ):
             continue
         status = summary_row.get("read_terminal_mate_union_summary_status", "")
         if args.require_summary_status and status != args.require_summary_status:
@@ -672,6 +688,65 @@ def row_group_matches(row: dict[str, str], group: str) -> bool:
         if row.get(f"_summary_{column}", "") != expected:
             return False
     return True
+
+
+def read_summary_filter_groups(paths: list[Path]) -> list[dict[str, str]]:
+    if not paths:
+        return []
+    groups: dict[tuple[tuple[str, str], ...], bool] = {}
+    for path in paths:
+        if not path.exists():
+            raise SystemExit(f"missing summary filter groups: {path}")
+        for row in read_tsv(path):
+            group = parse_summary_filter_group(row.get("group", ""), path)
+            key = tuple(sorted(group.items()))
+            groups[key] = groups.get(key, True) and summary_filter_group_row_passes(row)
+    passing = [dict(key) for key, passes in groups.items() if passes]
+    if not passing:
+        raise SystemExit("summary filter groups contain no passing groups")
+    return sorted(passing, key=format_summary_filter_group)
+
+
+def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
+    if not group_text:
+        raise SystemExit(f"{path} summary filter group row is missing group")
+    if group_text == "all":
+        return {}
+    group: dict[str, str] = {}
+    for item in split_group_items(group_text):
+        if "=" not in item:
+            raise SystemExit(f"{path} summary filter group is not KEY=VALUE: {group_text!r}")
+        key, value = item.split("=", 1)
+        if not key:
+            raise SystemExit(f"{path} summary filter group has an empty key: {group_text!r}")
+        group[key] = value
+    return group
+
+
+def summary_filter_group_row_passes(row: dict[str, str]) -> bool:
+    for field in ("passes_min_sum", "passes_requirement", "recommended"):
+        value = row.get(field, "")
+        if value:
+            return value.lower() == "true"
+    return False
+
+
+def row_matches_summary_filter_groups(
+    row: dict[str, str],
+    groups: list[dict[str, str]],
+) -> bool:
+    if not groups:
+        return True
+    return any(
+        all(row.get(key, "") == value for key, value in group.items())
+        for group in groups
+    )
+
+
+def format_summary_filter_group(group: dict[str, str]) -> str:
+    if not group:
+        return "all"
+    return ",".join(f"{key}={value}" for key, value in sorted(group.items()))
 
 
 def summary_filter_args(group: str) -> str:
