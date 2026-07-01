@@ -106,6 +106,19 @@ def mintx_component_read_terminal_applied_output_value(
         return value
     if getattr(args, "mintx_component_read_terminal_applied_summary", None):
         return "auto"
+    if getattr(args, "mintx_component_read_terminal_mate_union_summary", None):
+        return "auto"
+    return None
+
+
+def mintx_component_read_terminal_applied_summary_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_read_terminal_applied_summary", None)
+    if value:
+        return value
+    if getattr(args, "mintx_component_read_terminal_mate_union_summary", None):
+        return "auto"
     return None
 
 
@@ -116,6 +129,16 @@ def mintx_component_read_terminal_applied_summary_path(
         return None
     if value == "auto":
         return outdir / f"{stem}.component_read_terminal_applied.summary.tsv"
+    return Path(value)
+
+
+def mintx_component_read_terminal_mate_union_summary_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_mate_union.summary.tsv"
     return Path(value)
 
 
@@ -782,6 +805,107 @@ def main() -> int:
         help="guard row copied from the applied guard summary into compare summary.tsv",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "probe read-terminal applied rows against same-component mate records "
+            "and write a candidate-vs-source truth summary; use auto for "
+            "mintx.component_read_terminal_mate_union.summary.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-min-overlap",
+        type=int,
+        default=25,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-alignment-mode",
+        choices=["terminal", "offset", "anchor"],
+        default="terminal",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-mate-kind",
+        action="append",
+        default=[],
+        choices=[
+            "all",
+            "source_max_shared",
+            "sequence_after_max_shared",
+            "sequence_after_terminal_shared",
+            "extension_shared",
+        ],
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-require-path-relation",
+        choices=[
+            "any",
+            "mate_extends_source",
+            "source_extends_mate",
+            "terminal_extension",
+            "terminal_overlap",
+            "terminal_extension_or_overlap",
+            "non_internal_variant",
+        ],
+        default="terminal_extension_or_overlap",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-fasta-include-contained",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-require-recommendation",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-coverage-delta-median",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-output-mode",
         choices=["ranked", "read-kmer-cover"],
         default="ranked",
@@ -1110,11 +1234,17 @@ def main() -> int:
                         )
                 if name == "mintx":
                     row.update(run_read_terminal_candidate_summary(args, run_dir))
+                    applied_summary = run_read_terminal_applied_summary(
+                        args,
+                        run_dir,
+                        component_per_record_path,
+                    )
+                    row.update(applied_summary)
                     row.update(
-                        run_read_terminal_applied_summary(
+                        run_read_terminal_mate_union_summary(
                             args,
                             run_dir,
-                            component_per_record_path,
+                            applied_summary,
                         )
                     )
             row.update(assembly_efficiency_stats(row))
@@ -1203,6 +1333,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 *(
                     ["--component-paths", str(outdir / "mintx.component_paths.fa")]
                     if args.mintx_component_paths
+                    or getattr(args, "mintx_component_read_terminal_mate_union_summary", None)
                     else []
                 ),
                 "--component-preset",
@@ -2425,7 +2556,7 @@ def run_read_terminal_applied_summary(
     component_per_record_path: Path | None = None,
 ) -> dict[str, str]:
     summary_path = mintx_component_read_terminal_applied_summary_path(
-        args.mintx_component_read_terminal_applied_summary,
+        mintx_component_read_terminal_applied_summary_output_value(args),
         run_dir,
         "mintx",
     )
@@ -2550,6 +2681,155 @@ def run_read_terminal_applied_summary(
             guard_path,
             args.mintx_component_read_terminal_applied_summary_guard,
         )
+    )
+    return result
+
+
+def run_read_terminal_mate_union_summary(
+    args: argparse.Namespace,
+    run_dir: Path,
+    applied_result: dict[str, str],
+) -> dict[str, str]:
+    summary_path = mintx_component_read_terminal_mate_union_summary_path(
+        getattr(args, "mintx_component_read_terminal_mate_union_summary", None),
+        run_dir,
+        "mintx",
+    )
+    if summary_path is None:
+        return {}
+
+    applied_path = mintx_component_read_terminal_applied_path(
+        mintx_component_read_terminal_applied_output_value(args),
+        run_dir,
+        "mintx",
+    )
+    component_fasta_path = run_dir / "mintx.component_paths.fa"
+    candidates_path = run_dir / "mintx.component_read_terminal_mate_union_candidates.tsv"
+    fasta_path = run_dir / "mintx.component_read_terminal_mate_union_candidates.fa"
+    probe_summary_path = (
+        run_dir / "mintx.component_read_terminal_mate_union_probe.summary.tsv"
+    )
+    records_path = run_dir / "mintx.component_read_terminal_mate_union.records.tsv"
+    recommendation_path = (
+        run_dir / "mintx.component_read_terminal_mate_union.recommendations.tsv"
+    )
+    eval_path = run_dir / "mintx.component_read_terminal_mate_union_candidates.eval.tsv"
+    per_record_path = (
+        run_dir / "mintx.component_read_terminal_mate_union_candidates.per_record.tsv"
+    )
+    probe_log_path = run_dir / "mintx.component_read_terminal_mate_union.probe.log"
+    eval_log_path = run_dir / "mintx.component_read_terminal_mate_union.evaluate_sim.log"
+    log_path = run_dir / "mintx.component_read_terminal_mate_union.summary.log"
+    result = {
+        "read_terminal_mate_union_summary_status": "",
+        "read_terminal_mate_union_summary": str(summary_path),
+        "read_terminal_mate_union_candidates": str(candidates_path),
+        "read_terminal_mate_union_fasta": str(fasta_path),
+        "read_terminal_mate_union_probe_summary": str(probe_summary_path),
+        "read_terminal_mate_union_records": str(records_path),
+        "read_terminal_mate_union_recommendations": str(recommendation_path),
+        "read_terminal_mate_union_component_fasta": str(component_fasta_path),
+        "read_terminal_mate_union_applied": str(applied_path or ""),
+        "read_terminal_mate_union_probe_status": "",
+        "read_terminal_mate_union_probe_log": str(probe_log_path),
+        "read_terminal_mate_union_probe_command": "",
+        "read_terminal_mate_union_candidate_truth_status": "",
+        "read_terminal_mate_union_candidate_truth_eval": "",
+        "read_terminal_mate_union_candidate_truth_per_record": "",
+        "read_terminal_mate_union_candidate_truth_log": "",
+        "read_terminal_mate_union_candidate_truth_command": "",
+        "read_terminal_mate_union_summary_log": str(log_path),
+        "read_terminal_mate_union_summary_command": "",
+    }
+    if applied_path is None or not applied_path.exists():
+        result["read_terminal_mate_union_summary_status"] = "missing_applied"
+        log_path.write_text(f"missing read-terminal applied TSV: {applied_path}\n")
+        return result
+    if not component_fasta_path.exists():
+        result["read_terminal_mate_union_summary_status"] = "missing_component_fasta"
+        log_path.write_text(f"missing component FASTA: {component_fasta_path}\n")
+        return result
+
+    cmd = read_terminal_mate_union_probe_command(
+        args,
+        applied_path,
+        component_fasta_path,
+        candidates_path,
+        fasta_path,
+        probe_summary_path,
+    )
+    result["read_terminal_mate_union_probe_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_mate_union_probe_status"] = "failed"
+        result["read_terminal_mate_union_summary_status"] = "probe_failed"
+        probe_log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    result["read_terminal_mate_union_probe_status"] = "ok"
+    if proc.stdout or proc.stderr:
+        probe_log_path.write_text(proc.stdout + proc.stderr)
+
+    if not getattr(args, "truth", None):
+        result["read_terminal_mate_union_summary_status"] = "missing_truth"
+        log_path.write_text("mate-union candidate/source summary requires --truth\n")
+        return result
+    if not fasta_has_records(fasta_path):
+        result["read_terminal_mate_union_summary_status"] = "no_candidates"
+        result["read_terminal_mate_union_candidate_truth_status"] = "no_records"
+        result["read_terminal_mate_union_candidate_truth_eval"] = str(eval_path)
+        result["read_terminal_mate_union_candidate_truth_per_record"] = str(
+            per_record_path
+        )
+        return result
+
+    truth_result = run_read_terminal_mate_union_candidate_truth_eval(
+        args,
+        fasta_path,
+        eval_path,
+        per_record_path,
+        eval_log_path,
+    )
+    result.update(truth_result)
+    if truth_result.get("read_terminal_mate_union_candidate_truth_status") != "ok":
+        result["read_terminal_mate_union_summary_status"] = "truth_failed"
+        return result
+
+    source_per_record_raw = applied_result.get(
+        "read_terminal_applied_summary_truth_per_record", ""
+    )
+    source_per_record = Path(source_per_record_raw) if source_per_record_raw else None
+    if (
+        applied_result.get("read_terminal_applied_summary_truth_status") != "ok"
+        or source_per_record is None
+        or not source_per_record.exists()
+    ):
+        result["read_terminal_mate_union_summary_status"] = "missing_source_truth"
+        log_path.write_text(
+            "missing read-terminal applied per-record truth TSV for source rows\n"
+        )
+        return result
+
+    cmd = read_terminal_mate_union_summary_command(
+        args,
+        candidates_path,
+        per_record_path,
+        source_per_record,
+        summary_path,
+        records_path,
+        recommendation_path,
+    )
+    result["read_terminal_mate_union_summary_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_mate_union_summary_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    result["read_terminal_mate_union_summary_status"] = "ok"
+    result.update(
+        read_terminal_mate_union_summary_metrics(summary_path, recommendation_path)
     )
     return result
 
@@ -2918,6 +3198,246 @@ def read_terminal_candidate_summary_metrics(
     return result
 
 
+def read_terminal_mate_union_probe_command(
+    args: argparse.Namespace,
+    applied_path: Path,
+    component_fasta_path: Path,
+    candidates_path: Path,
+    fasta_path: Path,
+    probe_summary_path: Path,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("probe_read_terminal_mate_unions.py")),
+        f"mintx={applied_path}",
+        "--component-fasta",
+        f"mintx={component_fasta_path}",
+        "--out",
+        str(candidates_path),
+        "--fasta-out",
+        str(fasta_path),
+        "--summary-out",
+        str(probe_summary_path),
+        "--min-overlap",
+        str(getattr(args, "mintx_component_read_terminal_mate_union_min_overlap", 25)),
+        "--alignment-mode",
+        getattr(args, "mintx_component_read_terminal_mate_union_alignment_mode", "terminal"),
+        "--require-path-relation",
+        getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_require_path_relation",
+            "terminal_extension_or_overlap",
+        ),
+    ]
+    for mate_kind in getattr(args, "mintx_component_read_terminal_mate_union_mate_kind", []):
+        cmd.extend(["--mate-kind", mate_kind])
+    if getattr(args, "mintx_component_read_terminal_mate_union_fasta_include_contained", False):
+        cmd.append("--fasta-include-contained")
+    return cmd
+
+
+def run_read_terminal_mate_union_candidate_truth_eval(
+    args: argparse.Namespace,
+    fasta_path: Path,
+    eval_path: Path,
+    per_record_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(fasta_path),
+        "--out",
+        str(eval_path),
+        "--per-record-out",
+        str(per_record_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    result = {
+        "read_terminal_mate_union_candidate_truth_status": "",
+        "read_terminal_mate_union_candidate_truth_eval": str(eval_path),
+        "read_terminal_mate_union_candidate_truth_per_record": str(per_record_path),
+        "read_terminal_mate_union_candidate_truth_log": str(log_path),
+        "read_terminal_mate_union_candidate_truth_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_mate_union_candidate_truth_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_mate_union_candidate_truth_status"] = "ok"
+    return result
+
+
+def read_terminal_mate_union_summary_command(
+    args: argparse.Namespace,
+    candidates_path: Path,
+    candidate_per_record_path: Path,
+    source_per_record_path: Path,
+    summary_path: Path,
+    records_path: Path,
+    recommendation_path: Path,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_read_terminal_mate_union_candidates.py")),
+        f"mintx={candidates_path}",
+        "--candidate-per-record",
+        f"mintx={candidate_per_record_path}",
+        "--source-per-record",
+        f"mintx={source_per_record_path}",
+        "--out",
+        str(summary_path),
+        "--records-out",
+        str(records_path),
+        "--recommendation-out",
+        str(recommendation_path),
+        "--min-candidate-truth-evaluated",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_candidate_truth_evaluated",
+                1.0,
+            )
+        ),
+        "--min-candidate-truth-supported",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_candidate_truth_supported",
+                0.0,
+            )
+        ),
+        "--min-candidate-contains-truth",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_truth",
+                0.0,
+            )
+        ),
+        "--min-truth-class-improved",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_truth_class_improved",
+                0.0,
+            )
+        ),
+        "--min-terminal-gap-improved",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_terminal_gap_improved",
+                1.0,
+            )
+        ),
+    ]
+    optional_thresholds = [
+        (
+            "mintx_component_read_terminal_mate_union_summary_min_coverage_delta_median",
+            "--min-coverage-delta-median",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened",
+            "--max-truth-class-worsened",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_terminal_gap_worsened",
+            "--max-terminal-gap-worsened",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_candidate_truth_uncontained",
+            "--max-candidate-truth-uncontained",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_candidate_uncontained_novel",
+            "--max-candidate-uncontained-novel",
+        ),
+    ]
+    for attr, flag in optional_thresholds:
+        value = getattr(args, attr, None)
+        if value is not None:
+            cmd.extend([flag, str(value)])
+    if getattr(args, "mintx_component_read_terminal_mate_union_summary_require_recommendation", False):
+        cmd.append("--require-recommendation")
+    if getattr(args, "truth", None):
+        cmd.extend(["--truth", f"mintx={args.truth}"])
+    return cmd
+
+
+def read_terminal_mate_union_summary_metrics(
+    summary_path: Path,
+    recommendation_path: Path,
+) -> dict[str, str]:
+    result: dict[str, str] = {}
+    rows = read_tsv_rows(summary_path)
+    for source_key, target_key in [
+        ("rows", "rows"),
+        ("unique_candidate_sequences", "unique_candidate_sequences"),
+        ("source_truth_evaluated", "source_truth_evaluated"),
+        ("candidate_truth_evaluated", "candidate_truth_evaluated"),
+        ("source_truth_supported", "source_truth_supported"),
+        ("candidate_truth_supported", "candidate_truth_supported"),
+        ("source_truth_contained", "source_truth_contained"),
+        ("candidate_truth_contained", "candidate_truth_contained"),
+        ("source_contains_truth", "source_contains_truth"),
+        ("candidate_contains_truth", "candidate_contains_truth"),
+        ("source_truth_uncontained", "source_truth_uncontained"),
+        ("candidate_truth_uncontained", "candidate_truth_uncontained"),
+        (
+            "candidate_uncontained_truth_kmer_supported",
+            "candidate_uncontained_truth_kmer_supported",
+        ),
+        ("candidate_uncontained_novel", "candidate_uncontained_novel"),
+        ("truth_class_improved", "truth_class_improved"),
+        ("truth_class_worsened", "truth_class_worsened"),
+        ("terminal_gap_improved", "terminal_gap_improved"),
+        ("terminal_gap_worsened", "terminal_gap_worsened"),
+        ("terminal_gap_unchanged", "terminal_gap_unchanged"),
+        ("terminal_gap_delta_evaluated", "terminal_gap_delta_evaluated"),
+    ]:
+        value = sum_tsv_number(rows, source_key)
+        if value != "":
+            result[f"read_terminal_mate_union_summary_{target_key}"] = value
+
+    recommendation_row = first_tsv_row(recommendation_path)
+    if recommendation_row is not None:
+        for source_key, target_key in [
+            ("recommended", "recommended"),
+            ("recommendation_status", "recommended_status"),
+            ("recommendation_reason", "recommended_reason"),
+            ("recommendation_rank", "recommended_rank"),
+            ("group", "recommended_group"),
+            ("summary_filter_args", "recommended_summary_filter_args"),
+            ("mate_kind", "recommended_mate_kind"),
+            ("alignment_mode", "recommended_alignment_mode"),
+            ("candidate_status", "recommended_candidate_status"),
+            ("rows", "recommended_rows"),
+            ("candidate_truth_evaluated", "recommended_candidate_truth_evaluated"),
+            ("candidate_truth_supported", "recommended_candidate_truth_supported"),
+            ("candidate_contains_truth", "recommended_candidate_contains_truth"),
+            ("candidate_truth_uncontained", "recommended_candidate_truth_uncontained"),
+            ("candidate_uncontained_novel", "recommended_candidate_uncontained_novel"),
+            ("truth_class_improved", "recommended_truth_class_improved"),
+            ("truth_class_worsened", "recommended_truth_class_worsened"),
+            ("terminal_gap_improved", "recommended_terminal_gap_improved"),
+            ("terminal_gap_worsened", "recommended_terminal_gap_worsened"),
+            ("coverage_delta_median", "recommended_coverage_delta_median"),
+            ("terminal_gap_delta_median", "recommended_terminal_gap_delta_median"),
+        ]:
+            result[f"read_terminal_mate_union_summary_{target_key}"] = (
+                recommendation_row.get(source_key, "")
+            )
+    return result
+
+
 def read_terminal_applied_summary_command(
     args: argparse.Namespace,
     applied_path: Path,
@@ -3063,6 +3583,32 @@ def first_tsv_row(path: Path) -> dict[str, str] | None:
         return None
     with path.open(newline="") as handle:
         return next(csv.DictReader(handle, delimiter="\t"), None)
+
+
+def read_tsv_rows(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def sum_tsv_number(rows: list[dict[str, str]], field: str) -> str:
+    total = 0.0
+    seen = False
+    integral = True
+    for row in rows:
+        raw = row.get(field, "")
+        if not is_number(raw):
+            continue
+        value = float(raw)
+        total += value
+        seen = True
+        integral = integral and value.is_integer()
+    if not seen:
+        return ""
+    if integral:
+        return str(int(total))
+    return format_number(total)
 
 
 def first_guard_row(path: Path, guard: str) -> dict[str, str] | None:
@@ -3325,6 +3871,43 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_applied_summary_guard_effective_pass_truth_uncontained",
             "read_terminal_applied_summary_guard_mate_relation_counts",
             "read_terminal_applied_summary_guard_fail_relation_counts",
+            "read_terminal_mate_union_summary_status",
+            "read_terminal_mate_union_summary",
+            "read_terminal_mate_union_candidates",
+            "read_terminal_mate_union_fasta",
+            "read_terminal_mate_union_probe_summary",
+            "read_terminal_mate_union_records",
+            "read_terminal_mate_union_recommendations",
+            "read_terminal_mate_union_component_fasta",
+            "read_terminal_mate_union_applied",
+            "read_terminal_mate_union_probe_status",
+            "read_terminal_mate_union_candidate_truth_status",
+            "read_terminal_mate_union_candidate_truth_eval",
+            "read_terminal_mate_union_candidate_truth_per_record",
+            "read_terminal_mate_union_summary_rows",
+            "read_terminal_mate_union_summary_unique_candidate_sequences",
+            "read_terminal_mate_union_summary_candidate_truth_evaluated",
+            "read_terminal_mate_union_summary_candidate_truth_supported",
+            "read_terminal_mate_union_summary_candidate_contains_truth",
+            "read_terminal_mate_union_summary_candidate_truth_uncontained",
+            "read_terminal_mate_union_summary_candidate_uncontained_novel",
+            "read_terminal_mate_union_summary_truth_class_improved",
+            "read_terminal_mate_union_summary_truth_class_worsened",
+            "read_terminal_mate_union_summary_terminal_gap_improved",
+            "read_terminal_mate_union_summary_terminal_gap_worsened",
+            "read_terminal_mate_union_summary_recommended",
+            "read_terminal_mate_union_summary_recommended_status",
+            "read_terminal_mate_union_summary_recommended_reason",
+            "read_terminal_mate_union_summary_recommended_mate_kind",
+            "read_terminal_mate_union_summary_recommended_alignment_mode",
+            "read_terminal_mate_union_summary_recommended_candidate_status",
+            "read_terminal_mate_union_summary_recommended_candidate_truth_evaluated",
+            "read_terminal_mate_union_summary_recommended_candidate_truth_supported",
+            "read_terminal_mate_union_summary_recommended_candidate_contains_truth",
+            "read_terminal_mate_union_summary_recommended_candidate_truth_uncontained",
+            "read_terminal_mate_union_summary_recommended_candidate_uncontained_novel",
+            "read_terminal_mate_union_summary_recommended_truth_class_improved",
+            "read_terminal_mate_union_summary_recommended_terminal_gap_improved",
             "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
             "report_component_path_read_terminal_post_prefix_graft_patch_paths",
             "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",

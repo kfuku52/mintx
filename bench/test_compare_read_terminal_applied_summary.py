@@ -17,6 +17,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
         args = argparse.Namespace(
             mintx_component_read_terminal_applied=None,
             mintx_component_read_terminal_applied_summary="auto",
+            mintx_component_read_terminal_mate_union_summary=None,
         )
 
         self.assertEqual(
@@ -33,6 +34,23 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "--component-read-terminal-applied",
                 "out/mintx.component_read_terminal_applied.tsv",
             ],
+        )
+        mate_union_args = argparse.Namespace(
+            mintx_component_read_terminal_applied=None,
+            mintx_component_read_terminal_applied_summary=None,
+            mintx_component_read_terminal_mate_union_summary="auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_applied_output_value(
+                mate_union_args
+            ),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_applied_summary_output_value(
+                mate_union_args
+            ),
+            "auto",
         )
 
     def test_run_read_terminal_applied_summary_with_truth(self) -> None:
@@ -117,6 +135,109 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 (
                     root
                     / "mintx.component_read_terminal_applied.mate_relation_guard_summary.tsv"
+                ).exists()
+            )
+
+    def test_run_read_terminal_mate_union_summary_with_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "mintx.component_read_terminal_applied.tsv"
+            fields = [
+                "record_idx",
+                "record_path",
+                "component_id",
+                "step",
+                "side",
+                "extension_bases",
+                "sequence_after_max_same_component_shared_record_idx",
+                "sequence_after_max_same_component_shared_record_path",
+                "sequence_after_max_same_component_shared_bases",
+                "sequence_after_max_same_component_shared_fraction",
+                "sequence_after",
+            ]
+            with applied.open("w", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle, fieldnames=fields, delimiter="\t", lineterminator="\n"
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "record_idx": "1",
+                        "record_path": "u1,u2",
+                        "component_id": "7",
+                        "step": "1",
+                        "side": "prefix",
+                        "extension_bases": "8",
+                        "sequence_after_max_same_component_shared_record_idx": "9",
+                        "sequence_after_max_same_component_shared_record_path": (
+                            "u1,u2,u3"
+                        ),
+                        "sequence_after_max_same_component_shared_bases": "4",
+                        "sequence_after_max_same_component_shared_fraction": "0.5",
+                        "sequence_after": "AAAACCCC",
+                    }
+                )
+            (root / "mintx.component_paths.fa").write_text(">MinTx_cp10\nCCCCGGGG\n")
+            truth = root / "truth.fa"
+            truth.write_text(">truthA\nAAAACCCCGGGG\n")
+            args = argparse.Namespace(
+                mintx_component_read_terminal_applied=None,
+                mintx_component_read_terminal_applied_summary=None,
+                mintx_component_read_terminal_applied_summary_guard=(
+                    "terminal-extension-or-overlap"
+                ),
+                mintx_component_read_terminal_mate_union_summary="auto",
+                mintx_component_read_terminal_mate_union_min_overlap=4,
+                mintx_component_read_terminal_mate_union_alignment_mode="terminal",
+                mintx_component_read_terminal_mate_union_mate_kind=[
+                    "sequence_after_max_shared"
+                ],
+                mintx_component_read_terminal_mate_union_require_path_relation=(
+                    "terminal_extension_or_overlap"
+                ),
+                mintx_component_read_terminal_mate_union_fasta_include_contained=False,
+                mintx_component_read_terminal_mate_union_summary_require_recommendation=(
+                    False
+                ),
+                truth=str(truth),
+                eval_k=3,
+                k=3,
+            )
+
+            applied_result = compare.run_read_terminal_applied_summary(args, root)
+            result = compare.run_read_terminal_mate_union_summary(
+                args, root, applied_result
+            )
+
+            self.assertEqual(applied_result["read_terminal_applied_summary_status"], "ok")
+            self.assertEqual(result["read_terminal_mate_union_summary_status"], "ok")
+            self.assertEqual(result["read_terminal_mate_union_probe_status"], "ok")
+            self.assertEqual(
+                result["read_terminal_mate_union_candidate_truth_status"], "ok"
+            )
+            self.assertEqual(result["read_terminal_mate_union_summary_rows"], "1")
+            self.assertEqual(
+                result["read_terminal_mate_union_summary_candidate_truth_evaluated"],
+                "1",
+            )
+            self.assertEqual(
+                result["read_terminal_mate_union_summary_terminal_gap_improved"],
+                "1",
+            )
+            self.assertEqual(
+                result["read_terminal_mate_union_summary_recommended"], "true"
+            )
+            self.assertEqual(
+                result["read_terminal_mate_union_summary_recommended_mate_kind"],
+                "sequence_after_max_shared",
+            )
+            self.assertTrue(
+                (root / "mintx.component_read_terminal_mate_union.summary.tsv").exists()
+            )
+            self.assertTrue(
+                (
+                    root
+                    / "mintx.component_read_terminal_mate_union_candidates.per_record.tsv"
                 ).exists()
             )
 
