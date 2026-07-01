@@ -277,6 +277,83 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 "recommended",
             )
 
+    def test_require_recommendation_fails_when_no_group_candidate_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard_summary = root / "guard.tsv"
+            write_guard_summary(
+                guard_summary,
+                [
+                    guard_row(
+                        "any",
+                        2,
+                        2,
+                        0,
+                        2,
+                        0,
+                        2,
+                        0,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        0,
+                        "mate_extends_source_right:2",
+                        "",
+                    ),
+                    guard_row(
+                        "terminal-overlap",
+                        2,
+                        2,
+                        0,
+                        2,
+                        0,
+                        2,
+                        0,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        0,
+                        "mate_extends_source_right:2",
+                        "",
+                    ),
+                ],
+            )
+            out = root / "guard_effects.tsv"
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--guard-summary",
+                    str(guard_summary),
+                    "--require-recommendation",
+                    "--out",
+                    str(out),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("no recommended read-terminal guard", result.stderr)
+            self.assertTrue(out.exists())
+            rows = {row["guard"]: row for row in read_tsv(out)}
+            self.assertEqual(
+                rows["terminal-overlap"]["recommendation_reason"],
+                "below_min_effective_reject_rows",
+            )
+
 
 def guard_row(
     guard: str,

@@ -447,6 +447,14 @@ def main() -> int:
     )
     parser.add_argument("--read-terminal-guard-effects-recommend", action="store_true")
     parser.add_argument(
+        "--read-terminal-guard-effects-require-recommendation",
+        action="store_true",
+        help=(
+            "fail the guard-effects post-processing stage unless every aggregate "
+            "group has a recommended guard."
+        ),
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-min-truth-supported-retention",
         type=float,
         help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
@@ -1143,6 +1151,8 @@ def build_read_terminal_guard_effects_cmd(
         cmd.extend(["--guard", guard])
     if args.read_terminal_guard_effects_recommend:
         cmd.append("--recommend")
+    if args.read_terminal_guard_effects_require_recommendation:
+        cmd.append("--require-recommendation")
     threshold_args = [
         (
             "--min-truth-supported-retention",

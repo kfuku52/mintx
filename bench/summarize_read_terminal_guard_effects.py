@@ -149,6 +149,14 @@ def main() -> int:
         help="rank non-any guards by safe truth retention and useful rejection",
     )
     parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help=(
+            "return non-zero if any aggregate group lacks a recommended non-any "
+            "guard; implies --recommend"
+        ),
+    )
+    parser.add_argument(
         "--min-truth-supported-retention",
         type=float,
         default=1.0,
@@ -182,6 +190,8 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    if args.require_recommendation:
+        args.recommend = True
 
     rows, skipped = collect_rows(args)
     if args.guard:
@@ -193,9 +203,14 @@ def main() -> int:
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+    recommendation_failures = []
+    if args.require_recommendation:
+        recommendation_failures = missing_recommendations(aggregate_rows)
+    for message in recommendation_failures:
+        print(message, file=sys.stderr)
     for message in skipped:
         print(message, file=sys.stderr)
-    if skipped and args.fail_on_missing:
+    if recommendation_failures or (skipped and args.fail_on_missing):
         return 1
     print(args.out)
     return 0
@@ -367,6 +382,32 @@ def annotate_recommendations(
                 row["recommended"] = "false"
                 row["recommendation_status"] = "rejected"
                 row["recommendation_reason"] = "no_recommendation"
+
+
+def missing_recommendations(rows: list[dict[str, str]]) -> list[str]:
+    if not rows:
+        return ["no guard-effect aggregate rows available for recommendation"]
+    failures = []
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_group[row.get("group", "")].append(row)
+    for group, group_rows in sorted(by_group.items()):
+        if any(row.get("recommended") == "true" for row in group_rows):
+            continue
+        failures.append(
+            f"no recommended read-terminal guard for group {group or '<empty>'}: "
+            f"{format_recommendation_statuses(group_rows)}"
+        )
+    return failures
+
+
+def format_recommendation_statuses(rows: list[dict[str, str]]) -> str:
+    parts = []
+    for row in sorted(rows, key=lambda item: guard_sort_key(item.get("guard", ""))):
+        status = row.get("recommendation_status", "") or "unranked"
+        reason = row.get("recommendation_reason", "") or "none"
+        parts.append(f"{row.get('guard', '<missing>')}={status}:{reason}")
+    return "; ".join(parts)
 
 
 def recommendation_rejection_reason(

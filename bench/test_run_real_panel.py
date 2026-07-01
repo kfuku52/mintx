@@ -244,6 +244,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "--read-terminal-guard-effects-guard",
                     "non-internal-variant",
                     "--read-terminal-guard-effects-recommend",
+                    "--read-terminal-guard-effects-require-recommendation",
                     "--read-terminal-guard-effects-min-truth-uncontained-reject-rows",
                     "1",
                     "--read-terminal-guard-effects-min-truth-uncontained-reject-fraction",
@@ -344,6 +345,7 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", guard_effect_commands[0]["command"])
             self.assertIn("--guard non-internal-variant", guard_effect_commands[0]["command"])
             self.assertIn("--recommend", guard_effect_commands[0]["command"])
+            self.assertIn("--require-recommendation", guard_effect_commands[0]["command"])
             self.assertIn(
                 "--min-truth-uncontained-reject-rows 1.0",
                 guard_effect_commands[0]["command"],
