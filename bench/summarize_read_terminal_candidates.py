@@ -19,6 +19,7 @@ DEFAULT_GATE_FIELDS = [
     "introduced_novel_kmer_fraction",
     "component_introduced_novel_kmer_fraction",
     "novel_kmer_fraction",
+    "candidate_contains_same_component_records",
     "candidate_max_same_component_shared_fraction",
     "candidate_terminal_same_component_shared_fraction",
     "extension_same_component_shared_fraction",
@@ -1048,6 +1049,21 @@ def replay_args_for_term(
         return (
             ["--component-read-terminal-extend-min-source-bridge-support-sum", int_value],
             ["--mintx-component-read-terminal-extend-min-source-bridge-support-sum", int_value],
+        )
+    if field == "candidate_contains_same_component_records" and direction == "min":
+        return (
+            [
+                "--component-read-terminal-extend-prefix-min-contained-records",
+                int_value,
+                "--component-read-terminal-extend-suffix-min-contained-records",
+                int_value,
+            ],
+            [
+                "--mintx-component-read-terminal-extend-prefix-min-contained-records",
+                int_value,
+                "--mintx-component-read-terminal-extend-suffix-min-contained-records",
+                int_value,
+            ],
         )
     if field == "candidate_terminal_same_component_shared_fraction" and direction == "max":
         return (

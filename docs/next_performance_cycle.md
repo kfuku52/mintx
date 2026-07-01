@@ -551,6 +551,16 @@ pair this with the existing partial-completion gate
 promotion still needs panel evidence because the guard is intentionally stricter
 than the current suffix-source rescue.
 
+Read-terminal candidate recommendations now understand that same containment
+signal as a replayable gate. `bench/summarize_read_terminal_candidates.py`
+includes `candidate_contains_same_component_records` in the default numeric gate
+scan and maps `candidate_contains_same_component_records>=N` to the paired native
+and compare-wrapper min-contained-record flags. This lets a candidate-sidecar
+calibration emit a runner-ready guarded-extend replay that explicitly requires
+the accepted read-terminal extension to absorb at least one same-component
+partial record, rather than only relying on source coverage or shared-fraction
+ambiguity guards.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
