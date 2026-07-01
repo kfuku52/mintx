@@ -577,7 +577,11 @@ recommendation rows also write that backlog movement as
 flag. For concrete bridge/extend/stitch families, recommendation rows also default
 `required_eval_sum_delta` to `interval_covered_75_recall>=0` unless the source
 plan already supplies a stricter eval-delta gate, so the replay cannot pass by
-shrinking a partial backlog while losing 75%-covered transcript recovery. Use the
+shrinking a partial backlog while losing 75%-covered transcript recovery. Add
+`--partial-completion-plan-summary-recommendation-required-eval-sum-delta
+full_interval_or_truth_contained_coverage_gap<=-0.05` when the generated
+recommendation should also require the selected replay to shrink the partial-to-full
+coverage gap under strict delta. Use the
 `--partial-completion-plan-summary-min-*` runner floors, or the matching
 summarizer flags such as `--min-transcripts` and `--min-runs`, when the next
 extend/bridge/stitch replay should require enough unresolved, high-coverage,

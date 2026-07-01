@@ -337,6 +337,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--recommendation-required-eval-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help=(
+            "when writing recommendations, append an extra required_eval_sum_delta "
+            "value for strict delta --summary-filter-groups consumption"
+        ),
+    )
+    parser.add_argument(
         "--recommendation-split-by-next-stage",
         action="store_true",
         help=(
@@ -920,6 +930,10 @@ def recommendation_row(
     output["next_post_prefix_graft_replay_panel_args"] = (
         post_prefix_graft_replay_panel_args(args.recommendation_out, row, args)
     )
+    output["required_eval_sum_delta"] = append_required_values(
+        output.get("required_eval_sum_delta", ""),
+        args.recommendation_required_eval_sum_delta,
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -1026,6 +1040,10 @@ def rejected_recommendation_row(
     )
     output["next_post_prefix_graft_replay_panel_args"] = (
         post_prefix_graft_replay_panel_args(args.recommendation_out, row, args)
+    )
+    output["required_eval_sum_delta"] = append_required_values(
+        output.get("required_eval_sum_delta", ""),
+        args.recommendation_required_eval_sum_delta,
     )
     return output
 
@@ -1872,6 +1890,18 @@ def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
     seen: set[str] = set()
     for row in rows:
         for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            values.append(value)
+    return ";".join(values)
+
+
+def append_required_values(existing: str, additions: list[str]) -> str:
+    values: list[str] = []
+    seen: set[str] = set()
+    for source in [existing, *additions]:
+        for value in split_required_values(source):
             if value in seen:
                 continue
             seen.add(value)

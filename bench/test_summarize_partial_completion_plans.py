@@ -183,6 +183,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             post_prefix_required_summary = (
                 "recall_failure_completion_extend_transcripts<=-1"
             )
+            recommendation_required_eval = (
+                "full_interval_or_truth_contained_coverage_gap<=-0.05"
+            )
 
             subprocess.run(
                 [
@@ -198,6 +201,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     str(recommendations),
                     "--recommendation-required-report-sum",
                     "next",
+                    "--recommendation-required-eval-sum-delta",
+                    recommendation_required_eval,
                     "--require-recommendation",
                     "--group-by",
                     "columns",
@@ -632,7 +637,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_eval_sum_delta"],
-                "interval_covered_75_recall>=0",
+                f"interval_covered_75_recall>=0;{recommendation_required_eval}",
             )
             self.assertEqual(
                 arabidopsis_recommendation["next_recommendation_stage"],

@@ -748,6 +748,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-recommendation-required-eval-sum-delta",
+        action="append",
+        default=[],
+        help=(
+            "forwarded to summarize_partial_completion_plans.py; append an extra "
+            "required_eval_sum_delta to emitted recommendation rows"
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-recommendation-split-by-next-stage",
         action="store_true",
         help=(
@@ -3441,6 +3450,8 @@ def build_partial_completion_plan_summary_cmd(
                 args.partial_completion_plan_summary_recommendation_required_report_sum,
             ]
         )
+    for value in args.partial_completion_plan_summary_recommendation_required_eval_sum_delta:
+        cmd.extend(["--recommendation-required-eval-sum-delta", value])
     if args.partial_completion_plan_summary_recommendation_split_by_next_stage:
         cmd.append("--recommendation-split-by-next-stage")
     if args.boundary_join_candidate_sweeps_base_compare_arg:
