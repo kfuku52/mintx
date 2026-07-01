@@ -352,6 +352,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(arabidopsis_recommendation["completion_bucket"], "terminal_extend")
             self.assertEqual(
+                arabidopsis_recommendation["summary_filter_group_paths"],
+                arabidopsis_recommendation["source_paths"],
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["summary_filter_group_paths"],
+                f"{plans / 'arabidopsis.plan.tsv'};"
+                f"{plans / 'arabidopsis.seed2.plan.tsv'}",
+            )
+            self.assertEqual(
                 arabidopsis_recommendation["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis "
                 "--variant-delta-summary-filter scenario=degraded",
@@ -773,6 +782,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(rows[0]["recommendation_status"], "recommended")
             self.assertEqual(rows[0]["recommendation_reason"], "rank_2_partial_completion_plan")
             self.assertEqual(rows[0]["completion_bucket"], "stitch_bridge")
+            self.assertEqual(rows[0]["summary_filter_group_paths"], str(plan))
+            self.assertEqual(rows[0]["summary_filter_group_paths"], rows[0]["source_paths"])
             self.assertEqual(rows[0]["priority_rank"], "2")
             self.assertEqual(rows[0]["next_stage_priority_rank"], "1")
             self.assertEqual(
@@ -819,6 +830,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(rejected_rows[0]["recommended"], "false")
             self.assertEqual(rejected_rows[0]["recommendation_status"], "rejected")
             self.assertIn("transcripts_below_min", rejected_rows[0]["recommendation_reason"])
+            self.assertEqual(rejected_rows[0]["summary_filter_group_paths"], str(plan))
+            self.assertEqual(
+                rejected_rows[0]["summary_filter_group_paths"],
+                rejected_rows[0]["source_paths"],
+            )
             self.assertEqual(
                 rejected_rows[0]["next_summary_filter_group_args"],
                 f"--summary-filter-groups {rejected} "

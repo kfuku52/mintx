@@ -74,6 +74,7 @@ RECOMMENDATION_FIELDS = [
     "next_stage_priority_rank",
     "next_replay_phase",
     "next_replay_order",
+    "summary_filter_group_paths",
     "summary_filter_args",
     "next_summary_filter_group_args",
     "next_panel_filter_args",
@@ -828,6 +829,7 @@ def recommendation_row(
     output["recommendation_reason"] = (
         f"rank_{row.get('priority_rank') or '?'}_partial_completion_plan"
     )
+    output["summary_filter_group_paths"] = row.get("source_paths", "")
     output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
     output["next_summary_filter_group_args"] = next_summary_filter_group_args(
         args.recommendation_out,
@@ -934,6 +936,7 @@ def rejected_recommendation_row(
     output["recommendation_reason"] = (
         ";".join(reasons) or "no_passing_partial_completion_plan"
     )
+    output["summary_filter_group_paths"] = row.get("source_paths", "")
     output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
     output["next_summary_filter_group_args"] = next_summary_filter_group_args(
         args.recommendation_out,
