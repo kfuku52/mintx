@@ -120,6 +120,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     str(per_run),
                     "--recommendation-out",
                     str(recommendations),
+                    "--recommendation-required-report-sum",
+                    "next",
                     "--require-recommendation",
                     "--group-by",
                     "columns",
@@ -233,6 +235,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 arabidopsis_recommendation["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis "
                 "--variant-delta-summary-filter scenario=degraded",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
             )
             self.assertEqual(
                 arabidopsis_recommendation["candidate_delta_gate"],
@@ -407,6 +413,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 rows[0]["next_required_report_sum"],
                 "component_path_boundary_join_patch_paths>=1",
             )
+            self.assertEqual(rows[0]["required_report_sum"], "")
 
             rejected = root / "rejected.tsv"
             failed = subprocess.run(

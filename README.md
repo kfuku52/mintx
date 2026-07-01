@@ -472,6 +472,12 @@ mate-union recommendations, and internal stitch/bridge backlogs to boundary-join
 candidate sweeps. These are not strict gates by themselves; they make the next
 bridge/extend/stitch calibration step and its expected replay activity counter
 machine-readable beside the selected backlog gate.
+Pass
+`--partial-completion-plan-summary-recommendation-required-report-sum next` when
+those family-level activity hints should be promoted into `required_report_sum`
+on the recommendation TSV, allowing a follow-up strict delta run that consumes
+the partial recommendation as `--summary-filter-groups` to require that the
+matching extend, mate-union, or boundary-join counter actually fired.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected

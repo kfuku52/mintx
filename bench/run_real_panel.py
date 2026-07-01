@@ -674,6 +674,16 @@ def main() -> int:
         help="Optional one-row-per-group top passing partial-completion recommendations.",
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-recommendation-required-report-sum",
+        choices=["none", "next"],
+        default="none",
+        help=(
+            "forwarded to summarize_partial_completion_plans.py; 'next' copies "
+            "the recommended family's follow-up activity counter into "
+            "required_report_sum"
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_partial_completion_plans.py.",
@@ -2700,6 +2710,13 @@ def build_partial_completion_plan_summary_cmd(
             [
                 "--recommendation-out",
                 str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
+    if args.partial_completion_plan_summary_recommendation_required_report_sum != "none":
+        cmd.extend(
+            [
+                "--recommendation-required-report-sum",
+                args.partial_completion_plan_summary_recommendation_required_report_sum,
             ]
         )
     for column in args.partial_completion_plan_summary_group_column:

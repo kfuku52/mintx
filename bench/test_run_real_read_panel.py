@@ -446,6 +446,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "partial_completion_plan_summary.per_run.tsv"),
                     "--partial-completion-plan-summary-recommendation-out",
                     str(outdir / "partial_completion_plan_summary.recommendations.tsv"),
+                    "--partial-completion-plan-summary-recommendation-required-report-sum",
+                    "next",
                     "--partial-completion-plan-summary-group-by",
                     "columns",
                     "--partial-completion-plan-summary-group-column",
@@ -878,6 +880,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--recommendation-out {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--recommendation-required-report-sum next",
                 plan_summary_commands[0]["command"],
             )
             self.assertIn("--tool mintx", plan_summary_commands[0]["command"])

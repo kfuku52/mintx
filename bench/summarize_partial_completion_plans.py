@@ -65,6 +65,7 @@ RECOMMENDATION_FIELDS = [
     "missing_side",
     "priority_rank",
     "summary_filter_args",
+    "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
     "candidate_delta_gate",
@@ -133,6 +134,16 @@ def main() -> int:
         "--recommendation-out",
         type=Path,
         help="optional one-row-per-group top passing partial-completion recommendation TSV",
+    )
+    parser.add_argument(
+        "--recommendation-required-report-sum",
+        choices=["none", "next"],
+        default="none",
+        help=(
+            "when writing recommendations, optionally promote the family-specific "
+            "next_required_report_sum hint into required_report_sum for strict "
+            "delta --summary-filter-groups consumption"
+        ),
     )
     parser.add_argument(
         "--tool",
@@ -479,14 +490,17 @@ def recommendation_rows(
         for row in group_rows:
             status, reasons = recommendation_status(row, args)
             if status == "candidate":
-                recommendations.append(recommendation_row(row))
+                recommendations.append(recommendation_row(row, args))
                 break
         else:
             recommendations.append(rejected_recommendation_row(group_rows[0], args))
     return recommendations
 
 
-def recommendation_row(row: dict[str, str]) -> dict[str, str]:
+def recommendation_row(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
     output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
     output["recommended"] = "true"
     output["recommendation_status"] = "recommended"
@@ -494,6 +508,8 @@ def recommendation_row(row: dict[str, str]) -> dict[str, str]:
         f"rank_{row.get('priority_rank') or '?'}_partial_completion_plan"
     )
     output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    if args.recommendation_required_report_sum == "next":
+        output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
 
 
