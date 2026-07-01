@@ -1407,6 +1407,8 @@ def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) 
         cmd.extend(["--require-sum", requirement])
     if args.variant_delta_report_sum_require_passing_group:
         cmd.append("--require-passing-group")
+    if args.variant_delta_filter_to_report_sum_passing_groups:
+        cmd.append("--passing-only")
     return cmd
 
 

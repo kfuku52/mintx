@@ -333,6 +333,7 @@ class RunRealPanelTest(unittest.TestCase):
                 report_sum_commands[0]["command"],
             )
             self.assertIn("--require-passing-group", report_sum_commands[0]["command"])
+            self.assertIn("--passing-only", report_sum_commands[0]["command"])
 
             delta_commands = [row for row in commands if row["stage"] == "variant_delta"]
             self.assertEqual(len(delta_commands), 1)

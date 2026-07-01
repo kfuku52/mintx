@@ -147,7 +147,9 @@ group satisfies every requested report-sum requirement, and
 delta gate to those exercised groups automatically. Direct
 `bench/summarize_mintx_report_sum_groups.py --passing-only` output is also
 group-strict for repeated `--require-sum`, so partial report-sum passes cannot
-hide a failed metric before the delta gate consumes the TSV; the delta TSV
+hide a failed metric before the delta gate consumes the TSV. The panel runners
+add that `--passing-only` filter automatically when
+`--variant-delta-filter-to-report-sum-passing-groups` is set; the delta TSV
 records each applied passing group as `row_type=summary_filter_group`. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
