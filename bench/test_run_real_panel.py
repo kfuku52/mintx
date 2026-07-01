@@ -1649,6 +1649,62 @@ class RunRealPanelTest(unittest.TestCase):
                 stage_plan_summary[0]["command"],
             )
 
+            existing_recommendations = root / "existing_partial_recommendations.tsv"
+            existing_recommendations.write_text(
+                "group\trecommended\tnext_recommendation_stage\n"
+                "all\ttrue\tread_terminal_candidate_recommendations\n"
+            )
+            reuse_outdir = root / "panel_reuse_partial_recommendations"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(reuse_outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(existing_recommendations),
+                    "--read-terminal-candidate-recommendations-out",
+                    str(reuse_outdir / "read_terminal_candidate_recommendations.tsv"),
+                    "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            reuse_commands = read_tsv(reuse_outdir / "panel_commands.tsv")
+            self.assertFalse(
+                [
+                    row
+                    for row in reuse_commands
+                    if row["stage"] == "partial_completion_plan_summary"
+                ]
+            )
+            read_terminal_reuse = [
+                row
+                for row in reuse_commands
+                if row["stage"] == "read_terminal_candidate_recommendations"
+            ]
+            self.assertEqual(len(read_terminal_reuse), 1)
+            self.assertIn(
+                f"--summary-filter-groups {existing_recommendations}",
+                read_terminal_reuse[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                read_terminal_reuse[0]["command"],
+            )
+
             ambiguous_outdir = root / "panel_ambiguous_stage"
             ambiguous = subprocess.run(
                 [

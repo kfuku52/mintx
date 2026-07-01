@@ -679,6 +679,14 @@ def main() -> int:
         help="Optional one-row-per-group top passing partial-completion recommendations.",
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-recommendation-in",
+        type=Path,
+        help=(
+            "Existing partial-completion recommendation TSV to consume for "
+            "follow-up filters; defaults to --partial-completion-plan-summary-recommendation-out."
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-recommendation-required-report-sum",
         choices=["none", "next"],
         default="none",
@@ -1697,10 +1705,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-partial-completion-plan-recommendations "
                 "requires --variant-delta-out"
             )
-        if not args.partial_completion_plan_summary_recommendation_out:
+        if not partial_completion_plan_summary_recommendation_groups_path(args):
             parser.error(
                 "--variant-delta-filter-to-partial-completion-plan-recommendations "
-                "requires --partial-completion-plan-summary-recommendation-out"
+                "requires --partial-completion-plan-summary-recommendation-in "
+                "or --partial-completion-plan-summary-recommendation-out"
             )
         if (
             args.partial_completion_plan_summary_recommendation_split_by_next_stage
@@ -1728,10 +1737,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
                 "requires --read-terminal-candidate-recommendations-out"
             )
-        if not args.partial_completion_plan_summary_recommendation_out:
+        if not partial_completion_plan_summary_recommendation_groups_path(args):
             parser.error(
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
-                "requires --partial-completion-plan-summary-recommendation-out"
+                "requires --partial-completion-plan-summary-recommendation-in "
+                "or --partial-completion-plan-summary-recommendation-out"
             )
     if (
         args.read_terminal_mate_union_recommendations_filter_to_partial_completion_plan_recommendations
@@ -1741,10 +1751,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations "
                 "requires --read-terminal-mate-union-recommendations-out"
             )
-        if not args.partial_completion_plan_summary_recommendation_out:
+        if not partial_completion_plan_summary_recommendation_groups_path(args):
             parser.error(
                 "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations "
-                "requires --partial-completion-plan-summary-recommendation-out"
+                "requires --partial-completion-plan-summary-recommendation-in "
+                "or --partial-completion-plan-summary-recommendation-out"
             )
     if (
         args.boundary_join_candidate_sweeps_filter_to_partial_completion_plan_recommendations
@@ -1754,10 +1765,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations "
                 "requires --boundary-join-candidate-sweeps-out"
             )
-        if not args.partial_completion_plan_summary_recommendation_out:
+        if not partial_completion_plan_summary_recommendation_groups_path(args):
             parser.error(
                 "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations "
-                "requires --partial-completion-plan-summary-recommendation-out"
+                "requires --partial-completion-plan-summary-recommendation-in "
+                "or --partial-completion-plan-summary-recommendation-out"
             )
     if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
         if not args.variant_delta_out:
@@ -2990,10 +3002,11 @@ def build_read_terminal_candidate_recommendations_cmd(
     if (
         args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
     ):
+        groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [
                 "--summary-filter-groups",
-                str(args.partial_completion_plan_summary_recommendation_out),
+                str(groups_path),
                 "--summary-filter-group-next-stage",
                 "read_terminal_candidate_recommendations",
             ]
@@ -3109,10 +3122,11 @@ def build_read_terminal_mate_union_recommendations_cmd(
     if (
         args.read_terminal_mate_union_recommendations_filter_to_partial_completion_plan_recommendations
     ):
+        groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [
                 "--summary-filter-groups",
-                str(args.partial_completion_plan_summary_recommendation_out),
+                str(groups_path),
                 "--summary-filter-group-next-stage",
                 "read_terminal_mate_union_recommendations",
             ]
@@ -3348,10 +3362,11 @@ def build_boundary_join_candidate_sweeps_cmd(
     if (
         args.boundary_join_candidate_sweeps_filter_to_partial_completion_plan_recommendations
     ):
+        groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [
                 "--summary-filter-groups",
-                str(args.partial_completion_plan_summary_recommendation_out),
+                str(groups_path),
                 "--summary-filter-group-next-stage",
                 "boundary_join_candidate_sweeps",
             ]
@@ -3726,10 +3741,11 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             ["--summary-filter-groups", str(args.variant_delta_compare_groups_out)]
         )
     if args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [
                 "--summary-filter-groups",
-                str(args.partial_completion_plan_summary_recommendation_out),
+                str(groups_path),
             ]
         )
     next_stage = variant_delta_summary_filter_group_next_stage(args)
@@ -3812,6 +3828,15 @@ def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> s
     if len(downstream_stages) == 1:
         return next(iter(downstream_stages))
     return ""
+
+
+def partial_completion_plan_summary_recommendation_groups_path(
+    args: argparse.Namespace,
+) -> Path | None:
+    return (
+        args.partial_completion_plan_summary_recommendation_in
+        or args.partial_completion_plan_summary_recommendation_out
+    )
 
 
 def partial_completion_summary_filter_next_stages(args: argparse.Namespace) -> set[str]:

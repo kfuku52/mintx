@@ -1672,6 +1672,60 @@ class RunRealReadPanelTest(unittest.TestCase):
                 stage_plan_summary[0]["command"],
             )
 
+            existing_recommendations = root / "existing_partial_recommendations.tsv"
+            existing_recommendations.write_text(
+                "group\trecommended\tnext_recommendation_stage\n"
+                "all\ttrue\tread_terminal_candidate_recommendations\n"
+            )
+            reuse_outdir = root / "panel_reuse_partial_recommendations"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(reuse_outdir),
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(reuse_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--variant-delta-summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(existing_recommendations),
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            reuse_commands = read_tsv(reuse_outdir / "real_read_commands.tsv")
+            self.assertFalse(
+                [
+                    row
+                    for row in reuse_commands
+                    if row["stage"] == "partial_completion_plan_summary"
+                ]
+            )
+            delta_reuse = [
+                row for row in reuse_commands if row["stage"] == "variant_delta"
+            ]
+            self.assertEqual(len(delta_reuse), 1)
+            self.assertIn(
+                f"--summary-filter-groups {existing_recommendations}",
+                delta_reuse[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                delta_reuse[0]["command"],
+            )
+
             ambiguous_outdir = root / "panel_ambiguous_stage"
             ambiguous = subprocess.run(
                 [
