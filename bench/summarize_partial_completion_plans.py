@@ -52,6 +52,7 @@ BASE_FIELDS = [
     "suggested_next_step",
     "next_recommendation_stage",
     "next_variant_plan_option",
+    "next_partial_filter_option",
     "next_required_report_sum",
 ]
 
@@ -76,6 +77,7 @@ RECOMMENDATION_FIELDS = [
     "suggested_next_step",
     "next_recommendation_stage",
     "next_variant_plan_option",
+    "next_partial_filter_option",
     "next_required_report_sum",
     "runs",
     "input_rows",
@@ -98,16 +100,19 @@ FOLLOWUP_HINTS = {
     "extend": (
         "read_terminal_candidate_recommendations",
         "--read-terminal-candidate-recommendations-variant-plan-out",
+        "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
         "component_path_read_terminal_extended_paths>=1",
     ),
     "extend_then_stitch": (
         "read_terminal_mate_union_recommendations",
         "--read-terminal-mate-union-recommendations-variant-plan-out",
+        "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
         "read_terminal_mate_union_summary_terminal_gap_improved>=1",
     ),
     "stitch_bridge": (
         "boundary_join_candidate_sweeps",
         "--boundary-join-candidate-sweeps-variant-plan-out",
+        "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
         "component_path_boundary_join_patch_paths>=1",
     ),
 }
@@ -473,6 +478,7 @@ def summarize_group(
     (
         result["next_recommendation_stage"],
         result["next_variant_plan_option"],
+        result["next_partial_filter_option"],
         result["next_required_report_sum"],
     ) = followup_hint(family)
     return result
@@ -681,8 +687,8 @@ def default_summary_sum_delta(backlog_metric: str) -> str:
     return ""
 
 
-def followup_hint(family: str) -> tuple[str, str, str]:
-    return FOLLOWUP_HINTS.get(family, ("", "", ""))
+def followup_hint(family: str) -> tuple[str, str, str, str]:
+    return FOLLOWUP_HINTS.get(family, ("", "", "", ""))
 
 
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:

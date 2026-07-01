@@ -173,6 +173,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-candidate-recommendations-variant-plan-out",
             )
             self.assertEqual(
+                arabidopsis["next_partial_filter_option"],
+                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
                 arabidopsis["next_required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
@@ -218,6 +222,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 yeast["next_variant_plan_option"],
                 "--read-terminal-mate-union-recommendations-variant-plan-out",
+            )
+            self.assertEqual(
+                yeast["next_partial_filter_option"],
+                "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
                 yeast["next_required_report_sum"],
@@ -429,6 +437,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--boundary-join-candidate-sweeps-variant-plan-out",
             )
             self.assertEqual(
+                rows[0]["next_partial_filter_option"],
+                "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
                 rows[0]["next_required_report_sum"],
                 "component_path_boundary_join_patch_paths>=1",
             )
@@ -569,6 +581,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "read_terminal_mate_union_summary_terminal_gap_improved>=1",
             )
             self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_partial_filter_option"
+                ],
+                "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
             )
@@ -583,6 +601,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["required_report_sum"],
                 "component_path_boundary_join_patch_paths>=1",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["next_partial_filter_option"],
+                "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
             )
 
     def test_can_filter_by_next_recommendation_stage(self) -> None:
@@ -651,6 +673,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 recommendation_rows[0]["next_variant_plan_option"],
                 "--boundary-join-candidate-sweeps-variant-plan-out",
+            )
+            self.assertEqual(
+                recommendation_rows[0]["next_partial_filter_option"],
+                "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
             )
 
     def test_rejects_unknown_next_recommendation_stage(self) -> None:
