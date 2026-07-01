@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import statistics
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,6 +117,14 @@ SUMMARY_FIELDS = [
     "anchor_bases_median",
 ]
 
+RECOMMENDATION_FIELDS = [
+    "label",
+    "recommended",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_rank",
+] + [field for field in SUMMARY_FIELDS if field != "label"]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -151,6 +160,26 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="summary TSV output")
     parser.add_argument("--records-out", help="optional annotated candidate TSV")
     parser.add_argument(
+        "--recommendation-out",
+        help="optional one-row-per-label top passing mate-union recommendation TSV",
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="return non-zero when any label lacks a passing mate-union recommendation",
+    )
+    parser.add_argument("--min-rows", type=float, default=0.0)
+    parser.add_argument("--min-candidate-truth-evaluated", type=float, default=0.0)
+    parser.add_argument("--min-candidate-truth-supported", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-truth", type=float, default=0.0)
+    parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
+    parser.add_argument("--min-terminal-gap-improved", type=float, default=0.0)
+    parser.add_argument("--min-coverage-delta-median", type=float)
+    parser.add_argument("--max-truth-class-worsened", type=float)
+    parser.add_argument("--max-terminal-gap-worsened", type=float)
+    parser.add_argument("--max-candidate-truth-uncontained", type=float)
+    parser.add_argument("--max-candidate-uncontained-novel", type=float)
+    parser.add_argument(
         "--truth",
         action="append",
         default=[],
@@ -174,9 +203,26 @@ def main() -> int:
         grouped.append((label, path, rows))
         all_rows.extend(rows)
 
-    write_summary(Path(args.out), grouped)
+    summary = summary_rows(grouped)
+    write_tsv(Path(args.out), summary, SUMMARY_FIELDS)
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
+    recommendations: list[dict[str, str]] = []
+    if args.recommendation_out or args.require_recommendation:
+        recommendations = recommendation_rows(summary, args)
+    if args.recommendation_out:
+        write_tsv(Path(args.recommendation_out), recommendations, RECOMMENDATION_FIELDS)
+    missing_recommendations = [
+        row for row in recommendations if row.get("recommended", "").lower() != "true"
+    ]
+    if args.require_recommendation and (not recommendations or missing_recommendations):
+        if not recommendations:
+            print("no mate-union recommendation available", file=sys.stderr)
+        for row in missing_recommendations:
+            label = row.get("label", "") or "<empty>"
+            reason = row.get("recommendation_reason", "") or "no_recommendation"
+            print(f"{label}: no mate-union recommendation ({reason})", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -476,18 +522,24 @@ def sequence_key(sequence: str) -> str:
     return f"{len(sequence)}:{digest}"
 
 
-def write_summary(
-    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
-) -> None:
+def summary_rows(
+    grouped: list[tuple[str, Path, list[dict[str, str]]]]
+) -> list[dict[str, str]]:
+    rows = []
+    for label, source, candidate_rows in grouped:
+        for key, key_rows in summary_groups(candidate_rows):
+            rows.append(summarize_group(label, source, key, key_rows))
+    return rows
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(
-            handle, fieldnames=SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
         )
         writer.writeheader()
-        for label, source, rows in grouped:
-            for key, key_rows in summary_groups(rows):
-                writer.writerow(summarize_group(label, source, key, key_rows))
+        writer.writerows({field: row.get(field, "") for field in fieldnames} for row in rows)
 
 
 def summary_groups(
@@ -623,6 +675,140 @@ def summarize_group(
     }
 
 
+def recommendation_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    by_label: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_label[row.get("label", "")].append(row)
+    recommendations = []
+    for label in sorted(by_label):
+        label_rows = sorted(
+            by_label[label],
+            key=recommendation_score,
+            reverse=True,
+        )
+        for rank, row in enumerate(label_rows, start=1):
+            status, reasons = recommendation_status(row, args)
+            if status == "candidate":
+                recommendations.append(recommendation_row(row, rank))
+                break
+        else:
+            top = label_rows[0]
+            recommendations.append(rejected_recommendation_row(top, args))
+    return recommendations
+
+
+def recommendation_row(row: dict[str, str], rank: int) -> dict[str, str]:
+    output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
+    output["recommended"] = "true"
+    output["recommendation_status"] = "recommended"
+    output["recommendation_reason"] = "passes_mate_union_constraints"
+    output["recommendation_rank"] = str(rank)
+    return output
+
+
+def rejected_recommendation_row(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    _status, reasons = recommendation_status(row, args)
+    output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
+    output["recommended"] = "false"
+    output["recommendation_status"] = "rejected"
+    output["recommendation_reason"] = ";".join(reasons) or "no_passing_mate_union"
+    output["recommendation_rank"] = ""
+    return output
+
+
+def recommendation_status(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[str, list[str]]:
+    reasons = []
+    minimums = [
+        ("rows", args.min_rows, "rows_below_min"),
+        (
+            "candidate_truth_evaluated",
+            args.min_candidate_truth_evaluated,
+            "candidate_truth_evaluated_below_min",
+        ),
+        (
+            "candidate_truth_supported",
+            args.min_candidate_truth_supported,
+            "candidate_truth_supported_below_min",
+        ),
+        (
+            "candidate_contains_truth",
+            args.min_candidate_contains_truth,
+            "candidate_contains_truth_below_min",
+        ),
+        (
+            "truth_class_improved",
+            args.min_truth_class_improved,
+            "truth_class_improved_below_min",
+        ),
+        (
+            "terminal_gap_improved",
+            args.min_terminal_gap_improved,
+            "terminal_gap_improved_below_min",
+        ),
+    ]
+    for field, minimum, reason in minimums:
+        if number(row.get(field, "")) < minimum:
+            reasons.append(reason)
+    if (
+        args.min_coverage_delta_median is not None
+        and number(row.get("coverage_delta_median", "")) < args.min_coverage_delta_median
+    ):
+        reasons.append("coverage_delta_median_below_min")
+    maximums = [
+        (
+            "truth_class_worsened",
+            args.max_truth_class_worsened,
+            "truth_class_worsened_above_max",
+        ),
+        (
+            "terminal_gap_worsened",
+            args.max_terminal_gap_worsened,
+            "terminal_gap_worsened_above_max",
+        ),
+        (
+            "candidate_truth_uncontained",
+            args.max_candidate_truth_uncontained,
+            "candidate_truth_uncontained_above_max",
+        ),
+        (
+            "candidate_uncontained_novel",
+            args.max_candidate_uncontained_novel,
+            "candidate_uncontained_novel_above_max",
+        ),
+    ]
+    for field, maximum, reason in maximums:
+        if maximum is not None and number(row.get(field, "")) > maximum:
+            reasons.append(reason)
+    if reasons:
+        return "rejected", reasons
+    return "candidate", ["passes_constraints"]
+
+
+def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
+    return (
+        number(row.get("candidate_contains_truth", "")),
+        number(row.get("terminal_gap_improved", "")),
+        number(row.get("truth_class_improved", "")),
+        number(row.get("candidate_truth_supported", "")),
+        number(row.get("coverage_delta_median", "")),
+        -number(row.get("truth_class_worsened", "")),
+        -number(row.get("terminal_gap_worsened", "")),
+        -number(row.get("candidate_truth_uncontained", "")),
+        -number(row.get("candidate_uncontained_novel", "")),
+        number(row.get("unique_candidate_sequences", "")),
+        number(row.get("rows", "")),
+    )
+
+
 def write_records(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -667,6 +853,12 @@ def parse_int(text: str) -> int:
     if text == "":
         return 0
     return int(float(text))
+
+
+def number(text: str) -> float:
+    if text == "":
+        return 0.0
+    return float(text)
 
 
 def format_optional_float(value: float | None) -> str:

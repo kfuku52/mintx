@@ -123,6 +123,119 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(parsed["cand2"]["terminal_gap_delta_class"], "worsened")
             self.assertEqual(parsed["cand2"]["candidate_novel_kmers"], "3")
 
+    def test_recommends_top_passing_mate_union_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "union_mode\tapplied_id\trecord_idx\tcomponent_id\tside\t"
+                "mate_record_id\tsource_bases\tmate_bases\tanchor_bases\t"
+                "overlap_bases\tadded_bases\tcandidate_bases\tcandidate_sequence\n"
+                "bad1\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
+                "source_left_mate_right\tbad_source\t1\t7\tprefix\t"
+                "MinTx_cp2\t100\t120\t80\t80\t20\t120\tAAAACCCC\n"
+                "good1\textension_shared\tanchor\tanchor_union_candidate\t"
+                "source_left_mate_right\tgood_source\t2\t8\tprefix\t"
+                "MinTx_cp3\t100\t140\t90\t90\t40\t140\tGGGGTTTT\n"
+            )
+            candidate_per_record = root / "candidate.per_record.tsv"
+            candidate_per_record.write_text(
+                "record\tlength\tstatus\tcontains_truth\ttruth_kmer_precision\t"
+                "novel_kmers\tuncontained_truth_kmer_supported\t"
+                "best_truth_kmer_transcript\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\thits\n"
+                "bad1\t120\tuncontained\t0\t0.9\t2\t1\ttruthA\t0.5\t0.7\t"
+                "truthA:20-80:+\n"
+                "good1\t140\ttruth_contained\t0\t1.0\t0\t0\ttruthB\t0.9\t1.0\t"
+                "truthB:0-140:+\n"
+            )
+            source_per_record = root / "source.per_record.tsv"
+            source_per_record.write_text(
+                "record\tlength\tstatus\tcontains_truth\ttruth_kmer_precision\t"
+                "novel_kmers\tuncontained_truth_kmer_supported\t"
+                "best_truth_kmer_transcript\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\thits\n"
+                "bad_source\t100\ttruth_contained\t0\t1.0\t0\t0\ttruthA\t0.7\t1.0\t"
+                "truthA:0-100:+\n"
+                "good_source\t100\tuncontained\t0\t1.0\t0\t1\ttruthB\t0.6\t0.8\t"
+                "truthB:10-120:+\n"
+            )
+            truth = root / "truth.fa"
+            truth.write_text(f">truthA\n{'A' * 100}\n>truthB\n{'C' * 140}\n")
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.tsv"),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--min-candidate-truth-evaluated",
+                    "1",
+                    "--min-truth-class-improved",
+                    "1",
+                    "--min-terminal-gap-improved",
+                    "1",
+                    "--max-truth-class-worsened",
+                    "0",
+                    "--max-terminal-gap-worsened",
+                    "0",
+                    "--max-candidate-uncontained-novel",
+                    "0",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(recommendations)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["recommended"], "true")
+            self.assertEqual(rows[0]["recommendation_status"], "recommended")
+            self.assertEqual(rows[0]["mate_kind"], "extension_shared")
+            self.assertEqual(rows[0]["truth_class_improved"], "1")
+            self.assertEqual(rows[0]["terminal_gap_improved"], "1")
+
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.rejected.tsv"),
+                    "--min-candidate-contains-truth",
+                    "1",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("no mate-union recommendation", failed.stderr)
+            rejected = read_tsv(root / "recommendations.rejected.tsv")
+            self.assertEqual(rejected[0]["recommended"], "false")
+            self.assertIn(
+                "candidate_contains_truth_below_min",
+                rejected[0]["recommendation_reason"],
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
