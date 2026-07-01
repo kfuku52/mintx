@@ -177,6 +177,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
+                arabidopsis["next_applied_replacement_filter_option"],
+                "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
+                arabidopsis["next_guard_effect_filter_option"],
+                "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
                 arabidopsis["next_required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
@@ -227,6 +235,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 yeast["next_partial_filter_option"],
                 "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
             )
+            self.assertEqual(yeast["next_applied_replacement_filter_option"], "")
+            self.assertEqual(yeast["next_guard_effect_filter_option"], "")
             self.assertEqual(
                 yeast["next_required_report_sum"],
                 "read_terminal_mate_union_summary_terminal_gap_improved>=1",
@@ -266,6 +276,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 arabidopsis_recommendation["next_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_applied_replacement_panel_filter_args"
+                ],
+                f"--partial-completion-plan-summary-recommendation-in {recommendations} "
+                "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["next_guard_effect_panel_filter_args"],
+                f"--partial-completion-plan-summary-recommendation-in {recommendations} "
+                "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],

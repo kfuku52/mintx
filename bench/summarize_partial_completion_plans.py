@@ -53,6 +53,8 @@ BASE_FIELDS = [
     "next_recommendation_stage",
     "next_variant_plan_option",
     "next_partial_filter_option",
+    "next_applied_replacement_filter_option",
+    "next_guard_effect_filter_option",
     "next_required_report_sum",
 ]
 
@@ -70,6 +72,8 @@ RECOMMENDATION_FIELDS = [
     "summary_filter_args",
     "next_summary_filter_group_args",
     "next_panel_filter_args",
+    "next_applied_replacement_panel_filter_args",
+    "next_guard_effect_panel_filter_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -79,6 +83,8 @@ RECOMMENDATION_FIELDS = [
     "next_recommendation_stage",
     "next_variant_plan_option",
     "next_partial_filter_option",
+    "next_applied_replacement_filter_option",
+    "next_guard_effect_filter_option",
     "next_required_report_sum",
     "runs",
     "input_rows",
@@ -118,6 +124,13 @@ FOLLOWUP_HINTS = {
     ),
 }
 FOLLOWUP_STAGES = sorted({hint[0] for hint in FOLLOWUP_HINTS.values()})
+
+EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION = (
+    "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations"
+)
+EXTEND_GUARD_EFFECT_FILTER_OPTION = (
+    "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations"
+)
 
 
 def main() -> int:
@@ -482,6 +495,10 @@ def summarize_group(
         result["next_partial_filter_option"],
         result["next_required_report_sum"],
     ) = followup_hint(family)
+    (
+        result["next_applied_replacement_filter_option"],
+        result["next_guard_effect_filter_option"],
+    ) = applied_diagnostic_filter_options(family)
     return result
 
 
@@ -563,6 +580,14 @@ def recommendation_row(
         args.recommendation_out,
         row.get("next_partial_filter_option", ""),
     )
+    output["next_applied_replacement_panel_filter_args"] = next_panel_filter_args(
+        args.recommendation_out,
+        row.get("next_applied_replacement_filter_option", ""),
+    )
+    output["next_guard_effect_panel_filter_args"] = next_panel_filter_args(
+        args.recommendation_out,
+        row.get("next_guard_effect_filter_option", ""),
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -587,6 +612,14 @@ def rejected_recommendation_row(
     output["next_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
         row.get("next_partial_filter_option", ""),
+    )
+    output["next_applied_replacement_panel_filter_args"] = next_panel_filter_args(
+        args.recommendation_out,
+        row.get("next_applied_replacement_filter_option", ""),
+    )
+    output["next_guard_effect_panel_filter_args"] = next_panel_filter_args(
+        args.recommendation_out,
+        row.get("next_guard_effect_filter_option", ""),
     )
     return output
 
@@ -710,6 +743,15 @@ def default_summary_sum_delta(backlog_metric: str) -> str:
 
 def followup_hint(family: str) -> tuple[str, str, str, str]:
     return FOLLOWUP_HINTS.get(family, ("", "", "", ""))
+
+
+def applied_diagnostic_filter_options(family: str) -> tuple[str, str]:
+    if family != "extend":
+        return "", ""
+    return (
+        EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION,
+        EXTEND_GUARD_EFFECT_FILTER_OPTION,
+    )
 
 
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
