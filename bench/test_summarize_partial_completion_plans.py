@@ -459,6 +459,20 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation[
+                    "next_terminal_extend_calibration_out_prefix"
+                ],
+                terminal_extend_calibration_prefix(recommendations),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_terminal_extend_calibration_compare_variant_plan_args"
+                ],
+                terminal_extend_calibration_compare_variant_plan_args(
+                    recommendations
+                ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
                     "next_terminal_extend_calibration_strict_delta_out"
                 ],
                 terminal_extend_calibration_strict_delta_path(recommendations),
@@ -821,6 +835,16 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
             )
             self.assertEqual(
+                rejected_rows[0]["next_terminal_extend_calibration_out_prefix"],
+                terminal_extend_calibration_prefix(rejected),
+            )
+            self.assertEqual(
+                rejected_rows[0][
+                    "next_terminal_extend_calibration_compare_variant_plan_args"
+                ],
+                terminal_extend_calibration_compare_variant_plan_args(rejected),
+            )
+            self.assertEqual(
                 rejected_rows[0][
                     "next_terminal_extend_calibration_strict_delta_out"
                 ],
@@ -1136,6 +1160,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_calibration_out_prefix"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_calibration_compare_variant_plan_args"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
                     "next_terminal_extend_calibration_strict_delta_out"
                 ],
                 "",
@@ -1266,6 +1302,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_terminal_extend_calibration_panel_args"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_calibration_out_prefix"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_calibration_compare_variant_plan_args"
                 ],
                 "",
             )
@@ -1737,6 +1785,22 @@ def terminal_extend_calibration_prefix(recommendations: Path) -> str:
 
 def terminal_extend_calibration_strict_delta_path(recommendations: Path) -> str:
     return f"{terminal_extend_calibration_prefix(recommendations)}.strict_delta.tsv"
+
+
+def terminal_extend_calibration_compare_variant_plan_args(
+    recommendations: Path,
+) -> str:
+    prefix = terminal_extend_calibration_prefix(recommendations)
+    return shlex.join(
+        [
+            "--compare-variant-plan",
+            f"{prefix}.candidate.variant_plan.tsv",
+            "--compare-variant-plan",
+            f"{prefix}.replacement.variant_plan.tsv",
+            "--compare-variant-plan",
+            f"{prefix}.guard.variant_plan.tsv",
+        ]
+    )
 
 
 def terminal_extend_calibration_strict_delta_filter_args(
