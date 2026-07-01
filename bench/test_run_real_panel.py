@@ -1821,7 +1821,7 @@ class RunRealPanelTest(unittest.TestCase):
                 delta_command["command"],
             )
 
-    def test_boundary_recommendation_filter_requires_base_compare_arg(self) -> None:
+    def test_boundary_recommendation_filter_reuses_existing_rank1_without_base_compare_arg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fasta = root / "local.fa"
@@ -1858,9 +1858,27 @@ class RunRealPanelTest(unittest.TestCase):
                 )
                 + "\n"
             )
+            variant_plan = root / "boundary.variant_plan.tsv"
+            variant_plan.write_text(
+                "compare_variant\tcompare_arg\trequired_report_sum\t"
+                "candidate_delta_gate\n"
+                "boundary rescue\t"
+                "--mintx-component-boundary-join-max-patches 8 "
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction 0.2\t"
+                "component_path_boundary_join_patch_paths>=1\t"
+                "recall_failure_completion_stitch_bridge_transcripts<=-1\n"
+            )
+            recommendations = root / "boundary.rank1.tsv"
+            recommendations.write_text(
+                "group\trecommended\trecommendation_status\tcompare_variant\t"
+                "next_recommendation_stage\trequired_report_sum\n"
+                "all\ttrue\trecommended\tboundary rescue\t"
+                "boundary_join_candidate_sweeps\t"
+                "component_path_boundary_join_patch_paths>=1\n"
+            )
             outdir = root / "panel"
 
-            result = subprocess.run(
+            subprocess.run(
                 [
                     sys.executable,
                     str(SCRIPT),
@@ -1870,29 +1888,53 @@ class RunRealPanelTest(unittest.TestCase):
                     str(refs),
                     "--outdir",
                     str(outdir),
-                    "--variant-delta-out",
-                    str(outdir / "strict_delta.tsv"),
-                    "--variant-delta-base",
-                    "base",
-                    "--variant-delta-new",
-                    "bjfit",
-                    "--boundary-join-candidate-sweeps-out",
-                    str(outdir / "boundary_join_candidate_sweeps.tsv"),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--compare-variant",
+                    "default",
+                    "",
+                    "--compare-variant-plan",
+                    str(variant_plan),
                     "--boundary-join-candidate-sweeps-recommendation-out",
-                    str(outdir / "boundary_join_candidate_sweeps.rank1.tsv"),
+                    str(recommendations),
                     "--boundary-join-candidate-sweeps-group-by",
                     "all",
                     "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
+                    "--variant-delta-out",
+                    str(outdir / "strict_delta.tsv"),
                     "--dry-run",
                 ],
-                text=True,
-                capture_output=True,
+                check=True,
             )
 
-            self.assertNotEqual(result.returncode, 0)
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            delta_command = next(row for row in commands if row["stage"] == "variant_delta")
             self.assertIn(
-                "requires --boundary-join-candidate-sweeps-base-compare-arg",
-                result.stderr,
+                "--new-summary-filter compare_variant=boundary-rescue",
+                delta_command["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups {recommendations}",
+                delta_command["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage boundary_join_candidate_sweeps",
+                delta_command["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-compare-variant boundary-rescue",
+                delta_command["command"],
+            )
+            self.assertIn(
+                "--require-new-report-sum "
+                "'component_path_boundary_join_patch_paths>=1'",
+                delta_command["command"],
             )
 
     def test_partial_completion_plan_summary_auto_enables_recall_sidecars(self) -> None:

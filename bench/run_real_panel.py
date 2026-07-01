@@ -2208,11 +2208,6 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
                 "requires --boundary-join-candidate-sweeps-group-by all or columns"
             )
-        if not args.boundary_join_candidate_sweeps_base_compare_arg:
-            parser.error(
-                "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
-                "requires --boundary-join-candidate-sweeps-base-compare-arg"
-            )
         validate_reused_recommendation_input(
             parser,
             active=True,

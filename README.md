@@ -664,6 +664,10 @@ path is treated as an existing strict-delta group TSV when the matching branch
 aggregate output is absent, and the runners fail fast if the TSV is missing. The
 replay compare-variant plan is also preflighted before variant-label inference,
 so missing or malformed plan handoffs fail during runner argument validation.
+When the boundary-join rank-1 TSV and compare-variant plan already exist, that
+strict-delta replay no longer needs
+`--boundary-join-candidate-sweeps-base-compare-arg`; the base arg remains
+required only when emitting a new boundary-join variant plan.
 Terminal-extend rows also include `next_applied_replacement_panel_filter_args` and
 `next_guard_effect_panel_filter_args` handoffs for those diagnostics. Terminal
 extend recommendations also include `next_terminal_extend_panel_filter_args`,
