@@ -244,6 +244,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "--read-terminal-guard-effects-guard",
                     "non-internal-variant",
                     "--read-terminal-guard-effects-recommend",
+                    "--read-terminal-guard-effects-min-truth-uncontained-reject-rows",
+                    "1",
+                    "--read-terminal-guard-effects-min-truth-uncontained-reject-fraction",
+                    "0.5",
                     "--dry-run",
                 ],
                 check=True,
@@ -340,6 +344,14 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", guard_effect_commands[0]["command"])
             self.assertIn("--guard non-internal-variant", guard_effect_commands[0]["command"])
             self.assertIn("--recommend", guard_effect_commands[0]["command"])
+            self.assertIn(
+                "--min-truth-uncontained-reject-rows 1.0",
+                guard_effect_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-uncontained-reject-fraction 0.5",
+                guard_effect_commands[0]["command"],
+            )
 
     def test_compare_only_requires_existing_simulation_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

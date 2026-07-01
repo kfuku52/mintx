@@ -163,6 +163,24 @@ def main() -> int:
         type=float,
         default=1.0,
     )
+    parser.add_argument(
+        "--min-truth-uncontained-reject-rows",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum truth-uncontained rows a guard must reject before it can be "
+            "recommended"
+        ),
+    )
+    parser.add_argument(
+        "--min-truth-uncontained-reject-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum fraction of truth-uncontained rows a guard must reject before "
+            "it can be recommended"
+        ),
+    )
     args = parser.parse_args()
 
     rows, skipped = collect_rows(args)
@@ -358,6 +376,19 @@ def recommendation_rejection_reason(
     effective_reject = parse_float(row.get("effective_reject_rows", ""))
     if effective_reject < args.min_effective_reject_rows:
         return "below_min_effective_reject_rows"
+    truth_uncontained_reject = parse_float(
+        row.get("guard_fail_truth_uncontained", "")
+    )
+    if truth_uncontained_reject < args.min_truth_uncontained_reject_rows:
+        return "below_min_truth_uncontained_reject_rows"
+    truth_uncontained_reject_fraction = parse_float(
+        row.get("truth_uncontained_reject_fraction", "")
+    )
+    if (
+        truth_uncontained_reject_fraction + 1e-12
+        < args.min_truth_uncontained_reject_fraction
+    ):
+        return "truth_uncontained_reject_fraction_below_min"
     supported_retention = parse_float_default(row.get("truth_supported_retention", ""), 1.0)
     if supported_retention + 1e-12 < args.min_truth_supported_retention:
         return "truth_supported_retention_below_min"

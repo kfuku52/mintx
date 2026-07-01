@@ -173,6 +173,110 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             )
             self.assertEqual(rows["species=yeast"]["effective_reject_rows"], "0")
 
+    def test_recommendation_can_require_truth_uncontained_rejection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard_summary = root / "guard.tsv"
+            relations = "internal_variant_same_ends:1;shared_prefix:1;terminal_path_overlap:1"
+            write_guard_summary(
+                guard_summary,
+                [
+                    guard_row(
+                        "any",
+                        3,
+                        3,
+                        0,
+                        3,
+                        0,
+                        3,
+                        0,
+                        1,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        1,
+                        relations,
+                        "",
+                    ),
+                    guard_row(
+                        "non-internal-variant",
+                        3,
+                        3,
+                        0,
+                        2,
+                        1,
+                        2,
+                        1,
+                        1,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        1,
+                        relations,
+                        "internal_variant_same_ends:1",
+                    ),
+                    guard_row(
+                        "terminal-overlap",
+                        3,
+                        3,
+                        0,
+                        2,
+                        1,
+                        2,
+                        1,
+                        1,
+                        1,
+                        1,
+                        0,
+                        0,
+                        1,
+                        1,
+                        1,
+                        0,
+                        relations,
+                        "shared_prefix:1",
+                    ),
+                ],
+            )
+            out = root / "guard_effects.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--guard-summary",
+                    str(guard_summary),
+                    "--recommend",
+                    "--min-truth-uncontained-reject-rows",
+                    "1",
+                    "--min-truth-uncontained-reject-fraction",
+                    "0.5",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["guard"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["non-internal-variant"]["recommended"], "false")
+            self.assertEqual(
+                rows["non-internal-variant"]["recommendation_reason"],
+                "below_min_truth_uncontained_reject_rows",
+            )
+            self.assertEqual(rows["terminal-overlap"]["recommended"], "true")
+            self.assertEqual(
+                rows["terminal-overlap"]["recommendation_status"],
+                "recommended",
+            )
+
 
 def guard_row(
     guard: str,

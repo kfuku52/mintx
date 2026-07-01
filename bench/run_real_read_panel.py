@@ -446,6 +446,31 @@ def main() -> int:
         help="guard to keep in read-terminal guard-effects aggregation; may be repeated.",
     )
     parser.add_argument("--read-terminal-guard-effects-recommend", action="store_true")
+    parser.add_argument(
+        "--read-terminal-guard-effects-min-truth-supported-retention",
+        type=float,
+        help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-min-truth-contained-retention",
+        type=float,
+        help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-min-effective-reject-rows",
+        type=float,
+        help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-min-truth-uncontained-reject-rows",
+        type=float,
+        help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-min-truth-uncontained-reject-fraction",
+        type=float,
+        help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
+    )
     parser.add_argument("--read-terminal-guard-effects-fail-on-missing", action="store_true")
     parser.add_argument(
         "--variant-delta-out",
@@ -1118,6 +1143,31 @@ def build_read_terminal_guard_effects_cmd(
         cmd.extend(["--guard", guard])
     if args.read_terminal_guard_effects_recommend:
         cmd.append("--recommend")
+    threshold_args = [
+        (
+            "--min-truth-supported-retention",
+            args.read_terminal_guard_effects_min_truth_supported_retention,
+        ),
+        (
+            "--min-truth-contained-retention",
+            args.read_terminal_guard_effects_min_truth_contained_retention,
+        ),
+        (
+            "--min-effective-reject-rows",
+            args.read_terminal_guard_effects_min_effective_reject_rows,
+        ),
+        (
+            "--min-truth-uncontained-reject-rows",
+            args.read_terminal_guard_effects_min_truth_uncontained_reject_rows,
+        ),
+        (
+            "--min-truth-uncontained-reject-fraction",
+            args.read_terminal_guard_effects_min_truth_uncontained_reject_fraction,
+        ),
+    ]
+    for flag, value in threshold_args:
+        if value is not None:
+            cmd.extend([flag, str(value)])
     if args.read_terminal_guard_effects_fail_on_missing:
         cmd.append("--fail-on-missing")
     return cmd
