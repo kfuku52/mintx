@@ -392,6 +392,17 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--compare-variant-plan",
+        action="append",
+        type=Path,
+        default=[],
+        help=(
+            "Replay compare variants from a TSV with compare_variant and compare_arg "
+            "columns, such as summarize_read_terminal_guard_effects.py "
+            "--variant-plan-out; may be repeated."
+        ),
+    )
+    parser.add_argument(
         "--variant-summary-out",
         type=Path,
         help="After panel_summary.tsv is written, run compare-variant summary ranking here.",
@@ -652,7 +663,10 @@ def main() -> int:
     references = load_references(args)
     scenarios = parse_scenarios(args.scenario)
     seeds = parse_seeds(args.seeds)
-    compare_variants = parse_compare_variants(args.compare_variant)
+    compare_variants = parse_compare_variants(
+        load_compare_variant_specs(args.compare_variant, args.compare_variant_plan)
+    )
+    use_labeled_compare_dirs = bool(args.compare_variant or args.compare_variant_plan)
     command_rows: list[dict[str, str]] = []
     manifest_rows: list[dict[str, str]] = []
 
@@ -680,7 +694,11 @@ def main() -> int:
 
                 base_compare_dir = outdir / "compare" / effective.label / scenario.label / f"seed{seed}"
                 for variant in compare_variants:
-                    compare_dir = compare_dir_for(base_compare_dir, variant, args.compare_variant)
+                    compare_dir = compare_dir_for(
+                        base_compare_dir,
+                        variant,
+                        use_labeled_compare_dirs,
+                    )
                     if not args.dry_run and not args.prepare_only and not args.simulate_only:
                         ensure_compare_inputs(sim_prefix)
                     compare_cmd = build_compare_cmd(sim_prefix, compare_dir, args, variant)
@@ -1429,6 +1447,42 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
     return cmd
 
 
+def load_compare_variant_specs(
+    inline_values: list[list[str]],
+    plan_paths: list[Path],
+) -> list[list[str]]:
+    values = [list(value) for value in inline_values]
+    for path in plan_paths:
+        plan_values = compare_variant_specs_from_plan(path)
+        if not plan_values:
+            raise SystemExit(f"{path}: no replay-ready compare variants")
+        values.extend(plan_values)
+    return values
+
+
+def compare_variant_specs_from_plan(path: Path) -> list[list[str]]:
+    values: list[list[str]] = []
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        required = {"compare_variant", "compare_arg"}
+        missing = required - set(reader.fieldnames or [])
+        if missing:
+            raise SystemExit(
+                f"{path} is missing required column(s): {', '.join(sorted(missing))}"
+            )
+        for line_no, row in enumerate(reader, 2):
+            label = row.get("compare_variant", "").strip()
+            extra = row.get("compare_arg", "").strip()
+            if not label and not extra:
+                continue
+            if not label or not extra:
+                raise SystemExit(
+                    f"{path}:{line_no}: compare_variant and compare_arg must both be set"
+                )
+            values.append([label, extra])
+    return values
+
+
 def parse_compare_variants(values: list[list[str]]) -> list[CompareVariant]:
     if not values:
         return [CompareVariant("default")]
@@ -1443,8 +1497,8 @@ def parse_compare_variants(values: list[list[str]]) -> list[CompareVariant]:
     return variants
 
 
-def compare_dir_for(base: Path, variant: CompareVariant, requested_variants: list[list[str]]) -> Path:
-    if not requested_variants:
+def compare_dir_for(base: Path, variant: CompareVariant, use_labeled_dirs: bool) -> Path:
+    if not use_labeled_dirs:
         return base
     return base / variant.label
 

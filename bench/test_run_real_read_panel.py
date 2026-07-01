@@ -197,6 +197,14 @@ class RunRealReadPanelTest(unittest.TestCase):
                 + "\n"
             )
             outdir = root / "panel"
+            variant_plan = root / "variant_plan.tsv"
+            variant_plan.write_text(
+                "compare_variant\tcompare_arg\trecommended\n"
+                "\t\tfalse\n"
+                "guard_non-internal-variant\t"
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant\t"
+                "true\n"
+            )
             subprocess.run(
                 [
                     sys.executable,
@@ -215,6 +223,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--compare-variant",
                     "low",
                     "--mintx-multimin-counts-preset low-resource",
+                    "--compare-variant-plan",
+                    str(variant_plan),
                     "--variant-summary-out",
                     str(outdir / "variant_summary.tsv"),
                     "--variant-summary-baseline",
@@ -276,15 +286,28 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
 
             manifest = read_tsv(outdir / "real_read_manifest.tsv")
-            self.assertEqual([row["compare_variant"] for row in manifest], ["high", "low"])
+            self.assertEqual(
+                [row["compare_variant"] for row in manifest],
+                ["high", "low", "guard_non-internal-variant"],
+            )
             self.assertTrue(manifest[0]["compare_dir"].endswith("/high"))
             self.assertTrue(manifest[1]["compare_dir"].endswith("/low"))
+            self.assertTrue(
+                manifest[2]["compare_dir"].endswith("/guard_non-internal-variant")
+            )
 
             commands = read_tsv(outdir / "real_read_commands.tsv")
             compare_commands = [row for row in commands if row["stage"] == "compare"]
-            self.assertEqual([row["compare_variant"] for row in compare_commands], ["high", "low"])
+            self.assertEqual(
+                [row["compare_variant"] for row in compare_commands],
+                ["high", "low", "guard_non-internal-variant"],
+            )
             self.assertIn("--mintx-multimin-counts-preset high-recall", compare_commands[0]["command"])
             self.assertIn("--mintx-multimin-counts-preset low-resource", compare_commands[1]["command"])
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
+                compare_commands[2]["command"],
+            )
 
             variant_summary_commands = [
                 row for row in commands if row["stage"] == "variant_summary"
