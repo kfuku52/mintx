@@ -290,6 +290,13 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 rank1_out,
             )
             self.assertEqual(
+                arabidopsis_recommendation["next_branch_variant_plan_out"],
+                branch_variant_plan_path(
+                    recommendations,
+                    "read_terminal_candidate",
+                ),
+            )
+            self.assertEqual(
                 arabidopsis_recommendation[
                     "next_branch_recommendation_panel_args"
                 ],
@@ -311,6 +318,33 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="read_terminal_candidate",
                     group_columns=["species", "scenario"],
+                ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_branch_variant_plan_panel_args"
+                ],
+                branch_recommendation_args(
+                    recommendations,
+                    filter_option=(
+                        "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--read-terminal-candidate-recommendations-out",
+                    recommendation_out_option=(
+                        "--read-terminal-candidate-recommendations-recommendation-out"
+                    ),
+                    group_by_option="--read-terminal-candidate-recommendations-group-by",
+                    group_column_option=(
+                        "--read-terminal-candidate-recommendations-group-column"
+                    ),
+                    require_recommendation_option=(
+                        "--read-terminal-candidate-recommendations-require-recommendation"
+                    ),
+                    output_stem="read_terminal_candidate",
+                    group_columns=["species", "scenario"],
+                    variant_plan_option=(
+                        "--read-terminal-candidate-recommendations-variant-plan-out"
+                    ),
                 ),
             )
             self.assertEqual(
@@ -584,6 +618,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 rejected_rank1_out,
             )
             self.assertEqual(
+                rejected_rows[0]["next_branch_variant_plan_out"],
+                branch_variant_plan_path(rejected, "read_terminal_candidate"),
+            )
+            self.assertEqual(
                 rejected_rows[0]["next_branch_recommendation_panel_args"],
                 branch_recommendation_args(
                     rejected,
@@ -603,6 +641,31 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="read_terminal_candidate",
                     group_columns=[],
+                ),
+            )
+            self.assertEqual(
+                rejected_rows[0]["next_branch_variant_plan_panel_args"],
+                branch_recommendation_args(
+                    rejected,
+                    filter_option=(
+                        "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--read-terminal-candidate-recommendations-out",
+                    recommendation_out_option=(
+                        "--read-terminal-candidate-recommendations-recommendation-out"
+                    ),
+                    group_by_option="--read-terminal-candidate-recommendations-group-by",
+                    group_column_option=(
+                        "--read-terminal-candidate-recommendations-group-column"
+                    ),
+                    require_recommendation_option=(
+                        "--read-terminal-candidate-recommendations-require-recommendation"
+                    ),
+                    output_stem="read_terminal_candidate",
+                    group_columns=[],
+                    variant_plan_option=(
+                        "--read-terminal-candidate-recommendations-variant-plan-out"
+                    ),
                 ),
             )
             self.assertEqual(
@@ -759,6 +822,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_variant_plan_out"
+                ],
+                branch_variant_plan_path(
+                    recommendations,
+                    "read_terminal_mate_union",
+                ),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
                     "next_branch_recommendation_panel_args"
                 ],
                 branch_recommendation_args(
@@ -779,6 +851,33 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="read_terminal_mate_union",
                     group_columns=[],
+                ),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_variant_plan_panel_args"
+                ],
+                branch_recommendation_args(
+                    recommendations,
+                    filter_option=(
+                        "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--read-terminal-mate-union-recommendations-out",
+                    recommendation_out_option=(
+                        "--read-terminal-mate-union-recommendations-recommendation-out"
+                    ),
+                    group_by_option="--read-terminal-mate-union-recommendations-group-by",
+                    group_column_option=(
+                        "--read-terminal-mate-union-recommendations-group-column"
+                    ),
+                    require_recommendation_option=(
+                        "--read-terminal-mate-union-recommendations-require-recommendation"
+                    ),
+                    output_stem="read_terminal_mate_union",
+                    group_columns=[],
+                    variant_plan_option=(
+                        "--read-terminal-mate-union-recommendations-variant-plan-out"
+                    ),
                 ),
             )
             self.assertEqual(
@@ -846,6 +945,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_variant_plan_out"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
                     "next_branch_recommendation_panel_args"
                 ],
                 branch_recommendation_args(
@@ -865,6 +970,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     output_stem="boundary_join_candidate",
                     group_columns=[],
                 ),
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_variant_plan_panel_args"
+                ],
+                "",
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
@@ -1084,6 +1195,7 @@ def branch_recommendation_args(
     require_recommendation_option: str,
     output_stem: str,
     group_columns: list[str],
+    variant_plan_option: str = "",
 ) -> str:
     aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     tokens = [
@@ -1095,6 +1207,13 @@ def branch_recommendation_args(
         recommendation_out_option,
         rank1_out,
     ]
+    if variant_plan_option:
+        tokens.extend(
+            [
+                variant_plan_option,
+                branch_variant_plan_path(recommendations, output_stem),
+            ]
+        )
     if group_columns:
         tokens.extend([group_by_option, "columns"])
         for column in group_columns:
@@ -1111,6 +1230,14 @@ def branch_output_paths(
 ) -> tuple[str, str]:
     output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
     return f"{output_prefix}.tsv", f"{output_prefix}.rank1.tsv"
+
+
+def branch_variant_plan_path(
+    recommendations: Path,
+    output_stem: str,
+) -> str:
+    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    return f"{output_prefix}.variant_plan.tsv"
 
 
 def branch_strict_delta_filter_args(

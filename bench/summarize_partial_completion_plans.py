@@ -74,7 +74,9 @@ RECOMMENDATION_FIELDS = [
     "next_panel_filter_args",
     "next_branch_aggregate_out",
     "next_branch_rank1_recommendation_out",
+    "next_branch_variant_plan_out",
     "next_branch_recommendation_panel_args",
+    "next_branch_variant_plan_panel_args",
     "next_branch_strict_delta_filter_args",
     "next_applied_replacement_panel_filter_args",
     "next_guard_effect_panel_filter_args",
@@ -169,6 +171,11 @@ FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {
         "--boundary-join-candidate-sweeps-require-recommendation",
         "boundary_join_candidate",
     ),
+}
+
+SAFE_BRANCH_VARIANT_PLAN_OPTIONS = {
+    "extend": "--read-terminal-candidate-recommendations-variant-plan-out",
+    "extend_then_stitch": "--read-terminal-mate-union-recommendations-variant-plan-out",
 }
 
 
@@ -623,8 +630,15 @@ def recommendation_row(
         output["next_branch_aggregate_out"],
         output["next_branch_rank1_recommendation_out"],
     ) = branch_recommendation_outputs(args.recommendation_out, row)
+    output["next_branch_variant_plan_out"] = branch_variant_plan_output(
+        args.recommendation_out,
+        row,
+    )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
+    )
+    output["next_branch_variant_plan_panel_args"] = (
+        next_branch_variant_plan_panel_args(args.recommendation_out, row)
     )
     output["next_branch_strict_delta_filter_args"] = (
         next_branch_strict_delta_filter_args(args.recommendation_out, row)
@@ -676,8 +690,15 @@ def rejected_recommendation_row(
         output["next_branch_aggregate_out"],
         output["next_branch_rank1_recommendation_out"],
     ) = branch_recommendation_outputs(args.recommendation_out, row)
+    output["next_branch_variant_plan_out"] = branch_variant_plan_output(
+        args.recommendation_out,
+        row,
+    )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
+    )
+    output["next_branch_variant_plan_panel_args"] = (
+        next_branch_variant_plan_panel_args(args.recommendation_out, row)
     )
     output["next_branch_strict_delta_filter_args"] = (
         next_branch_strict_delta_filter_args(args.recommendation_out, row)
@@ -782,14 +803,29 @@ def next_branch_recommendation_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
 ) -> str:
+    return shlex.join(branch_recommendation_panel_tokens(groups_path, row, False))
+
+
+def next_branch_variant_plan_panel_args(
+    groups_path: Path | None,
+    row: dict[str, str],
+) -> str:
+    return shlex.join(branch_recommendation_panel_tokens(groups_path, row, True))
+
+
+def branch_recommendation_panel_tokens(
+    groups_path: Path | None,
+    row: dict[str, str],
+    include_variant_plan: bool,
+) -> list[str]:
     if not groups_path:
-        return ""
+        return []
     filter_option = row.get("next_partial_filter_option", "")
     options = FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS.get(
         row.get("completion_family", "")
     )
     if not filter_option or not options:
-        return ""
+        return []
     (
         out_option,
         recommendation_out_option,
@@ -800,7 +836,7 @@ def next_branch_recommendation_panel_args(
     ) = options
     aggregate_out, rank1_out = branch_recommendation_outputs(groups_path, row)
     if not aggregate_out or not rank1_out:
-        return ""
+        return []
     tokens = [
         "--partial-completion-plan-summary-recommendation-in",
         str(groups_path),
@@ -810,6 +846,12 @@ def next_branch_recommendation_panel_args(
         recommendation_out_option,
         rank1_out,
     ]
+    if include_variant_plan:
+        variant_plan_option = branch_variant_plan_option(row)
+        variant_plan_out = branch_variant_plan_output(groups_path, row)
+        if not variant_plan_option or not variant_plan_out:
+            return []
+        tokens.extend([variant_plan_option, variant_plan_out])
     group_columns = summary_group_columns(row.get("group", ""))
     if group_columns:
         tokens.extend([group_by_option, "columns"])
@@ -818,7 +860,7 @@ def next_branch_recommendation_panel_args(
     else:
         tokens.extend([group_by_option, "all"])
     tokens.append(require_recommendation_option)
-    return shlex.join(tokens)
+    return tokens
 
 
 def branch_recommendation_output_prefix(groups_path: Path, output_stem: str) -> str:
@@ -836,6 +878,22 @@ def branch_recommendation_outputs(
         return "", ""
     output_prefix = branch_recommendation_output_prefix(groups_path, output_stem)
     return f"{output_prefix}.tsv", f"{output_prefix}.rank1.tsv"
+
+
+def branch_variant_plan_output(
+    groups_path: Path | None,
+    row: dict[str, str],
+) -> str:
+    if not groups_path or not branch_variant_plan_option(row):
+        return ""
+    output_stem = branch_recommendation_output_stem(row)
+    if not output_stem:
+        return ""
+    return f"{branch_recommendation_output_prefix(groups_path, output_stem)}.variant_plan.tsv"
+
+
+def branch_variant_plan_option(row: dict[str, str]) -> str:
+    return SAFE_BRANCH_VARIANT_PLAN_OPTIONS.get(row.get("completion_family", ""), "")
 
 
 def next_branch_strict_delta_filter_args(
