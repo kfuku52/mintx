@@ -11342,14 +11342,9 @@ fn path_sequence_pair_dominance_passes(
     }
     let shared_unitigs = sorted_shared_unitigs(left_unitigs, right_unitigs);
     let left_start = left_unitigs.len().saturating_sub(64);
-    let mut right_window = right_unitigs
-        .iter()
-        .take(64)
-        .copied()
-        .filter(|&unitig| !sorted_unitigs_contains(&shared_unitigs, unitig))
-        .collect::<Vec<_>>();
-    right_window.sort_unstable();
-    right_window.dedup();
+    let (right_window, right_window_len) =
+        sorted_unshared_prefix_unitig_window(right_unitigs, &shared_unitigs);
+    let right_window = &right_window[..right_window_len];
     if right_window.is_empty() {
         return false;
     }
@@ -15794,6 +15789,31 @@ fn sorted_shared_unitigs(left_unitigs: &[usize], right_unitigs: &[usize]) -> Vec
 
 fn sorted_unitigs_contains(sorted_unitigs: &[usize], unitig: usize) -> bool {
     !sorted_unitigs.is_empty() && sorted_unitigs.binary_search(&unitig).is_ok()
+}
+
+fn sorted_unshared_prefix_unitig_window(
+    unitigs: &[usize],
+    sorted_shared_unitigs: &[usize],
+) -> ([usize; 64], usize) {
+    let mut window = [0_usize; 64];
+    let mut len = 0_usize;
+    for &unitig in unitigs.iter().take(64) {
+        if sorted_unitigs_contains(sorted_shared_unitigs, unitig) {
+            continue;
+        }
+        window[len] = unitig;
+        len += 1;
+    }
+    let active = &mut window[..len];
+    active.sort_unstable();
+    let mut write = 0_usize;
+    for read in 0..len {
+        if write == 0 || window[read] != window[write - 1] {
+            window[write] = window[read];
+            write += 1;
+        }
+    }
+    (window, write)
 }
 
 fn component_read_kmer_cover_effective_record_penalty(
@@ -35700,6 +35720,23 @@ mod tests {
             &pair_adjacency,
             0.75,
         ));
+    }
+
+    #[test]
+    fn unshared_prefix_window_sorts_dedups_and_skips_shared() {
+        let unitigs = (0..70)
+            .map(|idx| if idx % 5 == 0 { 7 } else { 70 - idx })
+            .collect::<Vec<_>>();
+        let shared = vec![7, 20, 30];
+
+        let (window, len) = sorted_unshared_prefix_unitig_window(&unitigs, &shared);
+
+        assert!(!window[..len].contains(&7));
+        assert!(!window[..len].contains(&20));
+        assert!(!window[..len].contains(&30));
+        assert!(window[..len].windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(window[..len].contains(&8));
+        assert!(!window[..len].contains(&1));
     }
 
     #[test]
