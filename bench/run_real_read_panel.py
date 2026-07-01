@@ -3331,6 +3331,16 @@ def build_partial_completion_plan_summary_cmd(
                 str(args.post_prefix_graft_min_contained_records),
             ]
         )
+        if args.post_prefix_graft_no_default_required_report_sum:
+            cmd.append("--post-prefix-graft-no-default-required-report-sum")
+        for value in args.post_prefix_graft_required_report_sum:
+            cmd.extend(["--post-prefix-graft-required-report-sum", value])
+        for value in args.post_prefix_graft_required_eval_sum_delta:
+            cmd.extend(["--post-prefix-graft-required-eval-sum-delta", value])
+        for value in args.post_prefix_graft_candidate_delta_gate:
+            cmd.extend(["--post-prefix-graft-candidate-delta-gate", value])
+        for value in args.post_prefix_graft_required_summary_sum_delta:
+            cmd.extend(["--post-prefix-graft-required-summary-sum-delta", value])
     cmd.extend(
         [
             "--next-branch-min-runs",

@@ -318,6 +318,11 @@ The replay handoff uses the post-prefix plan itself as
 `--variant-delta-summary-filter-groups`, so the same row that defines the
 candidate variant also carries the partial subset, activity requirements, and
 backlog gates into strict replay.
+Those handoff args now preserve the post-prefix replay's explicit
+`required_report_sum`, `required_eval_sum_delta`, `candidate_delta_gate`, and
+`required_summary_sum_delta` options as well as the graft thresholds, keeping
+copy/paste partial recommendations equivalent to the runner-owned
+post-processing stage.
 The runner passes `--recommendation-next-stage read_terminal_candidate_recommendations`
 to the helper, so a mixed bridge/extend/stitch recommendation file cannot emit
 post-prefix rows for mate-union or boundary-join stages.

@@ -112,6 +112,16 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--mintx-component-read-terminal-extend "
                 "--mintx-component-read-terminal-extend-direction both"
             )
+            post_prefix_required_report = (
+                "component_path_read_terminal_extended_paths>=1"
+            )
+            post_prefix_required_eval = "interval_covered_75_recall>=0"
+            post_prefix_candidate_gate = (
+                "recall_failure_completion_extend_transcripts<=-1"
+            )
+            post_prefix_required_summary = (
+                "recall_failure_completion_extend_transcripts<=-1"
+            )
 
             subprocess.run(
                 [
@@ -140,6 +150,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "3",
                     "--post-prefix-graft-base-compare-arg",
                     post_prefix_base,
+                    "--post-prefix-graft-required-report-sum",
+                    post_prefix_required_report,
+                    "--post-prefix-graft-required-eval-sum-delta",
+                    post_prefix_required_eval,
+                    "--post-prefix-graft-candidate-delta-gate",
+                    post_prefix_candidate_gate,
+                    "--post-prefix-graft-required-summary-sum-delta",
+                    post_prefix_required_summary,
                 ],
                 check=True,
             )
@@ -458,6 +476,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 post_prefix_graft_variant_plan_args(
                     recommendations,
                     post_prefix_base,
+                    required_report_sum=[post_prefix_required_report],
+                    required_eval_sum_delta=[post_prefix_required_eval],
+                    candidate_delta_gate=[post_prefix_candidate_gate],
+                    required_summary_sum_delta=[post_prefix_required_summary],
                 ),
             )
             self.assertEqual(
@@ -1511,29 +1533,41 @@ def post_prefix_graft_strict_delta_path(recommendations: Path) -> str:
 def post_prefix_graft_variant_plan_args(
     recommendations: Path,
     base_compare_arg: str,
+    *,
+    required_report_sum: list[str] | None = None,
+    required_eval_sum_delta: list[str] | None = None,
+    candidate_delta_gate: list[str] | None = None,
+    required_summary_sum_delta: list[str] | None = None,
 ) -> str:
-    return shlex.join(
-        [
-            "--partial-completion-plan-summary-recommendation-in",
-            str(recommendations),
-            "--post-prefix-graft-variant-plan-out",
-            post_prefix_graft_variant_plan_path(recommendations),
-            "--post-prefix-graft-base-compare-arg",
-            base_compare_arg,
-            "--post-prefix-graft-min-anchor-bases",
-            "80",
-            "--post-prefix-graft-min-added-bases",
-            "80",
-            "--post-prefix-graft-max-patches",
-            "8",
-            "--post-prefix-graft-min-replaced-sources",
-            "2",
-            "--post-prefix-graft-min-contained-records",
-            "3",
-            "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
-            "--post-prefix-graft-variant-plan-require-recommendation",
-        ]
-    )
+    tokens = [
+        "--partial-completion-plan-summary-recommendation-in",
+        str(recommendations),
+        "--post-prefix-graft-variant-plan-out",
+        post_prefix_graft_variant_plan_path(recommendations),
+        "--post-prefix-graft-base-compare-arg",
+        base_compare_arg,
+        "--post-prefix-graft-min-anchor-bases",
+        "80",
+        "--post-prefix-graft-min-added-bases",
+        "80",
+        "--post-prefix-graft-max-patches",
+        "8",
+        "--post-prefix-graft-min-replaced-sources",
+        "2",
+        "--post-prefix-graft-min-contained-records",
+        "3",
+        "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
+        "--post-prefix-graft-variant-plan-require-recommendation",
+    ]
+    for value in required_report_sum or []:
+        tokens.extend(["--post-prefix-graft-required-report-sum", value])
+    for value in required_eval_sum_delta or []:
+        tokens.extend(["--post-prefix-graft-required-eval-sum-delta", value])
+    for value in candidate_delta_gate or []:
+        tokens.extend(["--post-prefix-graft-candidate-delta-gate", value])
+    for value in required_summary_sum_delta or []:
+        tokens.extend(["--post-prefix-graft-required-summary-sum-delta", value])
+    return shlex.join(tokens)
 
 
 def post_prefix_graft_compare_variant(group: str) -> str:

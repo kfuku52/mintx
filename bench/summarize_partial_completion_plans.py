@@ -286,6 +286,39 @@ def main() -> int:
     parser.add_argument("--post-prefix-graft-min-replaced-sources", type=int, default=2)
     parser.add_argument("--post-prefix-graft-min-contained-records", type=int, default=3)
     parser.add_argument(
+        "--post-prefix-graft-required-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra required_report_sum value for emitted post-prefix graft plan rows",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-no-default-required-report-sum",
+        action="store_true",
+        help="do not add the default post-prefix graft activity counter to plan rows",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-required-eval-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra required_eval_sum_delta value for emitted post-prefix graft plan rows",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-candidate-delta-gate",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help="extra candidate_delta_gate value for emitted post-prefix graft plan rows",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-required-summary-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help="extra required_summary_sum_delta value for emitted post-prefix graft plan rows",
+    )
+    parser.add_argument(
         "--next-branch-min-runs",
         type=float,
         default=0.0,
@@ -1376,6 +1409,16 @@ def post_prefix_graft_variant_plan_panel_args(
             POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION,
         ]
     )
+    if args.post_prefix_graft_no_default_required_report_sum:
+        tokens.append("--post-prefix-graft-no-default-required-report-sum")
+    for value in args.post_prefix_graft_required_report_sum:
+        tokens.extend(["--post-prefix-graft-required-report-sum", value])
+    for value in args.post_prefix_graft_required_eval_sum_delta:
+        tokens.extend(["--post-prefix-graft-required-eval-sum-delta", value])
+    for value in args.post_prefix_graft_candidate_delta_gate:
+        tokens.extend(["--post-prefix-graft-candidate-delta-gate", value])
+    for value in args.post_prefix_graft_required_summary_sum_delta:
+        tokens.extend(["--post-prefix-graft-required-summary-sum-delta", value])
     return shlex.join(tokens)
 
 

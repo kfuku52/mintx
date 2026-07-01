@@ -995,6 +995,26 @@ class RunRealPanelTest(unittest.TestCase):
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(
+                "--post-prefix-graft-required-report-sum "
+                "'component_path_read_terminal_extended_paths>=1'",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-required-eval-sum-delta "
+                "'interval_covered_75_recall>=0'",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-candidate-delta-gate "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-required-summary-sum-delta "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
                 "--next-recommendation-stage read_terminal_candidate_recommendations",
                 plan_summary_commands[0]["command"],
             )
