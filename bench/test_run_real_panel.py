@@ -407,6 +407,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "--variant-delta-filter-to-report-sum-passing-groups",
                     "--variant-delta-filter-to-partial-completion-plan-recommendations",
                     "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
+                    "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
                     "--partial-completion-plan-summary-per-run-out",
@@ -449,6 +450,44 @@ class RunRealPanelTest(unittest.TestCase):
                     "species",
                     "--read-terminal-candidate-recommendations-fail-on-missing",
                     "--read-terminal-candidate-recommendations-require-recommendation",
+                    "--read-terminal-mate-union-recommendations-out",
+                    str(outdir / "readterm_mate_union_recommendations.tsv"),
+                    "--read-terminal-mate-union-recommendations-per-run-out",
+                    str(outdir / "readterm_mate_union_recommendations.per_run.tsv"),
+                    "--read-terminal-mate-union-recommendations-recommendation-out",
+                    str(outdir / "readterm_mate_union_recommendations.rank1.tsv"),
+                    "--read-terminal-mate-union-recommendations-group-by",
+                    "columns",
+                    "--read-terminal-mate-union-recommendations-group-column",
+                    "species",
+                    "--read-terminal-mate-union-recommendations-min-runs",
+                    "2",
+                    "--read-terminal-mate-union-recommendations-min-recommended-runs",
+                    "2",
+                    "--read-terminal-mate-union-recommendations-max-rejected-runs",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-min-candidate-truth-evaluated",
+                    "2",
+                    "--read-terminal-mate-union-recommendations-min-candidate-truth-supported",
+                    "1",
+                    "--read-terminal-mate-union-recommendations-min-candidate-contains-truth",
+                    "1",
+                    "--read-terminal-mate-union-recommendations-min-truth-class-improved",
+                    "1",
+                    "--read-terminal-mate-union-recommendations-min-terminal-gap-improved",
+                    "2",
+                    "--read-terminal-mate-union-recommendations-min-coverage-delta-median",
+                    "0.01",
+                    "--read-terminal-mate-union-recommendations-max-truth-class-worsened",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-terminal-gap-worsened",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-candidate-truth-uncontained",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-candidate-uncontained-novel",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-fail-on-missing",
+                    "--read-terminal-mate-union-recommendations-require-recommendation",
                     "--boundary-join-candidate-sweeps-out",
                     str(outdir / "boundary_join_candidate_sweeps.tsv"),
                     "--boundary-join-candidate-sweeps-per-run-out",
@@ -651,6 +690,11 @@ class RunRealPanelTest(unittest.TestCase):
                 f"{outdir / 'boundary_join_candidate_sweeps.rank1.tsv'}",
                 delta_commands[0]["command"],
             )
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{outdir / 'readterm_mate_union_recommendations.rank1.tsv'}",
+                delta_commands[0]["command"],
+            )
 
             plan_summary_commands = [
                 row for row in commands if row["stage"] == "partial_completion_plan_summary"
@@ -738,6 +782,92 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", candidate_recommendation_commands[0]["command"])
             self.assertIn("--fail-on-missing", candidate_recommendation_commands[0]["command"])
             self.assertIn("--require-recommendation", candidate_recommendation_commands[0]["command"])
+
+            mate_union_recommendation_commands = [
+                row
+                for row in commands
+                if row["stage"] == "read_terminal_mate_union_recommendations"
+            ]
+            self.assertEqual(len(mate_union_recommendation_commands), 1)
+            self.assertEqual(mate_union_recommendation_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(mate_union_recommendation_commands[0]),
+                commands.index(delta_commands[0]),
+            )
+            self.assertIn(
+                "summarize_read_terminal_mate_union_recommendations.py",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "panel_summary.tsv",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--out {outdir / 'readterm_mate_union_recommendations.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--per-run-out {outdir / 'readterm_mate_union_recommendations.per_run.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'readterm_mate_union_recommendations.rank1.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn("--tool mintx", mate_union_recommendation_commands[0]["command"])
+            self.assertIn("--group-by columns", mate_union_recommendation_commands[0]["command"])
+            self.assertIn("--group-column species", mate_union_recommendation_commands[0]["command"])
+            self.assertIn("--min-runs 2", mate_union_recommendation_commands[0]["command"])
+            self.assertIn(
+                "--min-recommended-runs 2",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn("--max-rejected-runs 0", mate_union_recommendation_commands[0]["command"])
+            self.assertIn(
+                "--min-candidate-truth-evaluated 2",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-candidate-truth-supported 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-candidate-contains-truth 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-class-improved 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-terminal-gap-improved 2",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-coverage-delta-median 0.01",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-truth-class-worsened 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-terminal-gap-worsened 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-candidate-truth-uncontained 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-candidate-uncontained-novel 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn("--fail-on-missing", mate_union_recommendation_commands[0]["command"])
+            self.assertIn(
+                "--require-recommendation",
+                mate_union_recommendation_commands[0]["command"],
+            )
 
             boundary_join_commands = [
                 row for row in commands if row["stage"] == "boundary_join_candidate_sweeps"

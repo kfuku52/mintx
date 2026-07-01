@@ -234,6 +234,12 @@ floors such as `--min-runs`, `--min-recommended-runs`, and
 `--min-terminal-gap-improved` plus the existing no-worsening/novel-uncontained
 ceilings to identify source/mate bridge candidates that repeatedly close
 terminal gaps before any native stitch behavior is enabled.
+The same aggregation is available directly from the panel runners as
+`--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
+rank-1 outputs. Requesting it auto-enables per-run mate-union sidecar
+collection, and
+`--variant-delta-filter-to-read-terminal-mate-union-recommendations` can feed the
+rank-1 recommendation groups into strict delta validation.
 Boundary-join candidate abundance sweeps have the same runner handoff:
 `--boundary-join-candidate-sweeps-out PATH` aggregates
 `boundary_join_candidate_sweep` sidecars from the panel summary, while

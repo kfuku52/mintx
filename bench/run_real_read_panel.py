@@ -28,6 +28,9 @@ PARTIAL_COMPLETION_PLAN_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_partial_complet
 READ_TERMINAL_CANDIDATE_RECOMMENDATIONS_SCRIPT = (
     SCRIPT_DIR / "summarize_read_terminal_candidate_recommendations.py"
 )
+READ_TERMINAL_MATE_UNION_RECOMMENDATIONS_SCRIPT = (
+    SCRIPT_DIR / "summarize_read_terminal_mate_union_recommendations.py"
+)
 BOUNDARY_JOIN_CANDIDATE_SWEEPS_SCRIPT = (
     SCRIPT_DIR / "aggregate_boundary_join_candidate_sweeps.py"
 )
@@ -722,6 +725,114 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-out",
+        type=Path,
+        help=(
+            "After real_read_summary.tsv is written, aggregate read-terminal "
+            "mate-union recommendations here."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-per-run-out",
+        type=Path,
+        help="Optional normalized per-run read-terminal mate-union recommendation rows.",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-recommendation-out",
+        type=Path,
+        help="Optional one-row-per-group rank-1 mate-union recommendations.",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-tool",
+        default="mintx",
+        help=(
+            "tool row filter forwarded to "
+            "summarize_read_terminal_mate_union_recommendations.py."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-group-column",
+        action="append",
+        default=[],
+        help=(
+            "summary column used when --read-terminal-mate-union-recommendations-group-by "
+            "columns."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-fail-on-missing",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-require-recommendation",
+        action="store_true",
+    )
+    parser.add_argument("--read-terminal-mate-union-recommendations-min-runs", type=float, default=1.0)
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-recommended-runs",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-rejected-runs",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument("--read-terminal-mate-union-recommendations-min-rows", type=float, default=0.0)
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-candidate-truth-evaluated",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-candidate-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-candidate-contains-truth",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-terminal-gap-improved",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-coverage-delta-median",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-truth-class-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-candidate-truth-uncontained",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-candidate-uncontained-novel",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--boundary-join-candidate-sweeps-out",
         type=Path,
         help=(
@@ -1076,6 +1187,14 @@ def main() -> int:
             "--boundary-join-candidate-sweeps-recommendation-out"
         ),
     )
+    parser.add_argument(
+        "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by "
+            "--read-terminal-mate-union-recommendations-recommendation-out"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--reads-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -1151,6 +1270,7 @@ def main() -> int:
         run_variant_report_sum_groups(outdir, args, command_rows)
         run_partial_completion_plan_summary(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
+        run_read_terminal_mate_union_recommendations(outdir, args, command_rows)
         run_boundary_join_candidate_sweeps(outdir, args, command_rows)
         run_variant_delta_validation(outdir, args, command_rows)
         run_read_terminal_guard_effects(outdir, args, command_rows)
@@ -1239,6 +1359,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
                 "requires --boundary-join-candidate-sweeps-group-by all or columns"
             )
+    if args.variant_delta_filter_to_read_terminal_mate_union_recommendations:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
+                "requires --variant-delta-out"
+            )
+        if not args.read_terminal_mate_union_recommendations_recommendation_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
+                "requires --read-terminal-mate-union-recommendations-recommendation-out"
+            )
+        if args.read_terminal_mate_union_recommendations_group_by not in {"all", "columns"}:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
+                "requires --read-terminal-mate-union-recommendations-group-by all or columns"
+            )
     if (
         args.read_terminal_candidate_recommendations_per_run_out
         and not args.read_terminal_candidate_recommendations_out
@@ -1270,6 +1406,30 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--read-terminal-candidate-recommendations-require-recommendation requires "
             "--read-terminal-candidate-recommendations-out"
+        )
+    if (
+        args.read_terminal_mate_union_recommendations_per_run_out
+        and not args.read_terminal_mate_union_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-mate-union-recommendations-per-run-out requires "
+            "--read-terminal-mate-union-recommendations-out"
+        )
+    if (
+        args.read_terminal_mate_union_recommendations_recommendation_out
+        and not args.read_terminal_mate_union_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-mate-union-recommendations-recommendation-out requires "
+            "--read-terminal-mate-union-recommendations-out"
+        )
+    if (
+        args.read_terminal_mate_union_recommendations_require_recommendation
+        and not args.read_terminal_mate_union_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-mate-union-recommendations-require-recommendation requires "
+            "--read-terminal-mate-union-recommendations-out"
         )
     if (
         args.boundary_join_candidate_sweeps_per_run_out
@@ -1744,7 +1904,10 @@ def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bo
 def read_terminal_mate_union_summary_value(args: argparse.Namespace) -> str:
     if args.mintx_component_read_terminal_mate_union_summary:
         return args.mintx_component_read_terminal_mate_union_summary
-    if has_read_terminal_mate_union_summary_delta_requirement(args):
+    if (
+        has_read_terminal_mate_union_summary_delta_requirement(args)
+        or args.read_terminal_mate_union_recommendations_out
+    ):
         return "auto"
     return ""
 
@@ -2079,6 +2242,123 @@ def build_read_terminal_candidate_recommendations_cmd(
     if args.read_terminal_candidate_recommendations_fail_on_missing:
         cmd.append("--fail-on-missing")
     if args.read_terminal_candidate_recommendations_require_recommendation:
+        cmd.append("--require-recommendation")
+    return cmd
+
+
+def run_read_terminal_mate_union_recommendations(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.read_terminal_mate_union_recommendations_out:
+        return
+    cmd = build_read_terminal_mate_union_recommendations_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "read_terminal_mate_union_recommendations",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "accession": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "read-terminal mate-union recommendation aggregation failed: "
+            f"{args.read_terminal_mate_union_recommendations_out}"
+        )
+
+
+def build_read_terminal_mate_union_recommendations_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(READ_TERMINAL_MATE_UNION_RECOMMENDATIONS_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--out",
+        str(args.read_terminal_mate_union_recommendations_out),
+        "--tool",
+        args.read_terminal_mate_union_recommendations_tool,
+        "--group-by",
+        args.read_terminal_mate_union_recommendations_group_by,
+        "--min-runs",
+        f"{args.read_terminal_mate_union_recommendations_min_runs:.12g}",
+        "--min-recommended-runs",
+        f"{args.read_terminal_mate_union_recommendations_min_recommended_runs:.12g}",
+        "--max-rejected-runs",
+        f"{args.read_terminal_mate_union_recommendations_max_rejected_runs:.12g}",
+        "--min-rows",
+        f"{args.read_terminal_mate_union_recommendations_min_rows:.12g}",
+        "--min-candidate-truth-evaluated",
+        f"{args.read_terminal_mate_union_recommendations_min_candidate_truth_evaluated:.12g}",
+        "--min-candidate-truth-supported",
+        f"{args.read_terminal_mate_union_recommendations_min_candidate_truth_supported:.12g}",
+        "--min-candidate-contains-truth",
+        f"{args.read_terminal_mate_union_recommendations_min_candidate_contains_truth:.12g}",
+        "--min-truth-class-improved",
+        f"{args.read_terminal_mate_union_recommendations_min_truth_class_improved:.12g}",
+        "--min-terminal-gap-improved",
+        f"{args.read_terminal_mate_union_recommendations_min_terminal_gap_improved:.12g}",
+        "--max-truth-class-worsened",
+        f"{args.read_terminal_mate_union_recommendations_max_truth_class_worsened:.12g}",
+        "--max-terminal-gap-worsened",
+        f"{args.read_terminal_mate_union_recommendations_max_terminal_gap_worsened:.12g}",
+        "--max-candidate-uncontained-novel",
+        f"{args.read_terminal_mate_union_recommendations_max_candidate_uncontained_novel:.12g}",
+    ]
+    if args.read_terminal_mate_union_recommendations_per_run_out:
+        cmd.extend(
+            [
+                "--per-run-out",
+                str(args.read_terminal_mate_union_recommendations_per_run_out),
+            ]
+        )
+    if args.read_terminal_mate_union_recommendations_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(args.read_terminal_mate_union_recommendations_recommendation_out),
+            ]
+        )
+    for column in args.read_terminal_mate_union_recommendations_group_column:
+        cmd.extend(["--group-column", column])
+    if args.read_terminal_mate_union_recommendations_min_coverage_delta_median is not None:
+        cmd.extend(
+            [
+                "--min-coverage-delta-median",
+                f"{args.read_terminal_mate_union_recommendations_min_coverage_delta_median:.12g}",
+            ]
+        )
+    if (
+        args.read_terminal_mate_union_recommendations_max_candidate_truth_uncontained
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--max-candidate-truth-uncontained",
+                f"{args.read_terminal_mate_union_recommendations_max_candidate_truth_uncontained:.12g}",
+            ]
+        )
+    if args.read_terminal_mate_union_recommendations_fail_on_missing:
+        cmd.append("--fail-on-missing")
+    if (
+        args.read_terminal_mate_union_recommendations_require_recommendation
+        or args.variant_delta_filter_to_read_terminal_mate_union_recommendations
+    ):
         cmd.append("--require-recommendation")
     return cmd
 
@@ -2458,6 +2738,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             [
                 "--summary-filter-groups",
                 str(args.boundary_join_candidate_sweeps_recommendation_out),
+            ]
+        )
+    if args.variant_delta_filter_to_read_terminal_mate_union_recommendations:
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.read_terminal_mate_union_recommendations_recommendation_out),
             ]
         )
     return cmd
