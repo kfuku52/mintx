@@ -10405,26 +10405,29 @@ fn write_approx_selected_path_overlap_candidate_diagnostics(
             selected_path_records_are_path_compatible(left, right, paths, unitigs);
         let require_path_compatible_gate_applies =
             !path_compatible && candidate.overlap < require_path_compatible_below_overlap;
-        let cross_pair_support =
-            selected_path_records_cross_pair_support(left, right, paths, pair_links);
         let noncompatible_pair_gate_applies = !path_compatible
             && noncompatible_pair_gate_applies(
                 candidate.overlap,
                 noncompatible_min_pair_support,
                 noncompatible_pair_support_below_overlap,
             );
+        let pair_evidence = selected_path_records_pair_evidence(
+            left,
+            right,
+            paths,
+            pair_links,
+            if noncompatible_pair_gate_applies {
+                pair_adjacency.as_ref()
+            } else {
+                None
+            },
+            noncompatible_min_pair_dominance,
+        );
+        let cross_pair_support = pair_evidence.cross_pair_support;
         let noncompatible_pair_gate_passes = !noncompatible_pair_gate_applies
             || cross_pair_support >= u64::from(noncompatible_min_pair_support);
-        let pair_dominance_passes = pair_adjacency.as_ref().is_none_or(|adjacency| {
-            !noncompatible_pair_gate_applies
-                || selected_path_records_pair_dominance_passes(
-                    left,
-                    right,
-                    paths,
-                    adjacency,
-                    noncompatible_min_pair_dominance,
-                )
-        });
+        let pair_dominance_passes =
+            !noncompatible_pair_gate_applies || pair_evidence.pair_dominance_passes;
         let (solid_supported_kmers, solid_total_kmers) = solid
             .and_then(|solid| {
                 approx_selected_path_overlap_solid_junction_counts(
@@ -11241,23 +11244,20 @@ fn filter_noncompatible_pair_reciprocal_best_candidates(
         ) {
             continue;
         }
-        let support = selected_path_records_cross_pair_support(
+        let pair_evidence = selected_path_records_pair_evidence(
             &records[candidate.left],
             &records[candidate.right],
             paths,
             pair_links,
+            pair_adjacency.as_ref(),
+            noncompatible_min_pair_dominance,
         );
+        let support = pair_evidence.cross_pair_support;
         support_by_candidate[idx] = Some(support);
         best_outgoing[candidate.left] = best_outgoing[candidate.left].max(support);
         best_incoming[candidate.right] = best_incoming[candidate.right].max(support);
-        if let Some(pair_adjacency) = pair_adjacency.as_ref() {
-            dominance_pass_by_candidate[idx] = selected_path_records_pair_dominance_passes(
-                &records[candidate.left],
-                &records[candidate.right],
-                paths,
-                pair_adjacency,
-                noncompatible_min_pair_dominance,
-            );
+        if pair_adjacency.is_some() {
+            dominance_pass_by_candidate[idx] = pair_evidence.pair_dominance_passes;
         }
     }
 
@@ -11310,6 +11310,64 @@ impl PairLinkAdjacency {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SelectedPathRecordPairEvidence {
+    cross_pair_support: u64,
+    pair_dominance_passes: bool,
+}
+
+fn selected_path_records_pair_evidence(
+    left: &SelectedPathRecord,
+    right: &SelectedPathRecord,
+    paths: &[TranscriptPath],
+    pair_links: Option<&HashMap<(usize, usize), u32>>,
+    pair_adjacency: Option<&PairLinkAdjacency>,
+    min_dominance: f64,
+) -> SelectedPathRecordPairEvidence {
+    let Some(left_path) = paths.get(left.last_source_path_index()) else {
+        return SelectedPathRecordPairEvidence {
+            cross_pair_support: 0,
+            pair_dominance_passes: pair_adjacency.is_none(),
+        };
+    };
+    let Some(right_path) = paths.get(right.first_source_path_index()) else {
+        return SelectedPathRecordPairEvidence {
+            cross_pair_support: 0,
+            pair_dominance_passes: pair_adjacency.is_none(),
+        };
+    };
+    if pair_links.is_none() && pair_adjacency.is_none() {
+        return SelectedPathRecordPairEvidence {
+            cross_pair_support: 0,
+            pair_dominance_passes: true,
+        };
+    }
+
+    let shared_unitigs = sorted_shared_unitig_set(&left_path.unitigs, &right_path.unitigs);
+    let cross_pair_support = pair_links.map_or(0, |pair_links| {
+        path_sequence_cross_pair_support_with_shared_unitigs(
+            &left_path.unitigs,
+            &right_path.unitigs,
+            pair_links,
+            &shared_unitigs,
+        )
+    });
+    let pair_dominance_passes = pair_adjacency.is_none_or(|pair_adjacency| {
+        path_sequence_pair_dominance_passes_with_shared_unitigs(
+            &left_path.unitigs,
+            &right_path.unitigs,
+            pair_adjacency,
+            min_dominance,
+            &shared_unitigs,
+        )
+    });
+    SelectedPathRecordPairEvidence {
+        cross_pair_support,
+        pair_dominance_passes,
+    }
+}
+
+#[cfg(test)]
 fn selected_path_records_pair_dominance_passes(
     left: &SelectedPathRecord,
     right: &SelectedPathRecord,
@@ -11331,6 +11389,7 @@ fn selected_path_records_pair_dominance_passes(
     )
 }
 
+#[cfg(test)]
 fn path_sequence_pair_dominance_passes(
     left_unitigs: &[usize],
     right_unitigs: &[usize],
@@ -11341,6 +11400,25 @@ fn path_sequence_pair_dominance_passes(
         return true;
     }
     let shared_unitigs = sorted_shared_unitig_set(left_unitigs, right_unitigs);
+    path_sequence_pair_dominance_passes_with_shared_unitigs(
+        left_unitigs,
+        right_unitigs,
+        pair_adjacency,
+        min_dominance,
+        &shared_unitigs,
+    )
+}
+
+fn path_sequence_pair_dominance_passes_with_shared_unitigs(
+    left_unitigs: &[usize],
+    right_unitigs: &[usize],
+    pair_adjacency: &PairLinkAdjacency,
+    min_dominance: f64,
+    shared_unitigs: &SortedUnitigSet,
+) -> bool {
+    if min_dominance <= 0.0 {
+        return true;
+    }
     let left_start = left_unitigs.len().saturating_sub(64);
     let (right_window, right_window_len) =
         sorted_unshared_prefix_unitig_window(right_unitigs, shared_unitigs.as_slice());
@@ -15725,6 +15803,20 @@ fn path_sequence_cross_pair_support(
         return 0;
     };
     let shared_unitigs = sorted_shared_unitig_set(left_unitigs, right_unitigs);
+    path_sequence_cross_pair_support_with_shared_unitigs(
+        left_unitigs,
+        right_unitigs,
+        pair_links,
+        &shared_unitigs,
+    )
+}
+
+fn path_sequence_cross_pair_support_with_shared_unitigs(
+    left_unitigs: &[usize],
+    right_unitigs: &[usize],
+    pair_links: &HashMap<(usize, usize), u32>,
+    shared_unitigs: &SortedUnitigSet,
+) -> u64 {
     let left_start = left_unitigs.len().saturating_sub(64);
     let mut support = 0_u64;
     for &from in &left_unitigs[left_start..] {
@@ -35799,6 +35891,54 @@ mod tests {
             &pair_adjacency,
             0.75,
         ));
+    }
+
+    #[test]
+    fn selected_path_pair_evidence_matches_individual_pair_checks() {
+        let paths = vec![
+            TranscriptPath {
+                unitigs: vec![0, 1],
+                min_bridge_support: 1,
+                bridge_support_sum: 1,
+                graph_fill_edges: 0,
+            },
+            TranscriptPath {
+                unitigs: vec![2, 3, 1],
+                min_bridge_support: 1,
+                bridge_support_sum: 2,
+                graph_fill_edges: 0,
+            },
+        ];
+        let left = SelectedPathRecord::new(0, b"AAA".to_vec());
+        let right = SelectedPathRecord::new(1, b"CCC".to_vec());
+        let pair_links = HashMap::from([((1, 2), 100), ((0, 3), 7)]);
+        let pair_adjacency = PairLinkAdjacency::new(4, Some(&pair_links));
+
+        let evidence = selected_path_records_pair_evidence(
+            &left,
+            &right,
+            &paths,
+            Some(&pair_links),
+            Some(&pair_adjacency),
+            0.75,
+        );
+
+        assert_eq!(
+            evidence.cross_pair_support,
+            selected_path_records_cross_pair_support(&left, &right, &paths, Some(&pair_links))
+        );
+        assert_eq!(evidence.cross_pair_support, 7);
+        assert_eq!(
+            evidence.pair_dominance_passes,
+            selected_path_records_pair_dominance_passes(
+                &left,
+                &right,
+                &paths,
+                &pair_adjacency,
+                0.75,
+            )
+        );
+        assert!(evidence.pair_dominance_passes);
     }
 
     #[test]
