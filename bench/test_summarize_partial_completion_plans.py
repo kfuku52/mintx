@@ -442,6 +442,96 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(rejected_rows[0]["recommendation_status"], "rejected")
             self.assertIn("transcripts_below_min", rejected_rows[0]["recommendation_reason"])
 
+    def test_recommendation_can_split_by_next_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="2",
+                        terminal_gap="100",
+                    ),
+                    plan_row(
+                        family="extend_then_stitch",
+                        bucket="terminal_extend_then_stitch",
+                        action="extend_mixed_then_stitch",
+                        side="mixed",
+                        transcripts="3",
+                        terminal_gap="120",
+                        internal_gap="80",
+                    ),
+                    plan_row(
+                        family="stitch_bridge",
+                        bucket="stitch_bridge",
+                        action="stitch_or_bridge_internal",
+                        side="internal",
+                        transcripts="4",
+                        internal_gap="240",
+                    ),
+                ],
+            )
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--recommendation-required-report-sum",
+                    "next",
+                    "--recommendation-split-by-next-stage",
+                    "--require-recommendation",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(recommendations)
+            self.assertEqual(len(rows), 3)
+            by_stage = {row["next_recommendation_stage"]: row for row in rows}
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
+                    "completion_family"
+                ],
+                "extend",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
+                    "required_report_sum"
+                ],
+                "component_path_read_terminal_extended_paths>=1",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "completion_family"
+                ],
+                "extend_then_stitch",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "required_report_sum"
+                ],
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["completion_family"],
+                "stitch_bridge",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["required_report_sum"],
+                "component_path_boundary_join_patch_paths>=1",
+            )
+
 
 def summary_row(species: str, seed: str, plan: str) -> dict[str, str]:
     return {

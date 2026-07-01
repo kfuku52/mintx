@@ -684,6 +684,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-recommendation-split-by-next-stage",
+        action="store_true",
+        help=(
+            "forwarded to summarize_partial_completion_plans.py; emit one "
+            "recommendation per group and next_recommendation_stage"
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_partial_completion_plans.py.",
@@ -2829,6 +2837,8 @@ def build_partial_completion_plan_summary_cmd(
                 args.partial_completion_plan_summary_recommendation_required_report_sum,
             ]
         )
+    if args.partial_completion_plan_summary_recommendation_split_by_next_stage:
+        cmd.append("--recommendation-split-by-next-stage")
     for column in args.partial_completion_plan_summary_group_column:
         cmd.extend(["--group-column", column])
     for family in args.partial_completion_plan_summary_family:

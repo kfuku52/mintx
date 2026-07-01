@@ -146,6 +146,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--recommendation-split-by-next-stage",
+        action="store_true",
+        help=(
+            "when writing recommendations, emit the top passing row per group and "
+            "next_recommendation_stage instead of only the top row per group"
+        ),
+    )
+    parser.add_argument(
         "--tool",
         default="mintx",
         help="summary row tool to include; empty keeps every summary row",
@@ -480,13 +488,18 @@ def recommendation_rows(
     rows: list[dict[str, str]],
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
-    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    by_group: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
     for row in rows:
-        by_group[row.get("group", "")].append(row)
+        stage = (
+            row.get("next_recommendation_stage", "")
+            if args.recommendation_split_by_next_stage
+            else ""
+        )
+        by_group[(row.get("group", ""), stage)].append(row)
 
     recommendations = []
-    for group in sorted(by_group):
-        group_rows = sorted(by_group[group], key=recommendation_sort_key)
+    for key in sorted(by_group):
+        group_rows = sorted(by_group[key], key=recommendation_sort_key)
         for row in group_rows:
             status, reasons = recommendation_status(row, args)
             if status == "candidate":
