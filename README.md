@@ -481,7 +481,9 @@ matching extend, mate-union, or boundary-join counter actually fired. When this
 mode may recommend `extend_then_stitch`, the panel runners also auto-enable
 per-run mate-union summaries so the promoted
 `read_terminal_mate_union_summary_terminal_gap_improved>=1` activity gate is
-available to strict delta.
+available to strict delta; bucket filters such as
+`--partial-completion-plan-summary-bucket terminal_extend` keep that mate-union
+sidecar disabled when terminal-then-stitch cannot be recommended.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected

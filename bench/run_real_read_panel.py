@@ -2403,9 +2403,28 @@ def has_partial_completion_mate_union_followup_report_sum_requirement(
 
 
 def partial_completion_family_may_be(args: argparse.Namespace, family: str) -> bool:
-    return not args.partial_completion_plan_summary_family or (
-        family in set(args.partial_completion_plan_summary_family)
+    family_filters = set(args.partial_completion_plan_summary_family)
+    if family_filters and family not in family_filters:
+        return False
+    bucket_filters = set(args.partial_completion_plan_summary_bucket)
+    if not bucket_filters:
+        return True
+    return any(
+        partial_completion_bucket_family(bucket) == family
+        for bucket in bucket_filters
     )
+
+
+def partial_completion_bucket_family(bucket: str) -> str:
+    return {
+        "terminal_extend": "extend",
+        "terminal_extend_then_stitch": "extend_then_stitch",
+        "stitch_bridge": "stitch_bridge",
+        "kmer_ordering": "stitch_bridge",
+        "low_coverage_expand": "expand",
+        "no_hit_kmer_full": "recover_missing_kmer",
+        "no_hit": "collect_evidence",
+    }.get(bucket, "")
 
 
 def has_read_terminal_mate_union_summary_delta_requirement(

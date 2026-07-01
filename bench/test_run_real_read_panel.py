@@ -1551,6 +1551,39 @@ class RunRealReadPanelTest(unittest.TestCase):
                 plan_summary_commands[0]["command"],
             )
 
+            bucket_outdir = root / "panel_bucket"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(bucket_outdir),
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-out",
+                    str(bucket_outdir / "partial_completion_plan_summary.tsv"),
+                    "--partial-completion-plan-summary-recommendation-out",
+                    str(bucket_outdir / "partial_completion_plan_summary.recommendations.tsv"),
+                    "--partial-completion-plan-summary-recommendation-required-report-sum",
+                    "next",
+                    "--partial-completion-plan-summary-bucket",
+                    "terminal_extend",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            bucket_commands = read_tsv(bucket_outdir / "real_read_commands.tsv")
+            bucket_compare = [row for row in bucket_commands if row["stage"] == "compare"]
+            self.assertEqual(len(bucket_compare), 1)
+            self.assertNotIn(
+                "--mintx-component-read-terminal-mate-union-summary auto",
+                bucket_compare[0]["command"],
+            )
+
     def test_compare_only_requires_existing_reads_and_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
