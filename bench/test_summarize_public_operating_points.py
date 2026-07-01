@@ -61,7 +61,15 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             out = root / "deltas.tsv"
 
             subprocess.run(
-                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--require-all-core-win",
+                ],
                 check=True,
             )
 
@@ -171,6 +179,58 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             self.assertEqual(row["all_core_win"], "false")
             self.assertEqual(row["core_win_count"], "3")
             self.assertEqual(row["report_adaptive_component_compact_preset"], "d001237-density")
+
+    def test_require_all_core_win_fails_on_density_loss(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "public.tsv"
+            write_tsv(
+                summary,
+                [
+                    public_row(
+                        "DRR001237",
+                        "rnaspades",
+                        "rnaspades",
+                        "2.07033333333",
+                        "146987690.667",
+                        "20968",
+                        "0.0824",
+                        "3.9297977871",
+                    ),
+                    public_row(
+                        "DRR001237",
+                        "mintx_adaptive",
+                        "mintx_adaptive:component_density",
+                        "0.707666666667",
+                        "19462826.6667",
+                        "27458",
+                        "0.0826",
+                        "3.00823075242",
+                    ),
+                ],
+            )
+            out = root / "deltas.tsv"
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--require-all-core-win",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(out.exists())
+            self.assertIn("not an all-core win", result.stderr)
+            self.assertIn("mintx_adaptive:component_density", result.stderr)
+            self.assertIn("remap_density_ge_baseline=false", result.stderr)
 
     def test_top_per_group_keeps_best_candidate_after_duplicate_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

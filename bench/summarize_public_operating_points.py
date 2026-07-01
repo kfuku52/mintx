@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import sys
 from pathlib import Path
 
 
@@ -203,6 +204,15 @@ def main() -> int:
         action="store_true",
         help="also emit the baseline row paired against itself",
     )
+    parser.add_argument(
+        "--require-all-core-win",
+        action="store_true",
+        help=(
+            "return non-zero unless every emitted candidate beats or matches the "
+            "baseline on remap and remap density while also being faster and "
+            "lower-RSS; useful with --top-per-group 1"
+        ),
+    )
     args = parser.parse_args()
 
     rows = collapse_duplicate_labels(read_inputs(args.summary), args.group_column)
@@ -214,8 +224,11 @@ def main() -> int:
         args.top_per_group,
     )
     write_tsv(args.out, out_rows)
+    failures = core_win_failures(out_rows) if args.require_all_core_win else []
+    for message in failures:
+        print(message, file=sys.stderr)
     print(args.out)
-    return 0
+    return 1 if failures else 0
 
 
 def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
@@ -460,6 +473,31 @@ def bool_text(value: bool | None) -> str:
     if value is None:
         return ""
     return "true" if value else "false"
+
+
+def core_win_failures(rows: list[dict[str, str]]) -> list[str]:
+    if not rows:
+        return ["no public operating-point candidate rows were emitted"]
+    failures = []
+    for row in rows:
+        if row.get("all_core_win") == "true":
+            continue
+        group = (
+            row.get("dataset")
+            or row.get("accession")
+            or row.get("sample_id")
+            or "<unknown>"
+        )
+        failures.append(
+            "public operating point is not an all-core win: "
+            f"{group} {row.get('tool_label', '<unknown>')} "
+            f"core_win_count={row.get('core_win_count', '')} "
+            f"remap_ge_baseline={row.get('remap_ge_baseline', '')} "
+            f"remap_density_ge_baseline={row.get('remap_density_ge_baseline', '')} "
+            f"faster_than_baseline={row.get('faster_than_baseline', '')} "
+            f"lower_rss_than_baseline={row.get('lower_rss_than_baseline', '')}"
+        )
+    return failures
 
 
 def pair_rank_key(row: dict[str, str]) -> tuple[int, int, float, float, str]:
