@@ -247,6 +247,17 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--variant-delta-report-sum-require-passing-group",
                     "--variant-delta-filter-to-report-sum-passing-groups",
+                    "--read-terminal-guard-effects-out",
+                    str(outdir / "readterm_guard_effects.tsv"),
+                    "--read-terminal-guard-effects-per-run-out",
+                    str(outdir / "readterm_guard_effects.per_run.tsv"),
+                    "--read-terminal-guard-effects-group-by",
+                    "columns",
+                    "--read-terminal-guard-effects-group-column",
+                    "species",
+                    "--read-terminal-guard-effects-guard",
+                    "non-internal-variant",
+                    "--read-terminal-guard-effects-recommend",
                     "--dry-run",
                 ],
                 check=True,
@@ -328,6 +339,25 @@ class RunRealReadPanelTest(unittest.TestCase):
                 f"--summary-filter-groups {outdir / 'report_sum_groups.tsv'}",
                 delta_commands[0]["command"],
             )
+
+            guard_effect_commands = [
+                row for row in commands if row["stage"] == "read_terminal_guard_effects"
+            ]
+            self.assertEqual(len(guard_effect_commands), 1)
+            self.assertEqual(guard_effect_commands[0]["status"], "dry_run")
+            self.assertIn(
+                "summarize_read_terminal_guard_effects.py",
+                guard_effect_commands[0]["command"],
+            )
+            self.assertIn("real_read_summary.tsv", guard_effect_commands[0]["command"])
+            self.assertIn(
+                f"--out {outdir / 'readterm_guard_effects.tsv'}",
+                guard_effect_commands[0]["command"],
+            )
+            self.assertIn("--group-by columns", guard_effect_commands[0]["command"])
+            self.assertIn("--group-column species", guard_effect_commands[0]["command"])
+            self.assertIn("--guard non-internal-variant", guard_effect_commands[0]["command"])
+            self.assertIn("--recommend", guard_effect_commands[0]["command"])
 
     def test_compare_only_requires_existing_reads_and_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

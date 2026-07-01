@@ -23,6 +23,7 @@ COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
 DELTA_SCRIPT = SCRIPT_DIR / "summarize_mintx_run_deltas.py"
 REPORT_SUM_GROUPS_SCRIPT = SCRIPT_DIR / "summarize_mintx_report_sum_groups.py"
 VARIANT_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_compare_variants.py"
+READ_TERMINAL_GUARD_EFFECTS_SCRIPT = SCRIPT_DIR / "summarize_read_terminal_guard_effects.py"
 
 
 DEFAULT_VARIANT_DELTA_KEYS = ["sample_id", "tool", "replicate"]
@@ -403,6 +404,50 @@ def main() -> int:
     parser.add_argument("--variant-summary-include-all-numeric", action="store_true")
     parser.add_argument("--variant-summary-allow-incomplete-variants", action="store_true")
     parser.add_argument(
+        "--read-terminal-guard-effects-out",
+        type=Path,
+        help=(
+            "After real_read_summary.tsv is written, aggregate read-terminal applied "
+            "guard sidecars here."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-per-run-out",
+        type=Path,
+        help="Optional normalized per-run read-terminal guard rows.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-tool",
+        default="mintx",
+        help="tool row filter forwarded to summarize_read_terminal_guard_effects.py.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-group-column",
+        action="append",
+        default=[],
+        help="summary column used when --read-terminal-guard-effects-group-by columns.",
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-guard",
+        action="append",
+        default=[],
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        help="guard to keep in read-terminal guard-effects aggregation; may be repeated.",
+    )
+    parser.add_argument("--read-terminal-guard-effects-recommend", action="store_true")
+    parser.add_argument("--read-terminal-guard-effects-fail-on-missing", action="store_true")
+    parser.add_argument(
         "--variant-delta-out",
         type=Path,
         help=(
@@ -583,6 +628,7 @@ def main() -> int:
         run_variant_summary(outdir, args, command_rows)
         run_variant_report_sum_groups(outdir, args, command_rows)
         run_variant_delta_validation(outdir, args, command_rows)
+        run_read_terminal_guard_effects(outdir, args, command_rows)
     finally:
         write_tsv(outdir / "real_read_commands.tsv", command_rows)
     print(outdir / "real_read_summary.tsv")
@@ -1011,6 +1057,69 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
         cmd.append("--include-all-numeric")
     if args.variant_summary_allow_incomplete_variants:
         cmd.append("--allow-incomplete-variants")
+    return cmd
+
+
+def run_read_terminal_guard_effects(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.read_terminal_guard_effects_out:
+        return
+    cmd = build_read_terminal_guard_effects_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "read_terminal_guard_effects",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scientific_name": "",
+        "accession": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            f"read-terminal guard-effects aggregation failed: {args.read_terminal_guard_effects_out}"
+        )
+
+
+def build_read_terminal_guard_effects_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(READ_TERMINAL_GUARD_EFFECTS_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--out",
+        str(args.read_terminal_guard_effects_out),
+        "--tool",
+        args.read_terminal_guard_effects_tool,
+        "--group-by",
+        args.read_terminal_guard_effects_group_by,
+    ]
+    if args.read_terminal_guard_effects_per_run_out:
+        cmd.extend(["--per-run-out", str(args.read_terminal_guard_effects_per_run_out)])
+    for column in args.read_terminal_guard_effects_group_column:
+        cmd.extend(["--group-column", column])
+    for guard in args.read_terminal_guard_effects_guard:
+        cmd.extend(["--guard", guard])
+    if args.read_terminal_guard_effects_recommend:
+        cmd.append("--recommend")
+    if args.read_terminal_guard_effects_fail_on_missing:
+        cmd.append("--fail-on-missing")
     return cmd
 
 
