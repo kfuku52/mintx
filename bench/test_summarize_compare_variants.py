@@ -217,6 +217,68 @@ class SummarizeCompareVariantsTest(unittest.TestCase):
                 "report_component_path_read_terminal_extended_paths>=1",
             )
 
+    def test_selection_metric_ranks_passing_variants_by_partial_recovery_delta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    row("7", "base", "0.90", "10.0", "1000", "0", interval75="0.70"),
+                    row("7", "fast", "0.90", "8.0", "800", "0", interval75="0.71"),
+                    row("7", "partial", "0.90", "9.0", "900", "0", interval75="0.75"),
+                    row("11", "base", "0.90", "10.0", "1000", "0", interval75="0.70"),
+                    row("11", "fast", "0.90", "8.0", "800", "0", interval75="0.71"),
+                    row("11", "partial", "0.90", "9.0", "900", "0", interval75="0.76"),
+                ],
+            )
+            default_out = root / "variant_summary_default.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(default_out),
+                    "--baseline-variant",
+                    "base",
+                ],
+                check=True,
+            )
+            default_rows = {
+                (item["tool"], item["compare_variant"]): item for item in read_tsv(default_out)
+            }
+            self.assertEqual(default_rows[("mintx_multimin", "fast")]["recommended"], "true")
+
+            selected_out = root / "variant_summary_selected.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(selected_out),
+                    "--baseline-variant",
+                    "base",
+                    "--selection-metric",
+                    "interval_covered_75_recall",
+                ],
+                check=True,
+            )
+            selected_rows = {
+                (item["tool"], item["compare_variant"]): item for item in read_tsv(selected_out)
+            }
+            fast = selected_rows[("mintx_multimin", "fast")]
+            partial = selected_rows[("mintx_multimin", "partial")]
+            self.assertEqual(partial["recommended"], "true")
+            self.assertEqual(partial["selection_rank"], "1")
+            self.assertEqual(partial["selection_metric"], "eval_interval_covered_75_recall")
+            self.assertEqual(partial["mean_delta_eval_interval_covered_75_recall"], "0.055")
+            self.assertEqual(fast["recommended"], "false")
+            self.assertEqual(fast["selection_status"], "passing_candidate")
+
 
 def row(
     seed: str,
@@ -227,8 +289,9 @@ def row(
     uncontained: str,
     *,
     read_terminal_paths: str = "",
+    interval75: str = "",
 ) -> dict[str, str]:
-    return {
+    item = {
         "panel_id": "arabidopsis",
         "provider": "ensembl",
         "division": "plants",
@@ -245,6 +308,9 @@ def row(
         "eval_uncontained_contigs": uncontained,
         "report_component_path_read_terminal_extended_paths": read_terminal_paths,
     }
+    if interval75:
+        item["eval_interval_covered_75_recall"] = interval75
+    return item
 
 
 def remap_row(variant: str, remap: str, seconds: str) -> dict[str, str]:

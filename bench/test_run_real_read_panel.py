@@ -252,6 +252,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "eval_uncontained_novel_kmer_contigs",
                     "--variant-summary-max-quality-loss",
                     "0.01",
+                    "--variant-summary-selection-metric",
+                    "interval_covered_75_recall",
                     "--variant-summary-metric",
                     "remap_per_assembly_mbase",
                     "--variant-summary-require-report-sum",
@@ -342,6 +344,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                 variant_summary_commands[0]["command"],
             )
             self.assertIn("--max-quality-loss 0.01", variant_summary_commands[0]["command"])
+            self.assertIn(
+                "--selection-metric interval_covered_75_recall",
+                variant_summary_commands[0]["command"],
+            )
             self.assertIn("--metric remap_per_assembly_mbase", variant_summary_commands[0]["command"])
             self.assertIn(
                 "--require-report-sum 'component_path_read_terminal_extended_paths>=1'",

@@ -112,6 +112,8 @@ BASE_FIELDS = [
     "recommended",
     "selection_status",
     "selection_reason",
+    "selection_metric",
+    "selection_metric_direction",
     "quality_metric",
     "groups",
     "expected_baseline_groups",
@@ -150,6 +152,20 @@ def main() -> int:
     )
     parser.add_argument("--precision-metric", default="eval_kmer_precision")
     parser.add_argument("--uncontained-metric", default="eval_uncontained_contigs")
+    parser.add_argument(
+        "--selection-metric",
+        default="",
+        help=(
+            "optional metric used to rank passing non-baseline variants by mean delta "
+            "before speed/RSS; unprefixed eval metrics resolve to eval_KEY"
+        ),
+    )
+    parser.add_argument(
+        "--selection-metric-direction",
+        choices=["max", "min"],
+        default="max",
+        help="whether larger or smaller mean deltas are preferred for --selection-metric",
+    )
     parser.add_argument("--max-quality-loss", type=float, default=0.0)
     parser.add_argument("--max-precision-loss", type=float, default=0.0)
     parser.add_argument("--max-uncontained-delta", type=float, default=0.0)
@@ -203,9 +219,18 @@ def main() -> int:
         rows,
         parse_minimum_sum_requirements(args.require_report_sum),
     )
+    args.selection_metric = resolve_metric_argument(
+        rows,
+        args.selection_metric,
+        "--selection-metric",
+    )
     metrics = select_metrics(
         rows,
-        [*args.metric, *[metric for metric, _ in args.required_report_sums]],
+        [
+            *args.metric,
+            *[metric for metric, _ in args.required_report_sums],
+            *([args.selection_metric] if args.selection_metric else []),
+        ],
         args.include_all_numeric,
     )
     quality_metric = select_quality_metric(metrics, args.quality_metric)
@@ -298,6 +323,26 @@ def resolve_report_sum_requirements(
     return resolved
 
 
+def resolve_metric_argument(rows: list[dict[str, str]], key: str, option_name: str) -> str:
+    if not key:
+        return ""
+    headers = {header for row in rows for header in row}
+    candidates = [key]
+    if not key.startswith(("eval_", "report_", "remap_")) and key not in {
+        "seconds",
+        "peak_rss_bytes",
+        "tool_output_bytes",
+    }:
+        candidates.append(f"eval_{key}")
+    for candidate in candidates:
+        if candidate in headers:
+            return candidate
+    raise SystemExit(
+        f"metric column not found for {option_name} {key!r}; "
+        f"tried {', '.join(candidates)}"
+    )
+
+
 def summarize_variants(
     rows: list[dict[str, str]],
     metrics: list[str],
@@ -333,7 +378,7 @@ def summarize_variants(
         )
         for (tool, variant), groups in by_tool_variant.items()
     ]
-    out_rows = sorted(out_rows, key=rank_key)
+    out_rows = sorted(out_rows, key=lambda row: rank_key(row, args))
     annotate_selection(out_rows, quality_metric, args)
     return out_rows
 
@@ -391,6 +436,8 @@ def summarize_tool_variant(
         "tool": tool,
         "compare_variant": variant,
         "baseline_variant": args.baseline_variant,
+        "selection_metric": args.selection_metric,
+        "selection_metric_direction": args.selection_metric_direction if args.selection_metric else "",
         "quality_metric": quality_metric,
         "groups": str(len(groups)),
         "expected_baseline_groups": str(len(expected_baseline_keys)),
@@ -585,17 +632,28 @@ def above(row: dict[str, str], field: str, threshold: float) -> bool:
     return value is not None and value > threshold
 
 
-def rank_key(row: dict[str, str]) -> tuple[int, str, int, float, str]:
+def rank_key(row: dict[str, str], args: argparse.Namespace) -> tuple[int, str, int, float, float, str]:
     passes_rank = 0 if row["passes_thresholds"] == "true" else 1
     baseline_rank = 0 if row["compare_variant"] == row["baseline_variant"] else 1
+    selection_delta = selection_metric_sort_value(row, args)
     seconds_ratio = parse_float(row.get("mean_ratio_seconds"))
     return (
         passes_rank,
         row["tool"],
         baseline_rank,
+        selection_delta,
         seconds_ratio if seconds_ratio is not None else float("inf"),
         row["compare_variant"],
     )
+
+
+def selection_metric_sort_value(row: dict[str, str], args: argparse.Namespace) -> float:
+    if not args.selection_metric or row["compare_variant"] == row["baseline_variant"]:
+        return 0.0
+    value = parse_float(row.get(f"mean_delta_{args.selection_metric}"))
+    if value is None:
+        return float("inf")
+    return -value if args.selection_metric_direction == "max" else value
 
 
 def add_stats(

@@ -240,6 +240,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "eval_uncontained_novel_kmer_contigs",
                     "--variant-summary-max-quality-loss",
                     "0.01",
+                    "--variant-summary-selection-metric",
+                    "interval_covered_75_recall",
                     "--variant-summary-require-report-sum",
                     "multimin_output_records>=1",
                     "--variant-delta-out",
@@ -327,6 +329,10 @@ class RunRealPanelTest(unittest.TestCase):
                 variant_summary_commands[0]["command"],
             )
             self.assertIn("--max-quality-loss 0.01", variant_summary_commands[0]["command"])
+            self.assertIn(
+                "--selection-metric interval_covered_75_recall",
+                variant_summary_commands[0]["command"],
+            )
             self.assertIn(
                 "--require-report-sum 'multimin_output_records>=1'",
                 variant_summary_commands[0]["command"],

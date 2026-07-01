@@ -415,6 +415,12 @@ def main() -> int:
     parser.add_argument("--variant-summary-quality-metric", default="auto")
     parser.add_argument("--variant-summary-precision-metric", default="eval_kmer_precision")
     parser.add_argument("--variant-summary-uncontained-metric", default="eval_uncontained_contigs")
+    parser.add_argument("--variant-summary-selection-metric", default="")
+    parser.add_argument(
+        "--variant-summary-selection-metric-direction",
+        choices=["max", "min"],
+        default="max",
+    )
     parser.add_argument("--variant-summary-max-quality-loss", type=float, default=0.0)
     parser.add_argument("--variant-summary-max-precision-loss", type=float, default=0.0)
     parser.add_argument("--variant-summary-max-uncontained-delta", type=float, default=0.0)
@@ -1169,6 +1175,14 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
         cmd.extend(["--metric", metric])
     for requirement in args.variant_summary_require_report_sum:
         cmd.extend(["--require-report-sum", requirement])
+    if args.variant_summary_selection_metric:
+        cmd.extend(["--selection-metric", args.variant_summary_selection_metric])
+        cmd.extend(
+            [
+                "--selection-metric-direction",
+                args.variant_summary_selection_metric_direction,
+            ]
+        )
     if args.variant_summary_include_all_numeric:
         cmd.append("--include-all-numeric")
     if args.variant_summary_allow_incomplete_variants:
