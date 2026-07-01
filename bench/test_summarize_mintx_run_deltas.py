@@ -420,6 +420,132 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(failed_requirement["status"], "failed")
             self.assertEqual(failed_requirement["delta"], "-1")
 
+    def test_summary_mode_derives_full_recovery_gap_metrics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    full_recovery_row("sample-a", "1", "mintx", "0.4", "0.8", "0.6", "0.9"),
+                    full_recovery_row("sample-b", "2", "mintx", "0.6", "0.75", "0.7", "0.95"),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    full_recovery_row("sample-a", "1", "mintx", "0.5", "0.78", "0.7", "0.91"),
+                    full_recovery_row("sample-b", "2", "mintx", "0.62", "0.74", "0.73", "0.96"),
+                ],
+            )
+
+            out = root / "panel-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--require-eval-nonincreasing",
+                    "full_interval_or_truth_contained_coverage_gap",
+                    "--require-aggregate-eval-sum-delta",
+                    "full_interval_or_truth_contained_coverage_gap<=-0.1",
+                    "--eval-metric",
+                    "full_interval_or_truth_contained_conversion_rate",
+                    "--eval-metric",
+                    "full_transcript_kmer_coverage_gap",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            by_key = {(row["row_type"], row["seed"], row["source"], row["metric"]): row for row in rows}
+            gap = by_key[
+                (
+                    "summary_metric",
+                    "panel_id=sample-a;seed=1",
+                    "eval",
+                    "full_interval_or_truth_contained_coverage_gap",
+                )
+            ]
+            self.assertEqual(gap["base"], "0.4")
+            self.assertEqual(gap["new"], "0.28")
+            self.assertEqual(gap["delta"], "-0.12")
+            conversion = by_key[
+                (
+                    "summary_metric",
+                    "panel_id=sample-a;seed=1",
+                    "eval",
+                    "full_interval_or_truth_contained_conversion_rate",
+                )
+            ]
+            self.assertEqual(conversion["base"], "0.5")
+            self.assertEqual(conversion["new"], "0.641025641026")
+            kmer_gap = by_key[
+                (
+                    "summary_metric",
+                    "panel_id=sample-a;seed=1",
+                    "eval",
+                    "full_transcript_kmer_coverage_gap",
+                )
+            ]
+            self.assertEqual(kmer_gap["base"], "0.3")
+            self.assertEqual(kmer_gap["new"], "0.21")
+            aggregate_gap = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_eval_sum_delta_requirement"
+                and row["metric"] == "full_interval_or_truth_contained_coverage_gap"
+            )
+            self.assertEqual(aggregate_gap["status"], "ok")
+            self.assertEqual(aggregate_gap["base"], "0.55")
+            self.assertEqual(aggregate_gap["new"], "0.4")
+            self.assertEqual(aggregate_gap["delta"], "-0.15")
+
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--require-aggregate-eval-sum-delta",
+                    "full_interval_or_truth_contained_coverage_gap<=-0.2",
+                    "--out",
+                    str(root / "panel-delta-failed.tsv"),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(failed.returncode, 1)
+            failed_rows = read_tsv(root / "panel-delta-failed.tsv")
+            failed_requirement = next(
+                row
+                for row in failed_rows
+                if row["row_type"] == "aggregate_eval_sum_delta_requirement"
+            )
+            self.assertEqual(failed_requirement["status"], "failed")
+            self.assertEqual(failed_requirement["delta"], "-0.15")
+
     def test_summary_mode_gates_raw_summary_backlog_delta(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2093,6 +2219,26 @@ def summary_panel_row(
         "eval_full_transcript_recall": recall,
         "eval_uncontained_contigs": uncontained,
         "report_component_prune_exact_delete_preset": preset,
+    }
+
+
+def full_recovery_row(
+    panel_id: str,
+    seed: str,
+    tool: str,
+    full_interval_or_contained: str,
+    mean_coverage: str,
+    full_kmer_recall: str,
+    mean_kmer_coverage: str,
+) -> dict[str, str]:
+    return {
+        "panel_id": panel_id,
+        "seed": seed,
+        "tool": tool,
+        "eval_full_interval_or_truth_contained_recall": full_interval_or_contained,
+        "eval_mean_transcript_coverage": mean_coverage,
+        "eval_full_transcript_kmer_recall": full_kmer_recall,
+        "eval_mean_transcript_kmer_coverage": mean_kmer_coverage,
     }
 
 

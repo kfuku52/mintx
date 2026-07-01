@@ -169,7 +169,12 @@ that a non-default report counter actually fired rather than only matching a
 configuration field. The delta TSV reports the partial interval recovery metrics
 when present, so stricter bridge/extend/stitch checks can explicitly add
 `--variant-delta-require-eval-nonnegative interval_covered_75_recall` without
-breaking older summaries that lack that column. Use
+breaking older summaries that lack that column. It also derives the same
+full-recovery coverage-gap and conversion-rate metrics used by variant
+selection when recall and mean-coverage columns are available; for example,
+`--variant-delta-require-aggregate-eval-sum-delta
+full_interval_or_truth_contained_coverage_gap<=-0.05` requires the covered
+partial sequence to move closer to full/contained recovery in aggregate. Use
 `bench/summarize_mintx_report_sum_groups.py` on a wide
 `summary.tsv` or `panel_summary.tsv` first to find species/scenario filter groups
 whose candidate report counters are nonzero, or let the panel runner write the

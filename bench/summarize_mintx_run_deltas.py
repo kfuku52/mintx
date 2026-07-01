@@ -16,14 +16,21 @@ DeltaRequirement = tuple[str, str, float]
 
 DEFAULT_EVAL_METRICS = [
     "full_transcript_recall",
+    "full_interval_or_truth_contained_recall",
     "interval_covered_recall",
     "interval_covered_25_recall",
     "interval_covered_50_recall",
     "interval_covered_75_recall",
     "partial_interval_recall",
     "mean_transcript_coverage",
+    "full_interval_or_truth_contained_coverage_gap",
+    "full_interval_or_truth_contained_conversion_rate",
+    "full_transcript_coverage_gap",
+    "full_transcript_conversion_rate",
     "full_transcript_kmer_recall",
     "mean_transcript_kmer_coverage",
+    "full_transcript_kmer_coverage_gap",
+    "full_transcript_kmer_conversion_rate",
     "interval_covered_transcripts",
     "interval_covered_25_transcripts",
     "interval_covered_50_transcripts",
@@ -262,6 +269,8 @@ def main() -> int:
     eval_metrics = with_required_eval_metrics(
         args.eval_metric or DEFAULT_EVAL_METRICS,
         required_aggregate_eval_sum_delta,
+        args.require_eval_nonnegative,
+        args.require_eval_nonincreasing,
     )
     summary_metrics = with_required_metric_list(
         args.summary_metric,
@@ -383,10 +392,16 @@ def parse_delta_requirements(items: list[str], option_name: str) -> list[DeltaRe
 def with_required_eval_metrics(
     eval_metrics: list[str],
     required_aggregate_eval_sum_delta: list[DeltaRequirement],
+    required_eval_nonnegative: list[str],
+    required_eval_nonincreasing: list[str],
 ) -> list[str]:
     result = list(eval_metrics)
     seen = set(result)
     for metric, _, _ in required_aggregate_eval_sum_delta:
+        if metric not in seen:
+            result.append(metric)
+            seen.add(metric)
+    for metric in required_eval_nonnegative + required_eval_nonincreasing:
         if metric not in seen:
             result.append(metric)
             seen.add(metric)
@@ -1239,6 +1254,77 @@ def read_metric_tsv(path: Path) -> dict[str, str]:
         return result
 
 
+def metric_text(values: dict[str, str], metric: str) -> str:
+    derived = derived_metric_value(values, metric)
+    if derived is not None:
+        return format_number(derived)
+    value = values.get(metric, "")
+    return value if value is not None else ""
+
+
+def derived_metric_value(values: dict[str, str], metric: str) -> float | None:
+    if metric == "full_interval_or_truth_contained_coverage_gap":
+        return metric_gap(
+            values,
+            coverage_metric="mean_transcript_coverage",
+            full_metric="full_interval_or_truth_contained_recall",
+        )
+    if metric == "full_interval_or_truth_contained_conversion_rate":
+        return metric_ratio(
+            values,
+            numerator_metric="full_interval_or_truth_contained_recall",
+            denominator_metric="mean_transcript_coverage",
+        )
+    if metric == "full_transcript_coverage_gap":
+        return metric_gap(
+            values,
+            coverage_metric="mean_transcript_coverage",
+            full_metric="full_transcript_recall",
+        )
+    if metric == "full_transcript_conversion_rate":
+        return metric_ratio(
+            values,
+            numerator_metric="full_transcript_recall",
+            denominator_metric="mean_transcript_coverage",
+        )
+    if metric == "full_transcript_kmer_coverage_gap":
+        return metric_gap(
+            values,
+            coverage_metric="mean_transcript_kmer_coverage",
+            full_metric="full_transcript_kmer_recall",
+        )
+    if metric == "full_transcript_kmer_conversion_rate":
+        return metric_ratio(
+            values,
+            numerator_metric="full_transcript_kmer_recall",
+            denominator_metric="mean_transcript_kmer_coverage",
+        )
+    return None
+
+
+def metric_gap(values: dict[str, str], coverage_metric: str, full_metric: str) -> float | None:
+    coverage = metric_float(values, coverage_metric)
+    full = metric_float(values, full_metric)
+    if coverage is None or full is None:
+        return None
+    return coverage - full
+
+
+def metric_ratio(values: dict[str, str], numerator_metric: str, denominator_metric: str) -> float | None:
+    numerator = metric_float(values, numerator_metric)
+    denominator = metric_float(values, denominator_metric)
+    if numerator is None or denominator is None or denominator <= 0.0:
+        return None
+    return numerator / denominator
+
+
+def metric_float(values: dict[str, str], metric: str) -> float | None:
+    value = values.get(metric, "")
+    if value == "" and not metric.startswith("eval_"):
+        value = values.get(f"eval_{metric}", "")
+    return parse_float(value if value is not None else "")
+
+
 def metric_row(
     row_type: str,
     seed: str,
@@ -1249,8 +1335,8 @@ def metric_row(
     base_path: Path,
     new_path: Path,
 ) -> tuple[dict[str, str], tuple[float | None, float | None]]:
-    base = base_values.get(metric, "")
-    new = new_values.get(metric, "")
+    base = metric_text(base_values, metric)
+    new = metric_text(new_values, metric)
     base_float = parse_float(base)
     new_float = parse_float(new)
     if base == "" or new == "":

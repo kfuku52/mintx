@@ -573,6 +573,18 @@ Partial-completion recommendations now include the matching post-prefix strict r
 
 Read-terminal applied replacement-signal and guard-effect aggregators now mirror any optional `candidate_delta_gate` into `required_summary_sum_delta` when the source rows do not already provide a stricter raw-summary requirement. Together with the compare-group `required_summary_sum_delta` column and the concrete rescue defaults above, every current rescue/recommendation handoff that carries a raw-summary backlog gate also exposes it through the strict delta column consumed by `--summary-filter-groups`.
 
+Strict delta now derives the same full-recovery coverage-gap and conversion
+metrics as the variant leaderboard. That lets replay gates require
+`full_interval_or_truth_contained_coverage_gap` to be nonincreasing per selected
+group, or require an aggregate negative delta, while still using the raw
+`mean_transcript_coverage` and full/contained recall columns already in
+`panel_summary.tsv`. The current quick degraded `native_readext` reuse check in
+`work/real-panel-quick-degraded-native-readext-reuse/strict_delta.coverage_gap.tsv`
+passes `full_interval_or_truth_contained_coverage_gap<=-0.04` with aggregate
+delta `-0.093552916383` and mean conversion gain `+0.070895104925`, confirming
+that the candidate's partial-inclusive recall lift is visible to the strict
+gate even though the row is still rejected by the uncontained-contig policy.
+
 Read-terminal extension now has disabled-by-default same-component containment
 guards, `--component-read-terminal-extend-prefix-min-contained-records` and
 `--component-read-terminal-extend-suffix-min-contained-records`, forwarded by
