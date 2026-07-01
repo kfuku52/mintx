@@ -913,6 +913,11 @@ def main() -> int:
     )
     parser.add_argument("--read-terminal-mate-union-recommendations-min-runs", type=float, default=1.0)
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-input-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-min-recommended-runs",
         type=float,
         default=1.0,
@@ -3297,6 +3302,8 @@ def build_read_terminal_mate_union_recommendations_cmd(
         args.read_terminal_mate_union_recommendations_group_by,
         "--min-runs",
         f"{args.read_terminal_mate_union_recommendations_min_runs:.12g}",
+        "--min-input-rows",
+        f"{args.read_terminal_mate_union_recommendations_min_input_rows:.12g}",
         "--min-recommended-runs",
         f"{args.read_terminal_mate_union_recommendations_min_recommended_runs:.12g}",
         "--max-rejected-runs",

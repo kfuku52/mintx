@@ -299,6 +299,44 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                 "recall_failure_completion_hit_partial_transcripts<=0",
             )
 
+    def test_min_input_rows_floor_rejects_one_off_mate_union_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recommendations = root / "mate_union.tsv"
+            write_tsv(recommendations, [recommendation_row()])
+            out = root / "aggregate.tsv"
+            rank1 = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--recommendation",
+                    str(recommendations),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(rank1),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--min-input-rows",
+                    "2",
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(aggregate[0]["recommendation_status"], "rejected")
+            self.assertIn("input_rows_below_min", aggregate[0]["recommendation_reason"])
+            rank1_rows = read_tsv(rank1)
+            self.assertEqual(rank1_rows[0]["recommended"], "false")
+            self.assertEqual(rank1_rows[0]["recommendation_status"], "no_recommendation")
+            plan_rows = read_tsv(variant_plan)
+            self.assertEqual(plan_rows[0]["compare_arg"], "")
+            self.assertEqual(plan_rows[0]["required_report_sum"], "")
+            self.assertEqual(plan_rows[0]["required_summary_sum_delta"], "")
+
     def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

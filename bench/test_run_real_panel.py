@@ -500,6 +500,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "species",
                     "--read-terminal-mate-union-recommendations-min-runs",
                     "2",
+                    "--read-terminal-mate-union-recommendations-min-input-rows",
+                    "3",
                     "--read-terminal-mate-union-recommendations-min-recommended-runs",
                     "2",
                     "--read-terminal-mate-union-recommendations-max-rejected-runs",
@@ -1048,6 +1050,10 @@ class RunRealPanelTest(unittest.TestCase):
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn("--min-runs 2", mate_union_recommendation_commands[0]["command"])
+            self.assertIn(
+                "--min-input-rows 3",
+                mate_union_recommendation_commands[0]["command"],
+            )
             self.assertIn(
                 "--min-recommended-runs 2",
                 mate_union_recommendation_commands[0]["command"],

@@ -209,6 +209,7 @@ def main() -> int:
         help="return non-zero if any aggregate group lacks a passing mate-union recommendation",
     )
     parser.add_argument("--min-runs", type=float, default=1.0)
+    parser.add_argument("--min-input-rows", type=float, default=0.0)
     parser.add_argument("--min-recommended-runs", type=float, default=1.0)
     parser.add_argument("--max-rejected-runs", type=float, default=0.0)
     parser.add_argument("--min-rows", type=float, default=0.0)
@@ -539,6 +540,7 @@ def recommendation_status(
     reasons = []
     minimums = [
         ("runs", args.min_runs, "runs_below_min"),
+        ("input_rows", args.min_input_rows, "input_rows_below_min"),
         ("recommended_runs", args.min_recommended_runs, "recommended_runs_below_min"),
         ("rows", args.min_rows, "rows_below_min"),
         (
