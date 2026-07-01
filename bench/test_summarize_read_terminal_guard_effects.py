@@ -135,6 +135,10 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 recommendations[0]["compare_arg"],
                 "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
             )
+            self.assertEqual(
+                recommendations[0]["required_report_sum"],
+                "read_terminal_applied_summary_guard_mate_evaluated_rows>=1",
+            )
             single_recommendations = read_tsv(single_recommendation_out)
             self.assertEqual(len(single_recommendations), 1)
             self.assertEqual(single_recommendations[0]["recommended"], "true")
@@ -160,6 +164,10 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(
                 variant_plan[0]["compare_variant_arg"],
                 "--compare-variant guard_non-internal-variant '--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant'",
+            )
+            self.assertEqual(
+                variant_plan[0]["required_report_sum"],
+                recommendations[0]["required_report_sum"],
             )
 
     def test_recommendation_rejects_guard_that_drops_contains_truth_rows(self) -> None:

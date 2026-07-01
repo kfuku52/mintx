@@ -80,6 +80,10 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(len(recommendation_rows), 1)
             self.assertEqual(recommendation_rows[0]["signal"], "contains_same_component")
             self.assertEqual(recommendation_rows[0]["recommended"], "true")
+            self.assertEqual(
+                recommendation_rows[0]["required_report_sum"],
+                "read_terminal_applied_summary_replacement_final_step_rows>=1",
+            )
 
             variant_plan_rows = read_tsv(variant_plan)
             self.assertEqual(len(variant_plan_rows), 1)
@@ -95,6 +99,10 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertIn(
                 "--compare-variant rtreplace_contains_same_component",
                 variant_plan_rows[0]["compare_variant_arg"],
+            )
+            self.assertEqual(
+                variant_plan_rows[0]["required_report_sum"],
+                recommendation_rows[0]["required_report_sum"],
             )
 
     def test_reads_replacement_summary_paths_from_compare_summary_groups(self) -> None:
@@ -151,6 +159,10 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(
                 variant_plan_row["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis",
+            )
+            self.assertEqual(
+                variant_plan_row["required_report_sum"],
+                "read_terminal_applied_summary_replacement_final_step_rows>=1",
             )
 
 

@@ -75,6 +75,7 @@ BASE_FIELDS = [
     "recommendation_score",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "summary_filter_args",
     "runs",
     "input_rows",
@@ -97,6 +98,7 @@ VARIANT_PLAN_FIELDS = [
     "summary_filter_args",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "recommendation_rank",
     "recommendation_status",
     "recommendation_reason",
@@ -344,6 +346,7 @@ def summarize_group(
         "recommendation_score": "",
         "compare_arg": compare_arg(signal),
         "panel_arg": compare_arg(signal),
+        "required_report_sum": replacement_required_report_sum(signal),
         "summary_filter_args": summary_filter_args(group),
         "runs": str(len(run_keys)),
         "input_rows": str(len(rows)),
@@ -536,6 +539,7 @@ def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
         "summary_filter_args": row.get("summary_filter_args", ""),
         "compare_arg": compare_arg_value,
         "panel_arg": row.get("panel_arg", "") if recommended else "",
+        "required_report_sum": row.get("required_report_sum", "") if recommended else "",
         "recommendation_rank": row.get("recommendation_rank", ""),
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
@@ -584,6 +588,12 @@ def compare_arg(signal: str) -> str:
             signal,
         ]
     )
+
+
+def replacement_required_report_sum(signal: str) -> str:
+    if not signal:
+        return ""
+    return "read_terminal_applied_summary_replacement_final_step_rows>=1"
 
 
 def replacement_variant_label(group: str, signal: str) -> str:

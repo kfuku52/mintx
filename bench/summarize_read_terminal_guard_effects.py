@@ -101,6 +101,7 @@ RECOMMENDATION_FIELDS = [
     "mintx_arg",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "runs",
     "effective_reject_rows",
     "truth_supported_retention",
@@ -130,6 +131,7 @@ VARIANT_PLAN_FIELDS = [
     "mintx_arg",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "recommendation_rank",
     "recommendation_status",
     "recommendation_reason",
@@ -584,6 +586,7 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "mintx_arg": mintx_guard_arg(guard),
         "compare_arg": compare_guard_arg(guard),
         "panel_arg": compare_guard_arg(guard),
+        "required_report_sum": guard_required_report_sum(guard),
         "runs": row.get("runs", ""),
         "effective_reject_rows": row.get("effective_reject_rows", ""),
         "truth_supported_retention": row.get("truth_supported_retention", ""),
@@ -617,6 +620,7 @@ def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
         "mintx_arg": row.get("mintx_arg", "") if recommended else "",
         "compare_arg": compare_arg,
         "panel_arg": row.get("panel_arg", "") if recommended else "",
+        "required_report_sum": row.get("required_report_sum", "") if recommended else "",
         "recommendation_rank": row.get("recommendation_rank", ""),
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
@@ -662,6 +666,12 @@ def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
         f"--compare-variant {shlex.quote(compare_variant)} "
         f"{shlex.quote(compare_arg)}"
     )
+
+
+def guard_required_report_sum(guard: str) -> str:
+    if not guard:
+        return ""
+    return "read_terminal_applied_summary_guard_mate_evaluated_rows>=1"
 
 
 def safe_label(text: str) -> str:
