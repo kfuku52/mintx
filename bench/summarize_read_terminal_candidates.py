@@ -165,6 +165,8 @@ PLAN_GATE_FIELDS = [
     "required_summary_sum_delta",
 ]
 
+DEFAULT_READ_TERMINAL_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+
 RECOMMENDATION_FIELDS = [
     "label",
     "source",
@@ -882,7 +884,10 @@ def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
     out["compare_variant"] = ""
     out["compare_variant_arg"] = ""
     out["required_report_sum"] = read_terminal_required_report_sum(compare_arg)
-    out["required_eval_sum_delta"] = row.get("required_eval_sum_delta", "")
+    out["required_eval_sum_delta"] = row.get(
+        "required_eval_sum_delta",
+        "",
+    ) or read_terminal_required_eval_sum_delta(compare_arg)
     out["candidate_delta_gate"] = row.get(
         "candidate_delta_gate",
         "",
@@ -1105,6 +1110,12 @@ def read_terminal_required_report_sum(compare_arg: str) -> str:
     if not compare_arg:
         return ""
     return "component_path_read_terminal_extended_paths>=1"
+
+
+def read_terminal_required_eval_sum_delta(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return DEFAULT_READ_TERMINAL_EVAL_SUM_DELTA
 
 
 def read_terminal_candidate_delta_gate(compare_arg: str) -> str:

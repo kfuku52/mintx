@@ -79,6 +79,8 @@ PLAN_GATE_FIELDS = [
     "required_summary_sum_delta",
 ]
 
+DEFAULT_MATE_UNION_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+
 BASE_FIELDS = [
     "group",
     "recommended",
@@ -370,7 +372,8 @@ def summarize_group(
         "required_eval_sum_delta": joined_required_values(
             rows,
             "required_eval_sum_delta",
-        ),
+        )
+        or mate_union_required_eval_sum_delta(compare_arg),
         "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate")
         or mate_union_candidate_delta_gate(compare_arg),
         "required_summary_sum_delta": joined_required_values(
@@ -696,6 +699,12 @@ def mate_union_required_report_sum(compare_arg: str) -> str:
     if not compare_arg:
         return ""
     return "read_terminal_mate_union_summary_terminal_gap_improved>=1"
+
+
+def mate_union_required_eval_sum_delta(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return DEFAULT_MATE_UNION_EVAL_SUM_DELTA
 
 
 def mate_union_candidate_delta_gate(compare_arg: str) -> str:

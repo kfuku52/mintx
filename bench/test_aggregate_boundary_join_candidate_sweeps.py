@@ -274,6 +274,12 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 ]["candidate_delta_gate"],
                 "recall_failure_completion_stitch_bridge_transcripts<=-1",
             )
+            self.assertEqual(
+                plan_by_group[
+                    "species=saccharomyces_cerevisiae|scenario=fresh"
+                ]["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
             self.assertIn(

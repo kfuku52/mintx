@@ -181,6 +181,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 plan_by_group["species=yeast,scenario=degraded"]["candidate_delta_gate"],
                 "recall_failure_completion_extend_transcripts<=-1",
             )
+            self.assertEqual(
+                plan_by_group["species=yeast,scenario=degraded"]["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
 
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

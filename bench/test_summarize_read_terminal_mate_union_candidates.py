@@ -215,6 +215,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 rows[0]["candidate_delta_gate"],
                 "recall_failure_completion_extend_then_stitch_transcripts<=-1",
             )
+            self.assertEqual(
+                rows[0]["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
             self.assertEqual(rows[0]["group"], "species=arabidopsis,scenario=degraded")
             self.assertEqual(
                 rows[0]["summary_filter_args"],

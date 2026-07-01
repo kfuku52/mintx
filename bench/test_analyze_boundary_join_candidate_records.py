@@ -368,6 +368,14 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                 plan_row["required_report_sum"],
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
             )
+            self.assertEqual(
+                plan_row["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
+            self.assertEqual(
+                plan_row["candidate_delta_gate"],
+                "recall_failure_completion_stitch_bridge_transcripts<=-1",
+            )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
             self.assertIn("--mintx-component-boundary-join-rescue-min-score", compare_tokens)
@@ -467,6 +475,8 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             plan_row = single_row(read_tsv(variant_plan), "recommended", "true")
             self.assertEqual(plan_row["replay_status"], "unsupported")
             self.assertIn("unsupported_gate:min_bridge_support>=", plan_row["replay_reason"])
+            self.assertEqual(plan_row["required_eval_sum_delta"], "")
+            self.assertEqual(plan_row["candidate_delta_gate"], "")
 
 
 def record(

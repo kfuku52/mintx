@@ -124,6 +124,8 @@ PLAN_GATE_FIELDS = [
     "required_summary_sum_delta",
 ]
 
+DEFAULT_MATE_UNION_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+
 RECOMMENDATION_FIELDS = [
     "label",
     "group",
@@ -760,7 +762,10 @@ def recommendation_row(
     output["recommendation_reason"] = "passes_mate_union_constraints"
     output["recommendation_rank"] = str(rank)
     output["required_report_sum"] = mate_union_required_report_sum()
-    output["required_eval_sum_delta"] = row.get("required_eval_sum_delta", "")
+    output["required_eval_sum_delta"] = row.get(
+        "required_eval_sum_delta",
+        "",
+    ) or mate_union_required_eval_sum_delta()
     output["candidate_delta_gate"] = row.get(
         "candidate_delta_gate",
         "",
@@ -809,6 +814,10 @@ def summary_filter_args(filters: list[str]) -> str:
 
 def mate_union_required_report_sum() -> str:
     return "read_terminal_mate_union_summary_terminal_gap_improved>=1"
+
+
+def mate_union_required_eval_sum_delta() -> str:
+    return DEFAULT_MATE_UNION_EVAL_SUM_DELTA
 
 
 def mate_union_candidate_delta_gate() -> str:
