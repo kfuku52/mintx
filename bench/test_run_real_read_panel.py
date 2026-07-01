@@ -299,6 +299,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--variant-delta-report-sum-require-passing-group",
                     "--variant-delta-filter-to-report-sum-passing-groups",
+                    "--variant-delta-filter-to-partial-completion-plan-recommendations",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
                     "--partial-completion-plan-summary-per-run-out",
@@ -459,12 +460,21 @@ class RunRealReadPanelTest(unittest.TestCase):
                 f"--summary-filter-groups {outdir / 'report_sum_groups.tsv'}",
                 delta_commands[0]["command"],
             )
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                delta_commands[0]["command"],
+            )
 
             plan_summary_commands = [
                 row for row in commands if row["stage"] == "partial_completion_plan_summary"
             ]
             self.assertEqual(len(plan_summary_commands), 1)
             self.assertEqual(plan_summary_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(plan_summary_commands[0]),
+                commands.index(delta_commands[0]),
+            )
             self.assertIn(
                 "summarize_partial_completion_plans.py",
                 plan_summary_commands[0]["command"],

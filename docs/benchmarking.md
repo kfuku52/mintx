@@ -210,7 +210,11 @@ recommendation rows include the group-specific `--variant-delta-summary-filter`
 arguments plus the candidate backlog gate. `bench/summarize_mintx_run_deltas.py
 --summary-filter-groups` now accepts those `recommended=true` rows directly, so
 the strict no-regression gate can consume the selected partial-completion subset
-without translating it through a report-sum TSV.
+without translating it through a report-sum TSV. Both panel runners can also
+do this in one pass with
+`--variant-delta-filter-to-partial-completion-plan-recommendations`, which makes
+the recommendation stage fail-fast and forwards its TSV into the following
+strict delta validation.
 
 Current public quick smoke evidence:
 

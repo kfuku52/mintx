@@ -749,6 +749,14 @@ def main() -> int:
             "--variant-delta-report-sum-groups-out"
         ),
     )
+    parser.add_argument(
+        "--variant-delta-filter-to-partial-completion-plan-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by "
+            "--partial-completion-plan-summary-recommendation-out"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--reads-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -822,8 +830,8 @@ def main() -> int:
         aggregate_panel_summary(outdir, manifest_rows)
         run_variant_summary(outdir, args, command_rows)
         run_variant_report_sum_groups(outdir, args, command_rows)
-        run_variant_delta_validation(outdir, args, command_rows)
         run_partial_completion_plan_summary(outdir, args, command_rows)
+        run_variant_delta_validation(outdir, args, command_rows)
         run_read_terminal_guard_effects(outdir, args, command_rows)
     finally:
         write_tsv(outdir / "real_read_commands.tsv", command_rows)
@@ -874,6 +882,25 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error(
                 "--variant-delta-filter-to-report-sum-passing-groups requires "
                 "--variant-delta-report-sum-groups-out"
+            )
+    if (
+        args.partial_completion_plan_summary_recommendation_out
+        and not args.partial_completion_plan_summary_out
+    ):
+        parser.error(
+            "--partial-completion-plan-summary-recommendation-out requires "
+            "--partial-completion-plan-summary-out"
+        )
+    if args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-partial-completion-plan-recommendations "
+                "requires --variant-delta-out"
+            )
+        if not args.partial_completion_plan_summary_recommendation_out:
+            parser.error(
+                "--variant-delta-filter-to-partial-completion-plan-recommendations "
+                "requires --partial-completion-plan-summary-recommendation-out"
             )
 
 
@@ -1428,7 +1455,10 @@ def build_partial_completion_plan_summary_cmd(
         cmd.extend(["--completion-bucket", bucket])
     if args.partial_completion_plan_summary_fail_on_missing:
         cmd.append("--fail-on-missing")
-    if args.partial_completion_plan_summary_require_recommendation:
+    if (
+        args.partial_completion_plan_summary_require_recommendation
+        or args.variant_delta_filter_to_partial_completion_plan_recommendations
+    ):
         cmd.append("--require-recommendation")
     return cmd
 
@@ -1684,6 +1714,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
     if args.variant_delta_filter_to_report_sum_passing_groups:
         cmd.extend(
             ["--summary-filter-groups", str(args.variant_delta_report_sum_groups_out)]
+        )
+    if args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.partial_completion_plan_summary_recommendation_out),
+            ]
         )
     return cmd
 
