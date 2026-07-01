@@ -9,6 +9,7 @@ import math
 import shlex
 import sys
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -82,6 +83,10 @@ BASE_FIELDS = [
     "runs",
     "input_rows",
     "source_paths",
+    "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
+    "required_report_sum",
 ]
 
 COUNTER_FIELDS = [
@@ -104,6 +109,9 @@ RECOMMENDATION_FIELDS = [
     "recommendation_status",
     "recommendation_reason",
     "recommendation_score",
+    "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
     "mintx_arg",
     "compare_arg",
     "panel_arg",
@@ -135,6 +143,9 @@ VARIANT_PLAN_FIELDS = [
     "guard",
     "compare_variant",
     "compare_variant_arg",
+    "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
     "mintx_arg",
     "compare_arg",
     "panel_arg",
@@ -151,6 +162,15 @@ VARIANT_PLAN_FIELDS = [
     "contains_truth_retention",
     "truth_uncontained_reject_fraction",
 ]
+
+
+@dataclass(frozen=True)
+class SummaryFilterGroup:
+    filters: dict[str, str]
+    required_report_sums: list[str]
+    required_eval_sum_deltas: list[str]
+    candidate_delta_gates: list[str]
+    required_summary_sum_deltas: list[str]
 
 
 def main() -> int:
@@ -224,6 +244,25 @@ def main() -> int:
         "--require-summary-status",
         default="ok",
         help="required read_terminal_applied_summary_status; empty disables the filter",
+    )
+    parser.add_argument(
+        "--summary-filter-groups",
+        action="append",
+        default=[],
+        type=Path,
+        help=(
+            "restrict summary rows to passing/recommended groups from this TSV; "
+            "may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--summary-filter-group-next-stage",
+        default="",
+        help=(
+            "when reading --summary-filter-groups, keep only rows whose "
+            "next_recommendation_stage/summary_filter_group_next_stage is empty "
+            "or matches this value"
+        ),
     )
     parser.add_argument(
         "--fail-on-missing",
@@ -302,12 +341,16 @@ def main() -> int:
         or args.variant_plan_out
     ):
         args.recommend = True
+    args._summary_filter_groups = read_summary_filter_groups(
+        args.summary_filter_groups,
+        args.summary_filter_group_next_stage,
+    )
 
     rows, skipped = collect_rows(args)
     if args.guard:
         keep = set(args.guard)
         rows = [row for row in rows if row.get("guard") in keep]
-    aggregate_rows = aggregate_rows_by_guard(rows, args.group_by, args.group_column)
+    aggregate_rows = aggregate_rows_by_guard(rows, args)
     if args.recommend:
         annotate_recommendations(aggregate_rows, args)
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
@@ -394,6 +437,11 @@ def rows_from_summary(
     for idx, summary_row in enumerate(read_tsv(summary_path), start=1):
         if args.tool and summary_row.get("tool", "") != args.tool:
             continue
+        if not row_matches_summary_filter_groups(
+            summary_row,
+            args._summary_filter_groups,
+        ):
+            continue
         status = summary_row.get("read_terminal_applied_summary_status", "")
         if args.require_summary_status and status != args.require_summary_status:
             skipped.append(
@@ -442,21 +490,20 @@ def rows_from_guard_summary(
 
 def aggregate_rows_by_guard(
     rows: list[dict[str, str]],
-    group_by: str,
-    group_columns: list[str],
+    args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
     for row in rows:
         guard = row.get("guard", "")
         if not guard:
             continue
-        groups[(group_key(row, group_by, group_columns), guard)].append(row)
+        groups[(group_key(row, args.group_by, args.group_column), guard)].append(row)
 
     output = []
     for (group, guard), group_rows in sorted(
         groups.items(), key=lambda item: (item[0][0], guard_sort_key(item[0][1]))
     ):
-        output.append(summarize_group(group, guard, group_rows))
+        output.append(summarize_group(group, guard, group_rows, args))
     return output
 
 
@@ -464,9 +511,33 @@ def summarize_group(
     group: str,
     guard: str,
     rows: list[dict[str, str]],
+    args: argparse.Namespace,
 ) -> dict[str, str]:
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
-    candidate_delta_gate = joined_required_values(rows, "candidate_delta_gate")
+    filter_required_report_sum = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "required_report_sum",
+    )
+    filter_required_eval_sum_delta = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "required_eval_sum_delta",
+    )
+    filter_candidate_delta_gate = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "candidate_delta_gate",
+    )
+    filter_required_summary_sum_delta = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "required_summary_sum_delta",
+    )
+    candidate_delta_gate = combine_required_values(
+        joined_required_values(rows, "candidate_delta_gate"),
+        filter_candidate_delta_gate,
+    )
     result = {
         "group": group,
         "guard": guard,
@@ -480,16 +551,27 @@ def summarize_group(
         "source_paths": ";".join(
             sorted({row.get("_guard_summary_path", "") for row in rows if row.get("_guard_summary_path", "")})
         ),
-        "required_eval_sum_delta": joined_required_values(
-            rows,
-            "required_eval_sum_delta",
+        "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": summary_filter_group_paths(
+            args.summary_filter_groups
+        ),
+        "summary_filter_group_next_stage": summary_filter_group_next_stage(
+            args.summary_filter_groups,
+            args.summary_filter_group_next_stage,
+        ),
+        "required_report_sum": filter_required_report_sum,
+        "required_eval_sum_delta": combine_required_values(
+            joined_required_values(rows, "required_eval_sum_delta"),
+            filter_required_eval_sum_delta,
         ),
         "candidate_delta_gate": candidate_delta_gate,
-        "required_summary_sum_delta": joined_required_values(
-            rows,
-            "required_summary_sum_delta",
-        )
-        or candidate_delta_gate,
+        "required_summary_sum_delta": (
+            combine_required_values(
+                joined_required_values(rows, "required_summary_sum_delta"),
+                filter_required_summary_sum_delta,
+                candidate_delta_gate,
+            )
+        ),
     }
     for field in COUNT_FIELDS:
         result[field] = format_number(totals[field])
@@ -578,6 +660,7 @@ def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 "recommendation_status": "no_recommendation",
                 "recommendation_reason": format_recommendation_statuses(group_rows),
                 "recommendation_score": "",
+                "summary_filter_args": summary_filter_args(group),
                 "mintx_arg": "",
                 "compare_arg": "",
                 "panel_arg": "",
@@ -602,10 +685,19 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
         "recommendation_score": row.get("recommendation_score", ""),
+        "summary_filter_args": row.get("summary_filter_args", ""),
+        "summary_filter_group_paths": row.get("summary_filter_group_paths", ""),
+        "summary_filter_group_next_stage": row.get(
+            "summary_filter_group_next_stage",
+            "",
+        ),
         "mintx_arg": mintx_guard_arg(guard),
         "compare_arg": compare_guard_arg(guard),
         "panel_arg": compare_guard_arg(guard),
-        "required_report_sum": guard_required_report_sum(guard),
+        "required_report_sum": combine_required_values(
+            row.get("required_report_sum", ""),
+            guard_required_report_sum(guard),
+        ),
         "required_eval_sum_delta": row.get("required_eval_sum_delta", ""),
         "candidate_delta_gate": row.get("candidate_delta_gate", ""),
         "required_summary_sum_delta": row.get("required_summary_sum_delta", ""),
@@ -639,6 +731,12 @@ def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
         "guard": row.get("guard", ""),
         "compare_variant": compare_variant,
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
+        "summary_filter_args": row.get("summary_filter_args", ""),
+        "summary_filter_group_paths": row.get("summary_filter_group_paths", ""),
+        "summary_filter_group_next_stage": row.get(
+            "summary_filter_group_next_stage",
+            "",
+        ),
         "mintx_arg": row.get("mintx_arg", "") if recommended else "",
         "compare_arg": compare_arg,
         "panel_arg": row.get("panel_arg", "") if recommended else "",
@@ -699,6 +797,27 @@ def guard_required_report_sum(guard: str) -> str:
     if not guard:
         return ""
     return "read_terminal_applied_summary_guard_mate_evaluated_rows>=1"
+
+
+def summary_filter_args(group: str) -> str:
+    if not group or group == "all":
+        return ""
+    tokens = []
+    for item in split_group_items(group):
+        if not item or "=" not in item:
+            return ""
+        tokens.extend(["--variant-delta-summary-filter", item])
+    return shlex.join(tokens)
+
+
+def summary_filter_group_paths(paths: list[Path]) -> str:
+    return ";".join(str(path) for path in paths)
+
+
+def summary_filter_group_next_stage(paths: list[Path], next_stage: str) -> str:
+    if not paths:
+        return ""
+    return next_stage
 
 
 def safe_label(text: str) -> str:
@@ -874,6 +993,12 @@ def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:
     raise ValueError(f"unknown group_by: {group_by}")
 
 
+def split_group_items(group: str) -> list[str]:
+    if "," in group:
+        return [item for item in group.split(",") if item]
+    return [item for item in group.split("|") if item]
+
+
 def guard_sort_key(guard: str) -> int:
     try:
         return GUARD_ORDER.index(guard)
@@ -881,11 +1006,155 @@ def guard_sort_key(guard: str) -> int:
         return len(GUARD_ORDER)
 
 
+def read_summary_filter_groups(
+    paths: list[Path],
+    next_stage: str = "",
+) -> list[SummaryFilterGroup]:
+    if not paths:
+        return []
+    groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
+    for path in paths:
+        if not path.exists():
+            raise SystemExit(f"missing summary filter groups: {path}")
+        for row in read_tsv(path):
+            row_stages = summary_filter_group_row_stages(row)
+            if len(row_stages) > 1:
+                raise SystemExit(
+                    f"{path} summary filter group row has conflicting stage metadata "
+                    f"for group {row.get('group', '')!r}: "
+                    f"{','.join(sorted(row_stages))}"
+                )
+            if next_stage and row_stages and next_stage not in row_stages:
+                continue
+            group = parse_summary_filter_group(row.get("group", ""), path)
+            key = tuple(sorted(group.items()))
+            groups.setdefault(key, []).append(row)
+    passing = [
+        SummaryFilterGroup(
+            dict(key),
+            required_values(rows, "required_report_sum"),
+            required_values(rows, "required_eval_sum_delta"),
+            required_values(rows, "candidate_delta_gate"),
+            required_values(rows, "required_summary_sum_delta"),
+        )
+        for key, rows in groups.items()
+        if rows and all(summary_filter_group_row_passes(row) for row in rows)
+    ]
+    if not passing:
+        raise SystemExit("summary filter groups contain no passing groups")
+    return sorted(passing, key=lambda group: format_summary_filter_group(group.filters))
+
+
+def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
+    if not group_text:
+        raise SystemExit(f"{path} summary filter group row is missing group")
+    if group_text == "all":
+        return {}
+    group: dict[str, str] = {}
+    for item in split_group_items(group_text):
+        if "=" not in item:
+            raise SystemExit(f"{path} summary filter group is not KEY=VALUE: {group_text!r}")
+        key, value = item.split("=", 1)
+        if not key:
+            raise SystemExit(f"{path} summary filter group has an empty key: {group_text!r}")
+        group[key] = value
+    return group
+
+
+def summary_filter_group_row_passes(row: dict[str, str]) -> bool:
+    for field in ("passes_min_sum", "passes_requirement", "recommended"):
+        value = row.get(field, "")
+        if value:
+            return value.lower() == "true"
+    return False
+
+
+def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
+    return {
+        row.get(field, "").strip()
+        for field in ("next_recommendation_stage", "summary_filter_group_next_stage")
+        if row.get(field, "").strip()
+    }
+
+
+def row_matches_summary_filter_groups(
+    row: dict[str, str],
+    groups: list[SummaryFilterGroup],
+) -> bool:
+    if not groups:
+        return True
+    return any(
+        all(row.get(key, "") == value for key, value in group.filters.items())
+        for group in groups
+    )
+
+
+def summary_filter_group_required_values(
+    groups: list[SummaryFilterGroup],
+    output_group: str,
+    field: str,
+) -> str:
+    values: list[str] = []
+    for group in groups:
+        if not summary_filter_group_applies_to_output(group, output_group):
+            continue
+        values.extend(getattr(group, summary_filter_group_attribute(field)))
+    return combine_required_values(*values)
+
+
+def summary_filter_group_attribute(field: str) -> str:
+    return {
+        "required_report_sum": "required_report_sums",
+        "required_eval_sum_delta": "required_eval_sum_deltas",
+        "candidate_delta_gate": "candidate_delta_gates",
+        "required_summary_sum_delta": "required_summary_sum_deltas",
+    }[field]
+
+
+def summary_filter_group_applies_to_output(
+    group: SummaryFilterGroup,
+    output_group: str,
+) -> bool:
+    output_filters = output_group_filters(output_group)
+    if output_filters is None:
+        return True
+    return all(
+        output_filters.get(key, value) == value
+        for key, value in group.filters.items()
+    )
+
+
+def output_group_filters(output_group: str) -> dict[str, str] | None:
+    if not output_group or output_group == "all":
+        return {}
+    filters: dict[str, str] = {}
+    for item in split_group_items(output_group):
+        if "=" not in item:
+            return None
+        key, value = item.split("=", 1)
+        filters[key] = value
+    return filters
+
+
+def format_summary_filter_group(group: dict[str, str]) -> str:
+    if not group:
+        return "all"
+    return ",".join(f"{key}={value}" for key, value in sorted(group.items()))
+
+
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    return combine_required_values(*(row.get(field, "") for row in rows))
+
+
+def required_values(rows: list[dict[str, str]], field: str) -> list[str]:
+    return split_required_values(joined_required_values(rows, field))
+
+
+def combine_required_values(*values: str) -> str:
     out: list[str] = []
     seen: set[str] = set()
-    for row in rows:
-        for value in split_required_values(row.get(field, "")):
+    for raw_value in values:
+        for value in split_required_values(raw_value):
             if value in seen:
                 continue
             seen.add(value)

@@ -287,6 +287,29 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                     },
                 ],
             )
+            filters = root / "partial_completion_plan_summary.recommendations.tsv"
+            write_tsv(
+                filters,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "next_recommendation_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
+                        "required_report_sum": (
+                            "component_path_read_terminal_extended_paths>=1"
+                        ),
+                        "required_eval_sum_delta": "interval_covered_50_recall>=0",
+                        "candidate_delta_gate": (
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
+                        "required_summary_sum_delta": (
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
+                    }
+                ],
+            )
             out = root / "grouped.tsv"
 
             subprocess.run(
@@ -299,6 +322,10 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                     "columns",
                     "--group-column",
                     "species",
+                    "--summary-filter-groups",
+                    str(filters),
+                    "--summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
                     "--out",
                     str(out),
                 ],
@@ -306,11 +333,35 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             )
 
             rows = {row["group"]: row for row in read_tsv(out)}
+            self.assertEqual(set(rows), {"species=arabidopsis"})
             self.assertEqual(
                 rows["species=arabidopsis"]["effective_reject_rows"],
                 "1",
             )
-            self.assertEqual(rows["species=yeast"]["effective_reject_rows"], "0")
+            self.assertEqual(
+                rows["species=arabidopsis"]["summary_filter_group_paths"],
+                str(filters),
+            )
+            self.assertEqual(
+                rows["species=arabidopsis"]["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                rows["species=arabidopsis"]["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
+            )
+            self.assertEqual(
+                rows["species=arabidopsis"]["required_eval_sum_delta"],
+                "interval_covered_50_recall>=0",
+            )
+            self.assertEqual(
+                rows["species=arabidopsis"]["candidate_delta_gate"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
+            self.assertEqual(
+                rows["species=arabidopsis"]["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
 
     def test_recommendation_can_require_truth_uncontained_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

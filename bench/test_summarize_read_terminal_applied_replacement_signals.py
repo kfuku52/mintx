@@ -122,12 +122,26 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             root = Path(tmp)
             replacement = root / "mintx.component_read_terminal_applied.replacement_summary.tsv"
             write_replacement_summary(replacement, "sample")
+            yeast_replacement = root / "yeast.replacement_summary.tsv"
+            write_replacement_summary(yeast_replacement, "yeast")
             summary = root / "summary.tsv"
             summary.write_text(
                 "tool\tspecies\tread_terminal_applied_summary_status\t"
                 "read_terminal_applied_summary_replacement\n"
                 "mintx\tarabidopsis\tok\t"
                 "mintx.component_read_terminal_applied.replacement_summary.tsv\n"
+                "mintx\tyeast\tok\tyeast.replacement_summary.tsv\n"
+            )
+            filters = root / "partial_completion_plan_summary.recommendations.tsv"
+            filters.write_text(
+                "group\trecommended\tnext_recommendation_stage\t"
+                "required_report_sum\trequired_eval_sum_delta\tcandidate_delta_gate\t"
+                "required_summary_sum_delta\n"
+                "species=arabidopsis\ttrue\tread_terminal_candidate_recommendations\t"
+                "component_path_read_terminal_extended_paths>=1\t"
+                "interval_covered_50_recall>=0\t"
+                "recall_failure_completion_hit_partial_transcripts<=0\t"
+                "recall_failure_completion_hit_partial_transcripts<=0\n"
             )
             aggregate = root / "aggregate.tsv"
             recommendation = root / "recommendation.tsv"
@@ -149,6 +163,10 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
                     "columns",
                     "--group-column",
                     "species",
+                    "--summary-filter-groups",
+                    str(filters),
+                    "--summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
                     "--min-contains-truth",
                     "1",
                     "--require-recommendation",
@@ -156,12 +174,43 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
                 check=True,
             )
 
+            aggregate_rows = read_tsv(aggregate)
+            self.assertEqual({row["group"] for row in aggregate_rows}, {"species=arabidopsis"})
             recommendation_row = read_tsv(recommendation)[0]
             self.assertEqual(recommendation_row["group"], "species=arabidopsis")
             self.assertEqual(recommendation_row["signal"], "contains_same_component")
             self.assertEqual(
+                recommendation_row["summary_filter_group_paths"],
+                str(filters),
+            )
+            self.assertEqual(
+                recommendation_row["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
                 recommendation_row["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis",
+            )
+            self.assertEqual(
+                recommendation_row["required_report_sum"],
+                (
+                    "component_path_read_terminal_extended_paths>=1;"
+                    "read_terminal_applied_summary_replacement_final_step_rows>=1"
+                ),
+            )
+            self.assertEqual(
+                recommendation_row["required_eval_sum_delta"],
+                "interval_covered_50_recall>=0",
+            )
+            self.assertEqual(
+                recommendation_row["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1;"
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
+            self.assertEqual(
+                recommendation_row["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0;"
+                "recall_failure_completion_extend_transcripts<=-1",
             )
             variant_plan_row = read_tsv(variant_plan)[0]
             self.assertEqual(
@@ -174,7 +223,7 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             )
             self.assertEqual(
                 variant_plan_row["required_report_sum"],
-                "read_terminal_applied_summary_replacement_final_step_rows>=1",
+                recommendation_row["required_report_sum"],
             )
 
 
