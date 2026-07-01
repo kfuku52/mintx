@@ -243,7 +243,7 @@ For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
 `--post-prefix-graft-variant-plan-out PATH`; the read-terminal base replay
 defaults to
-`--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-contained-source`
+`--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-terminal-contained-source`
 and can be overridden with `--post-prefix-graft-base-compare-arg "..."`. Add
 `--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations`
 or `--post-prefix-graft-variant-plan-recommendation-in PATH` to feed the selected
@@ -477,7 +477,7 @@ and forwards the recommendation TSV as another `--summary-filter-groups` source.
 ```bash
 python bench/write_post_prefix_graft_variant_plan.py \
   --out work/postprefix.contained.variant_plan.tsv \
-  --base-compare-arg="--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-contained-source" \
+  --base-compare-arg="--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-terminal-contained-source" \
   --min-replaced-sources 2 \
   --min-contained-records 3
 ```

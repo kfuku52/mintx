@@ -173,7 +173,7 @@ POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION = (
 )
 DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
-    "degraded-prefix1-longest-contained-source"
+    "degraded-prefix1-longest-terminal-contained-source"
 )
 
 FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {

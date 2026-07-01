@@ -15,7 +15,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("summarize_partial_completion_plans.py")
 DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
-    "degraded-prefix1-longest-contained-source"
+    "degraded-prefix1-longest-terminal-contained-source"
 )
 
 
@@ -916,7 +916,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ),
             )
             self.assertIn(
-                "degraded-prefix1-longest-contained-source",
+                "degraded-prefix1-longest-terminal-contained-source",
                 by_stage["read_terminal_candidate_recommendations"][
                     "next_post_prefix_graft_variant_plan_panel_args"
                 ],

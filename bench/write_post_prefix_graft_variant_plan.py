@@ -31,7 +31,7 @@ FIELDS = [
 
 DEFAULT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
-    "degraded-prefix1-longest-contained-source"
+    "degraded-prefix1-longest-terminal-contained-source"
 )
 
 
