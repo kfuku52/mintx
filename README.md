@@ -116,7 +116,8 @@ example, `--tools mintx_multimin --compare-variant high
 "--mintx-multimin-counts-preset low-resource"` writes separate compare
 directories and labels the rows with `compare_variant`; `--compare-variant-plan PATH`
 can also replay a TSV with `compare_variant` and `compare_arg` columns,
-including guard recommendation plans written by the panel post-processing step.
+including guard or read-terminal candidate recommendation plans written by the
+panel post-processing step.
 After the panel run,
 `bench/summarize_compare_variants.py --baseline-variant high` aggregates the
 quality deltas and speed/RSS ratios for each variant against the high-recall
@@ -201,6 +202,13 @@ runner-ready `--compare-variant LABEL "args"` strings that can be fed back with
 `--read-terminal-guard-effects-single-recommendation-out PATH` plus
 `--read-terminal-guard-effects-require-single-recommendation` gates a broad
 replay on every group recommending the same guard.
+Read-terminal candidate gate recommendations have the same panel-level handoff:
+after running `--mintx-component-read-terminal-candidate-summary auto`, add
+`--read-terminal-candidate-recommendations-out PATH` to aggregate each compare
+run's candidate recommendation sidecar, plus
+`--read-terminal-candidate-recommendations-recommendation-out PATH` and
+`--read-terminal-candidate-recommendations-variant-plan-out PATH` to emit the
+rank-1 guarded extend replay rows accepted by `--compare-variant-plan`.
 When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
@@ -295,7 +303,11 @@ so the strict replay uses exactly the selected species/scenario/sample subset.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected
-groups as additional `--summary-filter-groups` input.
+groups as additional `--summary-filter-groups` input. For the concrete guarded
+extend replay, `bench/summarize_read_terminal_candidate_recommendations.py
+--summary panel_summary.tsv --variant-plan-out PATH` aggregates the candidate
+gate recommendation sidecars and writes the `compare_variant` / `compare_arg`
+plan that the next panel run can consume directly.
 
 `bench/probe_component_cross_compact_safety.py` builds a terminal-overlap trap where paired transcripts share only a below-`k` suffix-prefix overlap, simulates reads, and compares same-component approximate overlap compaction against opt-in cross-component compaction. Its summary reports both exact-containment path chimerism and k-mer mixing metrics, covering cases where an unsafe terminal merge is not obvious from multi-gene k-mer hits alone. Cross-component approximate compaction is guarded by `--component-approx-overlap-compact-cross-min-pair-support` and defaults to requiring at least one unique paired-read tail-to-head support; threshold `0` is a diagnostic-only unsafe mode. The current DRR001237 public-read check is summarized in `work/public-panel-20k/d001237-crossguard-summary.tsv`: guarded cross rejects `6262` candidates, performs `4` approximate merges, and keeps remap/Mbase essentially at the same-component baseline (`3.016` versus `3.012`), while the old unsafe threshold-0 run performed `48` merges and is not a preset candidate.
 

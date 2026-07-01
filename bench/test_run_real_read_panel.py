@@ -328,6 +328,20 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "terminal_extend",
                     "--partial-completion-plan-summary-fail-on-missing",
                     "--partial-completion-plan-summary-require-recommendation",
+                    "--read-terminal-candidate-recommendations-out",
+                    str(outdir / "readterm_candidate_recommendations.tsv"),
+                    "--read-terminal-candidate-recommendations-per-run-out",
+                    str(outdir / "readterm_candidate_recommendations.per_run.tsv"),
+                    "--read-terminal-candidate-recommendations-recommendation-out",
+                    str(outdir / "readterm_candidate_recommendations.rank1.tsv"),
+                    "--read-terminal-candidate-recommendations-variant-plan-out",
+                    str(outdir / "readterm_candidate_recommendations.variant_plan.tsv"),
+                    "--read-terminal-candidate-recommendations-group-by",
+                    "columns",
+                    "--read-terminal-candidate-recommendations-group-column",
+                    "species",
+                    "--read-terminal-candidate-recommendations-fail-on-missing",
+                    "--read-terminal-candidate-recommendations-require-recommendation",
                     "--read-terminal-guard-effects-out",
                     str(outdir / "readterm_guard_effects.tsv"),
                     "--read-terminal-guard-effects-per-run-out",
@@ -511,6 +525,44 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--completion-bucket terminal_extend", plan_summary_commands[0]["command"])
             self.assertIn("--fail-on-missing", plan_summary_commands[0]["command"])
             self.assertIn("--require-recommendation", plan_summary_commands[0]["command"])
+
+            candidate_recommendation_commands = [
+                row
+                for row in commands
+                if row["stage"] == "read_terminal_candidate_recommendations"
+            ]
+            self.assertEqual(len(candidate_recommendation_commands), 1)
+            self.assertEqual(candidate_recommendation_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(candidate_recommendation_commands[0]),
+                commands.index(delta_commands[0]),
+            )
+            self.assertIn(
+                "summarize_read_terminal_candidate_recommendations.py",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn("real_read_summary.tsv", candidate_recommendation_commands[0]["command"])
+            self.assertIn(
+                f"--out {outdir / 'readterm_candidate_recommendations.tsv'}",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--per-run-out {outdir / 'readterm_candidate_recommendations.per_run.tsv'}",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'readterm_candidate_recommendations.rank1.tsv'}",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'readterm_candidate_recommendations.variant_plan.tsv'}",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn("--tool mintx", candidate_recommendation_commands[0]["command"])
+            self.assertIn("--group-by columns", candidate_recommendation_commands[0]["command"])
+            self.assertIn("--group-column species", candidate_recommendation_commands[0]["command"])
+            self.assertIn("--fail-on-missing", candidate_recommendation_commands[0]["command"])
+            self.assertIn("--require-recommendation", candidate_recommendation_commands[0]["command"])
 
             guard_effect_commands = [
                 row for row in commands if row["stage"] == "read_terminal_guard_effects"

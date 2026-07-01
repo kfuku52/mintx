@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""Aggregate read-terminal candidate-gate recommendations across compare runs."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import shlex
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+
+COUNT_FIELDS = [
+    "numeric_records",
+    "truth_evaluated_records",
+    "truth_supported_total",
+    "truth_supported_kept",
+    "truth_supported_dropped",
+    "truth_uncontained_total",
+    "truth_uncontained_kept",
+    "truth_uncontained_dropped",
+    "unknown_truth_kept",
+    "accepted_kept",
+    "novelty_rejected_kept",
+    "local_pass_kept",
+    "source_local_pass_kept",
+]
+
+BASE_FIELDS = [
+    "group",
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "gate",
+    "term_count",
+    "compare_variant",
+    "compare_variant_arg",
+    "summary_filter_args",
+    "mintx_arg",
+    "compare_arg",
+    "panel_arg",
+    "runs",
+    "input_rows",
+    "source_paths",
+]
+
+RATE_FIELDS = [
+    "truth_supported_recall",
+    "truth_uncontained_drop_rate",
+]
+
+OUTPUT_FIELDS = BASE_FIELDS + COUNT_FIELDS + RATE_FIELDS
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        default=[],
+        help="compare summary.tsv, panel_summary.tsv, real_read_summary.tsv, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument(
+        "--recommendation",
+        action="append",
+        default=[],
+        help="direct read-terminal candidate recommendations TSV, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--per-run-out",
+        type=Path,
+        help="optional normalized per-run recommendation rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--recommendation-out",
+        type=Path,
+        help="optional one-row-per-group rank-1 replay recommendation TSV",
+    )
+    parser.add_argument(
+        "--variant-plan-out",
+        type=Path,
+        help="optional runner-ready compare-variant plan from rank-1 recommendations",
+    )
+    parser.add_argument(
+        "--tool",
+        default="mintx",
+        help="summary row tool to include; empty keeps every summary row",
+    )
+    parser.add_argument(
+        "--group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help="input summary column used when --group-by columns; may be repeated",
+    )
+    parser.add_argument(
+        "--require-summary-status",
+        default="ok",
+        help="required read_terminal_candidate_summary_status; empty disables the filter",
+    )
+    parser.add_argument(
+        "--fail-on-missing",
+        action="store_true",
+        help="return non-zero if a summary row points to a missing or failed sidecar",
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="return non-zero if any aggregate group lacks a replayable recommendation",
+    )
+    args = parser.parse_args()
+
+    rows, skipped = collect_rows(args)
+    if args.per_run_out:
+        write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+    aggregate_rows = aggregate_recommendations(rows, args.group_by, args.group_column)
+    write_tsv(args.out, aggregate_rows, OUTPUT_FIELDS)
+
+    recommendation_rows = rank_one_recommendations(aggregate_rows, rows, args)
+    if args.recommendation_out:
+        write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
+    if args.variant_plan_out:
+        write_tsv(args.variant_plan_out, variant_plan_rows(recommendation_rows), OUTPUT_FIELDS)
+
+    missing = [row for row in recommendation_rows if row.get("recommended") != "true"]
+    for message in skipped:
+        print(message, file=sys.stderr)
+    for row in missing:
+        if args.require_recommendation:
+            group = row.get("group", "") or "<empty>"
+            reason = row.get("recommendation_reason", "") or "no_recommendation"
+            print(f"{group}: {reason}", file=sys.stderr)
+    if (skipped and args.fail_on_missing) or (missing and args.require_recommendation):
+        return 1
+    return 0
+
+
+def collect_rows(args: argparse.Namespace) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    for spec in args.summary:
+        label, summary_path = parse_input_spec(spec)
+        summary_rows, summary_skipped = rows_from_summary(label, summary_path, args)
+        rows.extend(summary_rows)
+        skipped.extend(summary_skipped)
+    for spec in args.recommendation:
+        label, recommendation_path = parse_input_spec(spec)
+        direct_rows, direct_skipped = rows_from_recommendation(
+            label=label,
+            recommendation_path=recommendation_path,
+            summary_row={},
+            summary_path=recommendation_path,
+            run_key=f"recommendation:{label}:{recommendation_path}",
+        )
+        rows.extend(direct_rows)
+        skipped.extend(direct_skipped)
+    return rows, skipped
+
+
+def rows_from_summary(
+    label: str,
+    summary_path: Path,
+    args: argparse.Namespace,
+) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    if not summary_path.exists():
+        return [], [f"missing summary: {summary_path}"]
+    for idx, summary_row in enumerate(read_tsv(summary_path), start=1):
+        if args.tool and summary_row.get("tool", "") != args.tool:
+            continue
+        status = summary_row.get("read_terminal_candidate_summary_status", "")
+        if args.require_summary_status and status != args.require_summary_status:
+            skipped.append(
+                f"{summary_path}:{idx}: skipped summary status {status or '<empty>'}"
+            )
+            continue
+        recommendation_raw = summary_row.get(
+            "read_terminal_candidate_summary_recommendations", ""
+        )
+        if not recommendation_raw:
+            skipped.append(f"{summary_path}:{idx}: missing candidate recommendation path")
+            continue
+        recommendation_path = resolve_path(recommendation_raw, summary_path.parent)
+        recommendation_rows, recommendation_skipped = rows_from_recommendation(
+            label=label,
+            recommendation_path=recommendation_path,
+            summary_row=summary_row,
+            summary_path=summary_path,
+            run_key=f"summary:{label}:{summary_path}:{idx}",
+        )
+        rows.extend(recommendation_rows)
+        skipped.extend(recommendation_skipped)
+    return rows, skipped
+
+
+def rows_from_recommendation(
+    *,
+    label: str,
+    recommendation_path: Path,
+    summary_row: dict[str, str],
+    summary_path: Path,
+    run_key: str,
+) -> tuple[list[dict[str, str]], list[str]]:
+    if not recommendation_path.exists():
+        return [], [f"missing read-terminal candidate recommendation: {recommendation_path}"]
+    rows = []
+    for recommendation_row in read_tsv(recommendation_path):
+        row = dict(recommendation_row)
+        row["_summary_label"] = label
+        row["_summary_path"] = str(summary_path)
+        row["_recommendation_path"] = str(recommendation_path)
+        row["_run_key"] = run_key
+        for key, value in summary_row.items():
+            row[f"_summary_{key}"] = value
+        rows.append(row)
+    return rows, []
+
+
+def aggregate_recommendations(
+    rows: list[dict[str, str]],
+    group_by: str,
+    group_columns: list[str],
+) -> list[dict[str, str]]:
+    groups: dict[tuple[str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        if row.get("recommended") != "true":
+            continue
+        gate = row.get("gate", "")
+        compare_arg = row.get("compare_arg", "")
+        if not gate or not compare_arg:
+            continue
+        groups[(group_key(row, group_by, group_columns), gate, compare_arg)].append(row)
+
+    out = [
+        summarize_group(group, gate, compare_arg, group_rows)
+        for (group, gate, compare_arg), group_rows in groups.items()
+    ]
+    out.sort(key=aggregate_sort_key)
+    annotate_ranks(out)
+    return out
+
+
+def summarize_group(
+    group: str,
+    gate: str,
+    compare_arg: str,
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
+    variant = candidate_variant_label(group, gate)
+    result = {
+        "group": group,
+        "recommended": "false",
+        "recommendation_rank": "",
+        "recommendation_status": "passing_candidate",
+        "recommendation_reason": "aggregate_replay_gate",
+        "recommendation_score": format_number(recommendation_score(totals)),
+        "gate": gate,
+        "term_count": first_nonempty(rows, "term_count"),
+        "compare_variant": variant,
+        "compare_variant_arg": compare_variant_arg(variant, compare_arg),
+        "summary_filter_args": summary_filter_args(group),
+        "mintx_arg": first_nonempty(rows, "mintx_arg"),
+        "compare_arg": compare_arg,
+        "panel_arg": compare_arg,
+        "runs": str(len({row.get("_run_key", "") for row in rows})),
+        "input_rows": str(len(rows)),
+        "source_paths": ";".join(
+            sorted(
+                {
+                    row.get("_recommendation_path", "")
+                    for row in rows
+                    if row.get("_recommendation_path", "")
+                }
+            )
+        ),
+    }
+    for field in COUNT_FIELDS:
+        result[field] = format_number(totals[field])
+    result["truth_supported_recall"] = format_optional_ratio(
+        totals["truth_supported_kept"],
+        totals["truth_supported_total"],
+    )
+    result["truth_uncontained_drop_rate"] = format_optional_ratio(
+        totals["truth_uncontained_dropped"],
+        totals["truth_uncontained_total"],
+    )
+    return result
+
+
+def annotate_ranks(rows: list[dict[str, str]]) -> None:
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_group[row["group"]].append(row)
+    for group_rows in by_group.values():
+        group_rows.sort(key=aggregate_sort_key)
+        for rank, row in enumerate(group_rows, start=1):
+            row["recommendation_rank"] = str(rank)
+            if rank == 1:
+                row["recommended"] = "true"
+                row["recommendation_status"] = "recommended"
+                row["recommendation_reason"] = "rank_1_candidate_replay_gate"
+
+
+def rank_one_recommendations(
+    aggregate_rows: list[dict[str, str]],
+    source_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    by_group = {row["group"]: row for row in aggregate_rows if row.get("recommended") == "true"}
+    groups = sorted({group_key(row, args.group_by, args.group_column) for row in source_rows})
+    if not groups and aggregate_rows:
+        groups = sorted({row["group"] for row in aggregate_rows})
+    output = []
+    for group in groups:
+        row = by_group.get(group)
+        if row is None:
+            output.append(empty_recommendation_row(group, source_rows))
+        else:
+            output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
+    return output
+
+
+def empty_recommendation_row(
+    group: str,
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    return {
+        field: ""
+        for field in OUTPUT_FIELDS
+    } | {
+        "group": group,
+        "recommended": "false",
+        "recommendation_status": "no_recommendation",
+        "recommendation_reason": "no_replayable_candidate_gate",
+        "summary_filter_args": summary_filter_args(group),
+        "source_paths": ";".join(
+            sorted(
+                {
+                    row.get("_recommendation_path", "")
+                    for row in rows
+                    if group and row_group_matches(row, group) and row.get("_recommendation_path", "")
+                }
+            )
+        ),
+    }
+
+
+def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        if row.get("recommended") != "true":
+            empty = {field: row.get(field, "") for field in OUTPUT_FIELDS}
+            empty["compare_variant"] = ""
+            empty["compare_variant_arg"] = ""
+            empty["mintx_arg"] = ""
+            empty["compare_arg"] = ""
+            empty["panel_arg"] = ""
+            out.append(empty)
+            continue
+        out.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
+    return out
+
+
+def aggregate_sort_key(row: dict[str, str]) -> tuple[str, float, float, float, int, str]:
+    return (
+        row.get("group", ""),
+        -parse_float(row.get("truth_uncontained_dropped", "")),
+        -parse_float(row.get("truth_uncontained_drop_rate", "")),
+        -parse_float(row.get("runs", "")),
+        parse_int(row.get("term_count", "")),
+        row.get("gate", ""),
+    )
+
+
+def recommendation_score(totals: dict[str, float]) -> float:
+    drop_rate = safe_ratio(
+        totals.get("truth_uncontained_dropped", 0.0),
+        totals.get("truth_uncontained_total", 0.0),
+    )
+    return (
+        totals.get("truth_uncontained_dropped", 0.0)
+        + drop_rate
+        + totals.get("accepted_kept", 0.0) / 1000.0
+    )
+
+
+def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:
+    if group_by == "all":
+        return "all"
+    if group_by == "summary_label":
+        return row.get("_summary_label", "")
+    if group_by == "columns":
+        if not columns:
+            return "all"
+        return ",".join(
+            f"{column}={row.get(f'_summary_{column}', '')}" for column in columns
+        )
+    raise ValueError(f"unknown group_by: {group_by}")
+
+
+def row_group_matches(row: dict[str, str], group: str) -> bool:
+    if group in {"", "all"}:
+        return True
+    for item in split_group_items(group):
+        if "=" not in item:
+            continue
+        column, expected = item.split("=", 1)
+        if row.get(f"_summary_{column}", "") != expected:
+            return False
+    return True
+
+
+def summary_filter_args(group: str) -> str:
+    if not group or group == "all":
+        return ""
+    tokens = []
+    for item in split_group_items(group):
+        if not item or "=" not in item:
+            return ""
+        tokens.extend(["--variant-delta-summary-filter", item])
+    return shlex.join(tokens)
+
+
+def split_group_items(group: str) -> list[str]:
+    if "," in group:
+        return [item for item in group.split(",") if item]
+    return [item for item in group.split("|") if item]
+
+
+def candidate_variant_label(group: str, gate: str) -> str:
+    parts = ["rtcandidate"]
+    if group and group != "all":
+        parts.append(safe_label(group))
+    if gate:
+        parts.append(safe_label(gate))
+    return "_".join(parts)
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def resolve_path(raw: str, base: Path) -> Path:
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return base / path
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fieldnames,
+            delimiter="\t",
+            lineterminator="\n",
+            extrasaction="ignore",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def per_run_fieldnames(rows: list[dict[str, str]]) -> list[str]:
+    preferred = [
+        "_summary_label",
+        "_summary_path",
+        "_recommendation_path",
+        "_run_key",
+        "_summary_species",
+        "_summary_scenario",
+        "_summary_sample_id",
+        "_summary_compare_variant",
+        *OUTPUT_FIELDS,
+    ]
+    return preferred + sorted({key for row in rows for key in row if key not in preferred})
+
+
+def safe_label(value: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
+    return safe or "all"
+
+
+def first_nonempty(rows: list[dict[str, str]], field: str) -> str:
+    for row in rows:
+        value = row.get(field, "")
+        if value:
+            return value
+    return ""
+
+
+def sum_float(rows: list[dict[str, str]], field: str) -> float:
+    return sum(parse_float(row.get(field, "")) for row in rows)
+
+
+def parse_float(value: str) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def parse_int(value: str) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def safe_ratio(numerator: float, denominator: float) -> float:
+    if denominator <= 0:
+        return 0.0
+    return numerator / denominator
+
+
+def format_optional_ratio(numerator: float, denominator: float) -> str:
+    if denominator <= 0:
+        return ""
+    return format_number(numerator / denominator)
+
+
+def format_number(value: float) -> str:
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
