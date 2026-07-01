@@ -423,6 +423,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--variant-delta-filter-to-read-terminal-candidate-recommendations",
                     "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
                     "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
+                    "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
                     "--partial-completion-plan-summary-per-run-out",
@@ -611,6 +612,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                     row["command"],
                 )
                 self.assertIn(
+                    "--mintx-component-read-terminal-applied-summary auto",
+                    row["command"],
+                )
+                self.assertIn(
                     "--mintx-component-read-terminal-mate-union-summary auto",
                     row["command"],
                 )
@@ -721,6 +726,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 f"--summary-filter-groups "
                 f"{outdir / 'readterm_mate_union_recommendations.rank1.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{outdir / 'readterm_guard_effects.recommendations.tsv'}",
                 delta_commands[0]["command"],
             )
 
@@ -967,6 +977,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             ]
             self.assertEqual(len(guard_effect_commands), 1)
             self.assertEqual(guard_effect_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(guard_effect_commands[0]),
+                commands.index(delta_commands[0]),
+            )
             self.assertIn(
                 "summarize_read_terminal_guard_effects.py",
                 guard_effect_commands[0]["command"],

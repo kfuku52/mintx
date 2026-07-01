@@ -201,7 +201,13 @@ runner-ready `--compare-variant LABEL "args"` strings that can be fed back with
 `--compare-variant-plan PATH`, while
 `--read-terminal-guard-effects-single-recommendation-out PATH` plus
 `--read-terminal-guard-effects-require-single-recommendation` gates a broad
-replay on every group recommending the same guard.
+replay on every group recommending the same guard. Requesting the runner-level
+aggregate auto-enables per-run
+`--mintx-component-read-terminal-applied-summary auto`; add
+`--variant-delta-filter-to-read-terminal-guard-effects-recommendations` when
+the strict delta check should reuse the recommended guard groups as additional
+`--summary-filter-groups`, matching the candidate, mate-union, boundary-join,
+and partial-completion handoffs.
 Read-terminal candidate gate recommendations have the same panel-level handoff:
 add `--read-terminal-candidate-recommendations-out PATH` to aggregate each
 compare run's candidate recommendation sidecar, plus

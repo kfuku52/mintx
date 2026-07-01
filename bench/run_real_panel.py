@@ -1224,6 +1224,14 @@ def main() -> int:
             "--read-terminal-mate-union-recommendations-recommendation-out"
         ),
     )
+    parser.add_argument(
+        "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by "
+            "--read-terminal-guard-effects-recommendation-out"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--simulate-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -1318,8 +1326,8 @@ def main() -> int:
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
         run_read_terminal_mate_union_recommendations(outdir, args, command_rows)
         run_boundary_join_candidate_sweeps(outdir, args, command_rows)
-        run_variant_delta_validation(outdir, args, command_rows)
         run_read_terminal_guard_effects(outdir, args, command_rows)
+        run_variant_delta_validation(outdir, args, command_rows)
     finally:
         write_tsv(outdir / "panel_commands.tsv", command_rows)
     print(outdir / "panel_summary.tsv")
@@ -1439,6 +1447,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
                 "requires --read-terminal-mate-union-recommendations-group-by all or columns"
             )
+    if args.variant_delta_filter_to_read_terminal_guard_effects_recommendations:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-guard-effects-recommendations "
+                "requires --variant-delta-out"
+            )
+        if not args.read_terminal_guard_effects_recommendation_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-guard-effects-recommendations "
+                "requires --read-terminal-guard-effects-recommendation-out"
+            )
+        if args.read_terminal_guard_effects_group_by not in {"all", "columns"}:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-guard-effects-recommendations "
+                "requires --read-terminal-guard-effects-group-by all or columns"
+            )
     if (
         args.read_terminal_candidate_recommendations_per_run_out
         and not args.read_terminal_candidate_recommendations_out
@@ -1534,6 +1558,54 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--boundary-join-candidate-sweeps-require-recommendation requires "
             "--boundary-join-candidate-sweeps-out"
+        )
+    if (
+        args.read_terminal_guard_effects_per_run_out
+        and not args.read_terminal_guard_effects_out
+    ):
+        parser.error(
+            "--read-terminal-guard-effects-per-run-out requires "
+            "--read-terminal-guard-effects-out"
+        )
+    if (
+        args.read_terminal_guard_effects_recommendation_out
+        and not args.read_terminal_guard_effects_out
+    ):
+        parser.error(
+            "--read-terminal-guard-effects-recommendation-out requires "
+            "--read-terminal-guard-effects-out"
+        )
+    if (
+        args.read_terminal_guard_effects_single_recommendation_out
+        and not args.read_terminal_guard_effects_out
+    ):
+        parser.error(
+            "--read-terminal-guard-effects-single-recommendation-out requires "
+            "--read-terminal-guard-effects-out"
+        )
+    if (
+        args.read_terminal_guard_effects_variant_plan_out
+        and not args.read_terminal_guard_effects_out
+    ):
+        parser.error(
+            "--read-terminal-guard-effects-variant-plan-out requires "
+            "--read-terminal-guard-effects-out"
+        )
+    if (
+        args.read_terminal_guard_effects_require_recommendation
+        and not args.read_terminal_guard_effects_out
+    ):
+        parser.error(
+            "--read-terminal-guard-effects-require-recommendation requires "
+            "--read-terminal-guard-effects-out"
+        )
+    if (
+        args.read_terminal_guard_effects_require_single_recommendation
+        and not args.read_terminal_guard_effects_out
+    ):
+        parser.error(
+            "--read-terminal-guard-effects-require-single-recommendation requires "
+            "--read-terminal-guard-effects-out"
         )
 
 
@@ -1791,11 +1863,12 @@ def build_compare_cmd(
         "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
         str(args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources),
     ]
-    if args.mintx_component_read_terminal_applied_summary:
+    applied_summary = read_terminal_applied_summary_value(args)
+    if applied_summary:
         cmd.extend(
             [
                 "--mintx-component-read-terminal-applied-summary",
-                args.mintx_component_read_terminal_applied_summary,
+                applied_summary,
                 "--mintx-component-read-terminal-applied-summary-guard",
                 args.mintx_component_read_terminal_applied_summary_guard,
             ]
@@ -2001,6 +2074,14 @@ def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
         or args.mintx_component_read_terminal_candidate_summary_gate_field
         or args.mintx_component_read_terminal_candidate_summary_compound_gate
     ):
+        return "auto"
+    return ""
+
+
+def read_terminal_applied_summary_value(args: argparse.Namespace) -> str:
+    if args.mintx_component_read_terminal_applied_summary:
+        return args.mintx_component_read_terminal_applied_summary
+    if args.read_terminal_guard_effects_out:
         return "auto"
     return ""
 
@@ -2665,7 +2746,10 @@ def build_read_terminal_guard_effects_cmd(
         cmd.extend(["--guard", guard])
     if args.read_terminal_guard_effects_recommend:
         cmd.append("--recommend")
-    if args.read_terminal_guard_effects_require_recommendation:
+    if (
+        args.read_terminal_guard_effects_require_recommendation
+        or args.variant_delta_filter_to_read_terminal_guard_effects_recommendations
+    ):
         cmd.append("--require-recommendation")
     if args.read_terminal_guard_effects_require_single_recommendation:
         cmd.append("--require-single-recommendation")
@@ -2864,6 +2948,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             [
                 "--summary-filter-groups",
                 str(args.read_terminal_mate_union_recommendations_recommendation_out),
+            ]
+        )
+    if args.variant_delta_filter_to_read_terminal_guard_effects_recommendations:
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.read_terminal_guard_effects_recommendation_out),
             ]
         )
     return cmd
