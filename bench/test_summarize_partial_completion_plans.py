@@ -1587,6 +1587,8 @@ def post_prefix_graft_replay_args(recommendations: Path, group: str) -> str:
             post_prefix_graft_compare_variant(group),
             "--variant-delta-summary-filter-groups",
             post_prefix_graft_variant_plan_path(recommendations),
+            "--variant-delta-summary-filter-group-compare-variant",
+            post_prefix_graft_compare_variant(group),
             "--variant-delta-summary-filter-group-next-stage",
             "read_terminal_candidate_recommendations",
             "--variant-delta-require-summary-filter-group-candidate-delta-gates",

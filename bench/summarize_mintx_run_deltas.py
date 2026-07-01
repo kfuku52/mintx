@@ -153,6 +153,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--summary-filter-group-compare-variant",
+        default="",
+        help=(
+            "when reading --summary-filter-groups, keep rows whose compare_variant "
+            "is empty or matches this value"
+        ),
+    )
+    parser.add_argument(
         "--require-summary-filter-group-candidate-delta-gates",
         action="store_true",
         help=(
@@ -514,6 +522,7 @@ def summarize_summaries(
         args.summary_filter_groups,
         args.require_summary_filter_group_candidate_delta_gates,
         args.summary_filter_group_next_stage,
+        args.summary_filter_group_compare_variant,
     )
     filter_group_report_sum_requirements = summary_filter_group_required_report_sums(
         summary_filter_groups,
@@ -836,6 +845,7 @@ def read_summary_filter_groups(
     paths: list[Path],
     collect_candidate_delta_gates: bool = False,
     next_stage: str = "",
+    compare_variant: str = "",
 ) -> list[SummaryFilterGroup]:
     if not paths:
         return []
@@ -855,6 +865,13 @@ def read_summary_filter_groups(
                     f"{','.join(sorted(row_stages))}"
                 )
             if next_stage and row_stages and next_stage not in row_stages:
+                continue
+            row_compare_variant = row.get("compare_variant", "").strip()
+            if (
+                compare_variant
+                and row_compare_variant
+                and row_compare_variant != compare_variant
+            ):
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))

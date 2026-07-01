@@ -1550,6 +1550,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-summary-filter-group-compare-variant",
+        default="",
+        help=(
+            "forwarded to summarize_mintx_run_deltas.py "
+            "--summary-filter-group-compare-variant for replay-plan TSVs"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-summary-filter-groups",
         type=Path,
         action="append",
@@ -4333,6 +4341,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             [
                 "--summary-filter-group-next-stage",
                 next_stage,
+            ]
+        )
+    if args.variant_delta_summary_filter_group_compare_variant:
+        cmd.extend(
+            [
+                "--summary-filter-group-compare-variant",
+                args.variant_delta_summary_filter_group_compare_variant,
             ]
         )
     if (

@@ -427,6 +427,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "--variant-delta-filter-to-compare-passing-groups",
                     "--variant-delta-summary-filter-groups",
                     str(outdir / "post_prefix_graft.variant_plan.tsv"),
+                    "--variant-delta-summary-filter-group-compare-variant",
+                    "low",
                     "--variant-delta-require-summary-filter-group-candidate-delta-gates",
                     "--variant-delta-filter-to-partial-completion-plan-recommendations",
                     "--variant-delta-require-partial-completion-candidate-delta-gates",
@@ -887,6 +889,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-compare-variant low",
                 delta_commands[0]["command"],
             )
             self.assertIn(

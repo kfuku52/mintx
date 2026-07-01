@@ -846,6 +846,141 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(requirement["delta"], "-1")
             self.assertEqual(requirement["base_path"], str(recommendations))
 
+    def test_summary_filter_groups_filter_by_compare_variant_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            plan = root / "post-prefix-plan.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "arabidopsis", "mintx", "0.8", "2", "default", "0"
+                    )
+                    | {
+                        "compare_variant": "default",
+                        "recall_failure_completion_extend_transcripts": "2",
+                    },
+                    summary_group_panel_row(
+                        "sample-b", "2", "yeast", "mintx", "0.8", "2", "default", "0"
+                    )
+                    | {
+                        "compare_variant": "default",
+                        "recall_failure_completion_extend_transcripts": "5",
+                    },
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_group_panel_row(
+                        "sample-a",
+                        "1",
+                        "arabidopsis",
+                        "mintx",
+                        "0.82",
+                        "2",
+                        "postprefix_arabidopsis",
+                        "0",
+                    )
+                    | {
+                        "compare_variant": "postprefix_arabidopsis",
+                        "recall_failure_completion_extend_transcripts": "1",
+                    },
+                    summary_group_panel_row(
+                        "sample-b",
+                        "2",
+                        "yeast",
+                        "mintx",
+                        "0.82",
+                        "2",
+                        "postprefix_arabidopsis",
+                        "0",
+                    )
+                    | {
+                        "compare_variant": "postprefix_arabidopsis",
+                        "recall_failure_completion_extend_transcripts": "5",
+                    },
+                ],
+            )
+            write_summary_tsv(
+                plan,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "compare_variant": "postprefix_arabidopsis",
+                        "recommended": "true",
+                        "next_recommendation_stage": "read_terminal_candidate_recommendations",
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
+                    {
+                        "group": "species=yeast",
+                        "compare_variant": "postprefix_yeast",
+                        "recommended": "true",
+                        "next_recommendation_stage": "read_terminal_candidate_recommendations",
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
+                ],
+            )
+
+            out = root / "variant-filtered-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--base-summary-filter",
+                    "compare_variant=default",
+                    "--new-summary-filter",
+                    "compare_variant=postprefix_arabidopsis",
+                    "--summary-filter-groups",
+                    str(plan),
+                    "--summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--summary-filter-group-compare-variant",
+                    "postprefix_arabidopsis",
+                    "--require-summary-filter-group-candidate-delta-gates",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            metric_groups = {
+                row["seed"]
+                for row in rows
+                if row["row_type"] == "summary_metric"
+                and row["metric"] == "full_transcript_recall"
+            }
+            self.assertEqual(metric_groups, {"panel_id=sample-a;seed=1"})
+            audit_groups = {
+                row["seed"]
+                for row in rows
+                if row["row_type"] == "summary_filter_group"
+            }
+            self.assertEqual(audit_groups, {"species=arabidopsis"})
+            requirement = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            )
+            self.assertEqual(requirement["seed"], "species=arabidopsis")
+            self.assertEqual(requirement["status"], "ok")
+
     def test_summary_filter_group_next_stage_skips_mismatched_partial_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
