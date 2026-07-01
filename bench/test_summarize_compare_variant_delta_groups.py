@@ -22,10 +22,10 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             write_tsv(
                 summary,
                 [
-                    row("arabidopsis", "1", "base", "0.80", "4", "0"),
-                    row("arabidopsis", "1", "guarded", "0.80", "2", "2"),
-                    row("yeast", "1", "base", "0.70", "3", "0"),
-                    row("yeast", "1", "guarded", "0.70", "4", "1"),
+                    row("arabidopsis", "1", "base", "0.80", "4", "0", "3"),
+                    row("arabidopsis", "1", "guarded", "0.80", "2", "2", "1"),
+                    row("yeast", "1", "base", "0.70", "3", "0", "2"),
+                    row("yeast", "1", "guarded", "0.70", "4", "1", "2"),
                 ],
             )
 
@@ -54,6 +54,8 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                     "component_path_exact_delete_pruned_paths>=1",
                     "--require-eval-sum-delta",
                     "uncontained_contigs<=-1",
+                    "--require-summary-sum-delta",
+                    "recall_failure_completion_extend_transcripts<=-1",
                     "--out",
                     str(out),
                 ],
@@ -83,6 +85,21 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             yeast_report = by_key[("species=yeast", "report_sum")]
             self.assertEqual(yeast_report["passes_requirement"], "true")
 
+            arabidopsis_summary = by_key[("species=arabidopsis", "summary_sum_delta")]
+            self.assertEqual(arabidopsis_summary["source"], "summary")
+            self.assertEqual(
+                arabidopsis_summary["metric"],
+                "recall_failure_completion_extend_transcripts",
+            )
+            self.assertEqual(arabidopsis_summary["base_sum"], "3")
+            self.assertEqual(arabidopsis_summary["candidate_sum"], "1")
+            self.assertEqual(arabidopsis_summary["delta_sum"], "-2")
+            self.assertEqual(arabidopsis_summary["passes_requirement"], "true")
+
+            yeast_summary = by_key[("species=yeast", "summary_sum_delta")]
+            self.assertEqual(yeast_summary["delta_sum"], "0")
+            self.assertEqual(yeast_summary["passes_requirement"], "false")
+
             passing = root / "passing.tsv"
             subprocess.run(
                 [
@@ -108,6 +125,8 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                     "component_path_exact_delete_pruned_paths>=1",
                     "--require-eval-sum-delta",
                     "uncontained_contigs<=-1",
+                    "--require-summary-sum-delta",
+                    "recall_failure_completion_extend_transcripts<=-1",
                     "--passing-only",
                     "--require-passing-group",
                     "--out",
@@ -162,6 +181,53 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             rows = read_tsv(out)
             self.assertIn("false", {row["passes_requirement"] for row in rows})
 
+    def test_summary_delta_requirement_can_be_used_without_eval_or_report_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    row("arabidopsis", "1", "base", "0.80", "4", "0", "3"),
+                    row("arabidopsis", "1", "guarded", "0.80", "2", "2", "1"),
+                    row("yeast", "1", "base", "0.70", "3", "0", "2"),
+                    row("yeast", "1", "guarded", "0.70", "4", "1", "2"),
+                ],
+            )
+
+            out = root / "summary_only.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--baseline-variant",
+                    "base",
+                    "--candidate-variant",
+                    "guarded",
+                    "--group-by",
+                    "species",
+                    "--pair-key",
+                    "species",
+                    "--pair-key",
+                    "seed",
+                    "--pair-key",
+                    "tool",
+                    "--require-summary-sum-delta",
+                    "recall_failure_completion_extend_transcripts<=-1",
+                    "--passing-only",
+                    "--require-passing-group",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual({item["row_type"] for item in rows}, {"summary_sum_delta"})
+            self.assertEqual({item["group"] for item in rows}, {"species=arabidopsis"})
+
 
 def row(
     species: str,
@@ -170,6 +236,7 @@ def row(
     recall: str,
     uncontained: str,
     pruned: str,
+    extend_backlog: str = "0",
 ) -> dict[str, str]:
     return {
         "species": species,
@@ -179,6 +246,7 @@ def row(
         "eval_full_transcript_recall": recall,
         "eval_uncontained_contigs": uncontained,
         "report_component_path_exact_delete_pruned_paths": pruned,
+        "recall_failure_completion_extend_transcripts": extend_backlog,
     }
 
 

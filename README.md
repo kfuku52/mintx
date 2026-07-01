@@ -192,13 +192,19 @@ strict gate has the backlog columns it needs.
 `bench/summarize_compare_variant_delta_groups.py` is the paired discovery
 counterpart: it compares baseline/candidate rows by `--pair-key`, groups them
 by species/scenario/sample, and emits only groups satisfying both candidate
-report sums and aggregate eval deltas when `--passing-only` is set. The
-semi-real and real-read panel runners can run the same paired discovery with
+report sums, aggregate eval deltas, and raw summary deltas when `--passing-only`
+is set. Use `--require-summary-sum-delta KEY<=VALUE` directly, or let the
+semi-real and real-read panel runners forward
+`--variant-delta-require-aggregate-summary-sum-delta`, when paired discovery
+should select only groups where a bridge/extend/stitch backlog column such as
+`recall_failure_completion_extend_transcripts` actually shrinks. The panel
+runners can run the same paired discovery with
 `--variant-delta-compare-groups-out PATH`, using the existing
 `--variant-delta-require-new-report-sum` and
-`--variant-delta-require-aggregate-eval-sum-delta` requirements; add
-`--variant-delta-filter-to-compare-passing-groups` to feed only those exercised
-and metric-moving groups into the strict delta gate. For read-terminal
+`--variant-delta-require-aggregate-eval-sum-delta` requirements plus any
+summary-delta requirements; add `--variant-delta-filter-to-compare-passing-groups`
+to feed only those exercised and metric-moving groups into the strict delta
+gate. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant

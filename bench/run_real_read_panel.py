@@ -1555,12 +1555,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         if (
             not variant_delta_required_new_report_sums(args)
             and not args.variant_delta_require_aggregate_eval_sum_delta
+            and not args.variant_delta_require_aggregate_summary_sum_delta
         ):
             parser.error(
                 "--variant-delta-compare-groups-out requires at least one "
                 "--variant-delta-require-new-report-sum, compare-variant-plan "
                 "required_report_sum, or "
-                "--variant-delta-require-aggregate-eval-sum-delta"
+                "--variant-delta-require-aggregate-eval-sum-delta, or "
+                "--variant-delta-require-aggregate-summary-sum-delta"
             )
     if args.variant_delta_filter_to_compare_passing_groups:
         if not args.variant_delta_out:
@@ -3368,6 +3370,8 @@ def build_variant_delta_compare_groups_cmd(outdir: Path, args: argparse.Namespac
         cmd.extend(["--require-report-sum", requirement])
     for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
         cmd.extend(["--require-eval-sum-delta", requirement])
+    for requirement in args.variant_delta_require_aggregate_summary_sum_delta:
+        cmd.extend(["--require-summary-sum-delta", requirement])
     if args.variant_delta_compare_group_require_passing_group:
         cmd.append("--require-passing-group")
     if args.variant_delta_filter_to_compare_passing_groups:

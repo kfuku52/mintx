@@ -88,6 +88,13 @@ def main() -> int:
         help="aggregate candidate-baseline eval sum-delta requirement; may be repeated",
     )
     parser.add_argument(
+        "--require-summary-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help="aggregate candidate-baseline raw summary sum-delta requirement; may be repeated",
+    )
+    parser.add_argument(
         "--require-report-sum",
         action="append",
         default=[],
@@ -113,12 +120,16 @@ def main() -> int:
         args.require_eval_sum_delta,
         "--require-eval-sum-delta",
     )
+    summary_requirements = parse_delta_requirements(
+        args.require_summary_sum_delta,
+        "--require-summary-sum-delta",
+    )
     report_requirements = parse_sum_requirements(
         args.require_report_sum,
         "--require-report-sum",
     )
-    if not eval_requirements and not report_requirements:
-        raise SystemExit("at least one eval or report requirement is required")
+    if not eval_requirements and not summary_requirements and not report_requirements:
+        raise SystemExit("at least one eval, summary, or report requirement is required")
 
     rows, headers_by_path = read_inputs(args.summary)
     shared_filters = parse_filters(args.filter, "--filter")
@@ -145,6 +156,10 @@ def main() -> int:
         (metric, resolve_metric_column(metric, "eval", headers_by_path), operator, value)
         for metric, operator, value in eval_requirements
     ]
+    resolved_summary = [
+        (metric, resolve_metric_column(metric, "summary", headers_by_path), operator, value)
+        for metric, operator, value in summary_requirements
+    ]
     resolved_report = [
         (metric, resolve_metric_column(metric, "report", headers_by_path), value)
         for metric, value in report_requirements
@@ -157,6 +172,7 @@ def main() -> int:
         base_filters=base_filters,
         candidate_filters=candidate_filters,
         eval_requirements=resolved_eval,
+        summary_requirements=resolved_summary,
         report_requirements=resolved_report,
     )
     passing_groups = groups_passing_all_requirements(out_rows)
@@ -264,6 +280,7 @@ def summarize_groups(
     base_filters: dict[str, str],
     candidate_filters: dict[str, str],
     eval_requirements: list[tuple[str, str, str, float]],
+    summary_requirements: list[tuple[str, str, str, float]],
     report_requirements: list[tuple[str, str, float]],
 ) -> list[dict[str, str]]:
     base_rows = [row for row in rows if row_matches_filters(row, base_filters)]
@@ -289,8 +306,28 @@ def summarize_groups(
         )
         for metric, column, operator, threshold in eval_requirements:
             out_rows.append(
-                eval_requirement_row(
+                delta_requirement_row(
                     group,
+                    "eval_sum_delta",
+                    "eval",
+                    metric,
+                    column,
+                    operator,
+                    threshold,
+                    paired,
+                    missing_base,
+                    missing_candidate,
+                    group_by,
+                    key,
+                    paths,
+                )
+            )
+        for metric, column, operator, threshold in summary_requirements:
+            out_rows.append(
+                delta_requirement_row(
+                    group,
+                    "summary_sum_delta",
+                    "summary",
                     metric,
                     column,
                     operator,
@@ -340,8 +377,10 @@ def index_rows(rows: list[dict[str, str]], pair_key: list[str]) -> dict[tuple[st
     return indexed
 
 
-def eval_requirement_row(
+def delta_requirement_row(
     group: str,
+    row_type: str,
+    source: str,
     metric: str,
     column: str,
     operator: str,
@@ -376,8 +415,8 @@ def eval_requirement_row(
     )
     return make_row(
         group,
-        "eval_sum_delta",
-        "eval",
+        row_type,
+        source,
         metric,
         column,
         f"delta{operator}{format_number(threshold)}",

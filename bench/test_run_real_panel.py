@@ -739,6 +739,21 @@ class RunRealPanelTest(unittest.TestCase):
                 "--require-eval-sum-delta 'uncontained_contigs<=-1'",
                 delta_group_commands[0]["command"],
             )
+            self.assertIn(
+                "--require-summary-sum-delta "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                delta_group_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-summary-sum-delta "
+                "'read_terminal_mate_union_summary_terminal_gap_improved>=1'",
+                delta_group_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-summary-sum-delta "
+                "'read_terminal_applied_summary_replacement_contains_truth>=1'",
+                delta_group_commands[0]["command"],
+            )
             self.assertIn("--require-passing-group", delta_group_commands[0]["command"])
             self.assertIn("--passing-only", delta_group_commands[0]["command"])
 
