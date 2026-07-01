@@ -118,6 +118,12 @@ SUMMARY_FIELDS = [
     "anchor_bases_median",
 ]
 
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
 RECOMMENDATION_FIELDS = [
     "label",
     "group",
@@ -127,6 +133,7 @@ RECOMMENDATION_FIELDS = [
     "recommendation_rank",
     "summary_filter_args",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
 ] + [field for field in SUMMARY_FIELDS if field != "label"]
 
 
@@ -753,6 +760,8 @@ def recommendation_row(
     output["recommendation_reason"] = "passes_mate_union_constraints"
     output["recommendation_rank"] = str(rank)
     output["required_report_sum"] = mate_union_required_report_sum()
+    for field in PLAN_GATE_FIELDS:
+        output[field] = row.get(field, "")
     add_summary_filter_fields(output, summary_filters)
     return output
 
@@ -769,6 +778,8 @@ def rejected_recommendation_row(
     output["recommendation_reason"] = ";".join(reasons) or "no_passing_mate_union"
     output["recommendation_rank"] = ""
     output["required_report_sum"] = ""
+    for field in PLAN_GATE_FIELDS:
+        output[field] = ""
     add_summary_filter_fields(output, summary_filters)
     return output
 

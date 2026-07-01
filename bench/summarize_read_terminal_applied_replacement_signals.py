@@ -76,6 +76,9 @@ BASE_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
     "summary_filter_args",
     "runs",
     "input_rows",
@@ -99,6 +102,9 @@ VARIANT_PLAN_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
     "recommendation_rank",
     "recommendation_status",
     "recommendation_reason",
@@ -347,6 +353,15 @@ def summarize_group(
         "compare_arg": compare_arg(signal),
         "panel_arg": compare_arg(signal),
         "required_report_sum": replacement_required_report_sum(signal),
+        "required_eval_sum_delta": joined_required_values(
+            rows,
+            "required_eval_sum_delta",
+        ),
+        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "required_summary_sum_delta": joined_required_values(
+            rows,
+            "required_summary_sum_delta",
+        ),
         "summary_filter_args": summary_filter_args(group),
         "runs": str(len(run_keys)),
         "input_rows": str(len(rows)),
@@ -540,6 +555,11 @@ def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
         "compare_arg": compare_arg_value,
         "panel_arg": row.get("panel_arg", "") if recommended else "",
         "required_report_sum": row.get("required_report_sum", "") if recommended else "",
+        "required_eval_sum_delta": row.get("required_eval_sum_delta", "") if recommended else "",
+        "candidate_delta_gate": row.get("candidate_delta_gate", "") if recommended else "",
+        "required_summary_sum_delta": (
+            row.get("required_summary_sum_delta", "") if recommended else ""
+        ),
         "recommendation_rank": row.get("recommendation_rank", ""),
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
@@ -649,6 +669,22 @@ def split_group_items(group: str) -> list[str]:
     if "," in group:
         return [item for item in group.split(",") if item]
     return [item for item in group.split("|") if item]
+
+
+def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            out.append(value)
+    return ";".join(out)
+
+
+def split_required_values(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def parse_input_spec(spec: str) -> tuple[str, Path]:

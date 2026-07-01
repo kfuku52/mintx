@@ -75,6 +75,12 @@ RATE_FIELDS = [
 
 RATE_FIELD_NAMES = [field for field, _numerator, _denominator in RATE_FIELDS]
 
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
 BASE_FIELDS = [
     "group",
     "threshold",
@@ -87,6 +93,7 @@ BASE_FIELDS = [
     "compare_variant_arg",
     "summary_filter_args",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
     "compare_arg",
     "panel_arg",
     "runs",
@@ -382,6 +389,18 @@ def aggregate(
             "runs": str(len({row["_run_key"] for row in group_rows})),
             "input_rows": str(len(group_rows)),
             "source_paths": ";".join(sorted({row["_sweep_path"] for row in group_rows})),
+            "required_eval_sum_delta": joined_required_values(
+                group_rows,
+                "required_eval_sum_delta",
+            ),
+            "candidate_delta_gate": joined_required_values(
+                group_rows,
+                "candidate_delta_gate",
+            ),
+            "required_summary_sum_delta": joined_required_values(
+                group_rows,
+                "required_summary_sum_delta",
+            ),
         }
         for field in COUNT_FIELDS:
             if sums[field] != 0 or any(field in row for row in group_rows):
@@ -445,6 +464,7 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         copied = {field: row.get(field, "") for field in OUTPUT_FIELDS}
         if copied.get("recommended") != "true":
             clear_replay_fields(copied)
+            clear_plan_gate_fields(copied)
         out.append(copied)
     return out
 
@@ -456,6 +476,11 @@ def clear_replay_fields(row: dict[str, str]) -> None:
     row["required_report_sum"] = ""
     row["compare_arg"] = ""
     row["panel_arg"] = ""
+
+
+def clear_plan_gate_fields(row: dict[str, str]) -> None:
+    for field in PLAN_GATE_FIELDS:
+        row[field] = ""
 
 
 def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
@@ -592,6 +617,22 @@ def split_group_items(group: str) -> list[str]:
     if "," in group:
         return [item for item in group.split(",") if item]
     return [item for item in group.split("|") if item]
+
+
+def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            out.append(value)
+    return ";".join(out)
+
+
+def split_required_values(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def safe_label(value: str) -> str:

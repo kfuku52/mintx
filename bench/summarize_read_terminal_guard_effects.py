@@ -90,6 +90,12 @@ COUNTER_FIELDS = [
     "guard_fail_relation_counts",
 ]
 
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
 RECOMMENDATION_FIELDS = [
     "group",
     "recommended",
@@ -102,6 +108,7 @@ RECOMMENDATION_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
     "runs",
     "effective_reject_rows",
     "truth_supported_retention",
@@ -132,6 +139,7 @@ VARIANT_PLAN_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
     "recommendation_rank",
     "recommendation_status",
     "recommendation_reason",
@@ -471,6 +479,15 @@ def summarize_group(
         "source_paths": ";".join(
             sorted({row.get("_guard_summary_path", "") for row in rows if row.get("_guard_summary_path", "")})
         ),
+        "required_eval_sum_delta": joined_required_values(
+            rows,
+            "required_eval_sum_delta",
+        ),
+        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "required_summary_sum_delta": joined_required_values(
+            rows,
+            "required_summary_sum_delta",
+        ),
     }
     for field in COUNT_FIELDS:
         result[field] = format_number(totals[field])
@@ -587,6 +604,9 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "compare_arg": compare_guard_arg(guard),
         "panel_arg": compare_guard_arg(guard),
         "required_report_sum": guard_required_report_sum(guard),
+        "required_eval_sum_delta": row.get("required_eval_sum_delta", ""),
+        "candidate_delta_gate": row.get("candidate_delta_gate", ""),
+        "required_summary_sum_delta": row.get("required_summary_sum_delta", ""),
         "runs": row.get("runs", ""),
         "effective_reject_rows": row.get("effective_reject_rows", ""),
         "truth_supported_retention": row.get("truth_supported_retention", ""),
@@ -621,6 +641,11 @@ def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
         "compare_arg": compare_arg,
         "panel_arg": row.get("panel_arg", "") if recommended else "",
         "required_report_sum": row.get("required_report_sum", "") if recommended else "",
+        "required_eval_sum_delta": row.get("required_eval_sum_delta", "") if recommended else "",
+        "candidate_delta_gate": row.get("candidate_delta_gate", "") if recommended else "",
+        "required_summary_sum_delta": (
+            row.get("required_summary_sum_delta", "") if recommended else ""
+        ),
         "recommendation_rank": row.get("recommendation_rank", ""),
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
@@ -852,6 +877,22 @@ def guard_sort_key(guard: str) -> int:
         return GUARD_ORDER.index(guard)
     except ValueError:
         return len(GUARD_ORDER)
+
+
+def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            out.append(value)
+    return ";".join(out)
+
+
+def split_required_values(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def parse_input_spec(spec: str) -> tuple[str, Path]:

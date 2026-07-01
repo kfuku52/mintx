@@ -109,7 +109,18 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             root = Path(tmp)
             arabidopsis = root / "arabidopsis.tsv"
             yeast = root / "yeast.tsv"
-            write_sweep(arabidopsis, "1", "1", "3", "2", "3", "1")
+            write_sweep(
+                arabidopsis,
+                "1",
+                "1",
+                "3",
+                "2",
+                "3",
+                "1",
+                candidate_delta_gate="recall_failure_completion_stitch_bridge_transcripts<=-1",
+                required_eval_sum_delta="interval_covered_75_recall>=0",
+                required_summary_sum_delta="recall_failure_completion_extend_transcripts<=0",
+            )
             write_sweep(yeast, "1", "1", "5", "5", "5", "0")
             summary = root / "summary.tsv"
             write_tsv(
@@ -153,7 +164,18 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             root = Path(tmp)
             arabidopsis = root / "arabidopsis.tsv"
             yeast = root / "yeast.tsv"
-            write_sweep(arabidopsis, "1", "1", "3", "2", "3", "1")
+            write_sweep(
+                arabidopsis,
+                "1",
+                "1",
+                "3",
+                "2",
+                "3",
+                "1",
+                candidate_delta_gate="recall_failure_completion_stitch_bridge_transcripts<=-1",
+                required_eval_sum_delta="interval_covered_75_recall>=0",
+                required_summary_sum_delta="recall_failure_completion_extend_transcripts<=0",
+            )
             write_sweep(yeast, "1", "1", "5", "5", "5", "0")
             summary = root / "summary.tsv"
             write_tsv(
@@ -207,6 +229,15 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 "component_path_boundary_join_patch_paths>=1",
             )
             self.assertEqual(
+                row["candidate_delta_gate"],
+                "recall_failure_completion_stitch_bridge_transcripts<=-1",
+            )
+            self.assertEqual(row["required_eval_sum_delta"], "interval_covered_75_recall>=0")
+            self.assertEqual(
+                row["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=0",
+            )
+            self.assertEqual(
                 row["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis_thaliana "
                 "--variant-delta-summary-filter scenario=fresh",
@@ -223,6 +254,18 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(
                 plan_row["required_report_sum"],
                 "component_path_boundary_join_patch_paths>=1",
+            )
+            self.assertEqual(
+                plan_row["candidate_delta_gate"],
+                "recall_failure_completion_stitch_bridge_transcripts<=-1",
+            )
+            self.assertEqual(
+                plan_row["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
+            self.assertEqual(
+                plan_row["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=0",
             )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
@@ -349,6 +392,9 @@ def write_sweep(
     kept_rejected: str,
     truth_uncontained: str,
     dropped_truth_uncontained: str,
+    required_eval_sum_delta: str = "",
+    candidate_delta_gate: str = "",
+    required_summary_sum_delta: str = "",
 ) -> None:
     positive_count = int(positive)
     kept_positive_count = int(kept_positive)
@@ -382,6 +428,9 @@ def write_sweep(
                 "accepted_records": kept_positive,
                 "accepted_kept": kept_positive,
                 "accepted_dropped": "0",
+                "required_eval_sum_delta": required_eval_sum_delta,
+                "candidate_delta_gate": candidate_delta_gate,
+                "required_summary_sum_delta": required_summary_sum_delta,
             }
         ],
     )

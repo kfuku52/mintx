@@ -28,6 +28,13 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         compare_arg=(
                             "--mintx-component-read-terminal-extend-min-source-mean-cov 4.5"
                         ),
+                        candidate_delta_gate=(
+                            "recall_failure_completion_extend_transcripts<=-1"
+                        ),
+                        required_eval_sum_delta="interval_covered_75_recall>=0",
+                        required_summary_sum_delta=(
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
                         supported_total="1",
                         supported_kept="1",
                         uncontained_total="1",
@@ -157,6 +164,18 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 plan[0]["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
+            self.assertEqual(
+                plan[0]["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertEqual(
+                plan[0]["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
+            self.assertEqual(
+                plan[0]["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
 
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -229,6 +248,9 @@ def recommendation_row(
     uncontained_total: str = "1",
     uncontained_dropped: str = "1",
     accepted_kept: str = "0",
+    required_eval_sum_delta: str = "",
+    candidate_delta_gate: str = "",
+    required_summary_sum_delta: str = "",
 ) -> dict[str, str]:
     supported_dropped = str(int(supported_total) - int(supported_kept))
     uncontained_kept = str(int(uncontained_total) - int(uncontained_dropped))
@@ -246,6 +268,9 @@ def recommendation_row(
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
         "required_report_sum": "component_path_read_terminal_extended_paths>=1",
+        "required_eval_sum_delta": required_eval_sum_delta,
+        "candidate_delta_gate": candidate_delta_gate,
+        "required_summary_sum_delta": required_summary_sum_delta,
         "compare_variant": "rtgate_mintx",
         "compare_variant_arg": f"--compare-variant rtgate_mintx '{compare_arg}'",
         "numeric_records": str(int(supported_total) + int(uncontained_total)),

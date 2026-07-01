@@ -33,6 +33,13 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         terminal_gap_improved="1",
                         terminal_gap_delta_evaluated="2",
                         coverage_delta_median="0.04",
+                        candidate_delta_gate=(
+                            "recall_failure_completion_extend_then_stitch_transcripts<=-1"
+                        ),
+                        required_eval_sum_delta="interval_covered_75_recall>=0",
+                        required_summary_sum_delta=(
+                            "recall_failure_completion_stitch_bridge_transcripts<=0"
+                        ),
                     )
                 ],
             )
@@ -166,6 +173,18 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertIn("rtmate_species_arabidopsis_scenario_degraded", plan[0]["compare_variant"])
             self.assertEqual(plan[0]["required_report_sum"], rank1[0]["required_report_sum"])
+            self.assertEqual(
+                plan[0]["candidate_delta_gate"],
+                "recall_failure_completion_extend_then_stitch_transcripts<=-1",
+            )
+            self.assertEqual(
+                plan[0]["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
+            self.assertEqual(
+                plan[0]["required_summary_sum_delta"],
+                "recall_failure_completion_stitch_bridge_transcripts<=0",
+            )
 
     def test_fail_on_missing_reports_missing_sidecar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,6 +244,9 @@ def recommendation_row(
     terminal_gap_improved: str = "1",
     terminal_gap_delta_evaluated: str = "1",
     coverage_delta_median: str = "0",
+    required_eval_sum_delta: str = "",
+    candidate_delta_gate: str = "",
+    required_summary_sum_delta: str = "",
 ) -> dict[str, str]:
     return {
         "label": "mintx",
@@ -234,6 +256,9 @@ def recommendation_row(
         "recommendation_reason": reason,
         "recommendation_rank": "1" if recommended == "true" else "",
         "summary_filter_args": "",
+        "required_eval_sum_delta": required_eval_sum_delta,
+        "candidate_delta_gate": candidate_delta_gate,
+        "required_summary_sum_delta": required_summary_sum_delta,
         "source": "candidates.tsv",
         "mate_kind": "sequence_after_max_shared",
         "alignment_mode": "anchor",

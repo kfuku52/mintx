@@ -73,6 +73,12 @@ DERIVED_FIELDS = [
     "terminal_gap_improvement_rate",
 ]
 
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
 BASE_FIELDS = [
     "group",
     "recommended",
@@ -89,6 +95,7 @@ BASE_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
     "runs",
     "recommended_runs",
     "rejected_runs",
@@ -360,6 +367,15 @@ def summarize_group(
         "panel_arg": compare_arg,
         "required_report_sum": first_nonempty(rows, "required_report_sum")
         or mate_union_required_report_sum(compare_arg),
+        "required_eval_sum_delta": joined_required_values(
+            rows,
+            "required_eval_sum_delta",
+        ),
+        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "required_summary_sum_delta": joined_required_values(
+            rows,
+            "required_summary_sum_delta",
+        ),
         "runs": str(len(run_keys)),
         "recommended_runs": str(len(recommended_run_keys)),
         "rejected_runs": str(len(rejected_run_keys)),
@@ -550,6 +566,8 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             copied["compare_arg"] = ""
             copied["panel_arg"] = ""
             copied["required_report_sum"] = ""
+            for field in PLAN_GATE_FIELDS:
+                copied[field] = ""
         out.append(copied)
     return out
 
@@ -685,6 +703,22 @@ def first_nonempty(rows: list[dict[str, str]], field: str) -> str:
         if value:
             return value
     return ""
+
+
+def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            out.append(value)
+    return ";".join(out)
+
+
+def split_required_values(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def mate_union_variant_label(

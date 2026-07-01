@@ -28,6 +28,12 @@ COUNT_FIELDS = [
     "source_local_pass_kept",
 ]
 
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
 BASE_FIELDS = [
     "group",
     "recommended",
@@ -44,6 +50,7 @@ BASE_FIELDS = [
     "compare_arg",
     "panel_arg",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
     "runs",
     "input_rows",
     "source_paths",
@@ -276,6 +283,15 @@ def summarize_group(
         "panel_arg": compare_arg,
         "required_report_sum": first_nonempty(rows, "required_report_sum")
         or read_terminal_required_report_sum(compare_arg),
+        "required_eval_sum_delta": joined_required_values(
+            rows,
+            "required_eval_sum_delta",
+        ),
+        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "required_summary_sum_delta": joined_required_values(
+            rows,
+            "required_summary_sum_delta",
+        ),
         "runs": str(len({row.get("_run_key", "") for row in rows})),
         "input_rows": str(len(rows)),
         "source_paths": ";".join(
@@ -370,6 +386,8 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             empty["compare_arg"] = ""
             empty["panel_arg"] = ""
             empty["required_report_sum"] = ""
+            for field in PLAN_GATE_FIELDS:
+                empty[field] = ""
             out.append(empty)
             continue
         out.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
@@ -464,6 +482,22 @@ def read_terminal_required_report_sum(compare_arg: str) -> str:
     if not compare_arg:
         return ""
     return "component_path_read_terminal_extended_paths>=1"
+
+
+def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            out.append(value)
+    return ";".join(out)
+
+
+def split_required_values(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def parse_input_spec(spec: str) -> tuple[str, Path]:

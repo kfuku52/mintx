@@ -159,6 +159,12 @@ COMPOUND_GATE_SUMMARY_FIELDS = [
     "source_local_pass_kept",
 ]
 
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
 RECOMMENDATION_FIELDS = [
     "label",
     "source",
@@ -175,6 +181,7 @@ RECOMMENDATION_FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "required_report_sum",
+    *PLAN_GATE_FIELDS,
     "numeric_records",
     "truth_evaluated_records",
     "truth_supported_total",
@@ -875,6 +882,8 @@ def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
     out["compare_variant"] = ""
     out["compare_variant_arg"] = ""
     out["required_report_sum"] = read_terminal_required_report_sum(compare_arg)
+    for field in PLAN_GATE_FIELDS:
+        out[field] = row.get(field, "")
     out["_unsupported_replay_terms"] = ",".join(unsupported)
     return out
 
