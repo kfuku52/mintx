@@ -504,7 +504,9 @@ When strict delta also consumes the partial recommendation TSV with
 partial queue stage is forwarded automatically as
 `--summary-filter-group-next-stage`; use
 `--variant-delta-summary-filter-group-next-stage` only when overriding that
-inference or when reading a mixed recommendation TSV.
+inference or when reading a mixed recommendation TSV. If the partial
+recommendation output is split by stage and no single stage can be inferred, the
+runner now fails fast instead of validating a mixed-stage partial group set.
 Partial-completion aggregate and recommendation rows also include
 `next_recommendation_stage`, `next_variant_plan_option`, and
 `next_required_report_sum` hints: terminal-extend backlogs point to the

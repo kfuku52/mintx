@@ -1649,6 +1649,51 @@ class RunRealPanelTest(unittest.TestCase):
                 stage_plan_summary[0]["command"],
             )
 
+            ambiguous_outdir = root / "panel_ambiguous_stage"
+            ambiguous = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(ambiguous_outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(ambiguous_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--partial-completion-plan-summary-out",
+                    str(ambiguous_outdir / "partial_completion_plan_summary.tsv"),
+                    "--partial-completion-plan-summary-recommendation-out",
+                    str(
+                        ambiguous_outdir
+                        / "partial_completion_plan_summary.recommendations.tsv"
+                    ),
+                    "--partial-completion-plan-summary-recommendation-split-by-next-stage",
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(ambiguous.returncode, 0)
+            self.assertIn(
+                "requires a single partial follow-up stage",
+                ambiguous.stderr,
+            )
+
     def test_compare_only_requires_existing_simulation_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

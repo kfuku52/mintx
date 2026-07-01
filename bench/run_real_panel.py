@@ -1702,6 +1702,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-partial-completion-plan-recommendations "
                 "requires --partial-completion-plan-summary-recommendation-out"
             )
+        if (
+            args.partial_completion_plan_summary_recommendation_split_by_next_stage
+            and not variant_delta_summary_filter_group_next_stage(args)
+        ):
+            parser.error(
+                "--variant-delta-filter-to-partial-completion-plan-recommendations "
+                "with --partial-completion-plan-summary-recommendation-split-by-next-stage "
+                "requires a single partial follow-up stage or explicit "
+                "--variant-delta-summary-filter-group-next-stage"
+            )
     if (
         args.variant_delta_require_partial_completion_candidate_delta_gates
         and not args.variant_delta_filter_to_partial_completion_plan_recommendations
@@ -3793,7 +3803,7 @@ def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> s
         return args.variant_delta_summary_filter_group_next_stage
     if not args.variant_delta_filter_to_partial_completion_plan_recommendations:
         return ""
-    partial_stages = set(args.partial_completion_plan_summary_next_recommendation_stage)
+    partial_stages = partial_completion_summary_filter_next_stages(args)
     if len(partial_stages) == 1:
         return next(iter(partial_stages))
     if partial_stages:
@@ -3802,6 +3812,25 @@ def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> s
     if len(downstream_stages) == 1:
         return next(iter(downstream_stages))
     return ""
+
+
+def partial_completion_summary_filter_next_stages(args: argparse.Namespace) -> set[str]:
+    explicit_stages = set(args.partial_completion_plan_summary_next_recommendation_stage)
+    if explicit_stages:
+        return explicit_stages
+    family_stages = {
+        partial_completion_family_next_stage(family)
+        for family in args.partial_completion_plan_summary_family
+    }
+    family_stages.discard("")
+    bucket_stages = {
+        partial_completion_family_next_stage(partial_completion_bucket_family(bucket))
+        for bucket in args.partial_completion_plan_summary_bucket
+    }
+    bucket_stages.discard("")
+    if family_stages and bucket_stages:
+        return family_stages.intersection(bucket_stages)
+    return family_stages or bucket_stages
 
 
 def variant_delta_recommendation_filter_next_stages(args: argparse.Namespace) -> set[str]:
