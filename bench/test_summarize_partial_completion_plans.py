@@ -290,6 +290,13 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
+                arabidopsis_recommendation["next_terminal_extend_panel_filter_args"],
+                f"--partial-completion-plan-summary-recommendation-in {recommendations} "
+                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
+                "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations "
+                "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
@@ -510,6 +517,13 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
             )
+            self.assertEqual(
+                rejected_rows[0]["next_terminal_extend_panel_filter_args"],
+                f"--partial-completion-plan-summary-recommendation-in {rejected} "
+                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
+                "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations "
+                "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
+            )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -626,6 +640,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_panel_filter_args"
+                ],
+                "",
+            )
+            self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
             )
@@ -649,6 +669,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 by_stage["boundary_join_candidate_sweeps"]["next_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
                 "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_panel_filter_args"
+                ],
+                "",
             )
 
     def test_can_filter_by_next_recommendation_stage(self) -> None:

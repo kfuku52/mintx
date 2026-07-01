@@ -74,6 +74,7 @@ RECOMMENDATION_FIELDS = [
     "next_panel_filter_args",
     "next_applied_replacement_panel_filter_args",
     "next_guard_effect_panel_filter_args",
+    "next_terminal_extend_panel_filter_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -130,6 +131,11 @@ EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION = (
 )
 EXTEND_GUARD_EFFECT_FILTER_OPTION = (
     "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations"
+)
+EXTEND_PANEL_FILTER_OPTIONS = (
+    FOLLOWUP_HINTS["extend"][2],
+    EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION,
+    EXTEND_GUARD_EFFECT_FILTER_OPTION,
 )
 
 
@@ -588,6 +594,10 @@ def recommendation_row(
         args.recommendation_out,
         row.get("next_guard_effect_filter_option", ""),
     )
+    output["next_terminal_extend_panel_filter_args"] = terminal_extend_panel_filter_args(
+        args.recommendation_out,
+        row.get("completion_family", ""),
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -620,6 +630,10 @@ def rejected_recommendation_row(
     output["next_guard_effect_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
         row.get("next_guard_effect_filter_option", ""),
+    )
+    output["next_terminal_extend_panel_filter_args"] = terminal_extend_panel_filter_args(
+        args.recommendation_out,
+        row.get("completion_family", ""),
     )
     return output
 
@@ -695,6 +709,18 @@ def next_panel_filter_args(groups_path: Path | None, filter_option: str) -> str:
             "--partial-completion-plan-summary-recommendation-in",
             str(groups_path),
             filter_option,
+        ]
+    )
+
+
+def terminal_extend_panel_filter_args(groups_path: Path | None, family: str) -> str:
+    if not groups_path or family != "extend":
+        return ""
+    return shlex.join(
+        [
+            "--partial-completion-plan-summary-recommendation-in",
+            str(groups_path),
+            *EXTEND_PANEL_FILTER_OPTIONS,
         ]
     )
 
