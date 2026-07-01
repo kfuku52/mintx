@@ -203,7 +203,7 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     {
                         "group": "species=arabidopsis,scenario=degraded",
                         "recommended": "true",
-                        "next_recommendation_stage": "read_terminal_mate_union_recommendations",
+                        "next_recommendation_stage": "",
                     },
                     {
                         "group": "species=yeast,scenario=degraded",

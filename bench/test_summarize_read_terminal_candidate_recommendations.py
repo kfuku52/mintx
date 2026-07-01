@@ -210,7 +210,7 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                     {
                         "group": "species=arabidopsis,scenario=degraded",
                         "recommended": "true",
-                        "next_recommendation_stage": "read_terminal_candidate_recommendations",
+                        "next_recommendation_stage": "",
                     },
                     {
                         "group": "species=yeast,scenario=degraded",

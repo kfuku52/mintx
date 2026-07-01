@@ -181,7 +181,7 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     {
                         "group": "species=arabidopsis_thaliana,scenario=fresh",
                         "recommended": "true",
-                        "next_recommendation_stage": "boundary_join_candidate_sweeps",
+                        "next_recommendation_stage": "",
                     },
                     {
                         "group": "species=saccharomyces_cerevisiae,scenario=fresh",

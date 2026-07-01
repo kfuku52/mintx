@@ -132,7 +132,7 @@ def main() -> int:
         default="",
         help=(
             "when reading --summary-filter-groups, keep only rows whose "
-            "next_recommendation_stage matches this value"
+            "next_recommendation_stage is empty or matches this value"
         ),
     )
     parser.add_argument(
@@ -489,7 +489,8 @@ def read_summary_filter_groups(
         if not path.exists():
             raise SystemExit(f"missing summary filter groups: {path}")
         for row in read_tsv(path):
-            if next_stage and row.get("next_recommendation_stage", "") != next_stage:
+            row_stage = row.get("next_recommendation_stage", "").strip()
+            if next_stage and row_stage and row_stage != next_stage:
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
