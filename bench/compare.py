@@ -568,6 +568,17 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        default="any",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         type=int,
         default=0,
@@ -1287,6 +1298,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(
                     args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
                 ),
+                "--component-read-terminal-extend-require-max-shared-path-relation",
+                args.mintx_component_read_terminal_extend_require_max_shared_path_relation,
                 "--component-read-terminal-post-prefix-graft-min-anchor-bases",
                 str(args.mintx_component_read_terminal_post_prefix_graft_min_anchor_bases),
                 "--component-read-terminal-post-prefix-graft-min-added-bases",
@@ -2349,6 +2362,9 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
             "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+            "report_component_path_read_terminal_extend_require_max_shared_path_relation",
+            "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
+            "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
             "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
             "report_component_path_read_terminal_post_prefix_graft_patch_paths",
             "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
@@ -3250,6 +3266,9 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
         "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_require_max_shared_path_relation",
+        "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
+        "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
         "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
         "report_component_path_read_terminal_post_prefix_graft_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
