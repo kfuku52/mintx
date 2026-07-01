@@ -331,7 +331,7 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             rows = [
                 {
                     "record_idx": "1",
-                    "record_path": "pathA",
+                    "record_path": "u1,u2",
                     "component_id": "7",
                     "step": "1",
                     "side": "prefix",
@@ -341,14 +341,14 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                     "source_bridge_support_sum": "30",
                     "source_mean_cov": "12.0",
                     "sequence_after_max_same_component_shared_record_idx": "9",
-                    "sequence_after_max_same_component_shared_record_path": "matePath",
+                    "sequence_after_max_same_component_shared_record_path": "u1,u2,u3",
                     "sequence_after_max_same_component_shared_bases": "5",
                     "sequence_after_max_same_component_shared_fraction": "0.50",
                     "sequence_after": "AAAAAAA",
                 },
                 {
                     "record_idx": "2",
-                    "record_path": "pathB",
+                    "record_path": "u1,u2",
                     "component_id": "7",
                     "step": "1",
                     "side": "suffix",
@@ -358,7 +358,7 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                     "source_bridge_support_sum": "50",
                     "source_mean_cov": "20.0",
                     "sequence_after_max_same_component_shared_record_idx": "9",
-                    "sequence_after_max_same_component_shared_record_path": "matePath",
+                    "sequence_after_max_same_component_shared_record_path": "u1,u2,u3",
                     "sequence_after_max_same_component_shared_bases": "7",
                     "sequence_after_max_same_component_shared_fraction": "0.70",
                     "sequence_after": "CCCCCCCCC",
@@ -437,7 +437,7 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(row["mate_kind"], "sequence_after_max_shared")
             self.assertEqual(row["component_id"], "7")
             self.assertEqual(row["mate_record_idx"], "9")
-            self.assertEqual(row["mate_record_path"], "matePath")
+            self.assertEqual(row["mate_record_path"], "u1,u2,u3")
             self.assertEqual(row["mate_record_id"], "MinTx_cp10")
             self.assertEqual(row["mate_truth_status"], "contains_truth")
             self.assertEqual(row["mate_truth_class"], "truth_supported")
@@ -462,7 +462,16 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(row["final_step_rows"], "2")
             self.assertEqual(row["source_records"], "2")
             self.assertEqual(row["source_record_idxs"], "1;2")
-            self.assertEqual(row["source_record_paths"], "pathA;pathB")
+            self.assertEqual(row["source_record_paths"], "u1,u2")
+            self.assertEqual(row["mate_path_relation_majority"], "mate_extends_source_right")
+            self.assertEqual(row["mate_path_relation_counts"], "mate_extends_source_right:2")
+            self.assertEqual(row["mate_path_mate_extends_source_rows"], "2")
+            self.assertEqual(row["mate_path_source_extends_mate_rows"], "0")
+            self.assertEqual(row["mate_path_internal_variant_rows"], "0")
+            self.assertEqual(row["mate_path_terminal_overlap_rows"], "0")
+            self.assertEqual(row["mate_path_shared_units_median"], "2.000000")
+            self.assertEqual(row["mate_path_source_unique_units_median"], "0.000000")
+            self.assertEqual(row["mate_path_mate_unique_units_median"], "1.000000")
             self.assertEqual(row["steps"], "1")
             self.assertEqual(row["sides"], "prefix;suffix")
             self.assertEqual(row["truth_evaluated"], "2")

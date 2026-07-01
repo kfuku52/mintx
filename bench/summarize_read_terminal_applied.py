@@ -174,6 +174,15 @@ MATE_SUMMARY_FIELDS = [
     "source_records",
     "source_record_idxs",
     "source_record_paths",
+    "mate_path_relation_majority",
+    "mate_path_relation_counts",
+    "mate_path_mate_extends_source_rows",
+    "mate_path_source_extends_mate_rows",
+    "mate_path_internal_variant_rows",
+    "mate_path_terminal_overlap_rows",
+    "mate_path_shared_units_median",
+    "mate_path_source_unique_units_median",
+    "mate_path_mate_unique_units_median",
     "applied_ids",
     "steps",
     "sides",
@@ -1183,6 +1192,10 @@ def summarize_mate_group(
     truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
     truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
     missing_side_counts = Counter(row.get("missing_truth_side", "") for row in rows)
+    path_relations = [
+        mate_path_relation(row.get("record_path", ""), mate_path) for row in rows
+    ]
+    path_relation_counts = Counter(relation.relation for relation in path_relations)
     source_record_keys = {
         (row.get("record_idx", ""), row.get("record_path", "")) for row in rows
     }
@@ -1263,6 +1276,36 @@ def summarize_mate_group(
         "source_records": str(len(source_record_keys)),
         "source_record_idxs": join_unique_field(rows, "record_idx"),
         "source_record_paths": join_unique_field(rows, "record_path"),
+        "mate_path_relation_majority": majority_count_key(path_relation_counts),
+        "mate_path_relation_counts": format_counter(path_relation_counts),
+        "mate_path_mate_extends_source_rows": str(
+            sum(
+                relation.relation.startswith("mate_extends_source")
+                for relation in path_relations
+            )
+        ),
+        "mate_path_source_extends_mate_rows": str(
+            sum(
+                relation.relation.startswith("source_extends_mate")
+                for relation in path_relations
+            )
+        ),
+        "mate_path_internal_variant_rows": str(
+            path_relation_counts.get("internal_variant_same_ends", 0)
+        ),
+        "mate_path_terminal_overlap_rows": str(
+            path_relation_counts.get("source_then_mate_path_overlap", 0)
+            + path_relation_counts.get("mate_then_source_path_overlap", 0)
+        ),
+        "mate_path_shared_units_median": format_optional_float(
+            median_optional([relation.shared_units for relation in path_relations])
+        ),
+        "mate_path_source_unique_units_median": format_optional_float(
+            median_optional([relation.source_unique_units for relation in path_relations])
+        ),
+        "mate_path_mate_unique_units_median": format_optional_float(
+            median_optional([relation.mate_unique_units for relation in path_relations])
+        ),
         "applied_ids": join_unique_field(rows, "applied_id"),
         "steps": join_unique_field(rows, "step"),
         "sides": join_unique_field(rows, "side"),
@@ -1341,10 +1384,140 @@ def join_unique_field(rows: list[dict[str, str]], field: str) -> str:
     return ";".join(values)
 
 
+def format_counter(counter: Counter[str]) -> str:
+    return ";".join(f"{key}:{counter[key]}" for key in sorted(counter))
+
+
+def majority_count_key(counter: Counter[str]) -> str:
+    if not counter:
+        return ""
+    return sorted(counter.items(), key=lambda item: (-item[1], item[0]))[0][0]
+
+
 def component_record_id(record_idx: str) -> str:
     if record_idx == "":
         return ""
     return f"MinTx_cp{parse_int(record_idx) + 1}"
+
+
+@dataclass
+class PathRelation:
+    relation: str
+    shared_units: float
+    source_unique_units: float
+    mate_unique_units: float
+
+
+def mate_path_relation(source_path: str, mate_path: str) -> PathRelation:
+    source_units = parse_path_units(source_path)
+    mate_units = parse_path_units(mate_path)
+    shared_units = len(set(source_units) & set(mate_units))
+    source_unique_units = len(set(source_units) - set(mate_units))
+    mate_unique_units = len(set(mate_units) - set(source_units))
+    relation = classify_path_relation(source_units, mate_units, shared_units)
+    return PathRelation(
+        relation,
+        float(shared_units),
+        float(source_unique_units),
+        float(mate_unique_units),
+    )
+
+
+def parse_path_units(path: str) -> list[str]:
+    return [unit.strip() for unit in path.split(",") if unit.strip()]
+
+
+def classify_path_relation(
+    source_units: list[str], mate_units: list[str], shared_units: int
+) -> str:
+    if not source_units or not mate_units:
+        return "missing_path"
+    if source_units == mate_units:
+        return "identical"
+
+    source_in_mate = contiguous_subsequence_start(source_units, mate_units)
+    if source_in_mate is not None:
+        return containing_path_relation(
+            "mate_extends_source",
+            source_in_mate,
+            len(mate_units) - source_in_mate - len(source_units),
+        )
+
+    mate_in_source = contiguous_subsequence_start(mate_units, source_units)
+    if mate_in_source is not None:
+        return containing_path_relation(
+            "source_extends_mate",
+            mate_in_source,
+            len(source_units) - mate_in_source - len(mate_units),
+        )
+
+    if (
+        len(source_units) >= 2
+        and len(mate_units) >= 2
+        and source_units[0] == mate_units[0]
+        and source_units[-1] == mate_units[-1]
+    ):
+        return "internal_variant_same_ends"
+
+    source_mate_overlap = suffix_prefix_unit_overlap(source_units, mate_units)
+    mate_source_overlap = suffix_prefix_unit_overlap(mate_units, source_units)
+    if source_mate_overlap > 0 or mate_source_overlap > 0:
+        if source_mate_overlap >= mate_source_overlap:
+            return "source_then_mate_path_overlap"
+        return "mate_then_source_path_overlap"
+
+    if common_prefix_len(source_units, mate_units) > 0:
+        return "shared_prefix"
+    if common_suffix_len(source_units, mate_units) > 0:
+        return "shared_suffix"
+    if shared_units > 0:
+        return "internal_shared"
+    return "disjoint"
+
+
+def containing_path_relation(prefix: str, left_extra: int, right_extra: int) -> str:
+    if left_extra > 0 and right_extra > 0:
+        return f"{prefix}_both"
+    if left_extra > 0:
+        return f"{prefix}_left"
+    if right_extra > 0:
+        return f"{prefix}_right"
+    return "identical"
+
+
+def contiguous_subsequence_start(needle: list[str], haystack: list[str]) -> int | None:
+    if len(needle) > len(haystack):
+        return None
+    for start in range(0, len(haystack) - len(needle) + 1):
+        if haystack[start : start + len(needle)] == needle:
+            return start
+    return None
+
+
+def suffix_prefix_unit_overlap(left: list[str], right: list[str]) -> int:
+    max_overlap = min(len(left), len(right))
+    for overlap in range(max_overlap, 0, -1):
+        if left[-overlap:] == right[:overlap]:
+            return overlap
+    return 0
+
+
+def common_prefix_len(left: list[str], right: list[str]) -> int:
+    count = 0
+    for left_unit, right_unit in zip(left, right):
+        if left_unit != right_unit:
+            break
+        count += 1
+    return count
+
+
+def common_suffix_len(left: list[str], right: list[str]) -> int:
+    count = 0
+    for left_unit, right_unit in zip(reversed(left), reversed(right)):
+        if left_unit != right_unit:
+            break
+        count += 1
+    return count
 
 
 def mate_terminal_gap_deltas(
