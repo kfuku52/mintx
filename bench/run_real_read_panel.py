@@ -1107,13 +1107,15 @@ def build_compare_cmd(
         cmd.append("--per-transcript-details")
     if args.per_record_details:
         cmd.append("--per-record-details")
-    if args.recall_failure_summary:
-        cmd.extend(["--recall-failure-summary", args.recall_failure_summary])
-    if args.recall_failure_opportunity_out:
+    recall_summary = recall_failure_summary_value(args)
+    recall_opportunity = recall_failure_opportunity_value(args)
+    if recall_summary:
+        cmd.extend(["--recall-failure-summary", recall_summary])
+    if recall_opportunity:
         cmd.extend(
             [
                 "--recall-failure-opportunity-out",
-                args.recall_failure_opportunity_out,
+                recall_opportunity,
             ]
         )
     for extra in args.compare_extra:
@@ -1121,6 +1123,36 @@ def build_compare_cmd(
     if variant is not None:
         cmd.extend(variant.extra_args)
     return cmd
+
+
+def recall_failure_summary_value(args: argparse.Namespace) -> str:
+    if args.recall_failure_summary:
+        return args.recall_failure_summary
+    if has_recall_failure_summary_delta_requirement(args):
+        return "auto"
+    return ""
+
+
+def recall_failure_opportunity_value(args: argparse.Namespace) -> str:
+    if args.recall_failure_opportunity_out:
+        return args.recall_failure_opportunity_out
+    if has_recall_failure_summary_delta_requirement(args):
+        return "auto"
+    return ""
+
+
+def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bool:
+    return any(
+        delta_requirement_key(requirement).startswith("recall_failure_")
+        for requirement in args.variant_delta_require_aggregate_summary_sum_delta
+    )
+
+
+def delta_requirement_key(requirement: str) -> str:
+    for operator in ("<=", ">="):
+        if operator in requirement:
+            return requirement.split(operator, 1)[0].strip()
+    return requirement.strip()
 
 
 def run_stage(

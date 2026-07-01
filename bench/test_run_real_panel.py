@@ -330,6 +330,9 @@ class RunRealPanelTest(unittest.TestCase):
                 "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
                 compare_commands[2]["command"],
             )
+            for row in compare_commands:
+                self.assertIn("--recall-failure-summary auto", row["command"])
+                self.assertIn("--recall-failure-opportunity-out auto", row["command"])
 
             variant_summary_commands = [
                 row for row in commands if row["stage"] == "variant_summary"
