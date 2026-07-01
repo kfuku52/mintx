@@ -114,6 +114,7 @@ def main() -> int:
             "degraded-suffix-source",
             "degraded-prefix1-longest-source",
             "degraded-prefix1-longest-contained-source",
+            "degraded-prefix1-longest-terminal-contained-source",
         ],
         default="manual",
         help="apply a native MinTx read-terminal extension preset",
