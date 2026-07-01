@@ -444,6 +444,8 @@ python bench/write_post_prefix_graft_variant_plan.py \
 
 The output can be passed to both panel runners with `--compare-variant-plan`; by default it carries `required_report_sum=component_path_read_terminal_post_prefix_graft_contained_source_records>=3`, so variant summaries and strict deltas fail if the replay never retains a contained-record-consolidating graft.
 
+When the source subset comes from `bench/summarize_partial_completion_plans.py --recommendation-out`, pass that TSV with `--recommendation-in`. The helper then writes one variant-plan row per recommended partial-completion group, suffixes the variant label with the group name, and carries that row's `required_report_sum`, `required_eval_sum_delta`, `candidate_delta_gate`, and `required_summary_sum_delta` into the post-prefix replay plan before adding the contained-record activity gate. This keeps terminal-extension activity proof and partial-backlog movement coupled to the same groups that motivated the post-prefix graft replay.
+
 For `--read-remap`, `bench/compare.py --bowtie2` and `--bowtie2-build` can point at a non-active conda environment or local build. The resolved paths and commands are recorded as `remap_bowtie2`, `remap_bowtie2_build`, `remap_index_command`, and `remap_command`, and `summary.aggregate.tsv` keeps representative values for repeated runs.
 
 ## Interpreting Results

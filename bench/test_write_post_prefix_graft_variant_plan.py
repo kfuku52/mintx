@@ -102,6 +102,85 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                 "component_path_read_terminal_post_prefix_graft_replaced_source_records>=1",
             )
 
+    def test_recommendation_rows_carry_partial_completion_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recommendations = root / "partial.recommendations.tsv"
+            write_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=arabidopsis,scenario=degraded",
+                        "recommended": "true",
+                        "summary_filter_args": (
+                            "--variant-delta-summary-filter species=arabidopsis"
+                        ),
+                        "next_recommendation_stage": (
+                            "read_terminal_mate_union_recommendations"
+                        ),
+                        "required_report_sum": (
+                            "component_path_read_terminal_extended_paths>=1"
+                        ),
+                        "required_eval_sum_delta": "interval_covered_75_recall>=0",
+                        "candidate_delta_gate": (
+                            "recall_failure_completion_extend_then_stitch_transcripts<=-1"
+                        ),
+                        "required_summary_sum_delta": (
+                            "recall_failure_completion_extend_then_stitch_transcripts<=-1"
+                        ),
+                    },
+                    {
+                        "group": "species=yeast,scenario=degraded",
+                        "recommended": "false",
+                    },
+                ],
+            )
+            out = root / "postprefix.variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--out",
+                    str(out),
+                    "--recommendation-in",
+                    str(recommendations),
+                    "--require-recommendation",
+                    "--base-compare-arg=--mintx-component-read-terminal-extend-preset "
+                    "degraded-prefix1-longest-source",
+                    "--required-report-sum",
+                    "component_path_read_terminal_post_prefix_graft_patch_paths>=1",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["group"], "species=arabidopsis,scenario=degraded")
+            self.assertEqual(
+                row["compare_variant"],
+                "postprefix_a80_add80_max8_r2_c3_species_arabidopsis_scenario_degraded",
+            )
+            self.assertEqual(
+                row["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1;"
+                "component_path_read_terminal_post_prefix_graft_patch_paths>=1;"
+                "component_path_read_terminal_post_prefix_graft_contained_source_records>=3",
+            )
+            self.assertEqual(
+                row["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
+            self.assertEqual(
+                row["candidate_delta_gate"],
+                "recall_failure_completion_extend_then_stitch_transcripts<=-1",
+            )
+            self.assertEqual(
+                row["required_summary_sum_delta"],
+                "recall_failure_completion_extend_then_stitch_transcripts<=-1",
+            )
+
     def test_rejects_empty_base_compare_arg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -125,6 +204,18 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 if __name__ == "__main__":

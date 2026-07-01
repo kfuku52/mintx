@@ -11,6 +11,9 @@ from pathlib import Path
 
 
 FIELDS = [
+    "group",
+    "summary_filter_args",
+    "next_recommendation_stage",
     "compare_variant",
     "compare_arg",
     "compare_variant_arg",
@@ -30,6 +33,19 @@ FIELDS = [
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--recommendation-in",
+        type=Path,
+        help=(
+            "optional partial-completion recommendation TSV; writes one plan row "
+            "per recommended row and carries its summary/backlog gates"
+        ),
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="fail when --recommendation-in has no recommended rows",
+    )
     parser.add_argument(
         "--base-compare-arg",
         required=True,
@@ -65,7 +81,7 @@ def main() -> int:
     args = parser.parse_args()
 
     validate_args(parser, args)
-    write_plan(args.out, plan_row(args))
+    write_plan(args.out, plan_rows(args, parser))
     return 0
 
 
@@ -92,8 +108,25 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-replaced-sources must be in 0..=2")
 
 
-def plan_row(args: argparse.Namespace) -> dict[str, str]:
-    compare_variant = args.compare_variant or default_compare_variant(args)
+def plan_rows(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+) -> list[dict[str, str]]:
+    if not args.recommendation_in:
+        return [plan_row(args)]
+    recommendation_rows = recommended_rows(args.recommendation_in)
+    if args.require_recommendation and not recommendation_rows:
+        parser.error(
+            f"no recommended rows in --recommendation-in: {args.recommendation_in}"
+        )
+    return [plan_row(args, row) for row in recommendation_rows]
+
+
+def plan_row(
+    args: argparse.Namespace,
+    recommendation: dict[str, str] | None = None,
+) -> dict[str, str]:
+    compare_variant = compare_variant_label(args, recommendation)
     compare_arg = " ".join(
         [
             args.base_compare_arg.strip(),
@@ -109,15 +142,39 @@ def plan_row(args: argparse.Namespace) -> dict[str, str]:
             str(args.min_contained_records),
         ]
     )
-    required_report_sum = required_report_sums(args)
+    required_report_sum = required_report_sums(args, recommendation)
     return {
+        "group": recommendation_value(recommendation, "group"),
+        "summary_filter_args": recommendation_value(recommendation, "summary_filter_args"),
+        "next_recommendation_stage": recommendation_value(
+            recommendation,
+            "next_recommendation_stage",
+        ),
         "compare_variant": compare_variant,
         "compare_arg": compare_arg,
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "required_report_sum": ";".join(required_report_sum),
-        "required_eval_sum_delta": ";".join(args.required_eval_sum_delta),
-        "candidate_delta_gate": ";".join(args.candidate_delta_gate),
-        "required_summary_sum_delta": ";".join(args.required_summary_sum_delta),
+        "required_eval_sum_delta": ";".join(
+            joined_requirement_values(
+                recommendation,
+                "required_eval_sum_delta",
+                args.required_eval_sum_delta,
+            )
+        ),
+        "candidate_delta_gate": ";".join(
+            joined_requirement_values(
+                recommendation,
+                "candidate_delta_gate",
+                args.candidate_delta_gate,
+            )
+        ),
+        "required_summary_sum_delta": ";".join(
+            joined_requirement_values(
+                recommendation,
+                "required_summary_sum_delta",
+                args.required_summary_sum_delta,
+            )
+        ),
         "recommended": "true",
         "post_prefix_graft_min_anchor_bases": str(args.min_anchor_bases),
         "post_prefix_graft_min_added_bases": str(args.min_added_bases),
@@ -125,6 +182,19 @@ def plan_row(args: argparse.Namespace) -> dict[str, str]:
         "post_prefix_graft_min_replaced_sources": str(args.min_replaced_sources),
         "post_prefix_graft_min_contained_records": str(args.min_contained_records),
     }
+
+
+def compare_variant_label(
+    args: argparse.Namespace,
+    recommendation: dict[str, str] | None,
+) -> str:
+    base = args.compare_variant or default_compare_variant(args)
+    if recommendation is None:
+        return base
+    group = safe_label(recommendation.get("group", ""))
+    if not group:
+        return base
+    return safe_label(f"{base}_{group}")
 
 
 def default_compare_variant(args: argparse.Namespace) -> str:
@@ -149,8 +219,15 @@ def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
     )
 
 
-def required_report_sums(args: argparse.Namespace) -> list[str]:
-    values = list(args.required_report_sum)
+def required_report_sums(
+    args: argparse.Namespace,
+    recommendation: dict[str, str] | None,
+) -> list[str]:
+    values = joined_requirement_values(
+        recommendation,
+        "required_report_sum",
+        args.required_report_sum,
+    )
     if args.no_default_required_report_sum:
         return values
     if args.min_contained_records > 0:
@@ -168,6 +245,25 @@ def required_report_sums(args: argparse.Namespace) -> list[str]:
     return dedupe_preserve_order(values)
 
 
+def joined_requirement_values(
+    row: dict[str, str] | None,
+    field: str,
+    explicit_values: list[str],
+) -> list[str]:
+    values = []
+    values.extend(split_required_values(recommendation_value(row, field)))
+    values.extend(explicit_values)
+    return dedupe_preserve_order(values)
+
+
+def recommendation_value(row: dict[str, str] | None, field: str) -> str:
+    return "" if row is None else row.get(field, "")
+
+
+def split_required_values(value: str) -> list[str]:
+    return [item.strip() for item in value.split(";") if item.strip()]
+
+
 def dedupe_preserve_order(values: list[str]) -> list[str]:
     seen = set()
     result = []
@@ -178,12 +274,21 @@ def dedupe_preserve_order(values: list[str]) -> list[str]:
     return result
 
 
-def write_plan(path: Path, row: dict[str, str]) -> None:
+def recommended_rows(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [
+            row
+            for row in csv.DictReader(handle, delimiter="\t")
+            if row.get("recommended", "").lower() == "true"
+        ]
+
+
+def write_plan(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS, delimiter="\t")
         writer.writeheader()
-        writer.writerow(row)
+        writer.writerows(rows)
 
 
 if __name__ == "__main__":
