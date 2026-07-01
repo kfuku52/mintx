@@ -1545,6 +1545,15 @@ def main() -> int:
             "--read-terminal-guard-effects-recommendation-out"
         ),
     )
+    parser.add_argument(
+        "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by the "
+            "read-terminal candidate, applied replacement-signal, and guard-effect "
+            "calibration recommendation outputs"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--simulate-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -1863,7 +1872,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "requires --partial-completion-plan-summary-recommendation-in "
                 "or --partial-completion-plan-summary-recommendation-out"
             )
-    if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
+    if variant_delta_filter_to_read_terminal_candidate_recommendations(args):
         if not args.variant_delta_out:
             parser.error(
                 "--variant-delta-filter-to-read-terminal-candidate-recommendations "
@@ -1916,7 +1925,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
                 "requires --read-terminal-mate-union-recommendations-group-by all or columns"
             )
-    if args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations:
+    if variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(args):
         if not args.variant_delta_out:
             parser.error(
                 "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations "
@@ -1932,7 +1941,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations "
                 "requires --read-terminal-applied-replacement-signals-group-by all or columns"
             )
-    if args.variant_delta_filter_to_read_terminal_guard_effects_recommendations:
+    if variant_delta_filter_to_read_terminal_guard_effects_recommendations(args):
         if not args.variant_delta_out:
             parser.error(
                 "--variant-delta-filter-to-read-terminal-guard-effects-recommendations "
@@ -3169,7 +3178,7 @@ def build_read_terminal_candidate_recommendations_cmd(
         cmd.append("--fail-on-missing")
     if (
         args.read_terminal_candidate_recommendations_require_recommendation
-        or args.variant_delta_filter_to_read_terminal_candidate_recommendations
+        or variant_delta_filter_to_read_terminal_candidate_recommendations(args)
     ):
         cmd.append("--require-recommendation")
     return cmd
@@ -3437,7 +3446,7 @@ def build_read_terminal_applied_replacement_signals_cmd(
         cmd.append("--fail-on-missing")
     if (
         args.read_terminal_applied_replacement_signals_require_recommendation
-        or args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations
+        or variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(args)
     ):
         cmd.append("--require-recommendation")
     return cmd
@@ -3658,7 +3667,7 @@ def build_read_terminal_guard_effects_cmd(
         cmd.append("--recommend")
     if (
         args.read_terminal_guard_effects_require_recommendation
-        or args.variant_delta_filter_to_read_terminal_guard_effects_recommendations
+        or variant_delta_filter_to_read_terminal_guard_effects_recommendations(args)
     ):
         cmd.append("--require-recommendation")
     if args.read_terminal_guard_effects_require_single_recommendation:
@@ -3938,7 +3947,7 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         )
     ):
         cmd.append("--require-summary-filter-group-candidate-delta-gates")
-    if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
+    if variant_delta_filter_to_read_terminal_candidate_recommendations(args):
         cmd.extend(
             [
                 "--summary-filter-groups",
@@ -3959,14 +3968,14 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
                 str(args.read_terminal_mate_union_recommendations_recommendation_out),
             ]
         )
-    if args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations:
+    if variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(args):
         cmd.extend(
             [
                 "--summary-filter-groups",
                 str(args.read_terminal_applied_replacement_signals_recommendation_out),
             ]
         )
-    if args.variant_delta_filter_to_read_terminal_guard_effects_recommendations:
+    if variant_delta_filter_to_read_terminal_guard_effects_recommendations(args):
         cmd.extend(
             [
                 "--summary-filter-groups",
@@ -4052,18 +4061,47 @@ def partial_completion_recommendation_input_next_stages(
 
 def variant_delta_recommendation_filter_next_stages(args: argparse.Namespace) -> set[str]:
     stages = set()
-    if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
+    if variant_delta_filter_to_read_terminal_candidate_recommendations(args):
         stages.add("read_terminal_candidate_recommendations")
     if args.variant_delta_filter_to_read_terminal_mate_union_recommendations:
         stages.add("read_terminal_mate_union_recommendations")
     if args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations:
         stages.add("boundary_join_candidate_sweeps")
     if (
-        args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations
-        or args.variant_delta_filter_to_read_terminal_guard_effects_recommendations
+        variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(
+            args
+        )
+        or variant_delta_filter_to_read_terminal_guard_effects_recommendations(args)
     ):
         stages.add("read_terminal_candidate_recommendations")
     return stages
+
+
+def variant_delta_filter_to_read_terminal_candidate_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.variant_delta_filter_to_read_terminal_candidate_recommendations
+        or args.variant_delta_filter_to_read_terminal_extend_calibration_recommendations
+    )
+
+
+def variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations
+        or args.variant_delta_filter_to_read_terminal_extend_calibration_recommendations
+    )
+
+
+def variant_delta_filter_to_read_terminal_guard_effects_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.variant_delta_filter_to_read_terminal_guard_effects_recommendations
+        or args.variant_delta_filter_to_read_terminal_extend_calibration_recommendations
+    )
 
 
 def variant_delta_required_aggregate_eval_sum_deltas(args: argparse.Namespace) -> list[str]:

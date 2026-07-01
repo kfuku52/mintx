@@ -1746,9 +1746,16 @@ class RunRealPanelTest(unittest.TestCase):
                     "mintx",
                     "--partial-completion-plan-summary-recommendation-in",
                     str(existing_recommendations),
+                    "--variant-delta-out",
+                    str(terminal_extend_calibration_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
                     "--read-terminal-extend-calibration-out-prefix",
                     str(terminal_extend_calibration_outdir / "terminal_extend"),
                     "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
+                    "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
                     "--dry-run",
                 ],
                 check=True,
@@ -1837,6 +1844,34 @@ class RunRealPanelTest(unittest.TestCase):
                 f"--variant-plan-out {terminal_extend_prefix}.guard.variant_plan.tsv",
                 terminal_extend_guard["command"],
             )
+            terminal_extend_delta = [
+                row
+                for row in terminal_extend_calibration_commands
+                if row["stage"] == "variant_delta"
+            ]
+            self.assertEqual(len(terminal_extend_delta), 1)
+            self.assertIn(
+                f"--summary-filter-groups {terminal_extend_prefix}.candidate.rank1.tsv",
+                terminal_extend_delta[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups {terminal_extend_prefix}.replacement.rank1.tsv",
+                terminal_extend_delta[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups {terminal_extend_prefix}.guard.recommendations.tsv",
+                terminal_extend_delta[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                terminal_extend_delta[0]["command"],
+            )
+            for command in [
+                terminal_extend_candidate["command"],
+                terminal_extend_replacement["command"],
+                terminal_extend_guard["command"],
+            ]:
+                self.assertIn("--require-recommendation", command)
 
             branch_delta_outdir = root / "panel_branch_candidate_delta"
             subprocess.run(
