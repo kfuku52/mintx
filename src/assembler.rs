@@ -24359,6 +24359,9 @@ fn filter_component_extra_paths(
         None
     };
     let require_novel_edge = !seed_edges.is_empty();
+    let reuse_pair_evidence = config.max_long_pair_rate > 0.0
+        && config.recycled_pair_fraction > 0.0
+        && seed_pair_consistency.is_some();
     let mut result = ComponentExtraFilterResult {
         raw_paths,
         weak_novel_splits,
@@ -24366,8 +24369,13 @@ fn filter_component_extra_paths(
     };
 
     for (candidate_idx, mut candidate) in candidates.into_iter().enumerate() {
+        let pair_evidence = reuse_pair_evidence
+            .then(|| component_pair_evidence_for_unitigs(&candidate.unitigs, pair_links));
         if config.max_long_pair_rate > 0.0
-            && component_long_pair_rate(&candidate.unitigs, pair_links) > config.max_long_pair_rate
+            && pair_evidence.map_or_else(
+                || component_long_pair_rate(&candidate.unitigs, pair_links),
+                |evidence| evidence.long_pair_rate,
+            ) > config.max_long_pair_rate
         {
             result.pruned_long_pair_paths += 1;
             continue;
@@ -24386,10 +24394,12 @@ fn filter_component_extra_paths(
             continue;
         }
         if let Some(seed_pair_consistency) = seed_pair_consistency {
-            let pair_consistency = component_pair_consistency_rate(&candidate.unitigs, pair_links);
             if component_has_recycled_graph_fill_risk(&candidate, novelty)
                 && config.recycled_pair_fraction > 0.0
-                && pair_consistency < seed_pair_consistency * config.recycled_pair_fraction
+                && pair_evidence.map_or_else(
+                    || component_pair_consistency_rate(&candidate.unitigs, pair_links),
+                    |evidence| evidence.pair_consistency_rate,
+                ) < seed_pair_consistency * config.recycled_pair_fraction
             {
                 result.pruned_pair_inconsistent_paths += 1;
                 continue;
@@ -37761,7 +37771,7 @@ mod tests {
             &[],
             &pair_links,
             ComponentExtraFilterConfig {
-                max_long_pair_rate: 0.0,
+                max_long_pair_rate: 1000.0,
                 recycled_pair_fraction: 0.95,
                 min_novel_edge_support: 0,
                 min_extra_edges: 0,
@@ -37771,6 +37781,7 @@ mod tests {
         );
 
         assert_eq!(filtered.raw_paths, 1);
+        assert_eq!(filtered.pruned_long_pair_paths, 0);
         assert_eq!(filtered.pruned_pair_inconsistent_paths, 1);
         assert!(filtered.paths.is_empty());
     }
