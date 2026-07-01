@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""Aggregate read-terminal relation-guard summaries across compare runs."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+GUARD_ORDER = [
+    "any",
+    "non-internal-variant",
+    "terminal-extension",
+    "terminal-overlap",
+    "terminal-extension-or-overlap",
+]
+
+COUNT_FIELDS = [
+    "final_step_rows",
+    "mate_evaluated_rows",
+    "no_mate_rows",
+    "guard_pass_rows",
+    "guard_fail_rows",
+    "effective_pass_rows",
+    "effective_reject_rows",
+    "truth_evaluated",
+    "truth_supported",
+    "truth_contained",
+    "contains_truth",
+    "truth_uncontained",
+    "truth_uncontained_truth_kmer_supported",
+    "truth_uncontained_novel",
+    "guard_pass_truth_evaluated",
+    "guard_pass_truth_supported",
+    "guard_pass_truth_contained",
+    "guard_pass_contains_truth",
+    "guard_pass_truth_uncontained",
+    "guard_fail_truth_evaluated",
+    "guard_fail_truth_supported",
+    "guard_fail_truth_contained",
+    "guard_fail_contains_truth",
+    "guard_fail_truth_uncontained",
+    "effective_pass_truth_evaluated",
+    "effective_pass_truth_supported",
+    "effective_pass_truth_contained",
+    "effective_pass_contains_truth",
+    "effective_pass_truth_uncontained",
+    "no_mate_truth_evaluated",
+    "no_mate_truth_supported",
+    "no_mate_truth_contained",
+    "no_mate_contains_truth",
+    "no_mate_truth_uncontained",
+]
+
+RATE_FIELDS = [
+    ("mate_evaluated_fraction", "mate_evaluated_rows", "final_step_rows"),
+    ("effective_reject_fraction", "effective_reject_rows", "final_step_rows"),
+    ("guard_fail_fraction", "guard_fail_rows", "mate_evaluated_rows"),
+    ("truth_supported_retention", "effective_pass_truth_supported", "truth_supported"),
+    ("truth_supported_reject_fraction", "guard_fail_truth_supported", "truth_supported"),
+    ("truth_contained_retention", "effective_pass_truth_contained", "truth_contained"),
+    ("truth_contained_reject_fraction", "guard_fail_truth_contained", "truth_contained"),
+    ("contains_truth_retention", "effective_pass_contains_truth", "contains_truth"),
+    ("contains_truth_reject_fraction", "guard_fail_contains_truth", "contains_truth"),
+    ("truth_uncontained_retention", "effective_pass_truth_uncontained", "truth_uncontained"),
+    ("truth_uncontained_reject_fraction", "guard_fail_truth_uncontained", "truth_uncontained"),
+]
+
+BASE_FIELDS = [
+    "group",
+    "guard",
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "runs",
+    "input_rows",
+    "source_paths",
+]
+
+COUNTER_FIELDS = [
+    "mate_relation_counts",
+    "guard_pass_relation_counts",
+    "guard_fail_relation_counts",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        default=[],
+        help="compare summary.tsv, panel_summary.tsv, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument(
+        "--guard-summary",
+        action="append",
+        default=[],
+        help="direct mate_relation_guard_summary TSV, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--per-run-out",
+        type=Path,
+        help="optional normalized per-run guard rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--tool",
+        default="mintx",
+        help="summary row tool to include; empty keeps every summary row",
+    )
+    parser.add_argument(
+        "--group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help="input summary column used when --group-by columns; may be repeated",
+    )
+    parser.add_argument(
+        "--guard",
+        action="append",
+        default=[],
+        choices=GUARD_ORDER,
+        help="guard to keep; may be repeated",
+    )
+    parser.add_argument(
+        "--require-summary-status",
+        default="ok",
+        help="required read_terminal_applied_summary_status; empty disables the filter",
+    )
+    parser.add_argument(
+        "--fail-on-missing",
+        action="store_true",
+        help="return non-zero if a summary row points to a missing or failed sidecar",
+    )
+    parser.add_argument(
+        "--recommend",
+        action="store_true",
+        help="rank non-any guards by safe truth retention and useful rejection",
+    )
+    parser.add_argument(
+        "--min-truth-supported-retention",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--min-truth-contained-retention",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--min-effective-reject-rows",
+        type=float,
+        default=1.0,
+    )
+    args = parser.parse_args()
+
+    rows, skipped = collect_rows(args)
+    if args.guard:
+        keep = set(args.guard)
+        rows = [row for row in rows if row.get("guard") in keep]
+    aggregate_rows = aggregate_rows_by_guard(rows, args.group_by, args.group_column)
+    if args.recommend:
+        annotate_recommendations(aggregate_rows, args)
+    write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
+    if args.per_run_out:
+        write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+    for message in skipped:
+        print(message, file=sys.stderr)
+    if skipped and args.fail_on_missing:
+        return 1
+    print(args.out)
+    return 0
+
+
+def collect_rows(args: argparse.Namespace) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    for spec in args.summary:
+        label, summary_path = parse_input_spec(spec)
+        summary_rows, summary_skipped = rows_from_summary(label, summary_path, args)
+        rows.extend(summary_rows)
+        skipped.extend(summary_skipped)
+    for spec in args.guard_summary:
+        label, guard_path = parse_input_spec(spec)
+        direct_rows, direct_skipped = rows_from_guard_summary(
+            label,
+            guard_path,
+            {},
+            guard_path,
+            f"guard:{label}:{guard_path}",
+        )
+        rows.extend(direct_rows)
+        skipped.extend(direct_skipped)
+    return rows, skipped
+
+
+def rows_from_summary(
+    label: str,
+    summary_path: Path,
+    args: argparse.Namespace,
+) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    if not summary_path.exists():
+        return [], [f"missing summary: {summary_path}"]
+    for idx, summary_row in enumerate(read_tsv(summary_path), start=1):
+        if args.tool and summary_row.get("tool", "") != args.tool:
+            continue
+        status = summary_row.get("read_terminal_applied_summary_status", "")
+        if args.require_summary_status and status != args.require_summary_status:
+            skipped.append(
+                f"{summary_path}:{idx}: skipped summary status {status or '<empty>'}"
+            )
+            continue
+        guard_raw = summary_row.get("read_terminal_applied_summary_guard", "")
+        if not guard_raw:
+            skipped.append(f"{summary_path}:{idx}: missing guard summary path")
+            continue
+        guard_path = resolve_path(guard_raw, summary_path.parent)
+        run_key = f"summary:{label}:{summary_path}:{idx}"
+        guard_rows, guard_skipped = rows_from_guard_summary(
+            label,
+            guard_path,
+            summary_row,
+            summary_path,
+            run_key,
+        )
+        rows.extend(guard_rows)
+        skipped.extend(guard_skipped)
+    return rows, skipped
+
+
+def rows_from_guard_summary(
+    label: str,
+    guard_path: Path,
+    summary_row: dict[str, str],
+    summary_path: Path,
+    run_key: str,
+) -> tuple[list[dict[str, str]], list[str]]:
+    if not guard_path.exists():
+        return [], [f"missing guard summary: {guard_path}"]
+    rows = []
+    for guard_row in read_tsv(guard_path):
+        row = dict(guard_row)
+        row["_summary_label"] = label
+        row["_summary_path"] = str(summary_path)
+        row["_guard_summary_path"] = str(guard_path)
+        row["_run_key"] = run_key
+        for key, value in summary_row.items():
+            row[f"_summary_{key}"] = value
+        rows.append(row)
+    return rows, []
+
+
+def aggregate_rows_by_guard(
+    rows: list[dict[str, str]],
+    group_by: str,
+    group_columns: list[str],
+) -> list[dict[str, str]]:
+    groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        guard = row.get("guard", "")
+        if not guard:
+            continue
+        groups[(group_key(row, group_by, group_columns), guard)].append(row)
+
+    output = []
+    for (group, guard), group_rows in sorted(
+        groups.items(), key=lambda item: (item[0][0], guard_sort_key(item[0][1]))
+    ):
+        output.append(summarize_group(group, guard, group_rows))
+    return output
+
+
+def summarize_group(
+    group: str,
+    guard: str,
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
+    result = {
+        "group": group,
+        "guard": guard,
+        "recommended": "",
+        "recommendation_rank": "",
+        "recommendation_status": "",
+        "recommendation_reason": "",
+        "recommendation_score": "",
+        "runs": str(len({row.get("_run_key", "") for row in rows})),
+        "input_rows": str(len(rows)),
+        "source_paths": ";".join(
+            sorted({row.get("_guard_summary_path", "") for row in rows if row.get("_guard_summary_path", "")})
+        ),
+    }
+    for field in COUNT_FIELDS:
+        result[field] = format_number(totals[field])
+    for name, numerator, denominator in RATE_FIELDS:
+        result[name] = format_optional_ratio(totals[numerator], totals[denominator])
+    for field in COUNTER_FIELDS:
+        result[field] = format_counter(sum_counters(rows, field))
+    return result
+
+
+def annotate_recommendations(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> None:
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_group[row["group"]].append(row)
+    for group_rows in by_group.values():
+        candidates = []
+        for row in group_rows:
+            guard = row.get("guard", "")
+            if guard == "any":
+                row["recommended"] = "false"
+                row["recommendation_status"] = "baseline_guard"
+                row["recommendation_reason"] = "non_filtering_guard"
+                continue
+            reason = recommendation_rejection_reason(row, args)
+            if reason:
+                row["recommended"] = "false"
+                row["recommendation_status"] = "rejected"
+                row["recommendation_reason"] = reason
+                continue
+            candidates.append(row)
+        candidates.sort(key=recommendation_sort_key)
+        for rank, row in enumerate(candidates, start=1):
+            row["recommended"] = "true" if rank == 1 else "false"
+            row["recommendation_rank"] = str(rank)
+            row["recommendation_status"] = (
+                "recommended" if rank == 1 else "passing_candidate"
+            )
+            row["recommendation_reason"] = "passes_retention_and_rejects_rows"
+            row["recommendation_score"] = format_number(recommendation_score(row))
+        for row in group_rows:
+            if row.get("recommended") == "":
+                row["recommended"] = "false"
+                row["recommendation_status"] = "rejected"
+                row["recommendation_reason"] = "no_recommendation"
+
+
+def recommendation_rejection_reason(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> str:
+    effective_reject = parse_float(row.get("effective_reject_rows", ""))
+    if effective_reject < args.min_effective_reject_rows:
+        return "below_min_effective_reject_rows"
+    supported_retention = parse_float_default(row.get("truth_supported_retention", ""), 1.0)
+    if supported_retention + 1e-12 < args.min_truth_supported_retention:
+        return "truth_supported_retention_below_min"
+    contained_retention = parse_float_default(row.get("truth_contained_retention", ""), 1.0)
+    if contained_retention + 1e-12 < args.min_truth_contained_retention:
+        return "truth_contained_retention_below_min"
+    return ""
+
+
+def recommendation_sort_key(row: dict[str, str]) -> tuple[float, float, float, int]:
+    return (
+        -parse_float(row.get("truth_uncontained_reject_fraction", "")),
+        -parse_float(row.get("effective_reject_rows", "")),
+        parse_float(row.get("truth_supported_reject_fraction", "")),
+        guard_sort_key(row.get("guard", "")),
+    )
+
+
+def recommendation_score(row: dict[str, str]) -> float:
+    return (
+        parse_float(row.get("truth_uncontained_reject_fraction", ""))
+        - parse_float(row.get("truth_supported_reject_fraction", ""))
+    )
+
+
+def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:
+    if group_by == "all":
+        return "all"
+    if group_by == "summary_label":
+        return row.get("_summary_label", "")
+    if group_by == "columns":
+        if not columns:
+            return "all"
+        return "|".join(
+            f"{column}={row.get(f'_summary_{column}', '')}" for column in columns
+        )
+    raise ValueError(f"unknown group_by: {group_by}")
+
+
+def guard_sort_key(guard: str) -> int:
+    try:
+        return GUARD_ORDER.index(guard)
+    except ValueError:
+        return len(GUARD_ORDER)
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def resolve_path(raw: str, base: Path) -> Path:
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return base / path
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fieldnames,
+            delimiter="\t",
+            lineterminator="\n",
+            extrasaction="ignore",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def aggregate_fieldnames(rows: list[dict[str, str]]) -> list[str]:
+    preferred = BASE_FIELDS + COUNT_FIELDS + [name for name, _, _ in RATE_FIELDS] + COUNTER_FIELDS
+    return preferred + sorted({key for row in rows for key in row if key not in preferred})
+
+
+def per_run_fieldnames(rows: list[dict[str, str]]) -> list[str]:
+    preferred = [
+        "_summary_label",
+        "_summary_path",
+        "_guard_summary_path",
+        "_run_key",
+        "guard",
+    ] + COUNT_FIELDS + COUNTER_FIELDS
+    return preferred + sorted({key for row in rows for key in row if key not in preferred})
+
+
+def sum_float(rows: list[dict[str, str]], field: str) -> float:
+    return sum(parse_float(row.get(field, "")) for row in rows)
+
+
+def parse_float(text: str) -> float:
+    if text == "":
+        return 0.0
+    try:
+        value = float(text)
+    except ValueError:
+        return 0.0
+    return value if math.isfinite(value) else 0.0
+
+
+def parse_float_default(text: str, default: float) -> float:
+    if text == "":
+        return default
+    try:
+        value = float(text)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) else default
+
+
+def format_optional_ratio(numerator: float, denominator: float) -> str:
+    if denominator == 0:
+        return ""
+    return format_number(numerator / denominator)
+
+
+def format_number(value: float) -> str:
+    if math.isclose(value, round(value), rel_tol=0.0, abs_tol=1e-12):
+        return str(int(round(value)))
+    return f"{value:.12g}"
+
+
+def sum_counters(rows: list[dict[str, str]], field: str) -> Counter[str]:
+    counter: Counter[str] = Counter()
+    for row in rows:
+        counter.update(parse_counter(row.get(field, "")))
+    return counter
+
+
+def parse_counter(raw: str) -> Counter[str]:
+    counter: Counter[str] = Counter()
+    for item in raw.split(";"):
+        if not item:
+            continue
+        key, sep, value = item.rpartition(":")
+        if not sep or not key:
+            continue
+        counter[key] += parse_float(value)
+    return counter
+
+
+def format_counter(counter: Counter[str]) -> str:
+    return ";".join(f"{key}:{format_number(counter[key])}" for key in sorted(counter))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

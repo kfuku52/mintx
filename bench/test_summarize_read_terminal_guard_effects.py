@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Tests for summarize_read_terminal_guard_effects.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_read_terminal_guard_effects.py")
+
+
+class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
+    def test_aggregates_summary_sidecars_and_recommends_safe_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard_a = root / "arabidopsis.guard.tsv"
+            guard_b = root / "yeast.guard.tsv"
+            write_guard_summary(
+                guard_a,
+                [
+                    guard_row("any", 3, 2, 1, 2, 0, 3, 0, 2, 1, 1, 0, 0, 0, 2, 1, 1, "internal_variant_same_ends:1;mate_extends_source_right:1", ""),
+                    guard_row("non-internal-variant", 3, 2, 1, 1, 1, 2, 1, 2, 1, 1, 0, 0, 1, 2, 1, 0, "internal_variant_same_ends:1;mate_extends_source_right:1", "internal_variant_same_ends:1"),
+                    guard_row("terminal-extension-or-overlap", 3, 2, 1, 1, 1, 2, 1, 2, 1, 1, 0, 0, 1, 2, 1, 0, "internal_variant_same_ends:1;mate_extends_source_right:1", "internal_variant_same_ends:1"),
+                ],
+            )
+            write_guard_summary(
+                guard_b,
+                [
+                    guard_row("any", 2, 1, 1, 1, 0, 2, 0, 2, 2, 0, 0, 0, 0, 2, 2, 0, "shared_prefix:1", ""),
+                    guard_row("non-internal-variant", 2, 1, 1, 1, 0, 2, 0, 2, 2, 0, 0, 0, 0, 2, 2, 0, "shared_prefix:1", ""),
+                    guard_row("terminal-extension-or-overlap", 2, 1, 1, 0, 1, 1, 1, 2, 2, 0, 1, 1, 0, 1, 1, 0, "shared_prefix:1", "shared_prefix:1"),
+                ],
+            )
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        "tool": "mintx",
+                        "species": "arabidopsis",
+                        "scenario": "degraded",
+                        "read_terminal_applied_summary_status": "ok",
+                        "read_terminal_applied_summary_guard": guard_a.name,
+                    },
+                    {
+                        "tool": "mintx",
+                        "species": "yeast",
+                        "scenario": "degraded",
+                        "read_terminal_applied_summary_status": "ok",
+                        "read_terminal_applied_summary_guard": guard_b.name,
+                    },
+                    {
+                        "tool": "rnaspades",
+                        "species": "yeast",
+                        "scenario": "degraded",
+                        "read_terminal_applied_summary_status": "ok",
+                        "read_terminal_applied_summary_guard": guard_b.name,
+                    },
+                ],
+            )
+            out = root / "guard_effects.tsv"
+            per_run = root / "guard_effects.per_run.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--recommend",
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                ],
+                check=True,
+            )
+
+            rows = {row["guard"]: row for row in read_tsv(out)}
+            baseline = rows["any"]
+            self.assertEqual(baseline["recommendation_status"], "baseline_guard")
+            self.assertEqual(baseline["effective_reject_rows"], "0")
+
+            non_internal = rows["non-internal-variant"]
+            self.assertEqual(non_internal["recommended"], "true")
+            self.assertEqual(non_internal["recommendation_rank"], "1")
+            self.assertEqual(non_internal["recommendation_status"], "recommended")
+            self.assertEqual(non_internal["runs"], "2")
+            self.assertEqual(non_internal["final_step_rows"], "5")
+            self.assertEqual(non_internal["effective_reject_rows"], "1")
+            self.assertEqual(non_internal["truth_supported_retention"], "1")
+            self.assertEqual(non_internal["truth_contained_retention"], "1")
+            self.assertEqual(non_internal["truth_uncontained_reject_fraction"], "1")
+            self.assertEqual(
+                non_internal["guard_fail_relation_counts"],
+                "internal_variant_same_ends:1",
+            )
+
+            terminal = rows["terminal-extension-or-overlap"]
+            self.assertEqual(terminal["recommended"], "false")
+            self.assertEqual(
+                terminal["recommendation_reason"],
+                "truth_supported_retention_below_min",
+            )
+            self.assertEqual(terminal["truth_supported_retention"], "0.75")
+            self.assertEqual(terminal["truth_uncontained_reject_fraction"], "1")
+
+            per_run_rows = read_tsv(per_run)
+            self.assertEqual(len(per_run_rows), 6)
+            self.assertEqual(
+                {row["_summary_species"] for row in per_run_rows},
+                {"arabidopsis", "yeast"},
+            )
+
+    def test_can_group_by_summary_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard_a = root / "a.tsv"
+            guard_b = root / "b.tsv"
+            write_guard_summary(
+                guard_a,
+                [guard_row("non-internal-variant", 3, 2, 1, 1, 1, 2, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, "internal_variant_same_ends:1", "internal_variant_same_ends:1")],
+            )
+            write_guard_summary(
+                guard_b,
+                [guard_row("non-internal-variant", 2, 1, 1, 1, 0, 2, 0, 2, 2, 0, 0, 0, 0, 2, 2, 0, "mate_extends_source_right:1", "")],
+            )
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        "tool": "mintx",
+                        "species": "arabidopsis",
+                        "read_terminal_applied_summary_status": "ok",
+                        "read_terminal_applied_summary_guard": str(guard_a),
+                    },
+                    {
+                        "tool": "mintx",
+                        "species": "yeast",
+                        "read_terminal_applied_summary_status": "ok",
+                        "read_terminal_applied_summary_guard": str(guard_b),
+                    },
+                ],
+            )
+            out = root / "grouped.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["group"]: row for row in read_tsv(out)}
+            self.assertEqual(
+                rows["species=arabidopsis"]["effective_reject_rows"],
+                "1",
+            )
+            self.assertEqual(rows["species=yeast"]["effective_reject_rows"], "0")
+
+
+def guard_row(
+    guard: str,
+    final_step_rows: int,
+    mate_evaluated_rows: int,
+    no_mate_rows: int,
+    guard_pass_rows: int,
+    guard_fail_rows: int,
+    effective_pass_rows: int,
+    effective_reject_rows: int,
+    truth_supported: int,
+    truth_contained: int,
+    truth_uncontained: int,
+    guard_fail_truth_supported: int,
+    guard_fail_truth_contained: int,
+    guard_fail_truth_uncontained: int,
+    effective_pass_truth_supported: int,
+    effective_pass_truth_contained: int,
+    effective_pass_truth_uncontained: int,
+    mate_relation_counts: str,
+    guard_fail_relation_counts: str,
+) -> dict[str, str]:
+    return {
+        "guard": guard,
+        "final_step_rows": str(final_step_rows),
+        "mate_evaluated_rows": str(mate_evaluated_rows),
+        "no_mate_rows": str(no_mate_rows),
+        "guard_pass_rows": str(guard_pass_rows),
+        "guard_fail_rows": str(guard_fail_rows),
+        "effective_pass_rows": str(effective_pass_rows),
+        "effective_reject_rows": str(effective_reject_rows),
+        "truth_supported": str(truth_supported),
+        "truth_contained": str(truth_contained),
+        "truth_uncontained": str(truth_uncontained),
+        "guard_fail_truth_supported": str(guard_fail_truth_supported),
+        "guard_fail_truth_contained": str(guard_fail_truth_contained),
+        "guard_fail_truth_uncontained": str(guard_fail_truth_uncontained),
+        "effective_pass_truth_supported": str(effective_pass_truth_supported),
+        "effective_pass_truth_contained": str(effective_pass_truth_contained),
+        "effective_pass_truth_uncontained": str(effective_pass_truth_uncontained),
+        "mate_relation_counts": mate_relation_counts,
+        "guard_fail_relation_counts": guard_fail_relation_counts,
+    }
+
+
+def write_guard_summary(path: Path, rows: list[dict[str, str]]) -> None:
+    write_tsv(path, rows)
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames = sorted({field for row in rows for field in row})
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()
