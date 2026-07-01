@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import shlex
 import statistics
 from collections import Counter, defaultdict
 from itertools import product
@@ -107,6 +108,33 @@ RECOMMENDATION_FIELDS = GATE_FIELDS + [
     "recommendation_reason",
     "recommendation_score",
 ]
+VARIANT_PLAN_FIELDS = RECOMMENDATION_FIELDS + [
+    "compare_variant",
+    "compare_variant_arg",
+    "summary_filter_args",
+    "compare_arg",
+    "panel_arg",
+    "replay_status",
+    "replay_reason",
+]
+REPLAY_ARG_MAP = {
+    ("abundance_fraction", ">="): (
+        "--mintx-component-boundary-join-rescue-min-local-fit-abundance-fraction"
+    ),
+    ("score", ">="): "--mintx-component-boundary-join-rescue-min-score",
+    ("bridge_support_sum", ">="): (
+        "--mintx-component-boundary-join-rescue-min-bridge-support-sum"
+    ),
+    ("min_bridge_support", "<="): (
+        "--mintx-component-boundary-join-rescue-max-min-bridge-support"
+    ),
+    ("effect_prefix_suffix_overlap_fraction", "<="): (
+        "--mintx-component-boundary-join-rescue-max-effect-prefix-suffix-overlap-fraction"
+    ),
+    ("effect_min_end_fraction", "<="): (
+        "--mintx-component-boundary-join-rescue-max-effect-min-end-fraction"
+    ),
+}
 
 
 def main() -> int:
@@ -124,6 +152,23 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="output strata-summary TSV")
     parser.add_argument("--gates-out", help="optional numeric gate grid TSV")
     parser.add_argument("--recommend-out", help="optional gate recommendation TSV")
+    parser.add_argument(
+        "--variant-plan-out",
+        help="optional runner-ready compare-variant plan from gate recommendations",
+    )
+    parser.add_argument(
+        "--base-compare-arg",
+        default="",
+        help=(
+            "bench/compare.py argument string for the boundary-join rescue being "
+            "replayed; recommended gate thresholds are inserted or replaced"
+        ),
+    )
+    parser.add_argument(
+        "--compare-variant-prefix",
+        default="bjrecord",
+        help="prefix for compare_variant labels written to --variant-plan-out",
+    )
     parser.add_argument(
         "--include-combined",
         action="store_true",
@@ -216,6 +261,10 @@ def main() -> int:
         help="minimum truth-uncontained records required for recommendation",
     )
     args = parser.parse_args()
+    if args.variant_plan_out and not args.base_compare_arg.strip():
+        raise SystemExit(
+            "--variant-plan-out requires --base-compare-arg to avoid a no-op replay"
+        )
 
     grouped_records = []
     for spec in args.records:
@@ -233,7 +282,7 @@ def main() -> int:
     group_columns = args.group_column or DEFAULT_GROUP_COLUMNS
     numeric_fields = args.numeric_field or DEFAULT_NUMERIC_FIELDS
     write_summary(Path(args.out), grouped_records, group_columns, numeric_fields)
-    if args.gates_out or args.recommend_out:
+    if args.gates_out or args.recommend_out or args.variant_plan_out:
         gate_specs = parse_gate_specs(args.gate or DEFAULT_GATES)
         max_gate_specs = parse_gate_specs(args.max_gate or DEFAULT_MAX_GATES)
         compound_specs = parse_compound_gate_specs(args.compound_gate)
@@ -249,6 +298,14 @@ def main() -> int:
             recommend_rows = [dict(row) for row in gate_rows]
             annotate_recommendations(recommend_rows, args)
             write_tsv(Path(args.recommend_out), recommend_rows, RECOMMENDATION_FIELDS)
+        if args.variant_plan_out:
+            plan_rows = [dict(row) for row in gate_rows]
+            annotate_recommendations(plan_rows, args)
+            write_tsv(
+                Path(args.variant_plan_out),
+                variant_plan_rows(plan_rows, args),
+                VARIANT_PLAN_FIELDS,
+            )
     return 0
 
 
@@ -661,6 +718,167 @@ def annotate_recommendations(rows: list[dict[str, str]], args: argparse.Namespac
             if rank == 1:
                 row["recommended"] = "true"
                 row["recommendation_status"] = "recommended"
+
+
+def variant_plan_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    return [variant_plan_row(row, args) for row in rows]
+
+
+def variant_plan_row(row: dict[str, str], args: argparse.Namespace) -> dict[str, str]:
+    out = {field: row.get(field, "") for field in VARIANT_PLAN_FIELDS}
+    recommended = row.get("recommended") == "true"
+    if not recommended:
+        out.update(
+            {
+                "compare_variant": "",
+                "compare_variant_arg": "",
+                "summary_filter_args": "",
+                "compare_arg": "",
+                "panel_arg": "",
+                "replay_status": "",
+                "replay_reason": "",
+            }
+        )
+        return out
+
+    compare_arg, reasons = boundary_join_compare_arg(args.base_compare_arg, row)
+    if reasons:
+        out.update(
+            {
+                "compare_variant": "",
+                "compare_variant_arg": "",
+                "summary_filter_args": "",
+                "compare_arg": "",
+                "panel_arg": "",
+                "replay_status": "unsupported",
+                "replay_reason": ";".join(reasons),
+            }
+        )
+        return out
+
+    compare_variant = boundary_join_variant_label(
+        args.compare_variant_prefix,
+        row.get("label", ""),
+        row.get("gate_field", ""),
+        row.get("threshold", ""),
+    )
+    out.update(
+        {
+            "compare_variant": compare_variant,
+            "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
+            "summary_filter_args": "",
+            "compare_arg": compare_arg,
+            "panel_arg": compare_arg,
+            "replay_status": "ready",
+            "replay_reason": "",
+        }
+    )
+    return out
+
+
+def boundary_join_compare_arg(
+    base_arg: str,
+    row: dict[str, str],
+) -> tuple[str, list[str]]:
+    tokens = shlex.split(base_arg)
+    replay_terms = gate_replay_terms(row)
+    if not replay_terms:
+        return "", ["no_replayable_gate_terms"]
+
+    unsupported = [
+        f"unsupported_gate:{field}{operator}"
+        for field, operator, _value in replay_terms
+        if (field, operator) not in REPLAY_ARG_MAP
+    ]
+    if unsupported:
+        return "", unsupported
+
+    for field, operator, value in replay_terms:
+        flag = REPLAY_ARG_MAP[(field, operator)]
+        tokens = without_valued_arg(tokens, flag)
+        tokens.extend([flag, value])
+    return shlex.join(tokens), []
+
+
+def gate_replay_terms(row: dict[str, str]) -> list[tuple[str, str, str]]:
+    threshold = row.get("threshold", "").strip()
+    if not threshold:
+        return []
+    if ";" in threshold:
+        terms = []
+        for part in threshold.split(";"):
+            term = parse_replay_term(part.strip())
+            if term is not None:
+                terms.append(term)
+        return terms
+    if threshold.startswith("<="):
+        return [(row.get("gate_field", ""), "<=", threshold[2:].strip())]
+    if threshold.startswith(">="):
+        return [(row.get("gate_field", ""), ">=", threshold[2:].strip())]
+    return [(row.get("gate_field", ""), ">=", threshold)]
+
+
+def parse_replay_term(term: str) -> tuple[str, str, str] | None:
+    for operator in ("<=", ">="):
+        if operator not in term:
+            continue
+        field, value = term.split(operator, 1)
+        field = field.strip()
+        value = value.strip()
+        if not field or not value:
+            return None
+        return field, operator, value
+    return None
+
+
+def without_valued_arg(tokens: list[str], flag: str) -> list[str]:
+    out = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == flag:
+            index += 2
+            continue
+        if token.startswith(f"{flag}="):
+            index += 1
+            continue
+        out.append(token)
+        index += 1
+    return out
+
+
+def boundary_join_variant_label(
+    prefix: str,
+    label: str,
+    gate_field: str,
+    threshold: str,
+) -> str:
+    parts = [safe_label(prefix or "bjrecord")]
+    if label:
+        parts.append(safe_label(label))
+    if gate_field:
+        parts.append(safe_label(gate_field))
+    if threshold:
+        parts.append(safe_label(threshold.replace("<=", "le").replace(">=", "ge")))
+    return "_".join(parts)
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
+
+
+def safe_label(text: str) -> str:
+    label = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in text.strip())
+    label = label.strip("._-")
+    return label or "all"
 
 
 def recommendation_status(

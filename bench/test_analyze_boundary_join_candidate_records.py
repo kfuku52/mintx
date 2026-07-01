@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -319,6 +320,7 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             )
             summary = root / "summary.tsv"
             recommendations = root / "recommendations.tsv"
+            variant_plan = root / "variant_plan.tsv"
 
             subprocess.run(
                 [
@@ -329,6 +331,16 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                     str(summary),
                     "--recommend-out",
                     str(recommendations),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--base-compare-arg",
+                    (
+                        "--mintx-component-boundary-join-max-patches 8 "
+                        "--mintx-component-boundary-join-rescue-min-score 25 "
+                        "--mintx-component-boundary-join-rescue-max-effect-min-end-fraction 0"
+                    ),
+                    "--compare-variant-prefix",
+                    "bjrec",
                     "--recommend-min-positive-recall",
                     "0",
                     "--recommend-min-truth-supported-records",
@@ -345,6 +357,63 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
             self.assertEqual(recommended["kept_positive_records"], "2")
             self.assertEqual(recommended["kept_truth_supported_records"], "3")
             self.assertEqual(recommended["dropped_truth_uncontained_records"], "3")
+
+            plan_row = next(row for row in read_tsv(variant_plan) if row["recommended"] == "true")
+            self.assertEqual(plan_row["replay_status"], "ready")
+            self.assertEqual(
+                plan_row["compare_variant"],
+                "bjrec_smoke_effect_min_end_fraction_le0.6",
+            )
+            compare_tokens = shlex.split(plan_row["compare_arg"])
+            self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
+            self.assertIn("--mintx-component-boundary-join-rescue-min-score", compare_tokens)
+            effect_flag = (
+                "--mintx-component-boundary-join-rescue-max-effect-min-end-fraction"
+            )
+            self.assertEqual(compare_tokens.count(effect_flag), 1)
+            self.assertEqual(compare_tokens[compare_tokens.index(effect_flag) + 1], "0.6")
+            self.assertIn(
+                "--compare-variant bjrec_smoke_effect_min_end_fraction_le0.6",
+                plan_row["compare_variant_arg"],
+            )
+
+    def test_variant_plan_requires_base_compare_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            write_tsv(
+                records,
+                [
+                    record(
+                        "bj1",
+                        "accepted",
+                        "positive",
+                        "truth_contained",
+                        "truth_supported",
+                        "0.5",
+                        "60",
+                        "3",
+                    )
+                ],
+            )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"smoke={records}",
+                    "--out",
+                    str(root / "summary.tsv"),
+                    "--variant-plan-out",
+                    str(root / "variant_plan.tsv"),
+                ],
+                check=False,
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--variant-plan-out requires --base-compare-arg", result.stderr)
 
 
 def record(
