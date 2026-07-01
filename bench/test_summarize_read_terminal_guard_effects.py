@@ -24,7 +24,10 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 guard_a,
                 [
                     guard_row("any", 3, 2, 1, 2, 0, 3, 0, 2, 1, 1, 0, 0, 0, 2, 1, 1, "internal_variant_same_ends:1;mate_extends_source_right:1", ""),
-                    guard_row("non-internal-variant", 3, 2, 1, 1, 1, 2, 1, 2, 1, 1, 0, 0, 1, 2, 1, 0, "internal_variant_same_ends:1;mate_extends_source_right:1", "internal_variant_same_ends:1"),
+                    {
+                        **guard_row("non-internal-variant", 3, 2, 1, 1, 1, 2, 1, 2, 1, 1, 0, 0, 1, 2, 1, 0, "internal_variant_same_ends:1;mate_extends_source_right:1", "internal_variant_same_ends:1"),
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
                     guard_row("terminal-extension-or-overlap", 3, 2, 1, 1, 1, 2, 1, 2, 1, 1, 0, 0, 1, 2, 1, 0, "internal_variant_same_ends:1;mate_extends_source_right:1", "internal_variant_same_ends:1"),
                 ],
             )
@@ -139,6 +142,10 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 recommendations[0]["required_report_sum"],
                 "read_terminal_applied_summary_guard_mate_evaluated_rows>=1",
             )
+            self.assertEqual(
+                recommendations[0]["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
             single_recommendations = read_tsv(single_recommendation_out)
             self.assertEqual(len(single_recommendations), 1)
             self.assertEqual(single_recommendations[0]["recommended"], "true")
@@ -168,6 +175,10 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(
                 variant_plan[0]["required_report_sum"],
                 recommendations[0]["required_report_sum"],
+            )
+            self.assertEqual(
+                variant_plan[0]["required_summary_sum_delta"],
+                recommendations[0]["required_summary_sum_delta"],
             )
 
     def test_recommendation_rejects_guard_that_drops_contains_truth_rows(self) -> None:

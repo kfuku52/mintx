@@ -84,6 +84,14 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
                 recommendation_rows[0]["required_report_sum"],
                 "read_terminal_applied_summary_replacement_final_step_rows>=1",
             )
+            self.assertEqual(
+                recommendation_rows[0]["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertEqual(
+                recommendation_rows[0]["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
 
             variant_plan_rows = read_tsv(variant_plan)
             self.assertEqual(len(variant_plan_rows), 1)
@@ -103,6 +111,10 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(
                 variant_plan_rows[0]["required_report_sum"],
                 recommendation_rows[0]["required_report_sum"],
+            )
+            self.assertEqual(
+                variant_plan_rows[0]["required_summary_sum_delta"],
+                recommendation_rows[0]["required_summary_sum_delta"],
             )
 
     def test_reads_replacement_summary_paths_from_compare_summary_groups(self) -> None:
@@ -174,13 +186,13 @@ def write_replacement_summary(path: Path, label: str) -> None:
         "missing_truth_left\tmissing_truth_right\tmissing_truth_both\t"
         "missing_truth_none\tterminal_truth_gap_median\t"
         "sequence_after_contains_same_component_rows\t"
-        "sequence_after_contained_by_same_component_rows\n"
+        "sequence_after_contained_by_same_component_rows\tcandidate_delta_gate\n"
         f"{label}\t{label}.tsv\tall_final\t3\t3\t2\t1\t1\t1\t1\t0\t"
-        "1\t0\t0\t1\t80\t1\t1\n"
+        "1\t0\t0\t1\t80\t1\t1\t\n"
         f"{label}\t{label}.tsv\tcontains_same_component\t2\t2\t2\t1\t1\t0\t0\t0\t"
-        "0\t0\t0\t1\t20\t2\t0\n"
+        "0\t0\t0\t1\t20\t2\t0\trecall_failure_completion_extend_transcripts<=-1\n"
         f"{label}\t{label}.tsv\tmax_shared_ge_0_75\t2\t2\t1\t0\t1\t1\t0\t1\t"
-        "0\t1\t0\t0\t10\t0\t0\n"
+        "0\t1\t0\t0\t10\t0\t0\t\n"
     )
 
 

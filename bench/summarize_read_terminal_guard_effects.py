@@ -466,6 +466,7 @@ def summarize_group(
     rows: list[dict[str, str]],
 ) -> dict[str, str]:
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
+    candidate_delta_gate = joined_required_values(rows, "candidate_delta_gate")
     result = {
         "group": group,
         "guard": guard,
@@ -483,11 +484,12 @@ def summarize_group(
             rows,
             "required_eval_sum_delta",
         ),
-        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "candidate_delta_gate": candidate_delta_gate,
         "required_summary_sum_delta": joined_required_values(
             rows,
             "required_summary_sum_delta",
-        ),
+        )
+        or candidate_delta_gate,
     }
     for field in COUNT_FIELDS:
         result[field] = format_number(totals[field])

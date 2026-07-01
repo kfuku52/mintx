@@ -342,6 +342,7 @@ def summarize_group(
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
     run_keys = {row.get("_run_key", "") for row in rows}
     run_keys.discard("")
+    candidate_delta_gate = joined_required_values(rows, "candidate_delta_gate")
     result = {
         "group": group,
         "signal": signal,
@@ -357,11 +358,12 @@ def summarize_group(
             rows,
             "required_eval_sum_delta",
         ),
-        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "candidate_delta_gate": candidate_delta_gate,
         "required_summary_sum_delta": joined_required_values(
             rows,
             "required_summary_sum_delta",
-        ),
+        )
+        or candidate_delta_gate,
         "summary_filter_args": summary_filter_args(group),
         "runs": str(len(run_keys)),
         "input_rows": str(len(rows)),

@@ -106,6 +106,10 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                 arabidopsis_summary["candidate_delta_gate"],
                 "recall_failure_completion_extend_transcripts<=-1",
             )
+            self.assertEqual(
+                arabidopsis_summary["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
             self.assertEqual(arabidopsis_summary["passes_requirement"], "true")
 
             yeast_summary = by_key[("species=yeast", "summary_sum_delta")]
