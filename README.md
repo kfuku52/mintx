@@ -890,7 +890,9 @@ python3 bench/summarize_tool_leaderboard.py \
 
 It pairs tools by dataset/sample/seed/replicate, chooses a truth-aware quality
 metric when available or read-remap otherwise, and reports win counts plus mean
-ranks for quality, time, RSS, compactness, and remap density.
+ranks for quality, partial-inclusive interval recovery, mean transcript
+coverage, transcript k-mer recovery, time, RSS, compactness, and remap density
+whenever those columns are present.
 
 ## CLI
 

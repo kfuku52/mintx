@@ -111,6 +111,44 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             self.assertEqual(rows["mintx_adaptive"]["quality_win_groups"], "1")
             self.assertEqual(rows["mintx_adaptive"]["speed_win_groups"], "1")
 
+    def test_default_metrics_include_partial_interval_and_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            mintx = row("seed1", "mintx", "0.40", "1.0", "100", "500")
+            rnaspades = row("seed1", "rnaspades", "0.50", "2.0", "300", "600")
+            mintx.update(
+                {
+                    "eval_interval_covered_recall": "0.90",
+                    "eval_interval_covered_75_recall": "0.70",
+                    "eval_mean_transcript_coverage": "0.80",
+                    "eval_full_transcript_kmer_recall": "0.60",
+                    "eval_mean_transcript_kmer_coverage": "0.85",
+                }
+            )
+            rnaspades.update(
+                {
+                    "eval_interval_covered_recall": "0.80",
+                    "eval_interval_covered_75_recall": "0.60",
+                    "eval_mean_transcript_coverage": "0.70",
+                    "eval_full_transcript_kmer_recall": "0.90",
+                    "eval_mean_transcript_kmer_coverage": "0.95",
+                }
+            )
+            write_tsv(summary, [mintx, rnaspades])
+            out = root / "leaderboard.tsv"
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
+                check=True,
+            )
+
+            rows = {item["tool_label"]: item for item in read_tsv(out)}
+            self.assertEqual(rows["mintx"]["mean_eval_interval_covered_recall"], "0.9")
+            self.assertEqual(rows["mintx"]["win_groups_eval_interval_covered_75_recall"], "1")
+            self.assertEqual(rows["mintx"]["mean_rank_eval_mean_transcript_coverage"], "1")
+            self.assertEqual(rows["rnaspades"]["mean_rank_eval_full_transcript_kmer_recall"], "1")
+            self.assertEqual(rows["rnaspades"]["win_groups_eval_mean_transcript_kmer_coverage"], "1")
+
     def test_pairs_tools_from_split_summary_files_by_dataset_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

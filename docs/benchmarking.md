@@ -693,11 +693,13 @@ python3 bench/summarize_tool_leaderboard.py \
 The leaderboard pairs tools within the same dataset/sample/seed/replicate,
 auto-selects a truth-aware quality metric when present and otherwise falls back
 to `remap_overall_alignment_rate`, then reports win counts and mean ranks for
-quality, wall time, peak RSS, compactness, and remap density. Add
-`--label-column compare_variant` when a panel intentionally treats MinTx
-operating points such as `high` and `low` as separate contenders; otherwise
-compare variants are averaged under the same tool label and should be inspected
-with `bench/summarize_compare_variants.py`.
+quality, partial-inclusive interval recovery, mean transcript coverage,
+transcript k-mer recovery, wall time, peak RSS, compactness, and remap density
+whenever those columns exist in the input summaries. Add `--label-column
+compare_variant` when a panel intentionally treats MinTx operating points such
+as `high` and `low` as separate contenders; otherwise compare variants are
+averaged under the same tool label and should be inspected with
+`bench/summarize_compare_variants.py`.
 
 When multiple partial summary files cover the same panel rows, the default
 leaderboard pairing uses panel/sample/species/scenario/seed metadata before

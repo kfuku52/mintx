@@ -45,6 +45,13 @@ QUALITY_CANDIDATES = [
 
 METRIC_SPECS = [
     ("quality", "higher"),
+    ("eval_interval_covered_recall", "higher"),
+    ("eval_interval_covered_25_recall", "higher"),
+    ("eval_interval_covered_50_recall", "higher"),
+    ("eval_interval_covered_75_recall", "higher"),
+    ("eval_mean_transcript_coverage", "higher"),
+    ("eval_full_transcript_kmer_recall", "higher"),
+    ("eval_mean_transcript_kmer_coverage", "higher"),
     ("seconds", "lower"),
     ("peak_rss_bytes", "lower"),
     ("tool_output_bytes", "lower"),
