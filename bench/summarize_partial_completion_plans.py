@@ -49,6 +49,9 @@ BASE_FIELDS = [
     "candidate_delta_gate",
     "required_summary_sum_delta",
     "suggested_next_step",
+    "next_recommendation_stage",
+    "next_variant_plan_option",
+    "next_required_report_sum",
 ]
 
 RECOMMENDATION_FIELDS = [
@@ -67,6 +70,9 @@ RECOMMENDATION_FIELDS = [
     "candidate_delta_gate",
     "required_summary_sum_delta",
     "suggested_next_step",
+    "next_recommendation_stage",
+    "next_variant_plan_option",
+    "next_required_report_sum",
     "runs",
     "input_rows",
     "source_paths",
@@ -83,6 +89,24 @@ FAMILY_PRIORITY = {
 
 PARTIAL_RESCUE_FAMILIES = {"extend", "extend_then_stitch", "stitch_bridge"}
 DEFAULT_PARTIAL_RESCUE_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+
+FOLLOWUP_HINTS = {
+    "extend": (
+        "read_terminal_candidate_recommendations",
+        "--read-terminal-candidate-recommendations-variant-plan-out",
+        "component_path_read_terminal_extended_paths>=1",
+    ),
+    "extend_then_stitch": (
+        "read_terminal_mate_union_recommendations",
+        "--read-terminal-mate-union-recommendations-variant-plan-out",
+        "read_terminal_mate_union_summary_terminal_gap_improved>=1",
+    ),
+    "stitch_bridge": (
+        "boundary_join_candidate_sweeps",
+        "--boundary-join-candidate-sweeps-variant-plan-out",
+        "component_path_boundary_join_patch_paths>=1",
+    ),
+}
 
 
 def main() -> int:
@@ -400,6 +424,11 @@ def summarize_group(
         or result["candidate_delta_gate"]
     )
     result["suggested_next_step"] = first_nonempty(rows, "suggested_next_step")
+    (
+        result["next_recommendation_stage"],
+        result["next_variant_plan_option"],
+        result["next_required_report_sum"],
+    ) = followup_hint(family)
     return result
 
 
@@ -573,6 +602,10 @@ def default_summary_sum_delta(backlog_metric: str) -> str:
     if backlog_metric:
         return f"{backlog_metric}<=-1"
     return ""
+
+
+def followup_hint(family: str) -> tuple[str, str, str]:
+    return FOLLOWUP_HINTS.get(family, ("", "", ""))
 
 
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:

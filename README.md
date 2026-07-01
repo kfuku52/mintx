@@ -464,6 +464,14 @@ near-full, or full-kmer partial backlog before a recommendation can pass. The
 recommendation TSV can be passed back to
 `bench/summarize_mintx_run_deltas.py --summary-filter-groups` so the strict
 replay uses exactly the selected species/scenario/sample subset.
+Partial-completion aggregate and recommendation rows also include
+`next_recommendation_stage`, `next_variant_plan_option`, and
+`next_required_report_sum` hints: terminal-extend backlogs point to the
+read-terminal candidate recommendation stage, terminal-then-stitch backlogs to
+mate-union recommendations, and internal stitch/bridge backlogs to boundary-join
+candidate sweeps. These are not strict gates by themselves; they make the next
+bridge/extend/stitch calibration step and its expected replay activity counter
+machine-readable beside the selected backlog gate.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected

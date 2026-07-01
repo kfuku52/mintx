@@ -162,6 +162,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(arabidopsis["suggested_next_step"], "source_terminal_extend")
             self.assertEqual(
+                arabidopsis["next_recommendation_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                arabidopsis["next_variant_plan_option"],
+                "--read-terminal-candidate-recommendations-variant-plan-out",
+            )
+            self.assertEqual(
+                arabidopsis["next_required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
+            )
+            self.assertEqual(
                 by_key[
                     (
                         "species=arabidopsis,scenario=degraded",
@@ -184,6 +196,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 yeast["required_summary_sum_delta"],
                 "recall_failure_completion_extend_then_stitch_transcripts<=-2",
+            )
+            self.assertEqual(
+                yeast["next_recommendation_stage"],
+                "read_terminal_mate_union_recommendations",
+            )
+            self.assertEqual(
+                yeast["next_variant_plan_option"],
+                "--read-terminal-mate-union-recommendations-variant-plan-out",
+            )
+            self.assertEqual(
+                yeast["next_required_report_sum"],
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1",
             )
 
             per_run_rows = read_tsv(per_run)
@@ -221,6 +245,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 arabidopsis_recommendation["required_eval_sum_delta"],
                 "interval_covered_75_recall>=0",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["next_recommendation_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["next_required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
             )
 
     def test_can_filter_direct_plans_and_fail_on_missing_summary_plan(self) -> None:
@@ -363,6 +395,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(rows[0]["recommendation_reason"], "rank_2_partial_completion_plan")
             self.assertEqual(rows[0]["completion_bucket"], "stitch_bridge")
             self.assertEqual(rows[0]["priority_rank"], "2")
+            self.assertEqual(
+                rows[0]["next_recommendation_stage"],
+                "boundary_join_candidate_sweeps",
+            )
+            self.assertEqual(
+                rows[0]["next_variant_plan_option"],
+                "--boundary-join-candidate-sweeps-variant-plan-out",
+            )
+            self.assertEqual(
+                rows[0]["next_required_report_sum"],
+                "component_path_boundary_join_patch_paths>=1",
+            )
 
             rejected = root / "rejected.tsv"
             failed = subprocess.run(
