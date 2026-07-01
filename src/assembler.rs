@@ -1193,6 +1193,8 @@ pub enum ReadTerminalExtendPreset {
     DegradedSuffixSource,
     /// Quick degraded-RNA recall probe: source-gated singleton prefix rescue plus suffix source profile.
     DegradedPrefix1LongestSource,
+    /// Contained-record guarded version of degraded-prefix1-longest-source.
+    DegradedPrefix1LongestContainedSource,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -1218,6 +1220,8 @@ struct ReadTerminalExtendPresetValues {
     suffix_max_add_per_side: usize,
     prefix_max_same_component_shared_fraction: Option<f64>,
     suffix_max_same_component_shared_fraction: f64,
+    prefix_min_contained_records: Option<usize>,
+    suffix_min_contained_records: Option<usize>,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -3353,6 +3357,12 @@ fn apply_read_terminal_extend_preset(args: &mut AssembleArgs) {
         }
         args.component_read_terminal_extend_suffix_max_same_component_shared_fraction =
             values.suffix_max_same_component_shared_fraction;
+        if let Some(value) = values.prefix_min_contained_records {
+            args.component_read_terminal_extend_prefix_min_contained_records = value;
+        }
+        if let Some(value) = values.suffix_min_contained_records {
+            args.component_read_terminal_extend_suffix_min_contained_records = value;
+        }
     }
 }
 
@@ -3383,6 +3393,8 @@ fn read_terminal_extend_preset_values(
             suffix_max_add_per_side: 16,
             prefix_max_same_component_shared_fraction: None,
             suffix_max_same_component_shared_fraction: 0.90,
+            prefix_min_contained_records: None,
+            suffix_min_contained_records: None,
         }),
         ReadTerminalExtendPreset::DegradedPrefix1LongestSource => {
             Some(ReadTerminalExtendPresetValues {
@@ -3407,6 +3419,35 @@ fn read_terminal_extend_preset_values(
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::Longest),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_min_contained_records: Some(1),
+                suffix_min_contained_records: Some(1),
             })
         }
     }
@@ -8983,6 +9024,9 @@ fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'stati
         ReadTerminalExtendPreset::Manual => "manual",
         ReadTerminalExtendPreset::DegradedSuffixSource => "degraded-suffix-source",
         ReadTerminalExtendPreset::DegradedPrefix1LongestSource => "degraded-prefix1-longest-source",
+        ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource => {
+            "degraded-prefix1-longest-contained-source"
+        }
     }
 }
 
@@ -27491,10 +27535,10 @@ fn write_component_paths(
             read_terminal_extend_stats.suffix_terminal_same_component_shared_rejected_extensions,
         read_terminal_suffix_same_component_path_relation_rejected_extensions:
             read_terminal_extend_stats.suffix_same_component_path_relation_rejected_extensions,
-        read_terminal_prefix_contained_record_rejected_extensions:
-            read_terminal_extend_stats.prefix_contained_record_rejected_extensions,
-        read_terminal_suffix_contained_record_rejected_extensions:
-            read_terminal_extend_stats.suffix_contained_record_rejected_extensions,
+        read_terminal_prefix_contained_record_rejected_extensions: read_terminal_extend_stats
+            .prefix_contained_record_rejected_extensions,
+        read_terminal_suffix_contained_record_rejected_extensions: read_terminal_extend_stats
+            .suffix_contained_record_rejected_extensions,
         read_terminal_extension_direction: config.read_terminal_extend_direction,
         read_terminal_extension_select: config.read_terminal_extend_select,
         read_terminal_extension_k: config.read_terminal_extend_k,
@@ -28727,6 +28771,12 @@ mod tests {
             "degraded-prefix1-longest-source"
         );
         assert_eq!(
+            read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource
+            ),
+            "degraded-prefix1-longest-contained-source"
+        );
+        assert_eq!(
             read_terminal_extend_preset_values(ReadTerminalExtendPreset::Manual),
             None
         );
@@ -28755,6 +28805,8 @@ mod tests {
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
             })
         );
         assert_eq!(
@@ -28784,6 +28836,39 @@ mod tests {
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource
+            ),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::Longest),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                prefix_min_contained_records: Some(1),
+                suffix_min_contained_records: Some(1),
             })
         );
     }
@@ -30566,7 +30651,10 @@ mod tests {
 
         remove_file(fastq).unwrap();
         assert_eq!(extended_containing[0].seq, b"AAACCCGGG");
-        assert_eq!(containing_stats.suffix_contained_record_rejected_extensions, 1);
+        assert_eq!(
+            containing_stats.suffix_contained_record_rejected_extensions,
+            1
+        );
         assert_eq!(containing_stats.extended_paths, 1);
         assert_eq!(extended_rejected[0].seq, b"AAACCC");
         assert_eq!(rejected_stats.preflight_suffix_accepted_candidates, 2);

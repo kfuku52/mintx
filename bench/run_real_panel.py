@@ -340,6 +340,7 @@ def main() -> int:
             "manual",
             "degraded-suffix-source",
             "degraded-prefix1-longest-source",
+            "degraded-prefix1-longest-contained-source",
         ],
         default="manual",
         help="Forward the native MinTx read-terminal extension preset through bench/compare.py.",
