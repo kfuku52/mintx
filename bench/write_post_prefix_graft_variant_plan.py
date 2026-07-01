@@ -14,6 +14,7 @@ FIELDS = [
     "group",
     "summary_filter_args",
     "next_recommendation_stage",
+    "summary_filter_group_next_stage",
     "summary_filter_group_replay_phase",
     "summary_filter_group_replay_order",
     "compare_variant",
@@ -167,6 +168,11 @@ def plan_row(
         "summary_filter_args": recommendation_value(recommendation, "summary_filter_args"),
         "next_recommendation_stage": recommendation_value(
             recommendation,
+            "next_recommendation_stage",
+        ),
+        "summary_filter_group_next_stage": recommendation_metadata_value(
+            recommendation,
+            "summary_filter_group_next_stage",
             "next_recommendation_stage",
         ),
         "summary_filter_group_replay_phase": recommendation_metadata_value(

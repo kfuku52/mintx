@@ -181,6 +181,10 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                 "recall_failure_completion_extend_then_stitch_transcripts<=-1",
             )
             self.assertEqual(
+                row["summary_filter_group_next_stage"],
+                "read_terminal_mate_union_recommendations",
+            )
+            self.assertEqual(
                 row["summary_filter_group_replay_phase"],
                 "mate_union_stitch",
             )
@@ -196,6 +200,9 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                     {
                         "group": "species=arabidopsis",
                         "recommended": "true",
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
                         "summary_filter_group_replay_phase": (
                             "guarded_terminal_extend"
                         ),
@@ -219,6 +226,10 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
             )
 
             row = read_tsv(out)[0]
+            self.assertEqual(
+                row["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
             self.assertEqual(
                 row["summary_filter_group_replay_phase"],
                 "guarded_terminal_extend",
