@@ -90,6 +90,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--per-record-details",
                     "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
                     "2",
+                    "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
+                    "terminal-extension-or-overlap",
                     "--dry-run",
                 ],
                 check=True,
@@ -111,6 +113,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--per-record-details", commands[2]["command"])
             self.assertIn(
                 "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources 2",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation terminal-extension-or-overlap",
                 commands[2]["command"],
             )
             self.assertIn("--read-remap", commands[2]["command"])

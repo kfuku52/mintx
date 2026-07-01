@@ -242,6 +242,18 @@ def main() -> int:
         help="Forward the suffix read-terminal same-component shared-fraction increase guard.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        default="any",
+        help="Forward the read-terminal same-component max-shared path-relation guard.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         type=int,
         default=0,
@@ -628,6 +640,8 @@ def build_compare_cmd(
         f"{args.mintx_component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase:.12g}",
         "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
         f"{args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase:.12g}",
+        "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
+        args.mintx_component_read_terminal_extend_require_max_shared_path_relation,
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         str(args.mintx_component_read_terminal_post_prefix_graft_min_anchor_bases),
         "--mintx-component-read-terminal-post-prefix-graft-min-added-bases",
