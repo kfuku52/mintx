@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import shlex
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -48,6 +49,25 @@ BASE_FIELDS = [
     "suggested_next_step",
 ]
 
+RECOMMENDATION_FIELDS = [
+    "group",
+    "recommended",
+    "recommendation_status",
+    "recommendation_reason",
+    "completion_family",
+    "completion_bucket",
+    "primary_completion_action",
+    "missing_side",
+    "priority_rank",
+    "summary_filter_args",
+    "backlog_metric",
+    "candidate_delta_gate",
+    "suggested_next_step",
+    "runs",
+    "input_rows",
+    "source_paths",
+] + SUM_FIELDS + MEAN_FIELDS
+
 FAMILY_PRIORITY = {
     "extend": 0,
     "extend_then_stitch": 1,
@@ -77,6 +97,11 @@ def main() -> int:
         "--per-run-out",
         type=Path,
         help="optional normalized per-run plan rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--recommendation-out",
+        type=Path,
+        help="optional one-row-per-group rank-1 partial-completion recommendation TSV",
     )
     parser.add_argument(
         "--tool",
@@ -116,6 +141,11 @@ def main() -> int:
         action="store_true",
         help="return non-zero when an expected summary-side plan is missing",
     )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="return non-zero when no rank-1 partial-completion recommendation is available",
+    )
     args = parser.parse_args()
 
     rows, skipped = collect_rows(args)
@@ -131,10 +161,18 @@ def main() -> int:
 
     aggregate = aggregate_plan_rows(rows, args.group_by, args.group_column)
     write_tsv(args.out, aggregate, aggregate_fieldnames(aggregate))
+    recommendations: list[dict[str, str]] = []
+    if args.recommendation_out or args.require_recommendation:
+        recommendations = recommendation_rows(aggregate)
+    if args.recommendation_out:
+        write_tsv(args.recommendation_out, recommendations, RECOMMENDATION_FIELDS)
 
     if args.fail_on_missing and skipped:
         for message in skipped:
             print(message, file=sys.stderr)
+        return 1
+    if args.require_recommendation and not recommendations:
+        print("no partial-completion plan recommendation available", file=sys.stderr)
         return 1
     return 0
 
@@ -331,6 +369,36 @@ def plan_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         row.get("missing_side", ""),
         row.get("primary_completion_action", ""),
     )
+
+
+def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    recommendations = []
+    for row in rows:
+        if row.get("priority_rank") != "1":
+            continue
+        recommendations.append(recommendation_row(row))
+    recommendations.sort(key=lambda row: row.get("group", ""))
+    return recommendations
+
+
+def recommendation_row(row: dict[str, str]) -> dict[str, str]:
+    output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
+    output["recommended"] = "true"
+    output["recommendation_status"] = "recommended"
+    output["recommendation_reason"] = "rank_1_partial_completion_plan"
+    output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    return output
+
+
+def summary_filter_args(group: str) -> str:
+    if not group or group == "all":
+        return ""
+    tokens = []
+    for item in group.split("|"):
+        if not item or "=" not in item:
+            return ""
+        tokens.extend(["--variant-delta-summary-filter", item])
+    return shlex.join(tokens)
 
 
 def parse_input_spec(spec: str) -> tuple[str, Path]:

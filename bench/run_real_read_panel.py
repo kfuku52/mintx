@@ -475,6 +475,11 @@ def main() -> int:
         help="Optional normalized per-run partial-completion plan rows.",
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-recommendation-out",
+        type=Path,
+        help="Optional one-row-per-group rank-1 partial-completion recommendations.",
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_partial_completion_plans.py.",
@@ -503,6 +508,7 @@ def main() -> int:
         help="completion_bucket filter forwarded to summarize_partial_completion_plans.py.",
     )
     parser.add_argument("--partial-completion-plan-summary-fail-on-missing", action="store_true")
+    parser.add_argument("--partial-completion-plan-summary-require-recommendation", action="store_true")
     parser.add_argument(
         "--read-terminal-guard-effects-out",
         type=Path,
@@ -1407,6 +1413,13 @@ def build_partial_completion_plan_summary_cmd(
                 str(args.partial_completion_plan_summary_per_run_out),
             ]
         )
+    if args.partial_completion_plan_summary_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
     for column in args.partial_completion_plan_summary_group_column:
         cmd.extend(["--group-column", column])
     for family in args.partial_completion_plan_summary_family:
@@ -1415,6 +1428,8 @@ def build_partial_completion_plan_summary_cmd(
         cmd.extend(["--completion-bucket", bucket])
     if args.partial_completion_plan_summary_fail_on_missing:
         cmd.append("--fail-on-missing")
+    if args.partial_completion_plan_summary_require_recommendation:
+        cmd.append("--require-recommendation")
     return cmd
 
 

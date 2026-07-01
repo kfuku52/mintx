@@ -289,6 +289,8 @@ class RunRealPanelTest(unittest.TestCase):
                     str(outdir / "partial_completion_plan_summary.tsv"),
                     "--partial-completion-plan-summary-per-run-out",
                     str(outdir / "partial_completion_plan_summary.per_run.tsv"),
+                    "--partial-completion-plan-summary-recommendation-out",
+                    str(outdir / "partial_completion_plan_summary.recommendations.tsv"),
                     "--partial-completion-plan-summary-group-by",
                     "columns",
                     "--partial-completion-plan-summary-group-column",
@@ -298,6 +300,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "--partial-completion-plan-summary-bucket",
                     "terminal_extend",
                     "--partial-completion-plan-summary-fail-on-missing",
+                    "--partial-completion-plan-summary-require-recommendation",
                     "--read-terminal-guard-effects-out",
                     str(outdir / "readterm_guard_effects.tsv"),
                     "--read-terminal-guard-effects-per-run-out",
@@ -457,12 +460,17 @@ class RunRealPanelTest(unittest.TestCase):
                 f"--per-run-out {outdir / 'partial_completion_plan_summary.per_run.tsv'}",
                 plan_summary_commands[0]["command"],
             )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                plan_summary_commands[0]["command"],
+            )
             self.assertIn("--tool mintx", plan_summary_commands[0]["command"])
             self.assertIn("--group-by columns", plan_summary_commands[0]["command"])
             self.assertIn("--group-column species", plan_summary_commands[0]["command"])
             self.assertIn("--completion-family extend", plan_summary_commands[0]["command"])
             self.assertIn("--completion-bucket terminal_extend", plan_summary_commands[0]["command"])
             self.assertIn("--fail-on-missing", plan_summary_commands[0]["command"])
+            self.assertIn("--require-recommendation", plan_summary_commands[0]["command"])
 
             guard_effect_commands = [
                 row for row in commands if row["stage"] == "read_terminal_guard_effects"

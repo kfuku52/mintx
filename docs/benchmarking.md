@@ -202,7 +202,12 @@ follows the `recall_failure_opportunity_plan` sidecars, recomputes priority
 ranks after grouping by columns such as species/scenario/compare_variant, and
 preserves the candidate backlog gate. The panel runners can run this directly
 with `--partial-completion-plan-summary-out`, optional `--per-run-out`
-forwarding, and completion family/bucket filters.
+forwarding, and completion family/bucket filters. Add
+`--partial-completion-plan-summary-recommendation-out` and optionally
+`--partial-completion-plan-summary-require-recommendation` when a replay should
+fail fast unless at least one rank-1 completion family is available; the
+recommendation rows include the group-specific `--variant-delta-summary-filter`
+arguments plus the candidate backlog gate.
 
 Current public quick smoke evidence:
 

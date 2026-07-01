@@ -104,6 +104,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             out = root / "aggregate.tsv"
             per_run = root / "per_run.tsv"
+            recommendations = root / "recommendations.tsv"
 
             subprocess.run(
                 [
@@ -115,6 +116,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     str(out),
                     "--per-run-out",
                     str(per_run),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--require-recommendation",
                     "--group-by",
                     "columns",
                     "--group-column",
@@ -155,6 +159,28 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             per_run_rows = read_tsv(per_run)
             self.assertEqual(len(per_run_rows), 4)
             self.assertTrue(all(row["_opportunity_plan_path"] for row in per_run_rows))
+
+            recommendation_rows = read_tsv(recommendations)
+            self.assertEqual(len(recommendation_rows), 2)
+            recommendation_by_group = {row["group"]: row for row in recommendation_rows}
+            arabidopsis_recommendation = recommendation_by_group["species=arabidopsis"]
+            self.assertEqual(arabidopsis_recommendation["recommended"], "true")
+            self.assertEqual(
+                arabidopsis_recommendation["recommendation_status"], "recommended"
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["recommendation_reason"],
+                "rank_1_partial_completion_plan",
+            )
+            self.assertEqual(arabidopsis_recommendation["completion_bucket"], "terminal_extend")
+            self.assertEqual(
+                arabidopsis_recommendation["summary_filter_args"],
+                "--variant-delta-summary-filter species=arabidopsis",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
 
     def test_can_filter_direct_plans_and_fail_on_missing_summary_plan(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -197,6 +223,28 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(len(direct_rows), 1)
             self.assertEqual(direct_rows[0]["group"], "all")
             self.assertEqual(direct_rows[0]["completion_bucket"], "terminal_extend")
+
+            no_recommendation = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "no_recommendation.tsv"),
+                    "--completion-family",
+                    "recover_missing_kmer",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(no_recommendation.returncode, 0)
+            self.assertIn(
+                "no partial-completion plan recommendation available",
+                no_recommendation.stderr,
+            )
 
             missing_summary = root / "summary.tsv"
             write_tsv(missing_summary, [summary_row("arabidopsis", "seed1", "missing.tsv")])
