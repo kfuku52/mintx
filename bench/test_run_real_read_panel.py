@@ -342,6 +342,30 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--read-terminal-candidate-recommendations-fail-on-missing",
                     "--read-terminal-candidate-recommendations-require-recommendation",
+                    "--boundary-join-candidate-sweeps-out",
+                    str(outdir / "boundary_join_candidate_sweeps.tsv"),
+                    "--boundary-join-candidate-sweeps-per-run-out",
+                    str(outdir / "boundary_join_candidate_sweeps.per_run.tsv"),
+                    "--boundary-join-candidate-sweeps-recommendation-out",
+                    str(outdir / "boundary_join_candidate_sweeps.rank1.tsv"),
+                    "--boundary-join-candidate-sweeps-variant-plan-out",
+                    str(outdir / "boundary_join_candidate_sweeps.variant_plan.tsv"),
+                    "--boundary-join-candidate-sweeps-base-compare-arg",
+                    (
+                        "--mintx-component-boundary-join-max-patches 8 "
+                        "--mintx-component-boundary-join-min-local-fit-abundance-fraction 0"
+                    ),
+                    "--boundary-join-candidate-sweeps-compare-variant-prefix",
+                    "bjfitreal",
+                    "--boundary-join-candidate-sweeps-group-by",
+                    "columns",
+                    "--boundary-join-candidate-sweeps-group-column",
+                    "species",
+                    "--boundary-join-candidate-sweeps-thresholds",
+                    "0,0.1",
+                    "--boundary-join-candidate-sweeps-recommend",
+                    "--boundary-join-candidate-sweeps-fail-on-missing",
+                    "--boundary-join-candidate-sweeps-require-recommendation",
                     "--read-terminal-guard-effects-out",
                     str(outdir / "readterm_guard_effects.tsv"),
                     "--read-terminal-guard-effects-per-run-out",
@@ -563,6 +587,53 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", candidate_recommendation_commands[0]["command"])
             self.assertIn("--fail-on-missing", candidate_recommendation_commands[0]["command"])
             self.assertIn("--require-recommendation", candidate_recommendation_commands[0]["command"])
+
+            boundary_join_commands = [
+                row for row in commands if row["stage"] == "boundary_join_candidate_sweeps"
+            ]
+            self.assertEqual(len(boundary_join_commands), 1)
+            self.assertEqual(boundary_join_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(boundary_join_commands[0]),
+                commands.index(delta_commands[0]),
+            )
+            self.assertIn(
+                "aggregate_boundary_join_candidate_sweeps.py",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn("real_read_summary.tsv", boundary_join_commands[0]["command"])
+            self.assertIn(
+                f"--out {outdir / 'boundary_join_candidate_sweeps.tsv'}",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--per-run-out {outdir / 'boundary_join_candidate_sweeps.per_run.tsv'}",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'boundary_join_candidate_sweeps.rank1.tsv'}",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'boundary_join_candidate_sweeps.variant_plan.tsv'}",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn("--base-compare-arg", boundary_join_commands[0]["command"])
+            self.assertIn(
+                "--mintx-component-boundary-join-max-patches 8",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction 0",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn("--compare-variant-prefix bjfitreal", boundary_join_commands[0]["command"])
+            self.assertIn("--group-by columns", boundary_join_commands[0]["command"])
+            self.assertIn("--group-column species", boundary_join_commands[0]["command"])
+            self.assertIn("--thresholds 0,0.1", boundary_join_commands[0]["command"])
+            self.assertIn("--recommend", boundary_join_commands[0]["command"])
+            self.assertIn("--fail-on-missing", boundary_join_commands[0]["command"])
+            self.assertIn("--require-recommendation", boundary_join_commands[0]["command"])
 
             guard_effect_commands = [
                 row for row in commands if row["stage"] == "read_terminal_guard_effects"

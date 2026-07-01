@@ -28,6 +28,9 @@ PARTIAL_COMPLETION_PLAN_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_partial_complet
 READ_TERMINAL_CANDIDATE_RECOMMENDATIONS_SCRIPT = (
     SCRIPT_DIR / "summarize_read_terminal_candidate_recommendations.py"
 )
+BOUNDARY_JOIN_CANDIDATE_SWEEPS_SCRIPT = (
+    SCRIPT_DIR / "aggregate_boundary_join_candidate_sweeps.py"
+)
 
 
 DEFAULT_VARIANT_DELTA_KEYS = ["sample_id", "tool", "replicate"]
@@ -578,6 +581,69 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--boundary-join-candidate-sweeps-out",
+        type=Path,
+        help=(
+            "After real_read_summary.tsv is written, aggregate boundary-join "
+            "candidate abundance sweeps here."
+        ),
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-per-run-out",
+        type=Path,
+        help="Optional normalized per-run boundary-join threshold sweep rows.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-recommendation-out",
+        type=Path,
+        help="Optional one-row-per-group rank-1 boundary-join recommendations.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-variant-plan-out",
+        type=Path,
+        help="Optional replay-ready compare-variant plan for recommended thresholds.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-base-compare-arg",
+        default="",
+        help=(
+            "base bench/compare.py argument string forwarded to "
+            "aggregate_boundary_join_candidate_sweeps.py --base-compare-arg"
+        ),
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-compare-variant-prefix",
+        default="bjfit",
+        help="compare_variant prefix for boundary-join replay plans.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-group-by",
+        choices=["all", "variant", "matrix_label", "sweep_label", "columns"],
+        default="variant",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-group-column",
+        action="append",
+        default=[],
+        help=(
+            "summary column used when --boundary-join-candidate-sweeps-group-by "
+            "columns."
+        ),
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-threshold",
+        action="append",
+        default=[],
+        help="threshold forwarded to aggregate_boundary_join_candidate_sweeps.py.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-thresholds",
+        help="comma-separated thresholds forwarded to aggregate_boundary_join_candidate_sweeps.py.",
+    )
+    parser.add_argument("--boundary-join-candidate-sweeps-recommend", action="store_true")
+    parser.add_argument("--boundary-join-candidate-sweeps-fail-on-missing", action="store_true")
+    parser.add_argument("--boundary-join-candidate-sweeps-require-recommendation", action="store_true")
+    parser.add_argument(
         "--read-terminal-guard-effects-out",
         type=Path,
         help=(
@@ -900,6 +966,7 @@ def main() -> int:
         run_variant_report_sum_groups(outdir, args, command_rows)
         run_partial_completion_plan_summary(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
+        run_boundary_join_candidate_sweeps(outdir, args, command_rows)
         run_variant_delta_validation(outdir, args, command_rows)
         run_read_terminal_guard_effects(outdir, args, command_rows)
     finally:
@@ -1002,6 +1069,46 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--read-terminal-candidate-recommendations-require-recommendation requires "
             "--read-terminal-candidate-recommendations-out"
+        )
+    if (
+        args.boundary_join_candidate_sweeps_per_run_out
+        and not args.boundary_join_candidate_sweeps_out
+    ):
+        parser.error(
+            "--boundary-join-candidate-sweeps-per-run-out requires "
+            "--boundary-join-candidate-sweeps-out"
+        )
+    if (
+        args.boundary_join_candidate_sweeps_recommendation_out
+        and not args.boundary_join_candidate_sweeps_out
+    ):
+        parser.error(
+            "--boundary-join-candidate-sweeps-recommendation-out requires "
+            "--boundary-join-candidate-sweeps-out"
+        )
+    if (
+        args.boundary_join_candidate_sweeps_variant_plan_out
+        and not args.boundary_join_candidate_sweeps_out
+    ):
+        parser.error(
+            "--boundary-join-candidate-sweeps-variant-plan-out requires "
+            "--boundary-join-candidate-sweeps-out"
+        )
+    if (
+        args.boundary_join_candidate_sweeps_variant_plan_out
+        and not args.boundary_join_candidate_sweeps_base_compare_arg
+    ):
+        parser.error(
+            "--boundary-join-candidate-sweeps-variant-plan-out requires "
+            "--boundary-join-candidate-sweeps-base-compare-arg"
+        )
+    if (
+        args.boundary_join_candidate_sweeps_require_recommendation
+        and not args.boundary_join_candidate_sweeps_out
+    ):
+        parser.error(
+            "--boundary-join-candidate-sweeps-require-recommendation requires "
+            "--boundary-join-candidate-sweeps-out"
         )
 
 
@@ -1644,6 +1751,98 @@ def build_read_terminal_candidate_recommendations_cmd(
     if args.read_terminal_candidate_recommendations_fail_on_missing:
         cmd.append("--fail-on-missing")
     if args.read_terminal_candidate_recommendations_require_recommendation:
+        cmd.append("--require-recommendation")
+    return cmd
+
+
+def run_boundary_join_candidate_sweeps(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.boundary_join_candidate_sweeps_out:
+        return
+    cmd = build_boundary_join_candidate_sweeps_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "boundary_join_candidate_sweeps",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "accession": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            f"boundary-join candidate sweep aggregation failed: {args.boundary_join_candidate_sweeps_out}"
+        )
+
+
+def build_boundary_join_candidate_sweeps_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(BOUNDARY_JOIN_CANDIDATE_SWEEPS_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--out",
+        str(args.boundary_join_candidate_sweeps_out),
+        "--group-by",
+        args.boundary_join_candidate_sweeps_group_by,
+        "--compare-variant-prefix",
+        args.boundary_join_candidate_sweeps_compare_variant_prefix,
+    ]
+    if args.boundary_join_candidate_sweeps_per_run_out:
+        cmd.extend(
+            [
+                "--per-run-out",
+                str(args.boundary_join_candidate_sweeps_per_run_out),
+            ]
+        )
+    if args.boundary_join_candidate_sweeps_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(args.boundary_join_candidate_sweeps_recommendation_out),
+            ]
+        )
+    if args.boundary_join_candidate_sweeps_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(args.boundary_join_candidate_sweeps_variant_plan_out),
+            ]
+        )
+    if args.boundary_join_candidate_sweeps_base_compare_arg:
+        cmd.extend(
+            [
+                "--base-compare-arg",
+                args.boundary_join_candidate_sweeps_base_compare_arg,
+            ]
+        )
+    for column in args.boundary_join_candidate_sweeps_group_column:
+        cmd.extend(["--group-column", column])
+    for threshold in args.boundary_join_candidate_sweeps_threshold:
+        cmd.extend(["--threshold", threshold])
+    if args.boundary_join_candidate_sweeps_thresholds:
+        cmd.extend(["--thresholds", args.boundary_join_candidate_sweeps_thresholds])
+    if args.boundary_join_candidate_sweeps_recommend:
+        cmd.append("--recommend")
+    if args.boundary_join_candidate_sweeps_fail_on_missing:
+        cmd.append("--fail-on-missing")
+    if args.boundary_join_candidate_sweeps_require_recommendation:
         cmd.append("--require-recommendation")
     return cmd
 

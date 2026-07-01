@@ -209,6 +209,15 @@ run's candidate recommendation sidecar, plus
 `--read-terminal-candidate-recommendations-recommendation-out PATH` and
 `--read-terminal-candidate-recommendations-variant-plan-out PATH` to emit the
 rank-1 guarded extend replay rows accepted by `--compare-variant-plan`.
+Boundary-join candidate abundance sweeps have the same runner handoff:
+`--boundary-join-candidate-sweeps-out PATH` aggregates
+`boundary_join_candidate_sweep` sidecars from the panel summary, while
+`--boundary-join-candidate-sweeps-recommendation-out PATH` and
+`--boundary-join-candidate-sweeps-variant-plan-out PATH` emit the rank-1
+bridge/stitch replay plan. The variant plan also requires
+`--boundary-join-candidate-sweeps-base-compare-arg "..."` so the calibrated
+abundance threshold is replayed with the boundary-join patch/rescue settings
+that produced the sweep.
 When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
