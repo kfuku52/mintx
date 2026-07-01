@@ -92,6 +92,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "auto",
                     "--recall-failure-opportunity-out",
                     "auto",
+                    "--recall-failure-opportunity-plan-out",
+                    "auto",
                     "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
                     "2",
                     "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
@@ -131,6 +133,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--recall-failure-summary auto", commands[2]["command"])
             self.assertIn(
                 "--recall-failure-opportunity-out auto",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--recall-failure-opportunity-plan-out auto",
                 commands[2]["command"],
             )
             self.assertIn(
@@ -349,6 +355,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             for row in compare_commands:
                 self.assertIn("--recall-failure-summary auto", row["command"])
                 self.assertIn("--recall-failure-opportunity-out auto", row["command"])
+                self.assertIn(
+                    "--recall-failure-opportunity-plan-out auto",
+                    row["command"],
+                )
 
             variant_summary_commands = [
                 row for row in commands if row["stage"] == "variant_summary"

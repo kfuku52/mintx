@@ -199,6 +199,7 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             per_transcript = root / "per_transcript.tsv"
             out = root / "summary.tsv"
             opportunities = root / "opportunities.tsv"
+            opportunity_plan = root / "opportunity_plan.tsv"
             write_tsv(
                 per_transcript,
                 [
@@ -259,6 +260,8 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
                     str(out),
                     "--opportunity-out",
                     str(opportunities),
+                    "--opportunity-plan-out",
+                    str(opportunity_plan),
                 ],
                 check=True,
             )
@@ -277,6 +280,8 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             by_tx = {row["transcript"]: row for row in read_tsv(opportunities)}
             self.assertNotIn("full", by_tx)
             self.assertEqual(by_tx["left_terminal"]["completion_bucket"], "terminal_extend")
+            self.assertEqual(by_tx["left_terminal"]["high_coverage_partial"], "1")
+            self.assertEqual(by_tx["left_terminal"]["near_full_partial"], "1")
             self.assertEqual(
                 by_tx["left_terminal"]["primary_completion_action"], "extend_left"
             )
@@ -290,6 +295,38 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             self.assertEqual(by_tx["mixed"]["missing_side"], "mixed")
             self.assertEqual(by_tx["mixed"]["internal_gap_bases"], "80")
             self.assertEqual(by_tx["missing_kmer_full"]["completion_bucket"], "no_hit_kmer_full")
+
+            plan_rows = read_tsv(opportunity_plan)
+            self.assertEqual(len(plan_rows), 4)
+            self.assertEqual(
+                [row["completion_bucket"] for row in plan_rows],
+                [
+                    "terminal_extend",
+                    "terminal_extend_then_stitch",
+                    "kmer_ordering",
+                    "no_hit_kmer_full",
+                ],
+            )
+            terminal = plan_rows[0]
+            self.assertEqual(terminal["priority_rank"], "1")
+            self.assertEqual(terminal["completion_family"], "extend")
+            self.assertEqual(terminal["missing_side"], "left")
+            self.assertEqual(terminal["transcripts"], "1")
+            self.assertEqual(terminal["near_full_partial_transcripts"], "1")
+            self.assertEqual(terminal["total_terminal_gap_bases"], "125")
+            self.assertEqual(
+                terminal["backlog_metric"],
+                "recall_failure_completion_extend_transcripts",
+            )
+            self.assertEqual(
+                terminal["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertEqual(terminal["suggested_next_step"], "source_terminal_extend")
+            mixed = plan_rows[1]
+            self.assertEqual(mixed["completion_family"], "extend_then_stitch")
+            self.assertEqual(mixed["total_internal_gap_bases"], "80")
+            self.assertEqual(mixed["mean_interval_coverage"], "0.7")
 
 
 def tx_row(

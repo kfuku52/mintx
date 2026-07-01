@@ -229,6 +229,12 @@ def main() -> int:
         help="Forward recall-failure partial-completion opportunity TSV generation.",
     )
     parser.add_argument(
+        "--recall-failure-opportunity-plan-out",
+        nargs="?",
+        const="auto",
+        help="Forward recall-failure aggregate partial-completion plan TSV generation.",
+    )
+    parser.add_argument(
         "--mintx-output",
         choices=["unitigs", "component", "paths"],
         default="component",
@@ -1114,6 +1120,7 @@ def build_compare_cmd(
         cmd.append("--per-record-details")
     recall_summary = recall_failure_summary_value(args)
     recall_opportunity = recall_failure_opportunity_value(args)
+    recall_opportunity_plan = recall_failure_opportunity_plan_value(args)
     if recall_summary:
         cmd.extend(["--recall-failure-summary", recall_summary])
     if recall_opportunity:
@@ -1121,6 +1128,13 @@ def build_compare_cmd(
             [
                 "--recall-failure-opportunity-out",
                 recall_opportunity,
+            ]
+        )
+    if recall_opportunity_plan:
+        cmd.extend(
+            [
+                "--recall-failure-opportunity-plan-out",
+                recall_opportunity_plan,
             ]
         )
     for extra in args.compare_extra:
@@ -1141,6 +1155,14 @@ def recall_failure_summary_value(args: argparse.Namespace) -> str:
 def recall_failure_opportunity_value(args: argparse.Namespace) -> str:
     if args.recall_failure_opportunity_out:
         return args.recall_failure_opportunity_out
+    if has_recall_failure_summary_delta_requirement(args):
+        return "auto"
+    return ""
+
+
+def recall_failure_opportunity_plan_value(args: argparse.Namespace) -> str:
+    if args.recall_failure_opportunity_plan_out:
+        return args.recall_failure_opportunity_plan_out
     if has_recall_failure_summary_delta_requirement(args):
         return "auto"
     return ""

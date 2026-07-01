@@ -114,6 +114,8 @@ OPPORTUNITY_FIELDS = [
     "interval_coverage",
     "kmer_coverage",
     "full_kmer",
+    "high_coverage_partial",
+    "near_full_partial",
     "hit_contigs",
     "left_gap_bases",
     "right_gap_bases",
@@ -124,6 +126,71 @@ OPPORTUNITY_FIELDS = [
     "covered_intervals",
     "hits",
 ]
+
+OPPORTUNITY_PLAN_FIELDS = [
+    "label",
+    "completion_family",
+    "completion_bucket",
+    "primary_completion_action",
+    "missing_side",
+    "priority_rank",
+    "transcripts",
+    "high_coverage_partial_transcripts",
+    "near_full_partial_transcripts",
+    "full_kmer_transcripts",
+    "hit_contigs_sum",
+    "fragment_count_sum",
+    "expression_weight_sum",
+    "total_uncovered_bases",
+    "total_terminal_gap_bases",
+    "total_internal_gap_bases",
+    "mean_interval_coverage",
+    "mean_kmer_coverage",
+    "mean_uncovered_bases",
+    "mean_terminal_gap_bases",
+    "mean_internal_gap_bases",
+    "backlog_metric",
+    "candidate_delta_gate",
+    "suggested_next_step",
+]
+
+COMPLETION_FAMILIES = {
+    "terminal_extend": "extend",
+    "terminal_extend_then_stitch": "extend_then_stitch",
+    "stitch_bridge": "stitch_bridge",
+    "kmer_ordering": "stitch_bridge",
+    "low_coverage_expand": "expand",
+    "no_hit_kmer_full": "recover_missing_kmer",
+    "no_hit": "collect_evidence",
+}
+
+BACKLOG_METRICS = {
+    "terminal_extend": "recall_failure_completion_extend_transcripts",
+    "terminal_extend_then_stitch": "recall_failure_completion_extend_then_stitch_transcripts",
+    "stitch_bridge": "recall_failure_completion_stitch_bridge_transcripts",
+    "kmer_ordering": "recall_failure_completion_kmer_ordering_transcripts",
+    "low_coverage_expand": "recall_failure_completion_low_coverage_expand_transcripts",
+    "no_hit_kmer_full": "recall_failure_completion_no_hit_full_kmer_transcripts",
+}
+
+FAMILY_PRIORITY = {
+    "extend": 0,
+    "extend_then_stitch": 1,
+    "stitch_bridge": 2,
+    "recover_missing_kmer": 3,
+    "expand": 4,
+    "collect_evidence": 5,
+}
+
+SUGGESTED_NEXT_STEPS = {
+    "terminal_extend": "source_terminal_extend",
+    "terminal_extend_then_stitch": "terminal_extend_then_pair_or_kmer_stitch",
+    "stitch_bridge": "internal_stitch_or_bridge",
+    "kmer_ordering": "kmer_ordering_stitch_or_bridge",
+    "low_coverage_expand": "expand_low_coverage_partial_evidence",
+    "no_hit_kmer_full": "seed_missing_interval_from_kmer_evidence",
+    "no_hit": "collect_more_sequence_evidence",
+}
 
 
 def main() -> int:
@@ -146,6 +213,14 @@ def main() -> int:
             "next bridge/extend/stitch-style completion action suggested by truth details"
         ),
     )
+    parser.add_argument(
+        "--opportunity-plan-out",
+        type=Path,
+        help=(
+            "optional aggregate bridge/extend/stitch plan TSV grouped by case, "
+            "completion bucket, action, and missing side"
+        ),
+    )
     parser.add_argument("--full-threshold", type=float, default=0.9)
     parser.add_argument("--near-margin", type=float, default=0.1)
     parser.add_argument("--min-partial-coverage", type=float, default=0.5)
@@ -159,13 +234,22 @@ def main() -> int:
             full_threshold=args.full_threshold,
             near_margin=args.near_margin,
             min_partial_coverage=args.min_partial_coverage,
-            opportunity_rows=opportunity_rows if args.opportunity_out else None,
+            opportunity_rows=(
+                opportunity_rows
+                if args.opportunity_out or args.opportunity_plan_out
+                else None
+            ),
         )
         for case in cases
     ]
     write_tsv(args.out, rows)
     if args.opportunity_out:
         write_opportunity_tsv(args.opportunity_out, opportunity_rows)
+    if args.opportunity_plan_out:
+        write_opportunity_plan_tsv(
+            args.opportunity_plan_out,
+            build_opportunity_plan(opportunity_rows),
+        )
     return 0
 
 
@@ -429,6 +513,8 @@ def format_opportunity(
         "interval_coverage": row.get("interval_coverage", ""),
         "kmer_coverage": row.get("kmer_coverage", ""),
         "full_kmer": "1" if completion.full_kmer else "0",
+        "high_coverage_partial": "1" if completion.high_coverage_partial else "0",
+        "near_full_partial": "1" if completion.near_full_partial else "0",
         "hit_contigs": row.get("hit_contigs", ""),
         "left_gap_bases": str(completion.left_gap),
         "right_gap_bases": str(completion.right_gap),
@@ -439,6 +525,142 @@ def format_opportunity(
         "covered_intervals": row.get("covered_intervals", ""),
         "hits": row.get("hits", ""),
     }
+
+
+def build_opportunity_plan(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    groups: dict[tuple[str, str, str, str], dict[str, float | str]] = {}
+    for row in rows:
+        bucket = row.get("completion_bucket", "")
+        action = row.get("primary_completion_action", "")
+        missing_side = row.get("missing_side", "")
+        label = row.get("label", "")
+        key = (label, bucket, action, missing_side)
+        group = groups.setdefault(
+            key,
+            {
+                "label": label,
+                "completion_bucket": bucket,
+                "primary_completion_action": action,
+                "missing_side": missing_side,
+                "transcripts": 0.0,
+                "high_coverage_partial_transcripts": 0.0,
+                "near_full_partial_transcripts": 0.0,
+                "full_kmer_transcripts": 0.0,
+                "hit_contigs_sum": 0.0,
+                "fragment_count_sum": 0.0,
+                "expression_weight_sum": 0.0,
+                "total_uncovered_bases": 0.0,
+                "total_terminal_gap_bases": 0.0,
+                "total_internal_gap_bases": 0.0,
+                "interval_coverage_sum": 0.0,
+                "kmer_coverage_sum": 0.0,
+            },
+        )
+        group["transcripts"] = float(group["transcripts"]) + 1
+        group["high_coverage_partial_transcripts"] = float(
+            group["high_coverage_partial_transcripts"]
+        ) + int(parse_bool(row, "high_coverage_partial"))
+        group["near_full_partial_transcripts"] = float(
+            group["near_full_partial_transcripts"]
+        ) + int(parse_bool(row, "near_full_partial"))
+        group["full_kmer_transcripts"] = float(group["full_kmer_transcripts"]) + int(
+            parse_bool(row, "full_kmer")
+        )
+        group["hit_contigs_sum"] = float(group["hit_contigs_sum"]) + parse_int(
+            row, "hit_contigs"
+        )
+        group["fragment_count_sum"] = float(group["fragment_count_sum"]) + parse_float(
+            row, "fragment_count"
+        )
+        group["expression_weight_sum"] = float(group["expression_weight_sum"]) + parse_float(
+            row, "expression_weight"
+        )
+        group["total_uncovered_bases"] = float(
+            group["total_uncovered_bases"]
+        ) + parse_int(row, "uncovered_bases")
+        group["total_terminal_gap_bases"] = float(
+            group["total_terminal_gap_bases"]
+        ) + parse_int(row, "terminal_gap_bases")
+        group["total_internal_gap_bases"] = float(
+            group["total_internal_gap_bases"]
+        ) + parse_int(row, "internal_gap_bases")
+        group["interval_coverage_sum"] = float(group["interval_coverage_sum"]) + parse_float(
+            row, "interval_coverage"
+        )
+        group["kmer_coverage_sum"] = float(group["kmer_coverage_sum"]) + parse_float(
+            row, "kmer_coverage"
+        )
+
+    plan = [format_opportunity_plan_row(group) for group in groups.values()]
+    plan.sort(key=opportunity_plan_sort_key)
+    for rank, row in enumerate(plan, start=1):
+        row["priority_rank"] = str(rank)
+    return plan
+
+
+def format_opportunity_plan_row(group: dict[str, float | str]) -> dict[str, str]:
+    bucket = str(group["completion_bucket"])
+    family = COMPLETION_FAMILIES.get(bucket, bucket or "unknown")
+    transcripts = float(group["transcripts"])
+    backlog_metric = BACKLOG_METRICS.get(bucket, "")
+    return {
+        "label": str(group["label"]),
+        "completion_family": family,
+        "completion_bucket": bucket,
+        "primary_completion_action": str(group["primary_completion_action"]),
+        "missing_side": str(group["missing_side"]),
+        "priority_rank": "",
+        "transcripts": format_number(transcripts),
+        "high_coverage_partial_transcripts": format_number(
+            float(group["high_coverage_partial_transcripts"])
+        ),
+        "near_full_partial_transcripts": format_number(
+            float(group["near_full_partial_transcripts"])
+        ),
+        "full_kmer_transcripts": format_number(float(group["full_kmer_transcripts"])),
+        "hit_contigs_sum": format_number(float(group["hit_contigs_sum"])),
+        "fragment_count_sum": format_number(float(group["fragment_count_sum"])),
+        "expression_weight_sum": format_number(float(group["expression_weight_sum"])),
+        "total_uncovered_bases": format_number(float(group["total_uncovered_bases"])),
+        "total_terminal_gap_bases": format_number(
+            float(group["total_terminal_gap_bases"])
+        ),
+        "total_internal_gap_bases": format_number(
+            float(group["total_internal_gap_bases"])
+        ),
+        "mean_interval_coverage": format_number(
+            float(group["interval_coverage_sum"]) / transcripts if transcripts else 0
+        ),
+        "mean_kmer_coverage": format_number(
+            float(group["kmer_coverage_sum"]) / transcripts if transcripts else 0
+        ),
+        "mean_uncovered_bases": format_number(
+            float(group["total_uncovered_bases"]) / transcripts if transcripts else 0
+        ),
+        "mean_terminal_gap_bases": format_number(
+            float(group["total_terminal_gap_bases"]) / transcripts if transcripts else 0
+        ),
+        "mean_internal_gap_bases": format_number(
+            float(group["total_internal_gap_bases"]) / transcripts if transcripts else 0
+        ),
+        "backlog_metric": backlog_metric,
+        "candidate_delta_gate": f"{backlog_metric}<=-1" if backlog_metric else "",
+        "suggested_next_step": SUGGESTED_NEXT_STEPS.get(bucket, ""),
+    }
+
+
+def opportunity_plan_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float, str, str, str, str]:
+    return (
+        FAMILY_PRIORITY.get(row.get("completion_family", ""), 99),
+        -parse_float(row, "near_full_partial_transcripts"),
+        -parse_float(row, "high_coverage_partial_transcripts"),
+        -parse_float(row, "transcripts"),
+        -parse_float(row, "total_uncovered_bases"),
+        row.get("label", ""),
+        row.get("completion_bucket", ""),
+        row.get("missing_side", ""),
+        row.get("primary_completion_action", ""),
+    )
 
 
 def terminal_gap_side(left_gap: int, right_gap: int, largest_gap: int) -> str:
@@ -556,6 +778,14 @@ def write_opportunity_tsv(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=OPPORTUNITY_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_opportunity_plan_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=OPPORTUNITY_PLAN_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
 

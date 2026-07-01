@@ -17,6 +17,16 @@ class CompareRecallFailureSummaryTest(unittest.TestCase):
         args = argparse.Namespace(
             recall_failure_summary=None,
             recall_failure_opportunity_out="auto",
+            recall_failure_opportunity_plan_out=None,
+        )
+
+        self.assertEqual(compare.recall_failure_summary_output_value(args), "auto")
+
+    def test_opportunity_plan_request_enables_auto_summary(self) -> None:
+        args = argparse.Namespace(
+            recall_failure_summary=None,
+            recall_failure_opportunity_out=None,
+            recall_failure_opportunity_plan_out="auto",
         )
 
         self.assertEqual(compare.recall_failure_summary_output_value(args), "auto")
@@ -53,6 +63,7 @@ class CompareRecallFailureSummaryTest(unittest.TestCase):
             args = argparse.Namespace(
                 recall_failure_summary="auto",
                 recall_failure_opportunity_out="auto",
+                recall_failure_opportunity_plan_out="auto",
                 recall_failure_full_threshold=0.9,
                 recall_failure_near_margin=0.1,
                 recall_failure_min_partial_coverage=0.5,
@@ -76,6 +87,22 @@ class CompareRecallFailureSummaryTest(unittest.TestCase):
             by_tx = {row["transcript"]: row for row in read_tsv(opportunities)}
             self.assertEqual(by_tx["terminal"]["completion_bucket"], "terminal_extend")
             self.assertEqual(by_tx["internal"]["completion_bucket"], "kmer_ordering")
+            opportunity_plan = root / "mintx.partial_completion_plan.tsv"
+            self.assertEqual(
+                result["recall_failure_opportunity_plan"],
+                str(opportunity_plan),
+            )
+            self.assertTrue(opportunity_plan.exists())
+            plan_rows = read_tsv(opportunity_plan)
+            self.assertEqual(plan_rows[0]["completion_bucket"], "terminal_extend")
+            self.assertEqual(
+                plan_rows[0]["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertIn(
+                "--opportunity-plan-out",
+                result["recall_failure_summary_command"],
+            )
 
     def test_run_recall_failure_summary_requires_per_transcript(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,6 +110,7 @@ class CompareRecallFailureSummaryTest(unittest.TestCase):
             args = argparse.Namespace(
                 recall_failure_summary="auto",
                 recall_failure_opportunity_out=None,
+                recall_failure_opportunity_plan_out=None,
                 recall_failure_full_threshold=0.9,
                 recall_failure_near_margin=0.1,
                 recall_failure_min_partial_coverage=0.5,

@@ -189,8 +189,21 @@ For strict candidate acceptance, `run_real_panel.py --variant-delta-out PATH --v
 
 The delta TSV includes partial interval recovery metrics such as `interval_covered_50_recall` and `interval_covered_75_recall` when they are present. Add them explicitly with repeated `--variant-delta-require-eval-nonnegative` when a rescue must preserve partial coverage; the default runner gate keeps older summaries usable when those newer columns are absent.
 
+`bench/summarize_recall_failures.py --opportunity-plan-out` now groups
+unresolved partials by bridge/extend/stitch family, completion bucket, action,
+and missing side, then writes priority ranks, gap totals, mean coverage, and a
+candidate `recall_failure_completion_*<=-1` backlog gate. `bench/compare.py`
+and both panel runners expose this as
+`--recall-failure-opportunity-plan-out`; runner auto-forwarding enables it with
+the recall-failure summary/opportunity sidecars whenever a `recall_failure_*`
+summary-delta gate is present.
+
 Current public quick smoke evidence:
 
+- The partial-completion plan TSV is the handoff point from diagnosis to the next
+  mutating sweep: start with rank-1 terminal `extend` rows, then move to
+  `extend_then_stitch` and internal `stitch_bridge` rows only after the guard and
+  no-regression gates preserve full-containing and uncontained safety.
 - `work/real-panel-quick-public-50tx-10k/panel_summary.tsv` uses 50 protein-coding transcripts per species, 10,000 paired fragments, seed `1`, and fresh/degraded scenarios. Median observed fragments per transcript are about `200`, so the full-length metrics are meaningful.
 - `work/partial-completion-opportunities-smoke.tsv` and `work/partial-completion-opportunities-smoke.records.tsv` exercise the new `bench/summarize_recall_failures.py --opportunity-out` path on Arabidopsis degraded default per-transcript details from the quick public panel. The unresolved set has `28` hit partials, `24` high-coverage partials, and `12` near-full partials; the suggested completion split is `18` terminal-extend transcripts, `6` terminal-then-stitch/internal stitch-bridge transcripts, `4` low-coverage expansions, and `6` no-hit-k-mer-full cases. This makes the next rescue target explicit: most currently recovered partials need source-side terminal completion first, with a smaller mixed/internal stitch/bridge tail.
 - `work/compare-recall-failure-summary-smoke/summary.tsv` exercises the same completion summary through `bench/compare.py --recall-failure-summary auto --recall-failure-opportunity-out auto` on a tiny simulated MinTx component run. It writes `mintx.recall_failures.tsv` and `mintx.partial_completion_opportunities.tsv`, lifts `recall_failure_completion_*` columns into `summary.tsv`, and records `recall_failure_summary_status=ok`; this is the harness path to use before comparing bridge/extend/stitch variants across a panel.

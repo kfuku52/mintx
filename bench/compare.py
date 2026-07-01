@@ -165,11 +165,23 @@ def recall_failure_opportunity_path(
     return Path(value)
 
 
+def recall_failure_opportunity_plan_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.partial_completion_plan.tsv"
+    return Path(value)
+
+
 def recall_failure_summary_output_value(args: argparse.Namespace) -> str | None:
     value = getattr(args, "recall_failure_summary", None)
     if value:
         return value
-    if getattr(args, "recall_failure_opportunity_out", None):
+    if getattr(args, "recall_failure_opportunity_out", None) or getattr(
+        args, "recall_failure_opportunity_plan_out", None
+    ):
         return "auto"
     return None
 
@@ -247,6 +259,15 @@ def main() -> int:
         help=(
             "write bridge/extend/stitch partial-completion opportunities from the recall "
             "failure summary; use auto for per-run TOOL.partial_completion_opportunities.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--recall-failure-opportunity-plan-out",
+        nargs="?",
+        const="auto",
+        help=(
+            "write an aggregate bridge/extend/stitch partial-completion plan from "
+            "recall failure opportunities; use auto for per-run TOOL.partial_completion_plan.tsv"
         ),
     )
     parser.add_argument("--recall-failure-full-threshold", type=float, default=0.9)
@@ -2647,13 +2668,17 @@ def run_recall_failure_summary(
         return {}
 
     opportunities_path = recall_failure_opportunity_path(
-        args.recall_failure_opportunity_out, run_dir, name
+        getattr(args, "recall_failure_opportunity_out", None), run_dir, name
+    )
+    opportunity_plan_path = recall_failure_opportunity_plan_path(
+        getattr(args, "recall_failure_opportunity_plan_out", None), run_dir, name
     )
     log_path = run_dir / f"{name}.recall_failures.log"
     result = {
         "recall_failure_summary_status": "",
         "recall_failure_summary": str(summary_path),
         "recall_failure_opportunities": str(opportunities_path or ""),
+        "recall_failure_opportunity_plan": str(opportunity_plan_path or ""),
         "recall_failure_summary_log": str(log_path),
         "recall_failure_summary_command": "",
     }
@@ -2681,6 +2706,8 @@ def run_recall_failure_summary(
     ]
     if opportunities_path is not None:
         cmd.extend(["--opportunity-out", str(opportunities_path)])
+    if opportunity_plan_path is not None:
+        cmd.extend(["--opportunity-plan-out", str(opportunity_plan_path)])
     result["recall_failure_summary_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
@@ -3649,6 +3676,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "recall_failure_summary_status",
             "recall_failure_summary",
             "recall_failure_opportunities",
+            "recall_failure_opportunity_plan",
             "recall_failure_completion_hit_partial_transcripts",
             "recall_failure_completion_high_coverage_partial_transcripts",
             "recall_failure_completion_near_full_partial_transcripts",
@@ -4202,6 +4230,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "recall_failure_summary_status",
         "recall_failure_summary",
         "recall_failure_opportunities",
+        "recall_failure_opportunity_plan",
         "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
         "report_component_path_read_terminal_post_prefix_graft_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",

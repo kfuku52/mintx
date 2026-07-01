@@ -169,7 +169,8 @@ For raw `summary.tsv` columns such as the recall-failure backlog sidecars, add
 terminal-extension backlog drop from a bridge/extend/stitch candidate. When a
 semi-real or real-read panel runner sees a `recall_failure_*` aggregate summary
 delta requirement, it automatically forwards
-`--recall-failure-summary auto --recall-failure-opportunity-out auto` to
+`--recall-failure-summary auto --recall-failure-opportunity-out auto` plus
+`--recall-failure-opportunity-plan-out auto` to
 `bench/compare.py` unless those sidecars were explicitly configured, so the
 strict gate has the backlog columns it needs.
 `bench/summarize_compare_variant_delta_groups.py` is the paired discovery
@@ -269,14 +270,18 @@ The simulator evaluator credits an exact contained assembly record to every trut
 python3 bench/summarize_recall_failures.py \
   --case mintx:work/mintx.per_transcript.tsv:work/mintx.per_record.tsv \
   --out work/mintx.recall_failures.tsv \
-  --opportunity-out work/mintx.partial_completion_opportunities.tsv
+  --opportunity-out work/mintx.partial_completion_opportunities.tsv \
+  --opportunity-plan-out work/mintx.partial_completion_plan.tsv
 ```
 
-`bench/compare.py --recall-failure-summary auto --recall-failure-opportunity-out auto`
-automates the same step after simulated-truth evaluation, writes per-run sidecars,
-and lifts the `recall_failure_completion_*` columns into `summary.tsv`; the
-semi-real and real-read panel runners forward the same options and enable them
-automatically when a `recall_failure_*` aggregate summary delta gate is present.
+`bench/compare.py --recall-failure-summary auto --recall-failure-opportunity-out auto
+--recall-failure-opportunity-plan-out auto` automates the same step after
+simulated-truth evaluation, writes per-run sidecars, and lifts the
+`recall_failure_completion_*` columns into `summary.tsv`; the plan TSV ranks
+bridge/extend/stitch families and includes ready-to-use backlog delta gates for
+the next variant sweep. The semi-real and real-read panel runners forward the
+same options and enable them automatically when a `recall_failure_*` aggregate
+summary delta gate is present.
 
 `bench/probe_component_cross_compact_safety.py` builds a terminal-overlap trap where paired transcripts share only a below-`k` suffix-prefix overlap, simulates reads, and compares same-component approximate overlap compaction against opt-in cross-component compaction. Its summary reports both exact-containment path chimerism and k-mer mixing metrics, covering cases where an unsafe terminal merge is not obvious from multi-gene k-mer hits alone. Cross-component approximate compaction is guarded by `--component-approx-overlap-compact-cross-min-pair-support` and defaults to requiring at least one unique paired-read tail-to-head support; threshold `0` is a diagnostic-only unsafe mode. The current DRR001237 public-read check is summarized in `work/public-panel-20k/d001237-crossguard-summary.tsv`: guarded cross rejects `6262` candidates, performs `4` approximate merges, and keeps remap/Mbase essentially at the same-component baseline (`3.016` versus `3.012`), while the old unsafe threshold-0 run performed `48` merges and is not a preset candidate.
 
