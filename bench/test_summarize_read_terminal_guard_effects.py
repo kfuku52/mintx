@@ -104,6 +104,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(non_internal["effective_reject_rows"], "1")
             self.assertEqual(non_internal["truth_supported_retention"], "1")
             self.assertEqual(non_internal["truth_contained_retention"], "1")
+            self.assertEqual(non_internal["contains_truth_retention"], "")
             self.assertEqual(non_internal["truth_uncontained_reject_fraction"], "1")
             self.assertEqual(
                 non_internal["guard_fail_relation_counts"],
@@ -129,6 +130,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(len(recommendations), 1)
             self.assertEqual(recommendations[0]["recommended"], "true")
             self.assertEqual(recommendations[0]["guard"], "non-internal-variant")
+            self.assertEqual(recommendations[0]["contains_truth_retention"], "")
             self.assertEqual(
                 recommendations[0]["compare_arg"],
                 "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
@@ -146,6 +148,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(len(variant_plan), 1)
             self.assertEqual(variant_plan[0]["recommended"], "true")
             self.assertEqual(variant_plan[0]["guard"], "non-internal-variant")
+            self.assertEqual(variant_plan[0]["contains_truth_retention"], "")
             self.assertEqual(
                 variant_plan[0]["compare_variant"],
                 "guard_non-internal-variant",
@@ -158,6 +161,81 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 variant_plan[0]["compare_variant_arg"],
                 "--compare-variant guard_non-internal-variant '--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant'",
             )
+
+    def test_recommendation_rejects_guard_that_drops_contains_truth_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard = root / "guard.tsv"
+            write_guard_summary(
+                guard,
+                [
+                    {
+                        "guard": "any",
+                        "final_step_rows": "3",
+                        "mate_evaluated_rows": "2",
+                        "guard_pass_rows": "2",
+                        "guard_fail_rows": "0",
+                        "effective_pass_rows": "3",
+                        "effective_reject_rows": "0",
+                        "truth_supported": "2",
+                        "truth_contained": "1",
+                        "contains_truth": "1",
+                        "truth_uncontained": "1",
+                        "guard_fail_truth_supported": "0",
+                        "guard_fail_truth_contained": "0",
+                        "guard_fail_contains_truth": "0",
+                        "guard_fail_truth_uncontained": "0",
+                        "effective_pass_truth_supported": "2",
+                        "effective_pass_truth_contained": "1",
+                        "effective_pass_contains_truth": "1",
+                        "effective_pass_truth_uncontained": "1",
+                    },
+                    {
+                        "guard": "non-internal-variant",
+                        "final_step_rows": "3",
+                        "mate_evaluated_rows": "2",
+                        "guard_pass_rows": "1",
+                        "guard_fail_rows": "1",
+                        "effective_pass_rows": "2",
+                        "effective_reject_rows": "1",
+                        "truth_supported": "2",
+                        "truth_contained": "1",
+                        "contains_truth": "1",
+                        "truth_uncontained": "1",
+                        "guard_fail_truth_supported": "0",
+                        "guard_fail_truth_contained": "0",
+                        "guard_fail_contains_truth": "1",
+                        "guard_fail_truth_uncontained": "1",
+                        "effective_pass_truth_supported": "2",
+                        "effective_pass_truth_contained": "1",
+                        "effective_pass_contains_truth": "0",
+                        "effective_pass_truth_uncontained": "0",
+                    },
+                ],
+            )
+            out = root / "guard_effects.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--guard-summary",
+                    f"case={guard}",
+                    "--recommend",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["guard"]: row for row in read_tsv(out)}
+            candidate = rows["non-internal-variant"]
+            self.assertEqual(candidate["recommended"], "false")
+            self.assertEqual(
+                candidate["recommendation_reason"],
+                "contains_truth_retention_below_min",
+            )
+            self.assertEqual(candidate["contains_truth_retention"], "0")
 
     def test_can_group_by_summary_columns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

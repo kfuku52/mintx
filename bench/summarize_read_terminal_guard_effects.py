@@ -105,6 +105,7 @@ RECOMMENDATION_FIELDS = [
     "effective_reject_rows",
     "truth_supported_retention",
     "truth_contained_retention",
+    "contains_truth_retention",
     "truth_uncontained_reject_fraction",
 ]
 
@@ -137,6 +138,7 @@ VARIANT_PLAN_FIELDS = [
     "effective_reject_rows",
     "truth_supported_retention",
     "truth_contained_retention",
+    "contains_truth_retention",
     "truth_uncontained_reject_fraction",
 ]
 
@@ -248,6 +250,15 @@ def main() -> int:
         "--min-truth-contained-retention",
         type=float,
         default=1.0,
+    )
+    parser.add_argument(
+        "--min-contains-truth-retention",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum retention fraction for rows whose applied sequence contains "
+            "a full truth transcript before a guard can be recommended"
+        ),
     )
     parser.add_argument(
         "--min-effective-reject-rows",
@@ -553,6 +564,7 @@ def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 "effective_reject_rows": "",
                 "truth_supported_retention": "",
                 "truth_contained_retention": "",
+                "contains_truth_retention": "",
                 "truth_uncontained_reject_fraction": "",
             }
         )
@@ -576,6 +588,7 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "effective_reject_rows": row.get("effective_reject_rows", ""),
         "truth_supported_retention": row.get("truth_supported_retention", ""),
         "truth_contained_retention": row.get("truth_contained_retention", ""),
+        "contains_truth_retention": row.get("contains_truth_retention", ""),
         "truth_uncontained_reject_fraction": row.get(
             "truth_uncontained_reject_fraction",
             "",
@@ -612,6 +625,7 @@ def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
         "effective_reject_rows": row.get("effective_reject_rows", ""),
         "truth_supported_retention": row.get("truth_supported_retention", ""),
         "truth_contained_retention": row.get("truth_contained_retention", ""),
+        "contains_truth_retention": row.get("contains_truth_retention", ""),
         "truth_uncontained_reject_fraction": row.get(
             "truth_uncontained_reject_fraction",
             "",
@@ -783,6 +797,11 @@ def recommendation_rejection_reason(
     contained_retention = parse_float_default(row.get("truth_contained_retention", ""), 1.0)
     if contained_retention + 1e-12 < args.min_truth_contained_retention:
         return "truth_contained_retention_below_min"
+    contains_truth_retention = parse_float_default(
+        row.get("contains_truth_retention", ""), 1.0
+    )
+    if contains_truth_retention + 1e-12 < args.min_contains_truth_retention:
+        return "contains_truth_retention_below_min"
     return ""
 
 
@@ -790,6 +809,7 @@ def recommendation_sort_key(row: dict[str, str]) -> tuple[float, float, float, i
     return (
         -parse_float(row.get("truth_uncontained_reject_fraction", "")),
         -parse_float(row.get("effective_reject_rows", "")),
+        parse_float(row.get("contains_truth_reject_fraction", "")),
         parse_float(row.get("truth_supported_reject_fraction", "")),
         guard_sort_key(row.get("guard", "")),
     )
@@ -799,6 +819,7 @@ def recommendation_score(row: dict[str, str]) -> float:
     return (
         parse_float(row.get("truth_uncontained_reject_fraction", ""))
         - parse_float(row.get("truth_supported_reject_fraction", ""))
+        - parse_float(row.get("contains_truth_reject_fraction", ""))
     )
 
 

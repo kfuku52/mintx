@@ -120,6 +120,67 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 ).exists()
             )
 
+    def test_summary_metrics_lift_guard_full_truth_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            guard = root / "guard.tsv"
+            write_tsv(summary, [{"rows": "4"}])
+            write_tsv(
+                guard,
+                [
+                    {
+                        "guard": "non-internal-variant",
+                        "truth_evaluated": "4",
+                        "truth_supported": "3",
+                        "truth_contained": "2",
+                        "contains_truth": "1",
+                        "truth_uncontained": "1",
+                        "guard_fail_truth_supported": "0",
+                        "guard_fail_truth_contained": "0",
+                        "guard_fail_contains_truth": "0",
+                        "guard_fail_truth_uncontained": "1",
+                        "effective_pass_truth_supported": "3",
+                        "effective_pass_truth_contained": "2",
+                        "effective_pass_contains_truth": "1",
+                        "effective_pass_truth_uncontained": "0",
+                    }
+                ],
+            )
+
+            result = compare.read_terminal_applied_summary_metrics(
+                summary, guard, "non-internal-variant"
+            )
+
+            self.assertEqual(
+                result["read_terminal_applied_summary_guard_truth_contained"], "2"
+            )
+            self.assertEqual(
+                result["read_terminal_applied_summary_guard_contains_truth"], "1"
+            )
+            self.assertEqual(
+                result["read_terminal_applied_summary_guard_fail_truth_contained"], "0"
+            )
+            self.assertEqual(
+                result["read_terminal_applied_summary_guard_fail_contains_truth"], "0"
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_applied_summary_guard_effective_pass_contains_truth"
+                ],
+                "1",
+            )
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames = sorted({field for row in rows for field in row})
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
 
 if __name__ == "__main__":
     unittest.main()
