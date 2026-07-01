@@ -203,12 +203,13 @@ runner-ready `--compare-variant LABEL "args"` strings that can be fed back with
 `--read-terminal-guard-effects-require-single-recommendation` gates a broad
 replay on every group recommending the same guard.
 Read-terminal candidate gate recommendations have the same panel-level handoff:
-after running `--mintx-component-read-terminal-candidate-summary auto`, add
-`--read-terminal-candidate-recommendations-out PATH` to aggregate each compare
-run's candidate recommendation sidecar, plus
+add `--read-terminal-candidate-recommendations-out PATH` to aggregate each
+compare run's candidate recommendation sidecar, plus
 `--read-terminal-candidate-recommendations-recommendation-out PATH` and
 `--read-terminal-candidate-recommendations-variant-plan-out PATH` to emit the
-rank-1 guarded extend replay rows accepted by `--compare-variant-plan`.
+rank-1 guarded extend replay rows accepted by `--compare-variant-plan`. Requesting
+that aggregate auto-enables per-run
+`--mintx-component-read-terminal-candidate-summary auto`.
 `--variant-delta-filter-to-read-terminal-candidate-recommendations` forwards the
 rank-1 recommendation groups into strict delta validation, so an extend replay
 can be judged only on the subset where the candidate gate had supporting

@@ -1800,11 +1800,12 @@ def build_compare_cmd(
                 args.mintx_component_read_terminal_applied_summary_guard,
             ]
         )
-    if args.mintx_component_read_terminal_candidate_summary:
+    candidate_summary = read_terminal_candidate_summary_value(args)
+    if candidate_summary:
         cmd.extend(
             [
                 "--mintx-component-read-terminal-candidate-summary",
-                args.mintx_component_read_terminal_candidate_summary,
+                candidate_summary,
             ]
         )
         for field in args.mintx_component_read_terminal_candidate_summary_gate_field:
@@ -1990,6 +1991,18 @@ def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bo
         delta_requirement_key(requirement).startswith("recall_failure_")
         for requirement in args.variant_delta_require_aggregate_summary_sum_delta
     )
+
+
+def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
+    if args.mintx_component_read_terminal_candidate_summary:
+        return args.mintx_component_read_terminal_candidate_summary
+    if (
+        args.read_terminal_candidate_recommendations_out
+        or args.mintx_component_read_terminal_candidate_summary_gate_field
+        or args.mintx_component_read_terminal_candidate_summary_compound_gate
+    ):
+        return "auto"
+    return ""
 
 
 def read_terminal_mate_union_summary_value(args: argparse.Namespace) -> str:

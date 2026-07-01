@@ -593,6 +593,10 @@ class RunRealPanelTest(unittest.TestCase):
                     row["command"],
                 )
                 self.assertIn(
+                    "--mintx-component-read-terminal-candidate-summary auto",
+                    row["command"],
+                )
+                self.assertIn(
                     "--mintx-component-read-terminal-mate-union-summary auto",
                     row["command"],
                 )
