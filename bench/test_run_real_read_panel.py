@@ -364,6 +364,18 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--boundary-join-candidate-sweeps-thresholds",
                     "0,0.1",
+                    "--boundary-join-candidate-sweeps-min-positive-recall",
+                    "0.95",
+                    "--boundary-join-candidate-sweeps-min-truth-supported-recall",
+                    "0.99",
+                    "--boundary-join-candidate-sweeps-min-truth-contained-recall",
+                    "0.99",
+                    "--boundary-join-candidate-sweeps-min-records",
+                    "20",
+                    "--boundary-join-candidate-sweeps-min-truth-supported-records",
+                    "1",
+                    "--boundary-join-candidate-sweeps-min-truth-uncontained-records",
+                    "1",
                     "--boundary-join-candidate-sweeps-recommend",
                     "--boundary-join-candidate-sweeps-fail-on-missing",
                     "--read-terminal-guard-effects-out",
@@ -644,6 +656,24 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--group-by columns", boundary_join_commands[0]["command"])
             self.assertIn("--group-column species", boundary_join_commands[0]["command"])
             self.assertIn("--thresholds 0,0.1", boundary_join_commands[0]["command"])
+            self.assertIn("--min-positive-recall 0.95", boundary_join_commands[0]["command"])
+            self.assertIn(
+                "--min-truth-supported-recall 0.99",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-contained-recall 0.99",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn("--min-records 20", boundary_join_commands[0]["command"])
+            self.assertIn(
+                "--min-truth-supported-records 1",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-uncontained-records 1",
+                boundary_join_commands[0]["command"],
+            )
             self.assertIn("--recommend", boundary_join_commands[0]["command"])
             self.assertIn("--fail-on-missing", boundary_join_commands[0]["command"])
             self.assertIn("--require-recommendation", boundary_join_commands[0]["command"])

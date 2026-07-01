@@ -687,6 +687,42 @@ def main() -> int:
     parser.add_argument("--boundary-join-candidate-sweeps-fail-on-missing", action="store_true")
     parser.add_argument("--boundary-join-candidate-sweeps-require-recommendation", action="store_true")
     parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-positive-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained status-positive candidate fraction for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-truth-supported-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained truth-supported candidate fraction for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-truth-contained-recall",
+        type=float,
+        default=1.0,
+        help="minimum retained truth-contained candidate fraction for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-records",
+        type=float,
+        default=0.0,
+        help="minimum total boundary-join candidate records required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-truth-supported-records",
+        type=float,
+        default=0.0,
+        help="minimum truth-supported boundary-join records required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-truth-uncontained-records",
+        type=float,
+        default=0.0,
+        help="minimum truth-uncontained boundary-join records required for recommendation.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-out",
         type=Path,
         help=(
@@ -1986,6 +2022,22 @@ def build_boundary_join_candidate_sweeps_cmd(
         cmd.extend(["--threshold", threshold])
     if args.boundary_join_candidate_sweeps_thresholds:
         cmd.extend(["--thresholds", args.boundary_join_candidate_sweeps_thresholds])
+    cmd.extend(
+        [
+            "--min-positive-recall",
+            f"{args.boundary_join_candidate_sweeps_min_positive_recall:.12g}",
+            "--min-truth-supported-recall",
+            f"{args.boundary_join_candidate_sweeps_min_truth_supported_recall:.12g}",
+            "--min-truth-contained-recall",
+            f"{args.boundary_join_candidate_sweeps_min_truth_contained_recall:.12g}",
+            "--min-records",
+            f"{args.boundary_join_candidate_sweeps_min_records:.12g}",
+            "--min-truth-supported-records",
+            f"{args.boundary_join_candidate_sweeps_min_truth_supported_records:.12g}",
+            "--min-truth-uncontained-records",
+            f"{args.boundary_join_candidate_sweeps_min_truth_uncontained_records:.12g}",
+        ]
+    )
     if args.boundary_join_candidate_sweeps_recommend:
         cmd.append("--recommend")
     if args.boundary_join_candidate_sweeps_fail_on_missing:

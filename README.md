@@ -223,6 +223,11 @@ that produced the sweep. Requesting the aggregate also auto-enables per-run
 per-run sweep grid should differ from the default, or rely on
 `--boundary-join-candidate-sweeps-thresholds CSV` to drive both generation and
 aggregation.
+Use `--boundary-join-candidate-sweeps-min-records`,
+`--boundary-join-candidate-sweeps-min-truth-supported-records`,
+`--boundary-join-candidate-sweeps-min-truth-uncontained-records`, and the
+matching retained-candidate recall floors when a recommendation must prove it
+has enough labeled evidence before replay or strict-delta validation.
 Add `--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations`
 when the strict delta check should use the recommended boundary-join groups as
 additional `--summary-filter-groups`, matching the partial-completion
