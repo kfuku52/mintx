@@ -73,6 +73,7 @@ class SummaryFilterGroup:
     candidate_delta_gates: list[str]
     required_eval_sum_deltas: list[str]
     required_report_sums: list[str]
+    required_summary_sum_deltas: list[str]
 
 
 def main() -> int:
@@ -516,6 +517,12 @@ def summarize_summaries(
         summary_filter_groups,
         "--require-summary-filter-group-candidate-delta-gates",
     )
+    filter_group_required_summary_requirements = (
+        summary_filter_group_required_summary_sum_deltas(
+            summary_filter_groups,
+            "--summary-filter-groups required_summary_sum_delta",
+        )
+    )
     if (
         args.require_summary_filter_group_candidate_delta_gates
         and not filter_group_summary_requirements
@@ -525,6 +532,11 @@ def summarize_summaries(
         summary_metrics = with_required_metric_list(
             summary_metrics,
             filter_group_summary_requirements,
+        )
+    if filter_group_required_summary_requirements:
+        summary_metrics = with_required_metric_list(
+            summary_metrics,
+            filter_group_required_summary_requirements,
         )
     if filter_group_eval_requirements:
         eval_metrics = with_required_metric_list(
@@ -676,6 +688,13 @@ def summarize_summaries(
         summary_filter_groups,
         args.tolerance,
     ) or failed
+    failed = add_summary_filter_group_required_summary_delta_requirements(
+        rows,
+        group_numeric_values,
+        group_expected,
+        summary_filter_groups,
+        args.tolerance,
+    ) or failed
     failed = add_summary_filter_group_eval_delta_requirements(
         rows,
         group_numeric_values,
@@ -814,6 +833,7 @@ def read_summary_filter_groups(
     candidate_delta_gates: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_eval_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_report_sums: dict[tuple[tuple[str, str], ...], set[str]] = {}
+    required_summary_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
             group = parse_summary_filter_group(row.get("group", ""), path)
@@ -833,6 +853,10 @@ def read_summary_filter_groups(
                     row.get("required_report_sum", "")
                 ):
                     required_report_sums.setdefault(key, set()).add(requirement)
+                for requirement in split_required_delta_field(
+                    row.get("required_summary_sum_delta", "")
+                ):
+                    required_summary_sum_deltas.setdefault(key, set()).add(requirement)
     passing = [
         key
         for key, rows in groups.items()
@@ -847,6 +871,7 @@ def read_summary_filter_groups(
             sorted(candidate_delta_gates.get(key, set())),
             sorted(required_eval_sum_deltas.get(key, set())),
             sorted(required_report_sums.get(key, set())),
+            sorted(required_summary_sum_deltas.get(key, set())),
         )
         for key in sorted(passing)
     ]
@@ -874,6 +899,20 @@ def summary_filter_group_required_eval_sum_deltas(
     seen = set()
     for group in groups:
         for requirement in group.required_eval_sum_deltas:
+            if requirement not in seen:
+                seen.add(requirement)
+                requirements.append(requirement)
+    return parse_delta_requirements(requirements, option_name)
+
+
+def summary_filter_group_required_summary_sum_deltas(
+    groups: list[SummaryFilterGroup],
+    option_name: str,
+) -> list[DeltaRequirement]:
+    requirements: list[str] = []
+    seen = set()
+    for group in groups:
+        for requirement in group.required_summary_sum_deltas:
             if requirement not in seen:
                 seen.add(requirement)
                 requirements.append(requirement)
@@ -992,7 +1031,8 @@ def summary_filter_group_note(group: SummaryFilterGroup) -> str:
         f"{summary_filter_group_hint(group.filters)};"
         f"candidate_delta_gates={len(group.candidate_delta_gates)};"
         f"required_eval_sum_deltas={len(group.required_eval_sum_deltas)};"
-        f"required_report_sums={len(group.required_report_sums)}"
+        f"required_report_sums={len(group.required_report_sums)};"
+        f"required_summary_sum_deltas={len(group.required_summary_sum_deltas)}"
     )
 
 
@@ -1339,6 +1379,65 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         "summary_filter_group_candidate_delta_gate;"
+                        f"require_delta{operator}{format_number(threshold)};"
+                        f"base_seen={len(base_values)};new_seen={len(new_values)};"
+                        f"expected={expected}"
+                    ),
+                )
+            )
+    return failed
+
+
+def add_summary_filter_group_required_summary_delta_requirements(
+    rows: list[dict[str, str]],
+    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
+    group_expected: dict[str, int],
+    groups: list[SummaryFilterGroup],
+    tolerance: float,
+) -> bool:
+    failed = False
+    for group in groups:
+        if not group.required_summary_sum_deltas:
+            continue
+        group_label = format_summary_filter_group(group.filters)
+        expected = group_expected.get(group_label, 0)
+        requirements = parse_delta_requirements(
+            group.required_summary_sum_deltas,
+            "--summary-filter-groups required_summary_sum_delta",
+        )
+        for metric, operator, threshold in requirements:
+            values = numeric_values.get(
+                (group_label, "summary", metric),
+                {"base": [], "new": []},
+            )
+            base_values = values["base"]
+            new_values = values["new"]
+            base_sum = sum_values(base_values)
+            new_sum = sum_values(new_values)
+            delta = new_sum - base_sum
+            if not base_values or not new_values:
+                status = "missing"
+            elif len(base_values) != expected or len(new_values) != expected:
+                status = "partial"
+            elif delta_requirement_passes(delta, operator, threshold, tolerance):
+                status = "ok"
+            else:
+                status = "failed"
+            failed = failed or status != "ok"
+            rows.append(
+                make_row(
+                    "aggregate_summary_sum_delta_requirement",
+                    group_label,
+                    "summary",
+                    metric,
+                    status,
+                    base=format_number(base_sum),
+                    new=format_number(new_sum),
+                    delta=format_number(delta),
+                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    base_path=",".join(str(path) for path in group.source_paths),
+                    note=(
+                        "summary_filter_group_required_summary_sum_delta;"
                         f"require_delta{operator}{format_number(threshold)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
                         f"expected={expected}"

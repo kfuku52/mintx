@@ -633,7 +633,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 "--summary-filter species=arabidopsis;"
                 "candidate_delta_gates=0;"
                 "required_eval_sum_deltas=0;"
-                "required_report_sums=0",
+                "required_report_sums=0;"
+                "required_summary_sum_deltas=0",
             )
 
     def test_fails_when_summary_filter_groups_have_no_passing_group(self) -> None:
@@ -831,7 +832,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 "--summary-filter species=arabidopsis;"
                 "candidate_delta_gates=1;"
                 "required_eval_sum_deltas=0;"
-                "required_report_sums=0",
+                "required_report_sums=0;"
+                "required_summary_sum_deltas=0",
             )
             requirement = next(
                 row
@@ -951,6 +953,142 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(requirement["metric"], "component_path_boundary_join_patch_paths")
             self.assertEqual(requirement["status"], "ok")
             self.assertEqual(requirement["new"], "1")
+
+    def test_summary_filter_group_required_summary_delta_is_enforced(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            recommendations = root / "replacement-recommendations.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.8",
+                            "2",
+                            "base",
+                            "0",
+                        )
+                        | {"read_terminal_applied_summary_replacement_contains_truth": "2"}
+                    ),
+                    (
+                        summary_group_panel_row(
+                            "sample-b",
+                            "1",
+                            "yeast",
+                            "mintx",
+                            "0.7",
+                            "3",
+                            "base",
+                            "0",
+                        )
+                        | {"read_terminal_applied_summary_replacement_contains_truth": "4"}
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.82",
+                            "2",
+                            "replacement",
+                            "0",
+                        )
+                        | {"read_terminal_applied_summary_replacement_contains_truth": "3"}
+                    ),
+                    (
+                        summary_group_panel_row(
+                            "sample-b",
+                            "1",
+                            "yeast",
+                            "mintx",
+                            "0.71",
+                            "3",
+                            "replacement",
+                            "0",
+                        )
+                        | {"read_terminal_applied_summary_replacement_contains_truth": "4"}
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "required_summary_sum_delta": (
+                            "read_terminal_applied_summary_replacement_contains_truth>=1"
+                        ),
+                    },
+                    {
+                        "group": "species=yeast",
+                        "recommended": "true",
+                        "required_summary_sum_delta": (
+                            "read_terminal_applied_summary_replacement_contains_truth>=1"
+                        ),
+                    },
+                ],
+            )
+
+            out = root / "replacement-filtered-delta.tsv"
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(recommendations),
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(failed.returncode, 1)
+
+            rows = read_tsv(out)
+            audits = {
+                row["seed"]: row
+                for row in rows
+                if row["row_type"] == "summary_filter_group"
+            }
+            self.assertIn("required_summary_sum_deltas=1", audits["species=arabidopsis"]["note"])
+            requirements = {
+                row["seed"]: row
+                for row in rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            }
+            self.assertEqual(requirements["species=arabidopsis"]["status"], "ok")
+            self.assertEqual(requirements["species=arabidopsis"]["delta"], "1")
+            self.assertIn(
+                "summary_filter_group_required_summary_sum_delta",
+                requirements["species=arabidopsis"]["note"],
+            )
+            self.assertEqual(requirements["species=yeast"]["status"], "failed")
+            self.assertEqual(requirements["species=yeast"]["delta"], "0")
 
     def test_candidate_delta_gates_are_group_strict(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
