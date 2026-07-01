@@ -934,6 +934,10 @@ class RunRealPanelTest(unittest.TestCase):
                 f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
                 candidate_recommendation_commands[0]["command"],
             )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                candidate_recommendation_commands[0]["command"],
+            )
             self.assertIn("--fail-on-missing", candidate_recommendation_commands[0]["command"])
             self.assertIn("--require-recommendation", candidate_recommendation_commands[0]["command"])
 
@@ -977,6 +981,10 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", mate_union_recommendation_commands[0]["command"])
             self.assertIn(
                 f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_mate_union_recommendations",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn("--min-runs 2", mate_union_recommendation_commands[0]["command"])
@@ -1125,6 +1133,10 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", boundary_join_commands[0]["command"])
             self.assertIn(
                 f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage boundary_join_candidate_sweeps",
                 boundary_join_commands[0]["command"],
             )
             self.assertIn("--thresholds 0,0.1", boundary_join_commands[0]["command"])

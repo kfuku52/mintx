@@ -181,10 +181,12 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     {
                         "group": "species=arabidopsis_thaliana,scenario=fresh",
                         "recommended": "true",
+                        "next_recommendation_stage": "boundary_join_candidate_sweeps",
                     },
                     {
                         "group": "species=saccharomyces_cerevisiae,scenario=fresh",
-                        "recommended": "false",
+                        "recommended": "true",
+                        "next_recommendation_stage": "read_terminal_mate_union_recommendations",
                     },
                 ],
             )
@@ -199,6 +201,8 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     f"panel={summary}",
                     "--summary-filter-groups",
                     str(filters),
+                    "--summary-filter-group-next-stage",
+                    "boundary_join_candidate_sweeps",
                     "--group-by",
                     "columns",
                     "--group-column",

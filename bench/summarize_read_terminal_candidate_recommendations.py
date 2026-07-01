@@ -128,6 +128,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--summary-filter-group-next-stage",
+        default="",
+        help=(
+            "when reading --summary-filter-groups, keep only rows whose "
+            "next_recommendation_stage matches this value"
+        ),
+    )
+    parser.add_argument(
         "--fail-on-missing",
         action="store_true",
         help="return non-zero if a summary row points to a missing or failed sidecar",
@@ -138,7 +146,10 @@ def main() -> int:
         help="return non-zero if any aggregate group lacks a replayable recommendation",
     )
     args = parser.parse_args()
-    args._summary_filter_groups = read_summary_filter_groups(args.summary_filter_groups)
+    args._summary_filter_groups = read_summary_filter_groups(
+        args.summary_filter_groups,
+        args.summary_filter_group_next_stage,
+    )
 
     rows, skipped = collect_rows(args)
     if args.per_run_out:
@@ -467,7 +478,10 @@ def row_group_matches(row: dict[str, str], group: str) -> bool:
     return True
 
 
-def read_summary_filter_groups(paths: list[Path]) -> list[dict[str, str]]:
+def read_summary_filter_groups(
+    paths: list[Path],
+    next_stage: str = "",
+) -> list[dict[str, str]]:
     if not paths:
         return []
     groups: dict[tuple[tuple[str, str], ...], bool] = {}
@@ -475,6 +489,8 @@ def read_summary_filter_groups(paths: list[Path]) -> list[dict[str, str]]:
         if not path.exists():
             raise SystemExit(f"missing summary filter groups: {path}")
         for row in read_tsv(path):
+            if next_stage and row.get("next_recommendation_stage", "") != next_stage:
+                continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
             groups[key] = groups.get(key, True) and summary_filter_group_row_passes(row)

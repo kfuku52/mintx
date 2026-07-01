@@ -203,10 +203,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     {
                         "group": "species=arabidopsis,scenario=degraded",
                         "recommended": "true",
+                        "next_recommendation_stage": "read_terminal_mate_union_recommendations",
                     },
                     {
                         "group": "species=yeast,scenario=degraded",
-                        "recommended": "false",
+                        "recommended": "true",
+                        "next_recommendation_stage": "read_terminal_candidate_recommendations",
                     },
                 ],
             )
@@ -222,6 +224,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     str(summary),
                     "--summary-filter-groups",
                     str(filters),
+                    "--summary-filter-group-next-stage",
+                    "read_terminal_mate_union_recommendations",
                     "--out",
                     str(out),
                     "--per-run-out",

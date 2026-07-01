@@ -2864,6 +2864,8 @@ def build_read_terminal_candidate_recommendations_cmd(
             [
                 "--summary-filter-groups",
                 str(args.partial_completion_plan_summary_recommendation_out),
+                "--summary-filter-group-next-stage",
+                "read_terminal_candidate_recommendations",
             ]
         )
     if args.read_terminal_candidate_recommendations_fail_on_missing:
@@ -2980,6 +2982,8 @@ def build_read_terminal_mate_union_recommendations_cmd(
             [
                 "--summary-filter-groups",
                 str(args.partial_completion_plan_summary_recommendation_out),
+                "--summary-filter-group-next-stage",
+                "read_terminal_mate_union_recommendations",
             ]
         )
     if args.read_terminal_mate_union_recommendations_min_coverage_delta_median is not None:
@@ -3215,6 +3219,8 @@ def build_boundary_join_candidate_sweeps_cmd(
             [
                 "--summary-filter-groups",
                 str(args.partial_completion_plan_summary_recommendation_out),
+                "--summary-filter-group-next-stage",
+                "boundary_join_candidate_sweeps",
             ]
         )
     for threshold in args.boundary_join_candidate_sweeps_threshold:
