@@ -911,7 +911,7 @@ def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str
             "report_sum_group",
             "ok",
             base_path=",".join(str(path) for path in group.source_paths),
-            note=summary_filter_group_hint(group.filters),
+            note=summary_filter_group_note(group),
         )
         for group in groups
     ]
@@ -984,6 +984,15 @@ def summary_filter_group_hint(group_filter: dict[str, str]) -> str:
     return " ".join(
         f"--summary-filter {key}={value}"
         for key, value in sorted(group_filter.items())
+    )
+
+
+def summary_filter_group_note(group: SummaryFilterGroup) -> str:
+    return (
+        f"{summary_filter_group_hint(group.filters)};"
+        f"candidate_delta_gates={len(group.candidate_delta_gates)};"
+        f"required_eval_sum_deltas={len(group.required_eval_sum_deltas)};"
+        f"required_report_sums={len(group.required_report_sums)}"
     )
 
 
@@ -1327,6 +1336,7 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
                     new=format_number(new_sum),
                     delta=format_number(delta),
                     ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         "summary_filter_group_candidate_delta_gate;"
                         f"require_delta{operator}{format_number(threshold)};"
@@ -1385,6 +1395,7 @@ def add_summary_filter_group_eval_delta_requirements(
                     new=format_number(new_sum),
                     delta=format_number(delta),
                     ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         f"require_delta{operator}{format_number(threshold)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
@@ -1441,6 +1452,7 @@ def add_summary_filter_group_report_sum_requirements(
                     new=format_number(new_sum),
                     delta=format_number(new_sum - base_sum),
                     ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         f"min_new_sum={format_number(minimum)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"

@@ -175,7 +175,9 @@ or recommended `--summary-filter-groups` rows may also carry
 `required_report_sum`; the delta summarizer enforces those report-sum gates
 inside the selected group, so recommendation TSVs can prove the replay actually
 emitted the expected diagnostic counter without adding a global requirement by
-hand. Add
+hand. The group audit row records the source group TSV and gate counts in
+`note`, and group-scoped requirement rows keep that source TSV in `base_path`
+for later failure triage. Add
 `--variant-delta-require-aggregate-eval-sum-delta KEY<=VALUE` (or `KEY>=VALUE`)
 when the strict gate should prove an aggregate eval-count change, such as
 `uncontained_contigs<=-1`, in addition to per-row no-regression checks.
@@ -208,7 +210,8 @@ gate. Passing compare-group rows now also carry `required_eval_sum_delta`,
 `required_report_sum`, and, for raw summary deltas, `candidate_delta_gate`, so
 the strict delta summarizer can recheck eval movement, activity, and
 partial-backlog movement inside each selected group instead of relying only on
-the global aggregate gate. For read-terminal
+the global aggregate gate; the per-group requirement rows also point back to
+the compare-group TSV that supplied the gate. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant

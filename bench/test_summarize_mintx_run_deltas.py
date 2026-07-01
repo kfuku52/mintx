@@ -628,7 +628,13 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(audit["metric"], "report_sum_group")
             self.assertEqual(audit["status"], "ok")
             self.assertEqual(audit["base_path"], str(groups))
-            self.assertEqual(audit["note"], "--summary-filter species=arabidopsis")
+            self.assertEqual(
+                audit["note"],
+                "--summary-filter species=arabidopsis;"
+                "candidate_delta_gates=0;"
+                "required_eval_sum_deltas=0;"
+                "required_report_sums=0",
+            )
 
     def test_fails_when_summary_filter_groups_have_no_passing_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -820,7 +826,13 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             audit = next(row for row in rows if row["row_type"] == "summary_filter_group")
             self.assertEqual(audit["seed"], "species=arabidopsis")
             self.assertEqual(audit["base_path"], str(recommendations))
-            self.assertEqual(audit["note"], "--summary-filter species=arabidopsis")
+            self.assertEqual(
+                audit["note"],
+                "--summary-filter species=arabidopsis;"
+                "candidate_delta_gates=1;"
+                "required_eval_sum_deltas=0;"
+                "required_report_sums=0",
+            )
             requirement = next(
                 row
                 for row in rows
@@ -830,6 +842,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(requirement["metric"], "recall_failure_completion_extend_transcripts")
             self.assertEqual(requirement["status"], "ok")
             self.assertEqual(requirement["delta"], "-1")
+            self.assertEqual(requirement["base_path"], str(recommendations))
 
     def test_summary_filter_group_required_report_sum_is_enforced(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1168,6 +1181,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             )
             self.assertEqual(summary_requirement["status"], "ok")
             self.assertEqual(summary_requirement["delta"], "-2")
+            self.assertEqual(summary_requirement["base_path"], str(delta_groups))
             eval_requirement = next(
                 row
                 for row in rows
@@ -1177,6 +1191,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(eval_requirement["metric"], "uncontained_contigs")
             self.assertEqual(eval_requirement["status"], "ok")
             self.assertEqual(eval_requirement["delta"], "0")
+            self.assertEqual(eval_requirement["base_path"], str(delta_groups))
             report_requirement = next(
                 row
                 for row in rows
@@ -1189,6 +1204,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             )
             self.assertEqual(report_requirement["status"], "ok")
             self.assertEqual(report_requirement["new"], "2")
+            self.assertEqual(report_requirement["base_path"], str(delta_groups))
 
 
 def write_run(
