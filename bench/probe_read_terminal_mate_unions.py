@@ -57,6 +57,10 @@ CANDIDATE_FIELDS = [
     "mate_record_idx",
     "mate_record_id",
     "mate_record_path",
+    "path_relation",
+    "path_shared_units",
+    "path_source_unique_units",
+    "path_mate_unique_units",
     "source_bases",
     "mate_bases",
     "mate_shared_bases",
@@ -80,6 +84,12 @@ SUMMARY_FIELDS = [
     "candidate_status",
     "rows",
     "fasta_records",
+    "path_relation_majority",
+    "path_relation_counts",
+    "path_mate_extends_source_rows",
+    "path_source_extends_mate_rows",
+    "path_internal_variant_rows",
+    "path_terminal_overlap_rows",
     "overlap_bases_min",
     "overlap_bases_median",
     "overlap_bases_max",
@@ -140,6 +150,24 @@ def main() -> int:
         action="store_true",
         help="also write source/mate containment rows to FASTA",
     )
+    parser.add_argument(
+        "--require-path-relation",
+        choices=[
+            "any",
+            "mate_extends_source",
+            "source_extends_mate",
+            "terminal_extension",
+            "terminal_overlap",
+            "terminal_extension_or_overlap",
+            "non_internal_variant",
+        ],
+        default="any",
+        help=(
+            "truth-free source/mate path relation required before sequence union "
+            "probing; filtered rows are retained with candidate_status="
+            "path_relation_filtered"
+        ),
+    )
     args = parser.parse_args()
 
     if args.min_overlap < 0:
@@ -165,6 +193,7 @@ def main() -> int:
             selected_kinds,
             args.min_overlap,
             args.alignment_mode,
+            args.require_path_relation,
         )
         grouped.append((label, path, component_path, candidates))
         all_rows.extend(candidates)
@@ -269,6 +298,7 @@ def probe_rows(
     mate_kinds: list[str],
     min_overlap: int,
     alignment_mode: str,
+    required_path_relation: str,
 ) -> list[dict[str, str]]:
     candidates = []
     seen_ids: Counter[str] = Counter()
@@ -279,6 +309,7 @@ def probe_rows(
             idx_field, path_field, bases_field, fraction_field = MATE_SPECS[mate_kind]
             mate_idx = row.get(idx_field, "")
             mate_path = row.get(path_field, "")
+            path_relation = mate_path_relation(row.get("record_path", ""), mate_path)
             if not mate_idx and not mate_path:
                 candidates.append(
                     candidate_row(
@@ -303,6 +334,7 @@ def probe_rows(
                         0,
                         0,
                         "",
+                        path_relation,
                         seen_ids,
                     )
                 )
@@ -333,6 +365,36 @@ def probe_rows(
                         0,
                         0,
                         "",
+                        path_relation,
+                        seen_ids,
+                    )
+                )
+                continue
+            if not path_relation_allowed(path_relation.relation, required_path_relation):
+                candidates.append(
+                    candidate_row(
+                        row,
+                        source,
+                        component_path,
+                        mate_kind,
+                        alignment_mode,
+                        "path_relation_filtered",
+                        "",
+                        0,
+                        mate_idx,
+                        mate_path,
+                        mate_id,
+                        source_seq,
+                        mate_seq,
+                        row.get(bases_field, ""),
+                        row.get(fraction_field, ""),
+                        "",
+                        "",
+                        "",
+                        0,
+                        0,
+                        "",
+                        path_relation,
                         seen_ids,
                     )
                 )
@@ -372,6 +434,7 @@ def probe_rows(
                         best_overlap,
                         0,
                         "",
+                        path_relation,
                         seen_ids,
                     )
                 )
@@ -400,6 +463,7 @@ def probe_rows(
                         union.overlap,
                         len(union.sequence) - len(source_seq),
                         union.sequence,
+                        path_relation,
                         seen_ids,
                     )
                 )
@@ -671,6 +735,157 @@ def suffix_prefix_overlap(left: str, right: str) -> int:
     return 0
 
 
+class PathRelation:
+    def __init__(
+        self,
+        relation: str,
+        shared_units: float,
+        source_unique_units: float,
+        mate_unique_units: float,
+    ):
+        self.relation = relation
+        self.shared_units = shared_units
+        self.source_unique_units = source_unique_units
+        self.mate_unique_units = mate_unique_units
+
+
+def mate_path_relation(source_path: str, mate_path: str) -> PathRelation:
+    source_units = parse_path_units(source_path)
+    mate_units = parse_path_units(mate_path)
+    shared_units = len(set(source_units) & set(mate_units))
+    source_unique_units = len(set(source_units) - set(mate_units))
+    mate_unique_units = len(set(mate_units) - set(source_units))
+    relation = classify_path_relation(source_units, mate_units, shared_units)
+    return PathRelation(
+        relation,
+        float(shared_units),
+        float(source_unique_units),
+        float(mate_unique_units),
+    )
+
+
+def parse_path_units(path: str) -> list[str]:
+    return [unit.strip() for unit in path.split(",") if unit.strip()]
+
+
+def classify_path_relation(
+    source_units: list[str], mate_units: list[str], shared_units: int
+) -> str:
+    if not source_units or not mate_units:
+        return "missing_path"
+    if source_units == mate_units:
+        return "identical"
+
+    source_in_mate = contiguous_subsequence_start(source_units, mate_units)
+    if source_in_mate is not None:
+        return containing_path_relation(
+            "mate_extends_source",
+            source_in_mate,
+            len(mate_units) - source_in_mate - len(source_units),
+        )
+
+    mate_in_source = contiguous_subsequence_start(mate_units, source_units)
+    if mate_in_source is not None:
+        return containing_path_relation(
+            "source_extends_mate",
+            mate_in_source,
+            len(source_units) - mate_in_source - len(mate_units),
+        )
+
+    if (
+        len(source_units) >= 2
+        and len(mate_units) >= 2
+        and source_units[0] == mate_units[0]
+        and source_units[-1] == mate_units[-1]
+    ):
+        return "internal_variant_same_ends"
+
+    source_mate_overlap = suffix_prefix_unit_overlap(source_units, mate_units)
+    mate_source_overlap = suffix_prefix_unit_overlap(mate_units, source_units)
+    if source_mate_overlap > 0 or mate_source_overlap > 0:
+        if source_mate_overlap >= mate_source_overlap:
+            return "source_then_mate_path_overlap"
+        return "mate_then_source_path_overlap"
+
+    if common_prefix_len(source_units, mate_units) > 0:
+        return "shared_prefix"
+    if common_suffix_len(source_units, mate_units) > 0:
+        return "shared_suffix"
+    if shared_units > 0:
+        return "internal_shared"
+    return "disjoint"
+
+
+def containing_path_relation(prefix: str, left_extra: int, right_extra: int) -> str:
+    if left_extra > 0 and right_extra > 0:
+        return f"{prefix}_both"
+    if left_extra > 0:
+        return f"{prefix}_left"
+    if right_extra > 0:
+        return f"{prefix}_right"
+    return "identical"
+
+
+def contiguous_subsequence_start(needle: list[str], haystack: list[str]) -> int | None:
+    if len(needle) > len(haystack):
+        return None
+    for start in range(0, len(haystack) - len(needle) + 1):
+        if haystack[start : start + len(needle)] == needle:
+            return start
+    return None
+
+
+def suffix_prefix_unit_overlap(left: list[str], right: list[str]) -> int:
+    max_overlap = min(len(left), len(right))
+    for overlap in range(max_overlap, 0, -1):
+        if left[-overlap:] == right[:overlap]:
+            return overlap
+    return 0
+
+
+def common_prefix_len(left: list[str], right: list[str]) -> int:
+    count = 0
+    for left_unit, right_unit in zip(left, right):
+        if left_unit != right_unit:
+            break
+        count += 1
+    return count
+
+
+def common_suffix_len(left: list[str], right: list[str]) -> int:
+    count = 0
+    for left_unit, right_unit in zip(reversed(left), reversed(right)):
+        if left_unit != right_unit:
+            break
+        count += 1
+    return count
+
+
+def path_relation_allowed(relation: str, required: str) -> bool:
+    if required == "any":
+        return True
+    if required == "mate_extends_source":
+        return relation.startswith("mate_extends_source")
+    if required == "source_extends_mate":
+        return relation.startswith("source_extends_mate")
+    if required == "terminal_extension":
+        return relation.startswith("mate_extends_source") or relation.startswith(
+            "source_extends_mate"
+        )
+    if required == "terminal_overlap":
+        return relation in {
+            "source_then_mate_path_overlap",
+            "mate_then_source_path_overlap",
+        }
+    if required == "terminal_extension_or_overlap":
+        return path_relation_allowed(
+            relation, "terminal_extension"
+        ) or path_relation_allowed(relation, "terminal_overlap")
+    if required == "non_internal_variant":
+        return relation != "internal_variant_same_ends"
+    raise ValueError(f"unknown required path relation: {required}")
+
+
 def candidate_row(
     row: dict[str, str],
     source: Path,
@@ -693,6 +908,7 @@ def candidate_row(
     overlap_bases: int,
     added_bases: int,
     candidate_sequence: str,
+    path_relation: "PathRelation",
     seen_ids: Counter[str],
 ) -> dict[str, str]:
     base_id = "_".join(
@@ -725,6 +941,12 @@ def candidate_row(
         "mate_record_idx": mate_idx,
         "mate_record_id": mate_id,
         "mate_record_path": mate_path,
+        "path_relation": path_relation.relation,
+        "path_shared_units": format_optional_float(path_relation.shared_units),
+        "path_source_unique_units": format_optional_float(
+            path_relation.source_unique_units
+        ),
+        "path_mate_unique_units": format_optional_float(path_relation.mate_unique_units),
         "source_bases": str(len(source_seq)),
         "mate_bases": str(len(mate_seq)),
         "mate_shared_bases": mate_shared_bases,
@@ -773,6 +995,7 @@ def write_candidate_fasta(
                 f"record_idx={row['record_idx']}",
                 f"component_id={row['component_id']}",
                 f"mate_record_id={row['mate_record_id']}",
+                f"path_relation={row['path_relation']}",
                 f"offset_bases={row['offset_bases']}",
                 f"source_anchor_start={row['source_anchor_start']}",
                 f"mate_anchor_start={row['mate_anchor_start']}",
@@ -853,6 +1076,7 @@ def summarize_status_rows(
             or fasta_candidate(row)
         )
     ]
+    path_relation_counts = Counter(row.get("path_relation", "") for row in rows)
     return {
         "label": label,
         "source": str(source),
@@ -862,6 +1086,27 @@ def summarize_status_rows(
         "candidate_status": status,
         "rows": str(len(rows)),
         "fasta_records": str(len(fasta_rows)),
+        "path_relation_majority": majority_count_key(path_relation_counts),
+        "path_relation_counts": format_counter(path_relation_counts),
+        "path_mate_extends_source_rows": str(
+            sum(
+                row.get("path_relation", "").startswith("mate_extends_source")
+                for row in rows
+            )
+        ),
+        "path_source_extends_mate_rows": str(
+            sum(
+                row.get("path_relation", "").startswith("source_extends_mate")
+                for row in rows
+            )
+        ),
+        "path_internal_variant_rows": str(
+            path_relation_counts.get("internal_variant_same_ends", 0)
+        ),
+        "path_terminal_overlap_rows": str(
+            path_relation_counts.get("source_then_mate_path_overlap", 0)
+            + path_relation_counts.get("mate_then_source_path_overlap", 0)
+        ),
         "overlap_bases_min": format_optional_float(min_float(rows, "overlap_bases")),
         "overlap_bases_median": format_optional_float(
             median_float(rows, "overlap_bases")
@@ -930,6 +1175,16 @@ def median_float(rows: list[dict[str, str]], field: str) -> float | None:
 def max_float(rows: list[dict[str, str]], field: str) -> float | None:
     values = float_values(rows, field)
     return max(values) if values else None
+
+
+def format_counter(counter: Counter[str]) -> str:
+    return ";".join(f"{key}:{counter[key]}" for key in sorted(counter) if key)
+
+
+def majority_count_key(counter: Counter[str]) -> str:
+    if not counter:
+        return ""
+    return sorted(counter.items(), key=lambda item: (-item[1], item[0]))[0][0]
 
 
 def format_optional_float(value: float | None) -> str:

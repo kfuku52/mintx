@@ -26,8 +26,8 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
                 "sequence_after_max_same_component_shared_bases\t"
                 "sequence_after_max_same_component_shared_fraction\t"
                 "sequence_after\n"
-                "1\tpathA\t7\t1\tprefix\t9\tmatePath\t4\t0.5\tAAAACCCC\n"
-                "2\tpathB\t7\t1\tsuffix\t10\tmateNoOverlap\t0\t0.0\tTTTT\n"
+                "1\tu1,u2\t7\t1\tprefix\t9\tu1,u2,u3\t4\t0.5\tAAAACCCC\n"
+                "2\tu4\t7\t1\tsuffix\t10\tu5\t0\t0.0\tTTTT\n"
             )
             component_fasta = root / "components.fa"
             component_fasta.write_text(
@@ -65,6 +65,9 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
             self.assertEqual(union["candidate_status"], "union_candidate")
             self.assertEqual(union["union_mode"], "source_then_mate")
             self.assertEqual(union["mate_record_id"], "MinTx_cp10")
+            self.assertEqual(union["path_relation"], "mate_extends_source_right")
+            self.assertEqual(union["path_shared_units"], "2.000000")
+            self.assertEqual(union["path_mate_unique_units"], "1.000000")
             self.assertEqual(union["overlap_bases"], "4")
             self.assertEqual(union["added_bases"], "4")
             self.assertEqual(union["candidate_bases"], "12")
@@ -72,6 +75,7 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
 
             rejected = rows[1]
             self.assertEqual(rejected["candidate_status"], "no_terminal_overlap")
+            self.assertEqual(rejected["path_relation"], "disjoint")
             self.assertEqual(rejected["candidate_sequence"], "")
 
             fasta_text = fasta.read_text()
@@ -83,6 +87,18 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
                 (row["mate_kind"], row["candidate_status"]): row
                 for row in read_tsv(summary)
             }
+            self.assertEqual(
+                summary_rows[
+                    ("sequence_after_max_shared", "union_candidate")
+                ]["path_relation_majority"],
+                "mate_extends_source_right",
+            )
+            self.assertEqual(
+                summary_rows[
+                    ("sequence_after_max_shared", "union_candidate")
+                ]["path_mate_extends_source_rows"],
+                "1",
+            )
             self.assertEqual(
                 summary_rows[
                     ("sequence_after_max_shared", "union_candidate")
@@ -160,6 +176,64 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
             self.assertIn("candidate_status=anchor_union_candidate", fasta_text)
             self.assertIn("GGGAAAACCCCTTTT\n", fasta_text)
             self.assertNotIn("TTTAAAACCCC\n", fasta_text)
+
+    def test_path_relation_filter_rejects_internal_variants(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "applied.tsv"
+            applied.write_text(
+                "record_idx\trecord_path\tcomponent_id\tstep\tside\t"
+                "sequence_after_max_same_component_shared_record_idx\t"
+                "sequence_after_max_same_component_shared_record_path\t"
+                "sequence_after_max_same_component_shared_bases\t"
+                "sequence_after_max_same_component_shared_fraction\t"
+                "sequence_after\n"
+                "1\tu1,u2,u3\t7\t1\tprefix\t9\tu1,u4,u3\t8\t0.7\tGGGAAAACCCC\n"
+            )
+            component_fasta = root / "components.fa"
+            component_fasta.write_text(">MinTx_cp10\nTTTAAAACCCCTTTT\n")
+            candidates = root / "candidates.tsv"
+            fasta = root / "candidates.fa"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={applied}",
+                    "--component-fasta",
+                    f"sample={component_fasta}",
+                    "--out",
+                    str(candidates),
+                    "--fasta-out",
+                    str(fasta),
+                    "--summary-out",
+                    str(summary),
+                    "--min-overlap",
+                    "8",
+                    "--mate-kind",
+                    "sequence_after_max_shared",
+                    "--alignment-mode",
+                    "anchor",
+                    "--require-path-relation",
+                    "terminal_extension_or_overlap",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(candidates)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["candidate_status"], "path_relation_filtered")
+            self.assertEqual(row["path_relation"], "internal_variant_same_ends")
+            self.assertEqual(row["candidate_sequence"], "")
+            self.assertEqual(fasta.read_text(), "")
+
+            summary_rows = read_tsv(summary)
+            self.assertEqual(len(summary_rows), 1)
+            self.assertEqual(summary_rows[0]["candidate_status"], "path_relation_filtered")
+            self.assertEqual(summary_rows[0]["path_internal_variant_rows"], "1")
+            self.assertEqual(summary_rows[0]["fasta_records"], "0")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
