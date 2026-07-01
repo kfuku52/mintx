@@ -369,10 +369,14 @@ per-run sweep grid should differ from the default, or rely on
 `--boundary-join-candidate-sweeps-thresholds CSV` to drive both generation and
 aggregation.
 Use `--boundary-join-candidate-sweeps-min-records`,
+`--boundary-join-candidate-sweeps-min-runs`,
+`--boundary-join-candidate-sweeps-min-input-rows`,
 `--boundary-join-candidate-sweeps-min-truth-supported-records`,
 `--boundary-join-candidate-sweeps-min-truth-uncontained-records`, and the
 matching retained-candidate recall floors when a recommendation must prove it
-has enough labeled evidence before replay or strict-delta validation.
+has enough repeated/labeled evidence before replay or strict-delta validation;
+the defaults (`min-runs=1`, `min-input-rows=0`) preserve one-run smoke
+compatibility.
 Add `--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations`
 when the strict delta check should use the recommended boundary-join groups as
 additional `--summary-filter-groups`, matching the partial-completion

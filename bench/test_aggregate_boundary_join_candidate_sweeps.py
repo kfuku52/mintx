@@ -487,6 +487,48 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("requires --base-compare-arg", proc.stderr)
 
+    def test_min_runs_floor_rejects_one_off_threshold_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweep = root / "sweep.tsv"
+            write_sweep(sweep, "1", "1", "3", "2", "3", "1")
+            out = root / "aggregate.tsv"
+            recommendation_out = root / "recommendations.tsv"
+            variant_plan_out = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--sweep",
+                    f"direct={sweep}",
+                    "--group-by",
+                    "all",
+                    "--base-compare-arg",
+                    "--mintx-component-boundary-join-max-patches 8",
+                    "--recommendation-out",
+                    str(recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
+                    "--min-runs",
+                    "2",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(aggregate[0]["recommendation_status"], "rejected")
+            self.assertIn("runs_below_min", aggregate[0]["recommendation_reason"])
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(recommendations[0]["recommended"], "false")
+            self.assertEqual(recommendations[0]["recommendation_status"], "no_recommendation")
+            plan_rows = read_tsv(variant_plan_out)
+            self.assertEqual(plan_rows[0]["compare_arg"], "")
+            self.assertEqual(plan_rows[0]["required_report_sum"], "")
+            self.assertEqual(plan_rows[0]["required_summary_sum_delta"], "")
+
     def test_recommendation_rejects_truth_supported_loss(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

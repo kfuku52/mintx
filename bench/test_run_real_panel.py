@@ -595,6 +595,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "0.99",
                     "--boundary-join-candidate-sweeps-min-records",
                     "20",
+                    "--boundary-join-candidate-sweeps-min-runs",
+                    "2",
+                    "--boundary-join-candidate-sweeps-min-input-rows",
+                    "3",
                     "--boundary-join-candidate-sweeps-min-truth-supported-records",
                     "1",
                     "--boundary-join-candidate-sweeps-min-truth-uncontained-records",
@@ -1214,6 +1218,8 @@ class RunRealPanelTest(unittest.TestCase):
                 boundary_join_commands[0]["command"],
             )
             self.assertIn("--min-records 20", boundary_join_commands[0]["command"])
+            self.assertIn("--min-runs 2", boundary_join_commands[0]["command"])
+            self.assertIn("--min-input-rows 3", boundary_join_commands[0]["command"])
             self.assertIn(
                 "--min-truth-supported-records 1",
                 boundary_join_commands[0]["command"],

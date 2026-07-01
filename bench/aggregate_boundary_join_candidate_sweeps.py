@@ -252,6 +252,18 @@ def main() -> int:
         help="minimum total candidate records required for recommendation",
     )
     parser.add_argument(
+        "--min-runs",
+        type=float,
+        default=1.0,
+        help="minimum independent runs required for recommendation",
+    )
+    parser.add_argument(
+        "--min-input-rows",
+        type=float,
+        default=0.0,
+        help="minimum aggregated threshold rows required for recommendation",
+    )
+    parser.add_argument(
         "--min-truth-supported-records",
         type=float,
         default=0.0,
@@ -621,6 +633,10 @@ def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
 
 def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tuple[str, list[str]]:
     reasons: list[str] = []
+    if (parse_float(row.get("runs")) or 0.0) < args.min_runs:
+        reasons.append("runs_below_min")
+    if (parse_float(row.get("input_rows")) or 0.0) < args.min_input_rows:
+        reasons.append("input_rows_below_min")
     if (parse_float(row.get("records")) or 0.0) < args.min_records:
         reasons.append("records_below_min")
     if (parse_float(row.get("truth_supported_records")) or 0.0) < args.min_truth_supported_records:

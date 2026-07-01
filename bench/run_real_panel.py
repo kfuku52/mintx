@@ -1202,6 +1202,18 @@ def main() -> int:
         help="minimum total boundary-join candidate records required for recommendation.",
     )
     parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-runs",
+        type=float,
+        default=1.0,
+        help="minimum independent runs required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-input-rows",
+        type=float,
+        default=0.0,
+        help="minimum aggregated threshold rows required for recommendation.",
+    )
+    parser.add_argument(
         "--boundary-join-candidate-sweeps-min-truth-supported-records",
         type=float,
         default=0.0,
@@ -3678,6 +3690,10 @@ def build_boundary_join_candidate_sweeps_cmd(
             f"{args.boundary_join_candidate_sweeps_min_truth_contained_recall:.12g}",
             "--min-records",
             f"{args.boundary_join_candidate_sweeps_min_records:.12g}",
+            "--min-runs",
+            f"{args.boundary_join_candidate_sweeps_min_runs:.12g}",
+            "--min-input-rows",
+            f"{args.boundary_join_candidate_sweeps_min_input_rows:.12g}",
             "--min-truth-supported-records",
             f"{args.boundary_join_candidate_sweeps_min_truth_supported_records:.12g}",
             "--min-truth-uncontained-records",
