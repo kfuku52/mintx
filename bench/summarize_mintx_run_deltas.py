@@ -63,6 +63,7 @@ FIELDNAMES = [
     "base_path",
     "new_path",
     "note",
+    "summary_filter_group_paths",
     "summary_filter_group_next_stage",
     "summary_filter_group_replay_phase",
     "summary_filter_group_replay_order",
@@ -73,6 +74,7 @@ FIELDNAMES = [
 class SummaryFilterGroup:
     filters: dict[str, str]
     source_paths: list[Path]
+    summary_filter_group_paths: list[str]
     candidate_delta_gates: list[str]
     required_eval_sum_deltas: list[str]
     required_report_sums: list[str]
@@ -857,6 +859,7 @@ def read_summary_filter_groups(
         return []
     groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
     source_paths: dict[tuple[tuple[str, str], ...], set[Path]] = {}
+    summary_filter_group_paths: dict[tuple[tuple[str, str], ...], list[str]] = {}
     candidate_delta_gates: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_eval_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_report_sums: dict[tuple[tuple[str, str], ...], set[str]] = {}
@@ -891,6 +894,10 @@ def read_summary_filter_groups(
                 if gate:
                     candidate_delta_gates.setdefault(key, set()).add(gate)
             if summary_filter_group_row_passes(row):
+                append_unique_values(
+                    summary_filter_group_paths.setdefault(key, []),
+                    summary_filter_group_row_paths(row, path),
+                )
                 for value in row_stages:
                     next_stages.setdefault(key, set()).add(value)
                 for requirement in split_required_delta_field(
@@ -928,6 +935,7 @@ def read_summary_filter_groups(
         SummaryFilterGroup(
             dict(key),
             sorted(source_paths[key], key=str),
+            summary_filter_group_paths.get(key, []),
             sorted(candidate_delta_gates.get(key, set())),
             sorted(required_eval_sum_deltas.get(key, set())),
             sorted(required_report_sums.get(key, set())),
@@ -1036,6 +1044,21 @@ def summary_filter_group_row_metadata_values(
     return values
 
 
+def summary_filter_group_row_paths(row: dict[str, str], path: Path) -> list[str]:
+    values = split_required_delta_field(row.get("summary_filter_group_paths", ""))
+    if values:
+        return values
+    return [str(path)]
+
+
+def append_unique_values(target: list[str], values: list[str]) -> None:
+    seen = set(target)
+    for value in values:
+        if value and value not in seen:
+            seen.add(value)
+            target.append(value)
+
+
 def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
     return {
         row.get(field, "").strip()
@@ -1057,6 +1080,7 @@ def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str
             note=summary_filter_group_note(group),
         )
         row["summary_filter_group_next_stage"] = ";".join(group.next_stages)
+        row["summary_filter_group_paths"] = ";".join(group.summary_filter_group_paths)
         row["summary_filter_group_replay_phase"] = ";".join(group.replay_phases)
         row["summary_filter_group_replay_order"] = ";".join(group.replay_orders)
         rows.append(row)

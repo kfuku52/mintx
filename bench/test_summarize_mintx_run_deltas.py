@@ -829,6 +829,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             audit = next(row for row in rows if row["row_type"] == "summary_filter_group")
             self.assertEqual(audit["seed"], "species=arabidopsis")
             self.assertEqual(audit["base_path"], str(recommendations))
+            self.assertEqual(audit["summary_filter_group_paths"], str(recommendations))
             self.assertEqual(
                 audit["summary_filter_group_replay_phase"],
                 "guarded_terminal_extend",
@@ -1253,6 +1254,9 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                             "guarded_terminal_extend"
                         ),
                         "summary_filter_group_replay_order": "1",
+                        "summary_filter_group_paths": (
+                            "partial.tsv;read-terminal-rank1.tsv"
+                        ),
                     },
                     {
                         "group": "species=yeast",
@@ -1311,6 +1315,10 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 "guarded_terminal_extend",
             )
             self.assertEqual(audits[0]["summary_filter_group_replay_order"], "1")
+            self.assertEqual(
+                audits[0]["summary_filter_group_paths"],
+                "partial.tsv;read-terminal-rank1.tsv",
+            )
 
     def test_summary_filter_group_post_prefix_plan_keeps_stage_and_variant_scope(
         self,
@@ -1370,6 +1378,9 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                             "guarded_terminal_extend"
                         ),
                         "summary_filter_group_replay_order": "1",
+                        "summary_filter_group_paths": (
+                            "partial.tsv;postprefix.variant_plan.tsv"
+                        ),
                     },
                     {
                         "group": "species=yeast",
@@ -1435,6 +1446,10 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 "guarded_terminal_extend",
             )
             self.assertEqual(audits[0]["summary_filter_group_replay_order"], "1")
+            self.assertEqual(
+                audits[0]["summary_filter_group_paths"],
+                "partial.tsv;postprefix.variant_plan.tsv",
+            )
 
     def test_summary_filter_group_rejects_conflicting_stage_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

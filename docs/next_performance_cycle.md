@@ -545,17 +545,21 @@ Boundary-join candidate sweep recommendations now accept `--min-runs` and `--min
 
 Strict delta can now use the same stage-aware partial recommendation filter. `bench/summarize_mintx_run_deltas.py --summary-filter-group-next-stage STAGE` keeps summary-filter rows whose `next_recommendation_stage` or `summary_filter_group_next_stage` is empty or matches the requested stage, preserving older report-sum/candidate recommendation TSVs while letting mixed partial-completion, branch recommendation, or post-prefix plan files be scoped to one replay branch. Rows that carry both stage columns with different values are rejected before summary pairing, so a manually merged recommendation TSV cannot satisfy one branch filter through conflicting provenance. Both panel runners forward this as `--variant-delta-summary-filter-group-next-stage`, and now infer the matching stage when strict delta filters to exactly one read-terminal, applied-diagnostic, mate-union, or boundary-join recommendation source. A guarded extend replay can therefore enforce the `terminal_extend` partial subset without also requiring mate-union or boundary-join partial groups from the same recommendation TSV.
 
-Strict delta now also preserves replay-order provenance on its
-`summary_filter_group` audit rows. It reads `next_replay_phase` /
+Strict delta now also preserves source-path and replay-order provenance on its
+`summary_filter_group` audit rows. It reads `summary_filter_group_paths` from
+partial, branch, or post-prefix recommendation rows when present, otherwise
+falls back to the consumed group TSV path; it also reads `next_replay_phase` /
 `next_replay_order` from partial-completion recommendations and
 `summary_filter_group_replay_phase` / `summary_filter_group_replay_order` from
-branch rank-1 TSVs, then writes the same `summary_filter_group_next_stage`,
+branch rank-1 TSVs. The delta output writes the same
+`summary_filter_group_paths`, `summary_filter_group_next_stage`,
 `summary_filter_group_replay_phase`, and `summary_filter_group_replay_order`
-columns in the delta output. This keeps the final strict replay report scoped
-and sortable by the original extend, stitch, bridge plan instead of only by
+columns. This keeps the final strict replay report scoped, traceable, and
+sortable by the original extend, stitch, bridge plan instead of only by
 summary-filter group label. Summary-filter audit rows now use that order
-directly when replay-order metadata is present, while older
-TSVs without the columns retain the previous group-label order.
+directly when replay-order metadata is present, while older TSVs without the
+columns retain the previous group-label order and still record the consumed
+group TSV path.
 
 The post-read-terminal prefix-graft replay helper is now wired into both panel runners as its own post-processing stage. `--post-prefix-graft-variant-plan-out PATH` runs after partial-completion recommendation generation, the base read-terminal replay now defaults to `--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-terminal-contained-source`, and `--post-prefix-graft-base-compare-arg "..."` only needs to be supplied for non-default bases. `--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations` feeds the generated or supplied partial recommendation TSV into `bench/write_post_prefix_graft_variant_plan.py`. The stage forwards the min-anchor, min-added, max-patches, min-replaced-sources, and min-contained-records knobs plus any explicit strict-delta gate columns, and the emitted plan keeps or derives `summary_filter_group_paths`, so a terminal-extend subset can be replayed immediately as a relation-guarded contained-record post-prefix graft probe without hand-copying partial-backlog gates or losing which partial queue scoped the evidence.
 
