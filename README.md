@@ -276,7 +276,10 @@ opening the recommendation sidecar. Add
 through `bench/compare.py` or either panel runner when those emitted replay args
 should also carry the native/compare read-terminal max-shared path-relation guard;
 the candidate summarizer exposes the same switch as
-`--recommendation-require-max-shared-path-relation`.
+`--recommendation-require-max-shared-path-relation`. Panel-level candidate
+aggregation keeps guard-qualified replay rows under distinct compare-variant
+labels, so guarded and unguarded rank-1 plans can coexist without label
+collisions.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require

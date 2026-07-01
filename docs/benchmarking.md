@@ -247,6 +247,9 @@ recommendations can append the same relation guard with
 `--recommendation-require-max-shared-path-relation terminal-extension-or-overlap`,
 forwarded by `bench/compare.py` and both panel runners as
 `--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation`.
+The panel-level candidate aggregator includes that guard in generated
+compare-variant labels, so strict replay plans can compare guarded and unguarded
+forms without overwriting one another.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
 `--post-prefix-graft-variant-plan-out PATH`; the read-terminal base replay

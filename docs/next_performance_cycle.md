@@ -604,7 +604,10 @@ terminal-extension-or-overlap`. `bench/compare.py` and both panel runners forwar
 that as
 `--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation`,
 so the emitted `mintx_arg`, `compare_arg`, `panel_arg`, and compare-variant plan
-are already relation-guarded when strict replay consumes them.
+are already relation-guarded when strict replay consumes them. Aggregate
+candidate recommendations now also suffix generated compare-variant labels with
+the relation guard, preventing same-group/same-gate guarded and unguarded replay
+plans from colliding.
 
 `bench/compare.py` now copies that rank-1 candidate recommendation into
 `summary.tsv` as `read_terminal_candidate_summary_recommended_mintx_arg`,

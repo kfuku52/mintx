@@ -324,7 +324,7 @@ def summarize_group(
     args: argparse.Namespace,
 ) -> dict[str, str]:
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
-    variant = candidate_variant_label(group, gate)
+    variant = candidate_variant_label(group, gate, compare_arg)
     filter_required_report_sum = summary_filter_group_required_values(
         args._summary_filter_groups,
         group,
@@ -818,13 +818,26 @@ def split_group_items(group: str) -> list[str]:
     return [item for item in group.split("|") if item]
 
 
-def candidate_variant_label(group: str, gate: str) -> str:
+def candidate_variant_label(group: str, gate: str, compare_arg: str = "") -> str:
     parts = ["rtcandidate"]
     if group and group != "all":
         parts.append(safe_label(group))
     if gate:
         parts.append(safe_label(gate))
+    guard = compare_arg_path_relation_guard(compare_arg)
+    if guard and guard != "any":
+        parts.append(f"guard_{safe_label(guard)}")
     return "_".join(parts)
+
+
+def compare_arg_path_relation_guard(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    tokens = shlex.split(compare_arg)
+    for idx, token in enumerate(tokens[:-1]):
+        if token == "--mintx-component-read-terminal-extend-require-max-shared-path-relation":
+            return tokens[idx + 1]
+    return ""
 
 
 def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:

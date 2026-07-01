@@ -324,6 +324,65 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 "recall_failure_completion_hit_partial_transcripts<=0",
             )
 
+    def test_relation_guarded_replay_labels_do_not_collide(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rec = root / "recommendations.tsv"
+            gate = "source_mean_cov>=4.500000"
+            base_arg = "--mintx-component-read-terminal-extend-min-source-mean-cov 4.5"
+            guarded_arg = (
+                f"{base_arg} "
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
+                "terminal-extension-or-overlap"
+            )
+            write_tsv(
+                rec,
+                [
+                    recommendation_row(gate=gate, compare_arg=base_arg),
+                    recommendation_row(gate=gate, compare_arg=guarded_arg),
+                ],
+            )
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [summary_row("arabidopsis", "seed1", "recommendations.tsv")],
+            )
+            out = root / "aggregate.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(len(aggregate), 2)
+            variants = {row["compare_variant"] for row in aggregate}
+            self.assertEqual(len(variants), 2)
+            guarded = [
+                row
+                for row in aggregate
+                if "terminal-extension-or-overlap" in row["compare_arg"]
+            ][0]
+            self.assertIn(
+                "guard_terminal-extension-or-overlap",
+                guarded["compare_variant"],
+            )
+            self.assertIn(
+                guarded["compare_variant"],
+                guarded["compare_variant_arg"],
+            )
+
     def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
