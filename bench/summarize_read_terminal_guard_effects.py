@@ -89,6 +89,24 @@ COUNTER_FIELDS = [
     "guard_fail_relation_counts",
 ]
 
+RECOMMENDATION_FIELDS = [
+    "group",
+    "recommended",
+    "guard",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "mintx_arg",
+    "compare_arg",
+    "panel_arg",
+    "runs",
+    "effective_reject_rows",
+    "truth_supported_retention",
+    "truth_contained_retention",
+    "truth_uncontained_reject_fraction",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -109,6 +127,14 @@ def main() -> int:
         "--per-run-out",
         type=Path,
         help="optional normalized per-run guard rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--recommendation-out",
+        type=Path,
+        help=(
+            "optional compact per-group recommended guard TSV with ready-to-use "
+            "MinTx/compare flags; implies --recommend"
+        ),
     )
     parser.add_argument(
         "--tool",
@@ -190,7 +216,7 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
-    if args.require_recommendation:
+    if args.require_recommendation or args.recommendation_out:
         args.recommend = True
 
     rows, skipped = collect_rows(args)
@@ -203,6 +229,12 @@ def main() -> int:
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+    if args.recommendation_out:
+        write_tsv(
+            args.recommendation_out,
+            recommendation_rows(aggregate_rows),
+            RECOMMENDATION_FIELDS,
+        )
     recommendation_failures = []
     if args.require_recommendation:
         recommendation_failures = missing_recommendations(aggregate_rows)
@@ -399,6 +431,79 @@ def missing_recommendations(rows: list[dict[str, str]]) -> list[str]:
             f"{format_recommendation_statuses(group_rows)}"
         )
     return failures
+
+
+def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_group[row.get("group", "")].append(row)
+    output = []
+    for group, group_rows in sorted(by_group.items()):
+        recommended = next(
+            (row for row in group_rows if row.get("recommended") == "true"),
+            None,
+        )
+        if recommended:
+            output.append(recommendation_output_row(recommended))
+            continue
+        output.append(
+            {
+                "group": group,
+                "recommended": "false",
+                "guard": "",
+                "recommendation_rank": "",
+                "recommendation_status": "no_recommendation",
+                "recommendation_reason": format_recommendation_statuses(group_rows),
+                "recommendation_score": "",
+                "mintx_arg": "",
+                "compare_arg": "",
+                "panel_arg": "",
+                "runs": "",
+                "effective_reject_rows": "",
+                "truth_supported_retention": "",
+                "truth_contained_retention": "",
+                "truth_uncontained_reject_fraction": "",
+            }
+        )
+    return output
+
+
+def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
+    guard = row.get("guard", "")
+    return {
+        "group": row.get("group", ""),
+        "recommended": "true",
+        "guard": guard,
+        "recommendation_rank": row.get("recommendation_rank", ""),
+        "recommendation_status": row.get("recommendation_status", ""),
+        "recommendation_reason": row.get("recommendation_reason", ""),
+        "recommendation_score": row.get("recommendation_score", ""),
+        "mintx_arg": (
+            f"--component-read-terminal-extend-require-max-shared-path-relation {guard}"
+            if guard
+            else ""
+        ),
+        "compare_arg": (
+            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
+            f"{guard}"
+            if guard
+            else ""
+        ),
+        "panel_arg": (
+            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
+            f"{guard}"
+            if guard
+            else ""
+        ),
+        "runs": row.get("runs", ""),
+        "effective_reject_rows": row.get("effective_reject_rows", ""),
+        "truth_supported_retention": row.get("truth_supported_retention", ""),
+        "truth_contained_retention": row.get("truth_contained_retention", ""),
+        "truth_uncontained_reject_fraction": row.get(
+            "truth_uncontained_reject_fraction",
+            "",
+        ),
+    }
 
 
 def format_recommendation_statuses(rows: list[dict[str, str]]) -> str:

@@ -65,6 +65,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             )
             out = root / "guard_effects.tsv"
             per_run = root / "guard_effects.per_run.tsv"
+            recommendation_out = root / "guard_effects.recommendations.tsv"
 
             subprocess.run(
                 [
@@ -77,6 +78,8 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                     str(out),
                     "--per-run-out",
                     str(per_run),
+                    "--recommendation-out",
+                    str(recommendation_out),
                 ],
                 check=True,
             )
@@ -115,6 +118,14 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(
                 {row["_summary_species"] for row in per_run_rows},
                 {"arabidopsis", "yeast"},
+            )
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(len(recommendations), 1)
+            self.assertEqual(recommendations[0]["recommended"], "true")
+            self.assertEqual(recommendations[0]["guard"], "non-internal-variant")
+            self.assertEqual(
+                recommendations[0]["compare_arg"],
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
             )
 
     def test_can_group_by_summary_columns(self) -> None:
@@ -329,6 +340,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 ],
             )
             out = root / "guard_effects.tsv"
+            recommendation_out = root / "guard_effects.recommendations.tsv"
 
             result = subprocess.run(
                 [
@@ -339,6 +351,8 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                     "--require-recommendation",
                     "--out",
                     str(out),
+                    "--recommendation-out",
+                    str(recommendation_out),
                 ],
                 check=False,
                 capture_output=True,
@@ -352,6 +366,16 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(
                 rows["terminal-overlap"]["recommendation_reason"],
                 "below_min_effective_reject_rows",
+            )
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(recommendations[0]["recommended"], "false")
+            self.assertEqual(
+                recommendations[0]["recommendation_status"],
+                "no_recommendation",
+            )
+            self.assertIn(
+                "terminal-overlap=rejected:below_min_effective_reject_rows",
+                recommendations[0]["recommendation_reason"],
             )
 
 

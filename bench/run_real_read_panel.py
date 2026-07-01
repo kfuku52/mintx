@@ -417,6 +417,11 @@ def main() -> int:
         help="Optional normalized per-run read-terminal guard rows.",
     )
     parser.add_argument(
+        "--read-terminal-guard-effects-recommendation-out",
+        type=Path,
+        help="Optional per-group recommended read-terminal guard rows.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_read_terminal_guard_effects.py.",
@@ -1145,6 +1150,13 @@ def build_read_terminal_guard_effects_cmd(
     ]
     if args.read_terminal_guard_effects_per_run_out:
         cmd.extend(["--per-run-out", str(args.read_terminal_guard_effects_per_run_out)])
+    if args.read_terminal_guard_effects_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(args.read_terminal_guard_effects_recommendation_out),
+            ]
+        )
     for column in args.read_terminal_guard_effects_group_column:
         cmd.extend(["--group-column", column])
     for guard in args.read_terminal_guard_effects_guard:
