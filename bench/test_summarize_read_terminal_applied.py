@@ -393,6 +393,15 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                 "sample_rta1\t7\tcontains_truth\t1.0\t0\t0\ttruthA\t1.0\t1.0\n"
                 "sample_rta2\t9\tuncontained\t0.8\t2\t1\ttruthB\t0.5\t0.8\n"
             )
+            component_per_record = root / "component.per_record.tsv"
+            component_per_record.write_text(
+                "record\tlength\tstatus\tcontains_truth\ttruth_kmer_precision\t"
+                "novel_kmers\tuncontained_truth_kmer_supported\t"
+                "best_truth_kmer_transcript\tbest_truth_kmer_coverage\t"
+                "best_truth_record_kmer_fraction\n"
+                "MinTx_cp10\t99\tcontains_truth\t1\t1.0\t0\t0\ttruthMate\t"
+                "1.0\t1.0\n"
+            )
             summary = root / "summary.tsv"
             mate = root / "mate.tsv"
 
@@ -407,6 +416,8 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                     str(mate),
                     "--per-record",
                     f"sample={per_record}",
+                    "--component-per-record",
+                    f"sample={component_per_record}",
                 ],
                 check=True,
             )
@@ -418,6 +429,12 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(row["component_id"], "7")
             self.assertEqual(row["mate_record_idx"], "9")
             self.assertEqual(row["mate_record_path"], "matePath")
+            self.assertEqual(row["mate_record_id"], "MinTx_cp10")
+            self.assertEqual(row["mate_truth_status"], "contains_truth")
+            self.assertEqual(row["mate_truth_class"], "truth_supported")
+            self.assertEqual(row["mate_contains_truth"], "1")
+            self.assertEqual(row["mate_best_truth_kmer_transcript"], "truthMate")
+            self.assertEqual(row["mate_best_truth_kmer_coverage"], "1.0")
             self.assertEqual(row["final_step_rows"], "2")
             self.assertEqual(row["source_records"], "2")
             self.assertEqual(row["source_record_idxs"], "1;2")

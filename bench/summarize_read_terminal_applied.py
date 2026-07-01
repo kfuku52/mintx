@@ -140,6 +140,17 @@ MATE_SUMMARY_FIELDS = [
     "component_id",
     "mate_record_idx",
     "mate_record_path",
+    "mate_record_id",
+    "mate_truth_status",
+    "mate_truth_class",
+    "mate_truth_length",
+    "mate_contains_truth",
+    "mate_truth_kmer_precision",
+    "mate_truth_novel_kmers",
+    "mate_truth_uncontained_truth_kmer_supported",
+    "mate_best_truth_kmer_transcript",
+    "mate_best_truth_kmer_coverage",
+    "mate_best_truth_record_kmer_fraction",
     "final_step_rows",
     "source_records",
     "source_record_idxs",
@@ -298,6 +309,16 @@ def main() -> int:
             "same-component mate record from the read-terminal context fields"
         ),
     )
+    parser.add_argument(
+        "--component-per-record",
+        action="append",
+        default=[],
+        help=(
+            "optional evaluate_sim.py --per-record-out TSV for the final "
+            "component FASTA; may be repeated and may use LABEL=PATH. This "
+            "labels mate records in --mate-summary-out using MinTx_cp{idx+1}."
+        ),
+    )
     args = parser.parse_args()
 
     grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
@@ -314,11 +335,15 @@ def main() -> int:
     if args.truth:
         annotate_truth_gaps(all_rows, read_truth_specs(args.truth))
 
+    component_truth_rows = None
+    if args.component_per_record:
+        component_truth_rows = read_per_record_truth_specs(args.component_per_record)
+
     write_summary(Path(args.out), grouped)
     if args.replacement_summary_out:
         write_replacement_summary(Path(args.replacement_summary_out), grouped)
     if args.mate_summary_out:
-        write_mate_summary(Path(args.mate_summary_out), grouped)
+        write_mate_summary(Path(args.mate_summary_out), grouped, component_truth_rows)
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
     if args.applied_fasta_out:
@@ -403,11 +428,8 @@ def annotate_truth_records(
     rows: list[dict[str, str]],
     truth_rows: tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]],
 ) -> None:
-    label_index, record_index = truth_rows
     for row in rows:
-        truth = label_index.get((row["label"], row["applied_id"]))
-        if truth is None:
-            truth = record_index.get(row["applied_id"])
+        truth = lookup_per_record_truth(truth_rows, row["label"], row["applied_id"])
         if truth is None:
             continue
         truth_status = truth.get("status", "")
@@ -429,6 +451,18 @@ def annotate_truth_records(
             "uncontained_truth_kmer_supported", ""
         )
         row["truth_hits"] = truth.get("hits", "")
+
+
+def lookup_per_record_truth(
+    truth_rows: tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]],
+    label: str,
+    record_id: str,
+) -> dict[str, str] | None:
+    label_index, record_index = truth_rows
+    truth = label_index.get((label, record_id))
+    if truth is not None:
+        return truth
+    return record_index.get(record_id)
 
 
 def read_truth_specs(
@@ -979,7 +1013,12 @@ def summarize_replacement_signal(
 
 
 def write_mate_summary(
-    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    component_truth_rows: tuple[
+        dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
+    ]
+    | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -992,7 +1031,15 @@ def write_mate_summary(
         writer.writeheader()
         for label, source, rows in grouped:
             for key, key_rows in mate_summary_groups(rows):
-                writer.writerow(summarize_mate_group(label, source, key, key_rows))
+                writer.writerow(
+                    summarize_mate_group(
+                        label,
+                        source,
+                        key,
+                        key_rows,
+                        component_truth_rows,
+                    )
+                )
 
 
 def mate_summary_groups(
@@ -1037,8 +1084,17 @@ def summarize_mate_group(
     source: Path,
     key: tuple[str, str, str, str],
     rows: list[dict[str, str]],
+    component_truth_rows: tuple[
+        dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
+    ]
+    | None = None,
 ) -> dict[str, str]:
     mate_kind, component_id, mate_idx, mate_path = key
+    mate_id = component_record_id(mate_idx)
+    mate_truth = None
+    if mate_id and component_truth_rows is not None:
+        mate_truth = lookup_per_record_truth(component_truth_rows, label, mate_id)
+    mate_truth_status = mate_truth.get("status", "") if mate_truth else ""
     truth_rows = [row for row in rows if row.get("truth_status")]
     truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
     truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
@@ -1053,6 +1109,27 @@ def summarize_mate_group(
         "component_id": component_id,
         "mate_record_idx": mate_idx,
         "mate_record_path": mate_path,
+        "mate_record_id": mate_id,
+        "mate_truth_status": mate_truth_status,
+        "mate_truth_class": truth_class(mate_truth_status) if mate_truth_status else "",
+        "mate_truth_length": mate_truth.get("length", "") if mate_truth else "",
+        "mate_contains_truth": mate_truth.get("contains_truth", "") if mate_truth else "",
+        "mate_truth_kmer_precision": (
+            mate_truth.get("truth_kmer_precision", "") if mate_truth else ""
+        ),
+        "mate_truth_novel_kmers": mate_truth.get("novel_kmers", "") if mate_truth else "",
+        "mate_truth_uncontained_truth_kmer_supported": (
+            mate_truth.get("uncontained_truth_kmer_supported", "") if mate_truth else ""
+        ),
+        "mate_best_truth_kmer_transcript": (
+            mate_truth.get("best_truth_kmer_transcript", "") if mate_truth else ""
+        ),
+        "mate_best_truth_kmer_coverage": (
+            mate_truth.get("best_truth_kmer_coverage", "") if mate_truth else ""
+        ),
+        "mate_best_truth_record_kmer_fraction": (
+            mate_truth.get("best_truth_record_kmer_fraction", "") if mate_truth else ""
+        ),
         "final_step_rows": str(len(rows)),
         "source_records": str(len(source_record_keys)),
         "source_record_idxs": join_unique_field(rows, "record_idx"),
@@ -1133,6 +1210,12 @@ def join_unique_field(rows: list[dict[str, str]], field: str) -> str:
         seen.add(value)
         values.append(value)
     return ";".join(values)
+
+
+def component_record_id(record_idx: str) -> str:
+    if record_idx == "":
+        return ""
+    return f"MinTx_cp{parse_int(record_idx) + 1}"
 
 
 def record_coverage_deltas(rows: list[dict[str, str]]) -> list[float]:
