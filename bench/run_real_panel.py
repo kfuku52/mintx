@@ -442,6 +442,7 @@ def main() -> int:
         choices=["max", "min"],
         default="max",
     )
+    parser.add_argument("--variant-summary-min-selection-delta", type=float, default=None)
     parser.add_argument("--variant-summary-max-quality-loss", type=float, default=0.0)
     parser.add_argument("--variant-summary-max-precision-loss", type=float, default=0.0)
     parser.add_argument("--variant-summary-max-uncontained-delta", type=float, default=0.0)
@@ -794,6 +795,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--panel none requires at least one --reference-tsv")
     if args.variant_delta_out and not args.variant_delta_new:
         parser.error("--variant-delta-out requires --variant-delta-new")
+    if (
+        args.variant_summary_min_selection_delta is not None
+        and not args.variant_summary_selection_metric
+    ):
+        parser.error(
+            "--variant-summary-min-selection-delta requires "
+            "--variant-summary-selection-metric"
+        )
     if args.variant_delta_report_sum_groups_out:
         if not args.variant_delta_new:
             parser.error("--variant-delta-report-sum-groups-out requires --variant-delta-new")
@@ -1251,6 +1260,13 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
                 args.variant_summary_selection_metric_direction,
             ]
         )
+        if args.variant_summary_min_selection_delta is not None:
+            cmd.extend(
+                [
+                    "--min-selection-delta",
+                    f"{args.variant_summary_min_selection_delta:.12g}",
+                ]
+            )
     if args.variant_summary_include_all_numeric:
         cmd.append("--include-all-numeric")
     if args.variant_summary_allow_incomplete_variants:

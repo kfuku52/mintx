@@ -254,6 +254,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "0.01",
                     "--variant-summary-selection-metric",
                     "interval_covered_75_recall",
+                    "--variant-summary-min-selection-delta",
+                    "0.02",
                     "--variant-summary-metric",
                     "remap_per_assembly_mbase",
                     "--variant-summary-require-report-sum",
@@ -346,6 +348,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--max-quality-loss 0.01", variant_summary_commands[0]["command"])
             self.assertIn(
                 "--selection-metric interval_covered_75_recall",
+                variant_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-selection-delta 0.02",
                 variant_summary_commands[0]["command"],
             )
             self.assertIn("--metric remap_per_assembly_mbase", variant_summary_commands[0]["command"])

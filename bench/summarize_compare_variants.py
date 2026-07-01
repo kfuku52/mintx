@@ -114,6 +114,9 @@ BASE_FIELDS = [
     "selection_reason",
     "selection_metric",
     "selection_metric_direction",
+    "selection_min_delta",
+    "selection_metric_mean_delta",
+    "selection_metric_improvement",
     "quality_metric",
     "groups",
     "expected_baseline_groups",
@@ -165,6 +168,16 @@ def main() -> int:
         choices=["max", "min"],
         default="max",
         help="whether larger or smaller mean deltas are preferred for --selection-metric",
+    )
+    parser.add_argument(
+        "--min-selection-delta",
+        type=float,
+        default=None,
+        help=(
+            "optional minimum improvement for the selected mean delta before a "
+            "non-baseline variant can pass; for direction=min the improvement "
+            "is the negated mean delta"
+        ),
     )
     parser.add_argument("--max-quality-loss", type=float, default=0.0)
     parser.add_argument("--max-precision-loss", type=float, default=0.0)
@@ -224,6 +237,8 @@ def main() -> int:
         args.selection_metric,
         "--selection-metric",
     )
+    if args.min_selection_delta is not None and not args.selection_metric:
+        raise SystemExit("--min-selection-delta requires --selection-metric")
     metrics = select_metrics(
         rows,
         [
@@ -438,6 +453,9 @@ def summarize_tool_variant(
         "baseline_variant": args.baseline_variant,
         "selection_metric": args.selection_metric,
         "selection_metric_direction": args.selection_metric_direction if args.selection_metric else "",
+        "selection_min_delta": (
+            "" if args.min_selection_delta is None else format_number(args.min_selection_delta)
+        ),
         "quality_metric": quality_metric,
         "groups": str(len(groups)),
         "expected_baseline_groups": str(len(expected_baseline_keys)),
@@ -450,6 +468,7 @@ def summarize_tool_variant(
     }
     for metric in metrics:
         add_metric_summary(row, metric, ok_groups, paired)
+    add_selection_metric_summary(row, args)
     add_required_report_sums(
         row,
         ok_groups,
@@ -505,6 +524,8 @@ def passes_thresholds(row: dict[str, str], quality_metric: str, args: argparse.N
         return False
     rss_ratio = parse_float(row.get("mean_ratio_peak_rss_bytes"))
     if args.max_rss_ratio > 0.0 and rss_ratio is not None and rss_ratio > args.max_rss_ratio:
+        return False
+    if selection_metric_delta_below_minimum(row, args):
         return False
     if row.get("required_report_sums_pass") == "false":
         return False
@@ -591,6 +612,8 @@ def threshold_reasons(
         args.max_rss_ratio,
     ):
         reasons.append("rss_ratio")
+    if selection_metric_delta_below_minimum(row, args):
+        reasons.append("selection_metric_delta")
     if row.get("required_report_sums_pass") == "false":
         reasons.append("report_sum_requirement")
     if row.get("passes_thresholds") == "false" and not reasons:
@@ -630,6 +653,44 @@ def below(row: dict[str, str], field: str, threshold: float) -> bool:
 def above(row: dict[str, str], field: str, threshold: float) -> bool:
     value = parse_float(row.get(field))
     return value is not None and value > threshold
+
+
+def add_selection_metric_summary(row: dict[str, str], args: argparse.Namespace) -> None:
+    if not args.selection_metric:
+        row["selection_metric_mean_delta"] = ""
+        row["selection_metric_improvement"] = ""
+        return
+    delta = selection_metric_delta(row, args)
+    if delta is None:
+        row["selection_metric_mean_delta"] = ""
+        row["selection_metric_improvement"] = ""
+        return
+    row["selection_metric_mean_delta"] = format_number(delta)
+    row["selection_metric_improvement"] = format_number(selection_metric_improvement(delta, args))
+
+
+def selection_metric_delta_below_minimum(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    if (
+        args.min_selection_delta is None
+        or not args.selection_metric
+        or row["compare_variant"] == row["baseline_variant"]
+    ):
+        return False
+    delta = selection_metric_delta(row, args)
+    if delta is None:
+        return True
+    return selection_metric_improvement(delta, args) < args.min_selection_delta
+
+
+def selection_metric_delta(row: dict[str, str], args: argparse.Namespace) -> float | None:
+    return parse_float(row.get(f"mean_delta_{args.selection_metric}"))
+
+
+def selection_metric_improvement(delta: float, args: argparse.Namespace) -> float:
+    return delta if args.selection_metric_direction == "max" else -delta
 
 
 def rank_key(row: dict[str, str], args: argparse.Namespace) -> tuple[int, str, int, float, float, str]:

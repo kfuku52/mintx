@@ -224,12 +224,12 @@ class SummarizeCompareVariantsTest(unittest.TestCase):
             write_tsv(
                 summary,
                 [
-                    row("7", "base", "0.90", "10.0", "1000", "0", interval75="0.70"),
-                    row("7", "fast", "0.90", "8.0", "800", "0", interval75="0.71"),
-                    row("7", "partial", "0.90", "9.0", "900", "0", interval75="0.75"),
-                    row("11", "base", "0.90", "10.0", "1000", "0", interval75="0.70"),
-                    row("11", "fast", "0.90", "8.0", "800", "0", interval75="0.71"),
-                    row("11", "partial", "0.90", "9.0", "900", "0", interval75="0.76"),
+                    row("7", "base", "0.90", "10.0", "1000", "4", interval75="0.70"),
+                    row("7", "fast", "0.90", "8.0", "800", "3", interval75="0.71"),
+                    row("7", "partial", "0.90", "9.0", "900", "1", interval75="0.75"),
+                    row("11", "base", "0.90", "10.0", "1000", "4", interval75="0.70"),
+                    row("11", "fast", "0.90", "8.0", "800", "3", interval75="0.71"),
+                    row("11", "partial", "0.90", "9.0", "900", "1", interval75="0.76"),
                 ],
             )
             default_out = root / "variant_summary_default.tsv"
@@ -275,9 +275,77 @@ class SummarizeCompareVariantsTest(unittest.TestCase):
             self.assertEqual(partial["recommended"], "true")
             self.assertEqual(partial["selection_rank"], "1")
             self.assertEqual(partial["selection_metric"], "eval_interval_covered_75_recall")
+            self.assertEqual(partial["selection_metric_mean_delta"], "0.055")
+            self.assertEqual(partial["selection_metric_improvement"], "0.055")
             self.assertEqual(partial["mean_delta_eval_interval_covered_75_recall"], "0.055")
             self.assertEqual(fast["recommended"], "false")
             self.assertEqual(fast["selection_status"], "passing_candidate")
+
+            gated_out = root / "variant_summary_selected_gated.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(gated_out),
+                    "--baseline-variant",
+                    "base",
+                    "--selection-metric",
+                    "interval_covered_75_recall",
+                    "--min-selection-delta",
+                    "0.05",
+                ],
+                check=True,
+            )
+            gated_rows = {
+                (item["tool"], item["compare_variant"]): item for item in read_tsv(gated_out)
+            }
+            gated_fast = gated_rows[("mintx_multimin", "fast")]
+            gated_partial = gated_rows[("mintx_multimin", "partial")]
+            self.assertEqual(gated_partial["recommended"], "true")
+            self.assertEqual(gated_partial["selection_min_delta"], "0.05")
+            self.assertEqual(gated_fast["passes_thresholds"], "false")
+            self.assertEqual(gated_fast["recommended"], "false")
+            self.assertEqual(gated_fast["selection_status"], "rejected")
+            self.assertEqual(gated_fast["selection_metric_mean_delta"], "0.01")
+            self.assertEqual(gated_fast["selection_metric_improvement"], "0.01")
+            self.assertIn("selection_metric_delta", gated_fast["selection_reason"])
+
+            lower_is_better_out = root / "variant_summary_selected_min_direction.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(lower_is_better_out),
+                    "--baseline-variant",
+                    "base",
+                    "--selection-metric",
+                    "uncontained_contigs",
+                    "--selection-metric-direction",
+                    "min",
+                    "--min-selection-delta",
+                    "2",
+                ],
+                check=True,
+            )
+            lower_is_better_rows = {
+                (item["tool"], item["compare_variant"]): item
+                for item in read_tsv(lower_is_better_out)
+            }
+            min_fast = lower_is_better_rows[("mintx_multimin", "fast")]
+            min_partial = lower_is_better_rows[("mintx_multimin", "partial")]
+            self.assertEqual(min_partial["recommended"], "true")
+            self.assertEqual(min_partial["selection_metric_mean_delta"], "-3")
+            self.assertEqual(min_partial["selection_metric_improvement"], "3")
+            self.assertEqual(min_fast["passes_thresholds"], "false")
+            self.assertEqual(min_fast["selection_metric_mean_delta"], "-1")
+            self.assertEqual(min_fast["selection_metric_improvement"], "1")
+            self.assertIn("selection_metric_delta", min_fast["selection_reason"])
 
 
 def row(

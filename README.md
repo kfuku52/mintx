@@ -131,7 +131,9 @@ panel runner can invoke the same summary step directly with
 `--variant-summary-out PATH`, plus `--variant-summary-require-report-sum` for
 these exercised-candidate checks. Add `--selection-metric
 interval_covered_75_recall` when passing rescue variants should be ranked by
-partial-coverage gain before wall time. For
+partial-coverage gain before wall time, and add `--min-selection-delta` (or
+runner-side `--variant-summary-min-selection-delta`) when an opt-in rescue must
+clear a minimum selected-metric improvement before it can be recommended. For
 strict no-regression acceptance gates, pass
 `run_real_panel.py --variant-delta-out PATH --variant-delta-base BASE
 --variant-delta-new CANDIDATE`; this filters `panel_summary.tsv` by
