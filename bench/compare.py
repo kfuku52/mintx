@@ -52,14 +52,41 @@ def mintx_component_read_terminal_candidates_args(
 def mintx_component_read_terminal_applied_args(
     value: str | None, outdir: Path, stem: str
 ) -> list[str]:
-    if not value:
+    path = mintx_component_read_terminal_applied_path(value, outdir, stem)
+    if path is None:
         return []
-    path = (
-        outdir / f"{stem}.component_read_terminal_applied.tsv"
-        if value == "auto"
-        else Path(value)
-    )
     return ["--component-read-terminal-applied", str(path)]
+
+
+def mintx_component_read_terminal_applied_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_applied.tsv"
+    return Path(value)
+
+
+def mintx_component_read_terminal_applied_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_read_terminal_applied", None)
+    if value:
+        return value
+    if getattr(args, "mintx_component_read_terminal_applied_summary", None):
+        return "auto"
+    return None
+
+
+def mintx_component_read_terminal_applied_summary_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_applied.summary.tsv"
+    return Path(value)
 
 
 def mintx_component_boundary_join_candidates_path(
@@ -601,6 +628,27 @@ def main() -> int:
     parser.add_argument("--mintx-component-read-terminal-candidates")
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
+        "--mintx-component-read-terminal-applied-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "write a summarized TSV bundle from the read-terminal applied TSV; "
+            "use auto for mintx.component_read_terminal_applied.summary.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-applied-summary-guard",
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        default="terminal-extension-or-overlap",
+        help="guard row copied from the applied guard summary into compare summary.tsv",
+    )
+    parser.add_argument(
         "--mintx-component-output-mode",
         choices=["ranked", "read-kmer-cover"],
         default="ranked",
@@ -855,6 +903,7 @@ def main() -> int:
                 if name == "mintx":
                     row.update(run_boundary_join_candidate_sweep(args, run_dir))
                 assembly = find_assembly_output(name, run_dir, args)
+                component_per_record_path = None
                 if assembly is not None:
                     row["assembly"] = str(assembly)
                     row.update(assembly_stats(assembly))
@@ -915,6 +964,15 @@ def main() -> int:
                             row["eval_per_transcript"] = str(details_path)
                         if record_details_path is not None and record_details_path.exists():
                             row["eval_per_record"] = str(record_details_path)
+                            component_per_record_path = record_details_path
+                if name == "mintx":
+                    row.update(
+                        run_read_terminal_applied_summary(
+                            args,
+                            run_dir,
+                            component_per_record_path,
+                        )
+                    )
             row.update(assembly_efficiency_stats(row))
             rows.append(row)
 
@@ -1314,7 +1372,9 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     args.mintx_component_read_terminal_candidates, outdir, "mintx"
                 ),
                 *mintx_component_read_terminal_applied_args(
-                    args.mintx_component_read_terminal_applied, outdir, "mintx"
+                    mintx_component_read_terminal_applied_output_value(args),
+                    outdir,
+                    "mintx",
                 ),
                 "--component-output-mode",
                 args.mintx_component_output_mode,
@@ -2205,6 +2265,299 @@ def first_threshold_row(rows: list[dict[str, str]], threshold: float) -> dict[st
     return None
 
 
+def run_read_terminal_applied_summary(
+    args: argparse.Namespace,
+    run_dir: Path,
+    component_per_record_path: Path | None = None,
+) -> dict[str, str]:
+    summary_path = mintx_component_read_terminal_applied_summary_path(
+        args.mintx_component_read_terminal_applied_summary,
+        run_dir,
+        "mintx",
+    )
+    if summary_path is None:
+        return {}
+
+    applied_path = mintx_component_read_terminal_applied_path(
+        mintx_component_read_terminal_applied_output_value(args),
+        run_dir,
+        "mintx",
+    )
+    records_path = run_dir / "mintx.component_read_terminal_applied.records.tsv"
+    fasta_path = run_dir / "mintx.component_read_terminal_applied.fa"
+    replacement_path = (
+        run_dir / "mintx.component_read_terminal_applied.replacement_summary.tsv"
+    )
+    mate_path = run_dir / "mintx.component_read_terminal_applied.mate_summary.tsv"
+    mate_relation_path = (
+        run_dir / "mintx.component_read_terminal_applied.mate_relation_summary.tsv"
+    )
+    guard_path = (
+        run_dir / "mintx.component_read_terminal_applied.mate_relation_guard_summary.tsv"
+    )
+    eval_path = run_dir / "mintx.component_read_terminal_applied.eval.tsv"
+    per_record_path = run_dir / "mintx.component_read_terminal_applied.per_record.tsv"
+    log_path = run_dir / "mintx.component_read_terminal_applied.summary.log"
+    result = {
+        "read_terminal_applied_summary_status": "",
+        "read_terminal_applied_summary": str(summary_path),
+        "read_terminal_applied_summary_applied": str(applied_path or ""),
+        "read_terminal_applied_summary_records": str(records_path),
+        "read_terminal_applied_summary_fasta": str(fasta_path),
+        "read_terminal_applied_summary_replacement": str(replacement_path),
+        "read_terminal_applied_summary_mate": str(mate_path),
+        "read_terminal_applied_summary_mate_relation": str(mate_relation_path),
+        "read_terminal_applied_summary_guard": str(guard_path),
+        "read_terminal_applied_summary_truth_status": "",
+        "read_terminal_applied_summary_truth_eval": "",
+        "read_terminal_applied_summary_truth_per_record": "",
+        "read_terminal_applied_summary_truth_log": "",
+        "read_terminal_applied_summary_truth_command": "",
+        "read_terminal_applied_summary_log": str(log_path),
+        "read_terminal_applied_summary_command": "",
+        "read_terminal_applied_summary_guard_target": (
+            args.mintx_component_read_terminal_applied_summary_guard
+        ),
+    }
+    if applied_path is None or not applied_path.exists():
+        result["read_terminal_applied_summary_status"] = "missing_applied"
+        log_path.write_text(f"missing read-terminal applied TSV: {applied_path}\n")
+        return result
+
+    cmd = read_terminal_applied_summary_command(
+        args,
+        applied_path,
+        summary_path,
+        records_path,
+        fasta_path,
+        replacement_path,
+        mate_path,
+        mate_relation_path,
+        guard_path,
+        None,
+        component_per_record_path,
+    )
+    result["read_terminal_applied_summary_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_applied_summary_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    truth_per_record_path = None
+    if args.truth:
+        if fasta_has_records(fasta_path):
+            truth_result = run_read_terminal_applied_truth_eval(
+                args,
+                fasta_path,
+                eval_path,
+                per_record_path,
+                run_dir / "mintx.component_read_terminal_applied.evaluate_sim.log",
+            )
+            result.update(truth_result)
+            if truth_result.get("read_terminal_applied_summary_truth_status") != "ok":
+                result["read_terminal_applied_summary_status"] = "truth_failed"
+                return result
+            truth_per_record_path = per_record_path
+        else:
+            result["read_terminal_applied_summary_truth_status"] = "no_records"
+            result["read_terminal_applied_summary_truth_eval"] = str(eval_path)
+            result["read_terminal_applied_summary_truth_per_record"] = str(per_record_path)
+
+    if truth_per_record_path is not None:
+        cmd = read_terminal_applied_summary_command(
+            args,
+            applied_path,
+            summary_path,
+            records_path,
+            fasta_path,
+            replacement_path,
+            mate_path,
+            mate_relation_path,
+            guard_path,
+            truth_per_record_path,
+            component_per_record_path,
+        )
+        result["read_terminal_applied_summary_command"] = " ".join(cmd)
+        proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if proc.returncode != 0:
+            result["read_terminal_applied_summary_status"] = "failed"
+            log_path.write_text(proc.stdout + proc.stderr)
+            return result
+        if proc.stdout or proc.stderr:
+            log_path.write_text(proc.stdout + proc.stderr)
+
+    result["read_terminal_applied_summary_status"] = "ok"
+    result.update(
+        read_terminal_applied_summary_metrics(
+            summary_path,
+            guard_path,
+            args.mintx_component_read_terminal_applied_summary_guard,
+        )
+    )
+    return result
+
+
+def read_terminal_applied_summary_command(
+    args: argparse.Namespace,
+    applied_path: Path,
+    summary_path: Path,
+    records_path: Path,
+    fasta_path: Path,
+    replacement_path: Path,
+    mate_path: Path,
+    mate_relation_path: Path,
+    guard_path: Path,
+    per_record_path: Path | None = None,
+    component_per_record_path: Path | None = None,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_read_terminal_applied.py")),
+        f"mintx={applied_path}",
+        "--out",
+        str(summary_path),
+        "--records-out",
+        str(records_path),
+        "--applied-fasta-out",
+        str(fasta_path),
+        "--replacement-summary-out",
+        str(replacement_path),
+        "--mate-summary-out",
+        str(mate_path),
+        "--mate-relation-summary-out",
+        str(mate_relation_path),
+        "--mate-relation-guard-summary-out",
+        str(guard_path),
+    ]
+    if per_record_path is not None:
+        cmd.extend(["--per-record", f"mintx={per_record_path}"])
+    if args.truth:
+        cmd.extend(["--truth", f"mintx={args.truth}"])
+    if component_per_record_path is not None:
+        cmd.extend(["--component-per-record", f"mintx={component_per_record_path}"])
+    return cmd
+
+
+def run_read_terminal_applied_truth_eval(
+    args: argparse.Namespace,
+    fasta_path: Path,
+    eval_path: Path,
+    per_record_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(fasta_path),
+        "--out",
+        str(eval_path),
+        "--per-record-out",
+        str(per_record_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    result = {
+        "read_terminal_applied_summary_truth_status": "",
+        "read_terminal_applied_summary_truth_eval": str(eval_path),
+        "read_terminal_applied_summary_truth_per_record": str(per_record_path),
+        "read_terminal_applied_summary_truth_log": str(log_path),
+        "read_terminal_applied_summary_truth_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_applied_summary_truth_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_applied_summary_truth_status"] = "ok"
+    return result
+
+
+def read_terminal_applied_summary_metrics(
+    summary_path: Path,
+    guard_path: Path,
+    guard: str,
+) -> dict[str, str]:
+    result: dict[str, str] = {}
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is not None:
+        for source_key, target_key in [
+            ("rows", "rows"),
+            ("final_step_rows", "final_step_rows"),
+            ("final_record_extension_bases_sum", "final_record_extension_bases_sum"),
+            ("final_step_truth_evaluated", "final_step_truth_evaluated"),
+            ("final_step_truth_supported", "final_step_truth_supported"),
+            ("final_step_truth_contained", "final_step_truth_contained"),
+            ("final_step_contains_truth", "final_step_contains_truth"),
+            ("final_step_truth_uncontained", "final_step_truth_uncontained"),
+            (
+                "final_step_truth_uncontained_truth_kmer_supported",
+                "final_step_truth_uncontained_truth_kmer_supported",
+            ),
+            ("final_step_terminal_truth_gap_median", "final_step_terminal_truth_gap_median"),
+            ("record_truth_coverage_delta_median", "record_truth_coverage_delta_median"),
+        ]:
+            result[f"read_terminal_applied_summary_{target_key}"] = summary_row.get(
+                source_key, ""
+            )
+
+    guard_row = first_guard_row(guard_path, guard)
+    if guard_row is not None:
+        for source_key, target_key in [
+            ("final_step_rows", "guard_final_step_rows"),
+            ("mate_evaluated_rows", "guard_mate_evaluated_rows"),
+            ("no_mate_rows", "guard_no_mate_rows"),
+            ("guard_pass_rows", "guard_pass_rows"),
+            ("guard_fail_rows", "guard_fail_rows"),
+            ("effective_pass_rows", "guard_effective_pass_rows"),
+            ("effective_reject_rows", "guard_effective_reject_rows"),
+            ("truth_evaluated", "guard_truth_evaluated"),
+            ("truth_supported", "guard_truth_supported"),
+            ("truth_uncontained", "guard_truth_uncontained"),
+            ("guard_fail_truth_supported", "guard_fail_truth_supported"),
+            ("guard_fail_truth_uncontained", "guard_fail_truth_uncontained"),
+            ("effective_pass_truth_supported", "guard_effective_pass_truth_supported"),
+            ("effective_pass_truth_uncontained", "guard_effective_pass_truth_uncontained"),
+            ("mate_relation_counts", "guard_mate_relation_counts"),
+            ("guard_fail_relation_counts", "guard_fail_relation_counts"),
+        ]:
+            result[f"read_terminal_applied_summary_{target_key}"] = guard_row.get(
+                source_key, ""
+            )
+    return result
+
+
+def first_tsv_row(path: Path) -> dict[str, str] | None:
+    if not path.exists():
+        return None
+    with path.open(newline="") as handle:
+        return next(csv.DictReader(handle, delimiter="\t"), None)
+
+
+def first_guard_row(path: Path, guard: str) -> dict[str, str] | None:
+    if not path.exists():
+        return None
+    with path.open(newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            if row.get("guard") == guard:
+                return row
+    return None
+
+
+def fasta_has_records(path: Path) -> bool:
+    if not path.exists():
+        return False
+    with path.open() as handle:
+        return any(line.startswith(">") for line in handle)
+
+
 def run_read_remap(
     tool: str,
     assembly: Path,
@@ -2365,6 +2718,43 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_read_terminal_extend_require_max_shared_path_relation",
             "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
             "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
+            "read_terminal_applied_summary_status",
+            "read_terminal_applied_summary",
+            "read_terminal_applied_summary_applied",
+            "read_terminal_applied_summary_records",
+            "read_terminal_applied_summary_fasta",
+            "read_terminal_applied_summary_guard",
+            "read_terminal_applied_summary_truth_status",
+            "read_terminal_applied_summary_truth_eval",
+            "read_terminal_applied_summary_truth_per_record",
+            "read_terminal_applied_summary_rows",
+            "read_terminal_applied_summary_final_step_rows",
+            "read_terminal_applied_summary_final_record_extension_bases_sum",
+            "read_terminal_applied_summary_final_step_truth_evaluated",
+            "read_terminal_applied_summary_final_step_truth_supported",
+            "read_terminal_applied_summary_final_step_truth_contained",
+            "read_terminal_applied_summary_final_step_contains_truth",
+            "read_terminal_applied_summary_final_step_truth_uncontained",
+            "read_terminal_applied_summary_final_step_truth_uncontained_truth_kmer_supported",
+            "read_terminal_applied_summary_final_step_terminal_truth_gap_median",
+            "read_terminal_applied_summary_record_truth_coverage_delta_median",
+            "read_terminal_applied_summary_guard_target",
+            "read_terminal_applied_summary_guard_final_step_rows",
+            "read_terminal_applied_summary_guard_mate_evaluated_rows",
+            "read_terminal_applied_summary_guard_no_mate_rows",
+            "read_terminal_applied_summary_guard_pass_rows",
+            "read_terminal_applied_summary_guard_fail_rows",
+            "read_terminal_applied_summary_guard_effective_pass_rows",
+            "read_terminal_applied_summary_guard_effective_reject_rows",
+            "read_terminal_applied_summary_guard_truth_evaluated",
+            "read_terminal_applied_summary_guard_truth_supported",
+            "read_terminal_applied_summary_guard_truth_uncontained",
+            "read_terminal_applied_summary_guard_fail_truth_supported",
+            "read_terminal_applied_summary_guard_fail_truth_uncontained",
+            "read_terminal_applied_summary_guard_effective_pass_truth_supported",
+            "read_terminal_applied_summary_guard_effective_pass_truth_uncontained",
+            "read_terminal_applied_summary_guard_mate_relation_counts",
+            "read_terminal_applied_summary_guard_fail_relation_counts",
             "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
             "report_component_path_read_terminal_post_prefix_graft_patch_paths",
             "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",
@@ -3141,6 +3531,31 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_rescue_allow_graph_fill_free",
         "report_component_path_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction",
         "report_component_path_boundary_join_rescue_max_effect_min_end_fraction",
+        "read_terminal_applied_summary_rows",
+        "read_terminal_applied_summary_final_step_rows",
+        "read_terminal_applied_summary_final_record_extension_bases_sum",
+        "read_terminal_applied_summary_final_step_truth_evaluated",
+        "read_terminal_applied_summary_final_step_truth_supported",
+        "read_terminal_applied_summary_final_step_truth_contained",
+        "read_terminal_applied_summary_final_step_contains_truth",
+        "read_terminal_applied_summary_final_step_truth_uncontained",
+        "read_terminal_applied_summary_final_step_truth_uncontained_truth_kmer_supported",
+        "read_terminal_applied_summary_final_step_terminal_truth_gap_median",
+        "read_terminal_applied_summary_record_truth_coverage_delta_median",
+        "read_terminal_applied_summary_guard_final_step_rows",
+        "read_terminal_applied_summary_guard_mate_evaluated_rows",
+        "read_terminal_applied_summary_guard_no_mate_rows",
+        "read_terminal_applied_summary_guard_pass_rows",
+        "read_terminal_applied_summary_guard_fail_rows",
+        "read_terminal_applied_summary_guard_effective_pass_rows",
+        "read_terminal_applied_summary_guard_effective_reject_rows",
+        "read_terminal_applied_summary_guard_truth_evaluated",
+        "read_terminal_applied_summary_guard_truth_supported",
+        "read_terminal_applied_summary_guard_truth_uncontained",
+        "read_terminal_applied_summary_guard_fail_truth_supported",
+        "read_terminal_applied_summary_guard_fail_truth_uncontained",
+        "read_terminal_applied_summary_guard_effective_pass_truth_supported",
+        "read_terminal_applied_summary_guard_effective_pass_truth_uncontained",
         "boundary_join_candidate_sweep_gate_threshold",
         "boundary_join_candidate_sweep_gate_records",
         "boundary_join_candidate_sweep_gate_kept_records",
@@ -3269,6 +3684,16 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_extend_require_max_shared_path_relation",
         "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
         "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
+        "read_terminal_applied_summary_status",
+        "read_terminal_applied_summary",
+        "read_terminal_applied_summary_applied",
+        "read_terminal_applied_summary_guard",
+        "read_terminal_applied_summary_truth_status",
+        "read_terminal_applied_summary_truth_eval",
+        "read_terminal_applied_summary_truth_per_record",
+        "read_terminal_applied_summary_guard_target",
+        "read_terminal_applied_summary_guard_mate_relation_counts",
+        "read_terminal_applied_summary_guard_fail_relation_counts",
         "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
         "report_component_path_read_terminal_post_prefix_graft_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",

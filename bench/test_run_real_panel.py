@@ -86,6 +86,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "2",
                     "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
                     "terminal-extension-or-overlap",
+                    "--mintx-component-read-terminal-applied-summary",
+                    "auto",
+                    "--mintx-component-read-terminal-applied-summary-guard",
+                    "non-internal-variant",
                     "--mintx-component-prune-exact-delete-preset",
                     "guarded-isolated",
                     "--mintx-component-prune-exact-delete-soft-normal-only",
@@ -112,6 +116,14 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-extend-require-max-shared-path-relation terminal-extension-or-overlap",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-applied-summary auto",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-applied-summary-guard non-internal-variant",
                 commands[-1]["command"],
             )
             self.assertIn(

@@ -328,6 +328,27 @@ def main() -> int:
         help="Forward the read-terminal same-component max-shared path-relation guard.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-applied-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "Forward read-terminal applied summary generation to bench/compare.py; "
+            "use auto for per-run mintx.component_read_terminal_applied.summary.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-applied-summary-guard",
+        choices=[
+            "any",
+            "non-internal-variant",
+            "terminal-extension",
+            "terminal-overlap",
+            "terminal-extension-or-overlap",
+        ],
+        default="terminal-extension-or-overlap",
+        help="Forward the read-terminal applied guard row copied into compare summary.tsv.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         type=int,
         default=0,
@@ -896,6 +917,15 @@ def build_compare_cmd(
         "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
         str(args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources),
     ]
+    if args.mintx_component_read_terminal_applied_summary:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-applied-summary",
+                args.mintx_component_read_terminal_applied_summary,
+                "--mintx-component-read-terminal-applied-summary-guard",
+                args.mintx_component_read_terminal_applied_summary_guard,
+            ]
+        )
     if args.mintx_component_prune_exact_delete_soft_normal_only:
         cmd.append("--mintx-component-prune-exact-delete-soft-normal-only")
     if args.mintx_output == "component":
