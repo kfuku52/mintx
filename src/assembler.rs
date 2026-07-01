@@ -11340,10 +11340,10 @@ fn path_sequence_pair_dominance_passes(
     if min_dominance <= 0.0 {
         return true;
     }
-    let shared_unitigs = sorted_shared_unitigs(left_unitigs, right_unitigs);
+    let shared_unitigs = sorted_shared_unitig_set(left_unitigs, right_unitigs);
     let left_start = left_unitigs.len().saturating_sub(64);
     let (right_window, right_window_len) =
-        sorted_unshared_prefix_unitig_window(right_unitigs, &shared_unitigs);
+        sorted_unshared_prefix_unitig_window(right_unitigs, shared_unitigs.as_slice());
     let right_window = &right_window[..right_window_len];
     if right_window.is_empty() {
         return false;
@@ -11353,7 +11353,7 @@ fn path_sequence_pair_dominance_passes(
     let mut outgoing_total = 0_u64;
     let mut left_window_has_unshared_unitig = false;
     for &from in &left_unitigs[left_start..] {
-        if sorted_unitigs_contains(&shared_unitigs, from) {
+        if shared_unitigs.contains(from) {
             continue;
         }
         left_window_has_unshared_unitig = true;
@@ -11361,7 +11361,7 @@ fn path_sequence_pair_dominance_passes(
             continue;
         };
         for &(to, edge_support) in edges {
-            if sorted_unitigs_contains(&shared_unitigs, to) {
+            if shared_unitigs.contains(to) {
                 continue;
             }
             let edge_support = u64::from(edge_support);
@@ -11381,7 +11381,7 @@ fn path_sequence_pair_dominance_passes(
             continue;
         };
         for &(from, edge_support) in edges {
-            if sorted_unitigs_contains(&shared_unitigs, from) {
+            if shared_unitigs.contains(from) {
                 continue;
             }
             incoming_total = incoming_total.saturating_add(u64::from(edge_support));
@@ -15724,15 +15724,15 @@ fn path_sequence_cross_pair_support(
     let Some(pair_links) = pair_links else {
         return 0;
     };
-    let shared_unitigs = sorted_shared_unitigs(left_unitigs, right_unitigs);
+    let shared_unitigs = sorted_shared_unitig_set(left_unitigs, right_unitigs);
     let left_start = left_unitigs.len().saturating_sub(64);
     let mut support = 0_u64;
     for &from in &left_unitigs[left_start..] {
-        if sorted_unitigs_contains(&shared_unitigs, from) {
+        if shared_unitigs.contains(from) {
             continue;
         }
         for &to in right_unitigs.iter().take(64) {
-            if sorted_unitigs_contains(&shared_unitigs, to) {
+            if shared_unitigs.contains(to) {
                 continue;
             }
             support = support
@@ -15742,9 +15742,89 @@ fn path_sequence_cross_pair_support(
     support
 }
 
-fn sorted_shared_unitigs(left_unitigs: &[usize], right_unitigs: &[usize]) -> Vec<usize> {
+#[derive(Debug, Clone)]
+struct SortedUnitigSet {
+    inline: [usize; 64],
+    len: usize,
+    heap: Option<Vec<usize>>,
+}
+
+impl SortedUnitigSet {
+    fn new() -> Self {
+        Self {
+            inline: [0; 64],
+            len: 0,
+            heap: None,
+        }
+    }
+
+    fn from_sorted_vec(unitigs: Vec<usize>) -> Self {
+        if unitigs.len() <= 64 {
+            let mut set = Self::new();
+            set.inline[..unitigs.len()].copy_from_slice(&unitigs);
+            set.len = unitigs.len();
+            set
+        } else {
+            Self {
+                inline: [0; 64],
+                len: 0,
+                heap: Some(unitigs),
+            }
+        }
+    }
+
+    fn push_unsorted(&mut self, unitig: usize) {
+        if let Some(heap) = self.heap.as_mut() {
+            heap.push(unitig);
+        } else if self.len < self.inline.len() {
+            self.inline[self.len] = unitig;
+            self.len += 1;
+        } else {
+            let mut heap = self.inline.to_vec();
+            heap.push(unitig);
+            self.heap = Some(heap);
+            self.len = 0;
+        }
+    }
+
+    fn sort_dedup(&mut self) {
+        if let Some(heap) = self.heap.as_mut() {
+            heap.sort_unstable();
+            heap.dedup();
+            if heap.len() <= self.inline.len() {
+                let heap = self.heap.take().expect("heap should be present");
+                self.inline[..heap.len()].copy_from_slice(&heap);
+                self.len = heap.len();
+            }
+        } else {
+            let active = &mut self.inline[..self.len];
+            active.sort_unstable();
+            let mut write = 0_usize;
+            for read in 0..self.len {
+                if write == 0 || self.inline[read] != self.inline[write - 1] {
+                    self.inline[write] = self.inline[read];
+                    write += 1;
+                }
+            }
+            self.len = write;
+        }
+    }
+
+    fn as_slice(&self) -> &[usize] {
+        match self.heap.as_ref() {
+            Some(heap) => heap.as_slice(),
+            None => &self.inline[..self.len],
+        }
+    }
+
+    fn contains(&self, unitig: usize) -> bool {
+        sorted_unitigs_contains(self.as_slice(), unitig)
+    }
+}
+
+fn sorted_shared_unitig_set(left_unitigs: &[usize], right_unitigs: &[usize]) -> SortedUnitigSet {
     if left_unitigs.is_empty() || right_unitigs.is_empty() {
-        return Vec::new();
+        return SortedUnitigSet::new();
     }
     let (shorter, longer) = if left_unitigs.len() <= right_unitigs.len() {
         (left_unitigs, right_unitigs)
@@ -15752,14 +15832,13 @@ fn sorted_shared_unitigs(left_unitigs: &[usize], right_unitigs: &[usize]) -> Vec
         (right_unitigs, left_unitigs)
     };
     if shorter.len().saturating_mul(longer.len()) <= 4096 {
-        let mut shared = Vec::new();
+        let mut shared = SortedUnitigSet::new();
         for &unitig in shorter {
             if longer.contains(&unitig) {
-                shared.push(unitig);
+                shared.push_unsorted(unitig);
             }
         }
-        shared.sort_unstable();
-        shared.dedup();
+        shared.sort_dedup();
         return shared;
     }
 
@@ -15784,7 +15863,7 @@ fn sorted_shared_unitigs(left_unitigs: &[usize], right_unitigs: &[usize]) -> Vec
             }
         }
     }
-    shared
+    SortedUnitigSet::from_sorted_vec(shared)
 }
 
 fn sorted_unitigs_contains(sorted_unitigs: &[usize], unitig: usize) -> bool {
@@ -35737,6 +35816,30 @@ mod tests {
         assert!(window[..len].windows(2).all(|pair| pair[0] < pair[1]));
         assert!(window[..len].contains(&8));
         assert!(!window[..len].contains(&1));
+    }
+
+    #[test]
+    fn sorted_shared_unitig_set_uses_inline_for_small_sets() {
+        let set = sorted_shared_unitig_set(&[5, 3, 3, 9, 1], &[7, 3, 5, 5]);
+
+        assert_eq!(set.as_slice(), &[3, 5]);
+        assert!(set.heap.is_none());
+        assert!(set.contains(3));
+        assert!(!set.contains(9));
+    }
+
+    #[test]
+    fn sorted_shared_unitig_set_keeps_large_sets_sorted() {
+        let left = (0..96).rev().collect::<Vec<_>>();
+        let right = (16..112).rev().collect::<Vec<_>>();
+
+        let set = sorted_shared_unitig_set(&left, &right);
+
+        assert_eq!(set.as_slice().len(), 80);
+        assert!(set.heap.is_some());
+        assert_eq!(set.as_slice().first().copied(), Some(16));
+        assert_eq!(set.as_slice().last().copied(), Some(95));
+        assert!(set.as_slice().windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     #[test]
