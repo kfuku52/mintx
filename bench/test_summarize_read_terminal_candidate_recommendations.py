@@ -39,6 +39,8 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         supported_kept="1",
                         uncontained_total="1",
                         uncontained_dropped="1",
+                        contained_records_kept="2",
+                        contained_rows_kept="1",
                         accepted_kept="1",
                     )
                 ],
@@ -55,6 +57,8 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         supported_kept="2",
                         uncontained_total="2",
                         uncontained_dropped="1",
+                        contained_records_kept="3",
+                        contained_rows_kept="2",
                         accepted_kept="2",
                     )
                 ],
@@ -143,6 +147,14 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(arabidopsis["truth_uncontained_dropped"], "2")
             self.assertEqual(arabidopsis["truth_uncontained_drop_rate"], "0.666666666667")
             self.assertEqual(
+                arabidopsis["candidate_contains_same_component_records_kept"],
+                "5",
+            )
+            self.assertEqual(
+                arabidopsis["candidate_contains_same_component_rows_kept"],
+                "3",
+            )
+            self.assertEqual(
                 arabidopsis["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis "
                 "--variant-delta-summary-filter scenario=degraded",
@@ -188,6 +200,67 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 plan_by_group["species=yeast,scenario=degraded"]["required_summary_sum_delta"],
                 "recall_failure_completion_extend_transcripts<=-1",
+            )
+
+    def test_rank_prefers_partial_containing_aggregate_gate_on_tie(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recs = root / "recommendations.tsv"
+            write_tsv(
+                recs,
+                [
+                    recommendation_row(
+                        gate="source_mean_cov>=5.000000",
+                        compare_arg=(
+                            "--mintx-component-read-terminal-extend-min-source-mean-cov 5"
+                        ),
+                        contained_records_kept="4",
+                        contained_rows_kept="2",
+                        accepted_kept="2",
+                    ),
+                    recommendation_row(
+                        gate="candidate_max_same_component_shared_fraction<=0.400000",
+                        compare_arg=(
+                            "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction 0.4 "
+                            "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction 0.4"
+                        ),
+                        contained_records_kept="1",
+                        contained_rows_kept="1",
+                        accepted_kept="2",
+                    ),
+                ],
+            )
+            summary = root / "panel_summary.tsv"
+            write_tsv(summary, [summary_row("arabidopsis", "seed1", str(recs))])
+            out = root / "aggregate.tsv"
+            recommendations = root / "rank1.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
+                ],
+                check=True,
+            )
+
+            rank1 = read_tsv(recommendations)[0]
+            self.assertEqual(rank1["recommended"], "true")
+            self.assertEqual(rank1["gate"], "source_mean_cov>=5.000000")
+            self.assertEqual(
+                rank1["candidate_contains_same_component_records_kept"],
+                "4",
             )
 
     def test_summary_filter_groups_limit_summary_sidecars(self) -> None:
@@ -566,6 +639,8 @@ def recommendation_row(
     supported_kept: str = "1",
     uncontained_total: str = "1",
     uncontained_dropped: str = "1",
+    contained_records_kept: str = "0",
+    contained_rows_kept: str = "0",
     accepted_kept: str = "0",
     required_eval_sum_delta: str = "",
     candidate_delta_gate: str = "",
@@ -603,6 +678,8 @@ def recommendation_row(
         "truth_uncontained_dropped": uncontained_dropped,
         "truth_uncontained_drop_rate": "1.000000" if uncontained_kept == "0" else "0.500000",
         "unknown_truth_kept": "0",
+        "candidate_contains_same_component_records_kept": contained_records_kept,
+        "candidate_contains_same_component_rows_kept": contained_rows_kept,
         "accepted_kept": accepted_kept,
         "novelty_rejected_kept": "0",
         "local_pass_kept": "0",

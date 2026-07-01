@@ -388,6 +388,60 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 row["required_summary_sum_delta"],
             )
 
+    def test_recommendation_prefers_partial_containing_gate_on_tie(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "record_idx\trecord_path\tcomponent_id\tside\tstatus\t"
+                "novelty_status\tsource_mean_cov\t"
+                "candidate_max_same_component_shared_fraction\t"
+                "candidate_contains_same_component_records\tcandidate_sequence\n"
+                "1\t0,1\t1\tprefix\taccepted\tsource_local_pass\t5\t0.4\t1\tAAACCC\n"
+                "2\t2,3\t1\tprefix\taccepted\tsource_local_pass\t5\t0.4\t0\tAAAGGG\n"
+                "3\t4,5\t1\tprefix\taccepted\tsource_local_pass\t0\t0.9\t0\tTTTGGG\n"
+                "4\t6,7\t1\tprefix\tnovelty_rejected\trejected\t5\t0.9\t3\tCCCGGG\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "sample_rt1\t6\ttruth_contained\t1.0\t0\t0\ttruthA\t1.0\t1.0\n"
+                "sample_rt2\t6\ttruth_contained\t1.0\t0\t0\ttruthB\t1.0\t1.0\n"
+                "sample_rt3\t6\tuncontained\t0.9\t0\t1\ttruthC\t0.7\t0.8\n"
+            )
+            summary = root / "summary.tsv"
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--out",
+                    str(summary),
+                    "--gate-field",
+                    "source_mean_cov",
+                    "--gate-field",
+                    "candidate_max_same_component_shared_fraction",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--per-record",
+                    f"sample={per_record}",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(recommendations)[0]
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["gate"], "source_mean_cov>=5.000000")
+            self.assertEqual(row["truth_supported_recall"], "1.000000")
+            self.assertEqual(row["truth_uncontained_dropped"], "1")
+            self.assertEqual(row["accepted_kept"], "2")
+            self.assertEqual(row["candidate_contains_same_component_records_kept"], "4")
+            self.assertEqual(row["candidate_contains_same_component_rows_kept"], "2")
+
     def test_recommends_contained_record_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

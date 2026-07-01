@@ -132,6 +132,8 @@ GATE_SUMMARY_FIELDS = [
     "truth_uncontained_dropped",
     "truth_uncontained_drop_rate",
     "unknown_truth_kept",
+    "candidate_contains_same_component_records_kept",
+    "candidate_contains_same_component_rows_kept",
     "accepted_kept",
     "novelty_rejected_kept",
     "local_pass_kept",
@@ -154,6 +156,8 @@ COMPOUND_GATE_SUMMARY_FIELDS = [
     "truth_uncontained_dropped",
     "truth_uncontained_drop_rate",
     "unknown_truth_kept",
+    "candidate_contains_same_component_records_kept",
+    "candidate_contains_same_component_rows_kept",
     "accepted_kept",
     "novelty_rejected_kept",
     "local_pass_kept",
@@ -203,6 +207,8 @@ RECOMMENDATION_FIELDS = [
     "truth_uncontained_dropped",
     "truth_uncontained_drop_rate",
     "unknown_truth_kept",
+    "candidate_contains_same_component_records_kept",
+    "candidate_contains_same_component_rows_kept",
     "accepted_kept",
     "novelty_rejected_kept",
     "local_pass_kept",
@@ -766,6 +772,15 @@ def summarize_gate_metrics(
                 for row in kept
             )
         ),
+        "candidate_contains_same_component_records_kept": str(
+            sum_int(kept, "candidate_contains_same_component_records")
+        ),
+        "candidate_contains_same_component_rows_kept": str(
+            sum(
+                parse_int(row.get("candidate_contains_same_component_records", "0")) > 0
+                for row in kept
+            )
+        ),
         "accepted_kept": str(sum(row.get("status") == "accepted" for row in kept)),
         "novelty_rejected_kept": str(
             sum(row.get("status") == "novelty_rejected" for row in kept)
@@ -890,6 +905,8 @@ def recommendation_base_row(
             "truth_uncontained_dropped",
             "truth_uncontained_drop_rate",
             "unknown_truth_kept",
+            "candidate_contains_same_component_records_kept",
+            "candidate_contains_same_component_rows_kept",
             "accepted_kept",
             "novelty_rejected_kept",
             "local_pass_kept",
@@ -960,14 +977,22 @@ def recommendation_status(
 def recommendation_score(row: dict[str, str]) -> float:
     dropped = parse_int(row.get("truth_uncontained_dropped", "0"))
     drop_rate = parse_optional_float(row.get("truth_uncontained_drop_rate", "")) or 0.0
+    contained = parse_int(
+        row.get("candidate_contains_same_component_records_kept", "0")
+    )
+    source_local = parse_int(row.get("source_local_pass_kept", "0"))
     accepted_kept = parse_int(row.get("accepted_kept", "0"))
-    return dropped + drop_rate + accepted_kept / 1000.0
+    return dropped + drop_rate + contained / 100.0 + source_local / 10000.0 + accepted_kept / 1000000.0
 
 
-def recommendation_sort_key(row: dict[str, str]) -> tuple[int, float, int, int, str]:
+def recommendation_sort_key(
+    row: dict[str, str],
+) -> tuple[int, float, int, int, int, int, str]:
     return (
         -parse_int(row.get("truth_uncontained_dropped", "0")),
         -(parse_optional_float(row.get("truth_uncontained_drop_rate", "")) or 0.0),
+        -parse_int(row.get("candidate_contains_same_component_records_kept", "0")),
+        -parse_int(row.get("source_local_pass_kept", "0")),
         -parse_int(row.get("accepted_kept", "0")),
         parse_int(row.get("term_count", "0")),
         row.get("gate", ""),

@@ -23,6 +23,8 @@ COUNT_FIELDS = [
     "truth_uncontained_kept",
     "truth_uncontained_dropped",
     "unknown_truth_kept",
+    "candidate_contains_same_component_records_kept",
+    "candidate_contains_same_component_rows_kept",
     "accepted_kept",
     "novelty_rejected_kept",
     "local_pass_kept",
@@ -538,24 +540,32 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return out
 
 
-def aggregate_sort_key(row: dict[str, str]) -> tuple[str, int, int, float, float, float, int, str]:
+def aggregate_sort_key(
+    row: dict[str, str],
+) -> tuple[str, int, int, float, float, float, float, float, int, str]:
     return (
         row.get("group", ""),
         0 if row.get("recommended") == "true" else 1,
         0 if row.get("recommendation_status") == "passing_candidate" else 1,
         -parse_float(row.get("truth_uncontained_dropped", "")),
         -parse_float(row.get("truth_uncontained_drop_rate", "")),
+        -parse_float(row.get("candidate_contains_same_component_records_kept", "")),
+        -parse_float(row.get("source_local_pass_kept", "")),
         -parse_float(row.get("runs", "")),
         parse_int(row.get("term_count", "")),
         row.get("gate", ""),
     )
 
 
-def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, int, str]:
+def rank_sort_key(
+    row: dict[str, str],
+) -> tuple[int, float, float, float, float, float, int, str]:
     return (
         0 if row.get("recommendation_status") == "passing_candidate" else 1,
         -parse_float(row.get("truth_uncontained_dropped", "")),
         -parse_float(row.get("truth_uncontained_drop_rate", "")),
+        -parse_float(row.get("candidate_contains_same_component_records_kept", "")),
+        -parse_float(row.get("source_local_pass_kept", "")),
         -parse_float(row.get("runs", "")),
         parse_int(row.get("term_count", "")),
         row.get("gate", ""),
@@ -613,7 +623,9 @@ def recommendation_score(totals: dict[str, float]) -> float:
     return (
         totals.get("truth_uncontained_dropped", 0.0)
         + drop_rate
-        + totals.get("accepted_kept", 0.0) / 1000.0
+        + totals.get("candidate_contains_same_component_records_kept", 0.0) / 100.0
+        + totals.get("source_local_pass_kept", 0.0) / 10000.0
+        + totals.get("accepted_kept", 0.0) / 1000000.0
     )
 
 
