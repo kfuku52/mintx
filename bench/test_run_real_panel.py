@@ -1705,6 +1705,55 @@ class RunRealPanelTest(unittest.TestCase):
                 read_terminal_reuse[0]["command"],
             )
 
+            branch_delta_outdir = root / "panel_branch_candidate_delta"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(branch_delta_outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(branch_delta_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--read-terminal-candidate-recommendations-out",
+                    str(branch_delta_outdir / "read_terminal_candidate_recommendations.tsv"),
+                    "--read-terminal-candidate-recommendations-recommendation-out",
+                    str(branch_delta_outdir / "read_terminal_candidate_recommendations.rank1.tsv"),
+                    "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            branch_delta_commands = read_tsv(branch_delta_outdir / "panel_commands.tsv")
+            branch_delta = [
+                row for row in branch_delta_commands if row["stage"] == "variant_delta"
+            ]
+            self.assertEqual(len(branch_delta), 1)
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{branch_delta_outdir / 'read_terminal_candidate_recommendations.rank1.tsv'}",
+                branch_delta[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                branch_delta[0]["command"],
+            )
+
             missing_recommendations = root / "missing_partial_recommendations.tsv"
             missing = subprocess.run(
                 [

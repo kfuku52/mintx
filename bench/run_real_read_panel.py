@@ -3761,16 +3761,17 @@ def variant_delta_required_new_report_sums(args: argparse.Namespace) -> list[str
 def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> str:
     if args.variant_delta_summary_filter_group_next_stage:
         return args.variant_delta_summary_filter_group_next_stage
-    if not args.variant_delta_filter_to_partial_completion_plan_recommendations:
-        return ""
-    partial_stages = partial_completion_summary_filter_next_stages(args)
-    if len(partial_stages) == 1:
-        return next(iter(partial_stages))
-    if partial_stages:
-        return ""
+    if args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        partial_stages = partial_completion_summary_filter_next_stages(args)
+        if len(partial_stages) == 1:
+            return next(iter(partial_stages))
+        if partial_stages:
+            return ""
     downstream_stages = variant_delta_recommendation_filter_next_stages(args)
     if len(downstream_stages) == 1:
         return next(iter(downstream_stages))
+    if not args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        return ""
     input_stages = partial_completion_recommendation_input_next_stages(args)
     if len(input_stages) == 1:
         return next(iter(input_stages))

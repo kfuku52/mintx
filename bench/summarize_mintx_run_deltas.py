@@ -846,8 +846,8 @@ def read_summary_filter_groups(
     required_summary_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
-            row_stage = row.get("next_recommendation_stage", "").strip()
-            if next_stage and row_stage and row_stage != next_stage:
+            row_stages = summary_filter_group_row_stages(row)
+            if next_stage and row_stages and next_stage not in row_stages:
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
@@ -952,6 +952,14 @@ def split_required_delta_field(value: str) -> list[str]:
 
 def split_required_report_sum_field(value: str) -> list[str]:
     return [part.strip() for part in value.split(";") if part.strip()]
+
+
+def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
+    return {
+        row.get(field, "").strip()
+        for field in ("next_recommendation_stage", "summary_filter_group_next_stage")
+        if row.get(field, "").strip()
+    }
 
 
 def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str, str]]:
