@@ -211,11 +211,17 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         "group": "species=arabidopsis,scenario=degraded",
                         "recommended": "true",
                         "next_recommendation_stage": "",
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
                     },
                     {
                         "group": "species=yeast,scenario=degraded",
                         "recommended": "true",
-                        "next_recommendation_stage": "read_terminal_mate_union_recommendations",
+                        "next_recommendation_stage": "",
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_mate_union_recommendations"
+                        ),
                     },
                 ],
             )
@@ -269,6 +275,52 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 rank1[0]["summary_filter_group_next_stage"],
                 "read_terminal_candidate_recommendations",
             )
+
+    def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            filters = root / "partial_completion_plan_summary.recommendations.tsv"
+            write_tsv(
+                filters,
+                [
+                    {
+                        "group": "species=arabidopsis,scenario=degraded",
+                        "recommended": "true",
+                        "next_recommendation_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_mate_union_recommendations"
+                        ),
+                    }
+                ],
+            )
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [summary_row("arabidopsis", "seed1", "recommendations.tsv")],
+            )
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--summary-filter-groups",
+                    str(filters),
+                    "--summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("conflicting stage metadata", proc.stderr)
 
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -182,11 +182,17 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                         "group": "species=arabidopsis_thaliana,scenario=fresh",
                         "recommended": "true",
                         "next_recommendation_stage": "",
+                        "summary_filter_group_next_stage": (
+                            "boundary_join_candidate_sweeps"
+                        ),
                     },
                     {
                         "group": "species=saccharomyces_cerevisiae,scenario=fresh",
                         "recommended": "true",
-                        "next_recommendation_stage": "read_terminal_mate_union_recommendations",
+                        "next_recommendation_stage": "",
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_mate_union_recommendations"
+                        ),
                     },
                 ],
             )
@@ -229,6 +235,59 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 "boundary_join_candidate_sweeps",
             )
             self.assertEqual(len(read_tsv(per_run)), 1)
+
+    def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            filters = root / "partial_completion_plan_summary.recommendations.tsv"
+            write_tsv(
+                filters,
+                [
+                    {
+                        "group": "species=arabidopsis_thaliana,scenario=fresh",
+                        "recommended": "true",
+                        "next_recommendation_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
+                        "summary_filter_group_next_stage": (
+                            "boundary_join_candidate_sweeps"
+                        ),
+                    }
+                ],
+            )
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        "mintx",
+                        "arabidopsis_thaliana",
+                        "fresh",
+                        root / "missing.tsv",
+                    )
+                ],
+            )
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--summary-filter-groups",
+                    str(filters),
+                    "--summary-filter-group-next-stage",
+                    "boundary_join_candidate_sweeps",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("conflicting stage metadata", proc.stderr)
 
     def test_recommendation_outputs_replay_variant_plan(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

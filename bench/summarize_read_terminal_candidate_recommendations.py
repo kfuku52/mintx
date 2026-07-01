@@ -134,7 +134,8 @@ def main() -> int:
         default="",
         help=(
             "when reading --summary-filter-groups, keep only rows whose "
-            "next_recommendation_stage is empty or matches this value"
+            "next_recommendation_stage/summary_filter_group_next_stage is empty "
+            "or matches this value"
         ),
     )
     parser.add_argument(
@@ -512,8 +513,14 @@ def read_summary_filter_groups(
         if not path.exists():
             raise SystemExit(f"missing summary filter groups: {path}")
         for row in read_tsv(path):
-            row_stage = row.get("next_recommendation_stage", "").strip()
-            if next_stage and row_stage and row_stage != next_stage:
+            row_stages = summary_filter_group_row_stages(row)
+            if len(row_stages) > 1:
+                raise SystemExit(
+                    f"{path} summary filter group row has conflicting stage metadata "
+                    f"for group {row.get('group', '')!r}: "
+                    f"{','.join(sorted(row_stages))}"
+                )
+            if next_stage and row_stages and next_stage not in row_stages:
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
@@ -546,6 +553,14 @@ def summary_filter_group_row_passes(row: dict[str, str]) -> bool:
         if value:
             return value.lower() == "true"
     return False
+
+
+def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
+    return {
+        row.get(field, "").strip()
+        for field in ("next_recommendation_stage", "summary_filter_group_next_stage")
+        if row.get(field, "").strip()
+    }
 
 
 def row_matches_summary_filter_groups(
