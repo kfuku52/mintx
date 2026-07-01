@@ -295,6 +295,16 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_terminal_extend_calibration_panel_args"
+                ],
+                f"--partial-completion-plan-summary-recommendation-in {recommendations} "
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
+                f"--read-terminal-extend-calibration-out-prefix "
+                f"{recommendations.with_suffix('')}.terminal_extend_calibration "
+                "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+            )
+            self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
@@ -520,6 +530,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
                 "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
             )
+            self.assertEqual(
+                rejected_rows[0]["next_terminal_extend_calibration_panel_args"],
+                f"--partial-completion-plan-summary-recommendation-in {rejected} "
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
+                f"--read-terminal-extend-calibration-out-prefix "
+                f"{rejected.with_suffix('')}.terminal_extend_calibration "
+                "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+            )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -642,6 +660,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "",
             )
             self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_calibration_panel_args"
+                ],
+                "",
+            )
+            self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
             )
@@ -669,6 +693,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_terminal_extend_panel_filter_args"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_calibration_panel_args"
                 ],
                 "",
             )

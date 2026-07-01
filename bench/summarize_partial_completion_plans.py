@@ -75,6 +75,7 @@ RECOMMENDATION_FIELDS = [
     "next_applied_replacement_panel_filter_args",
     "next_guard_effect_panel_filter_args",
     "next_terminal_extend_panel_filter_args",
+    "next_terminal_extend_calibration_panel_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -599,6 +600,12 @@ def recommendation_row(
         args.recommendation_out,
         row.get("completion_family", ""),
     )
+    output["next_terminal_extend_calibration_panel_args"] = (
+        terminal_extend_calibration_panel_args(
+            args.recommendation_out,
+            row.get("completion_family", ""),
+        )
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -635,6 +642,12 @@ def rejected_recommendation_row(
     output["next_terminal_extend_panel_filter_args"] = terminal_extend_panel_filter_args(
         args.recommendation_out,
         row.get("completion_family", ""),
+    )
+    output["next_terminal_extend_calibration_panel_args"] = (
+        terminal_extend_calibration_panel_args(
+            args.recommendation_out,
+            row.get("completion_family", ""),
+        )
     )
     return output
 
@@ -724,6 +737,28 @@ def terminal_extend_panel_filter_args(groups_path: Path | None, family: str) -> 
             *EXTEND_PANEL_FILTER_OPTIONS,
         ]
     )
+
+
+def terminal_extend_calibration_panel_args(
+    groups_path: Path | None,
+    family: str,
+) -> str:
+    if not groups_path or family != "extend":
+        return ""
+    return shlex.join(
+        [
+            "--partial-completion-plan-summary-recommendation-in",
+            str(groups_path),
+            EXTEND_CALIBRATION_FILTER_OPTION,
+            "--read-terminal-extend-calibration-out-prefix",
+            terminal_extend_calibration_output_prefix(groups_path),
+            "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+        ]
+    )
+
+
+def terminal_extend_calibration_output_prefix(groups_path: Path) -> str:
+    return f"{groups_path.with_suffix('')}.terminal_extend_calibration"
 
 
 def split_group_items(group: str) -> list[str]:
