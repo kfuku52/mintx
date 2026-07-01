@@ -4493,11 +4493,12 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
                 next_stage,
             ]
         )
-    if args.variant_delta_summary_filter_group_compare_variant:
+    compare_variant = variant_delta_summary_filter_group_compare_variant(args)
+    if compare_variant:
         cmd.extend(
             [
                 "--summary-filter-group-compare-variant",
-                args.variant_delta_summary_filter_group_compare_variant,
+                compare_variant,
             ]
         )
     if (
@@ -4576,6 +4577,14 @@ def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> s
     input_stages = partial_completion_recommendation_input_next_stages(args)
     if len(input_stages) == 1:
         return next(iter(input_stages))
+    return ""
+
+
+def variant_delta_summary_filter_group_compare_variant(args: argparse.Namespace) -> str:
+    if args.variant_delta_summary_filter_group_compare_variant:
+        return args.variant_delta_summary_filter_group_compare_variant
+    if args.variant_delta_new and variant_delta_recommendation_filter_next_stages(args):
+        return args.variant_delta_new
     return ""
 
 

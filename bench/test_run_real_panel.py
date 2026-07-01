@@ -2182,6 +2182,10 @@ class RunRealPanelTest(unittest.TestCase):
                 "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
                 terminal_extend_delta[0]["command"],
             )
+            self.assertIn(
+                "--summary-filter-group-compare-variant candidate",
+                terminal_extend_delta[0]["command"],
+            )
             for command in [
                 terminal_extend_candidate["command"],
                 terminal_extend_replacement["command"],
@@ -2279,6 +2283,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                branch_delta[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-compare-variant candidate",
                 branch_delta[0]["command"],
             )
 
