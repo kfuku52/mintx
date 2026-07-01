@@ -82,6 +82,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                         internal_gap="80",
                         interval="0.81",
                         gate="recall_failure_completion_extend_then_stitch_transcripts<=-1",
+                        required_eval="full_interval_or_truth_contained_recall>=0",
                     )
                 ],
             )
@@ -150,6 +151,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 arabidopsis["candidate_delta_gate"],
                 "recall_failure_completion_extend_transcripts<=-1",
             )
+            self.assertEqual(
+                arabidopsis["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
+            )
             self.assertEqual(arabidopsis["suggested_next_step"], "source_terminal_extend")
             self.assertEqual(
                 by_key[
@@ -167,6 +172,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(yeast["priority_rank"], "1")
             self.assertEqual(yeast["completion_family"], "extend_then_stitch")
             self.assertEqual(yeast["mean_internal_gap_bases"], "80")
+            self.assertEqual(
+                yeast["required_eval_sum_delta"],
+                "full_interval_or_truth_contained_recall>=0",
+            )
 
             per_run_rows = read_tsv(per_run)
             self.assertEqual(len(per_run_rows), 4)
@@ -195,6 +204,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 arabidopsis_recommendation["candidate_delta_gate"],
                 "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["required_eval_sum_delta"],
+                "interval_covered_75_recall>=0",
             )
 
     def test_can_filter_direct_plans_and_fail_on_missing_summary_plan(self) -> None:
@@ -392,6 +405,7 @@ def plan_row(
     internal_gap: str = "0",
     interval: str = "0.75",
     gate: str = "",
+    required_eval: str = "",
 ) -> dict[str, str]:
     backlog_metric = gate.split("<=", 1)[0] if gate else f"recall_failure_completion_{bucket}_transcripts"
     return {
@@ -416,6 +430,7 @@ def plan_row(
         "mean_terminal_gap_bases": "0",
         "mean_internal_gap_bases": "0",
         "backlog_metric": backlog_metric,
+        "required_eval_sum_delta": required_eval,
         "candidate_delta_gate": gate or f"{backlog_metric}<=-1",
         "suggested_next_step": "source_terminal_extend" if family == "extend" else "internal_stitch_or_bridge",
     }

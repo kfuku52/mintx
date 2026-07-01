@@ -45,6 +45,7 @@ BASE_FIELDS = [
     "source_paths",
 ] + SUM_FIELDS + MEAN_FIELDS + [
     "backlog_metric",
+    "required_eval_sum_delta",
     "candidate_delta_gate",
     "suggested_next_step",
 ]
@@ -61,6 +62,7 @@ RECOMMENDATION_FIELDS = [
     "priority_rank",
     "summary_filter_args",
     "backlog_metric",
+    "required_eval_sum_delta",
     "candidate_delta_gate",
     "suggested_next_step",
     "runs",
@@ -76,6 +78,9 @@ FAMILY_PRIORITY = {
     "expand": 4,
     "collect_evidence": 5,
 }
+
+PARTIAL_RESCUE_FAMILIES = {"extend", "extend_then_stitch", "stitch_bridge"}
+DEFAULT_PARTIAL_RESCUE_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
 
 
 def main() -> int:
@@ -380,6 +385,10 @@ def summarize_group(
         totals["total_internal_gap_bases"], transcripts
     )
     result["backlog_metric"] = first_nonempty(rows, "backlog_metric")
+    result["required_eval_sum_delta"] = (
+        joined_required_values(rows, "required_eval_sum_delta")
+        or default_required_eval_sum_delta(family)
+    )
     result["candidate_delta_gate"] = first_nonempty(rows, "candidate_delta_gate")
     result["suggested_next_step"] = first_nonempty(rows, "suggested_next_step")
     return result
@@ -543,6 +552,28 @@ def first_nonempty(rows: list[dict[str, str]], field: str) -> str:
         if value:
             return value
     return ""
+
+
+def default_required_eval_sum_delta(family: str) -> str:
+    if family in PARTIAL_RESCUE_FAMILIES:
+        return DEFAULT_PARTIAL_RESCUE_EVAL_SUM_DELTA
+    return ""
+
+
+def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    values: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        for value in split_required_values(row.get(field, "")):
+            if value in seen:
+                continue
+            seen.add(value)
+            values.append(value)
+    return ";".join(values)
+
+
+def split_required_values(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

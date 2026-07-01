@@ -438,7 +438,11 @@ panel runners expose the same post-processing step as
 completion family/bucket filters. Add
 `--partial-completion-plan-summary-recommendation-out` to keep the top passing
 plan per group together with a `--variant-delta-summary-filter ...` hint and the
-candidate backlog gate for the follow-up strict sweep. Use the
+candidate backlog gate for the follow-up strict sweep. For concrete
+bridge/extend/stitch families, recommendation rows also default
+`required_eval_sum_delta` to `interval_covered_75_recall>=0` unless the source
+plan already supplies a stricter eval-delta gate, so the replay cannot pass by
+shrinking a partial backlog while losing 75%-covered transcript recovery. Use the
 `--partial-completion-plan-summary-min-*` runner floors, or the matching
 summarizer flags such as `--min-transcripts` and `--min-runs`, when the next
 extend/bridge/stitch replay should require enough unresolved, high-coverage,
