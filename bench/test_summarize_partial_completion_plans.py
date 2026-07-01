@@ -57,6 +57,23 @@ TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCH_COLUMNS = [
         "next_terminal_extend_calibration_guard_replay_panel_args",
     ),
 ]
+TERMINAL_EXTEND_CALIBRATION_BRANCH_STRICT_DELTA_COLUMNS = [
+    (
+        "candidate",
+        "next_terminal_extend_calibration_candidate_strict_delta_out",
+        ".candidate.strict_delta.tsv",
+    ),
+    (
+        "replacement",
+        "next_terminal_extend_calibration_replacement_strict_delta_out",
+        ".replacement.strict_delta.tsv",
+    ),
+    (
+        "guard",
+        "next_terminal_extend_calibration_guard_strict_delta_out",
+        ".guard.strict_delta.tsv",
+    ),
+]
 
 
 class SummarizePartialCompletionPlansTest(unittest.TestCase):
@@ -521,6 +538,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 terminal_extend_calibration_strict_delta_path(recommendations),
             )
+            for (
+                _branch,
+                column,
+                suffix,
+            ) in TERMINAL_EXTEND_CALIBRATION_BRANCH_STRICT_DELTA_COLUMNS:
+                self.assertEqual(
+                    arabidopsis_recommendation[column],
+                    terminal_extend_calibration_path(recommendations, suffix),
+                )
             self.assertEqual(
                 arabidopsis_recommendation[
                     "next_terminal_extend_calibration_strict_delta_filter_args"
@@ -912,6 +938,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 terminal_extend_calibration_strict_delta_path(rejected),
             )
+            for (
+                _branch,
+                column,
+                suffix,
+            ) in TERMINAL_EXTEND_CALIBRATION_BRANCH_STRICT_DELTA_COLUMNS:
+                self.assertEqual(
+                    rejected_rows[0][column],
+                    terminal_extend_calibration_path(rejected, suffix),
+                )
             self.assertEqual(
                 rejected_rows[0][
                     "next_terminal_extend_calibration_strict_delta_filter_args"
@@ -1257,6 +1292,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+            for (
+                _branch,
+                column,
+                _suffix,
+            ) in TERMINAL_EXTEND_CALIBRATION_BRANCH_STRICT_DELTA_COLUMNS:
+                self.assertEqual(
+                    by_stage["read_terminal_mate_union_recommendations"][column],
+                    "",
+                )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
                     "next_terminal_extend_calibration_strict_delta_filter_args"
@@ -1420,6 +1464,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+            for (
+                _branch,
+                column,
+                _suffix,
+            ) in TERMINAL_EXTEND_CALIBRATION_BRANCH_STRICT_DELTA_COLUMNS:
+                self.assertEqual(
+                    by_stage["boundary_join_candidate_sweeps"][column],
+                    "",
+                )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_terminal_extend_calibration_strict_delta_filter_args"

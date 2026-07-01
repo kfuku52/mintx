@@ -684,7 +684,13 @@ for the recommendation TSVs. The per-branch
 `next_terminal_extend_calibration_guard_replay_panel_args` columns replay only
 one generated variant plan plus its matching rank-1 TSV and strict-delta filter,
 letting the runner infer the candidate label from that narrower plan/group pair
-when a full calibration bundle would otherwise need a manual label choice.
+when a full calibration bundle would otherwise need a manual label choice. The
+matching per-branch strict-delta output paths are exposed separately as
+`next_terminal_extend_calibration_candidate_strict_delta_out`,
+`next_terminal_extend_calibration_replacement_strict_delta_out`, and
+`next_terminal_extend_calibration_guard_strict_delta_out`, so automation can
+collect the candidate/replacement/guard replay results without parsing those
+copy/paste args strings.
 Recommendation rows also include
 `next_terminal_extend_calibration_panel_args` as the combined copy/paste form
 with the selected partial recommendation input, the calibration filter, a

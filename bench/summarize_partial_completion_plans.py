@@ -98,6 +98,9 @@ RECOMMENDATION_FIELDS = [
     "next_terminal_extend_calibration_guard_variant_plan_out",
     "next_terminal_extend_calibration_compare_variant_plan_args",
     "next_terminal_extend_calibration_strict_delta_out",
+    "next_terminal_extend_calibration_candidate_strict_delta_out",
+    "next_terminal_extend_calibration_replacement_strict_delta_out",
+    "next_terminal_extend_calibration_guard_strict_delta_out",
     "next_terminal_extend_calibration_strict_delta_filter_args",
     "next_terminal_extend_calibration_replay_panel_args",
     "next_terminal_extend_calibration_candidate_replay_panel_args",
@@ -1506,6 +1509,14 @@ def add_terminal_extend_calibration_output_fields(
     output["next_terminal_extend_calibration_strict_delta_out"] = (
         terminal_extend_calibration_strict_delta_output(groups_path, family)
     )
+    for branch in TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCHES:
+        output[f"next_terminal_extend_calibration_{branch}_strict_delta_out"] = (
+            terminal_extend_calibration_branch_strict_delta_output(
+                groups_path,
+                family,
+                branch,
+            )
+        )
     output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
         terminal_extend_calibration_strict_delta_filter_args(groups_path, family)
     )
@@ -1580,6 +1591,18 @@ def terminal_extend_calibration_strict_delta_filter_args(
             "read_terminal_candidate_recommendations",
         ]
     )
+
+
+def terminal_extend_calibration_branch_strict_delta_output(
+    groups_path: Path | None,
+    family: str,
+    branch: str,
+) -> str:
+    prefix = terminal_extend_calibration_output_prefix_value(groups_path, family)
+    if not prefix:
+        return ""
+    strict_delta_suffix = TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCHES[branch][4]
+    return f"{prefix}{strict_delta_suffix}"
 
 
 def terminal_extend_calibration_replay_panel_args(
