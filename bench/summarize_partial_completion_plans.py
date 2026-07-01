@@ -101,7 +101,7 @@ def main() -> int:
     parser.add_argument(
         "--recommendation-out",
         type=Path,
-        help="optional one-row-per-group rank-1 partial-completion recommendation TSV",
+        help="optional one-row-per-group top passing partial-completion recommendation TSV",
     )
     parser.add_argument(
         "--tool",
@@ -144,7 +144,43 @@ def main() -> int:
     parser.add_argument(
         "--require-recommendation",
         action="store_true",
-        help="return non-zero when no rank-1 partial-completion recommendation is available",
+        help="return non-zero when any group lacks a passing partial-completion recommendation",
+    )
+    parser.add_argument(
+        "--min-runs",
+        type=float,
+        default=0.0,
+        help="minimum contributing runs required before a plan can be recommended",
+    )
+    parser.add_argument(
+        "--min-input-rows",
+        type=float,
+        default=0.0,
+        help="minimum contributing plan rows required before a plan can be recommended",
+    )
+    parser.add_argument(
+        "--min-transcripts",
+        type=float,
+        default=0.0,
+        help="minimum unresolved transcript count required before a plan can be recommended",
+    )
+    parser.add_argument(
+        "--min-high-coverage-partial-transcripts",
+        type=float,
+        default=0.0,
+        help="minimum high-coverage partial transcript count required for recommendation",
+    )
+    parser.add_argument(
+        "--min-near-full-partial-transcripts",
+        type=float,
+        default=0.0,
+        help="minimum near-full partial transcript count required for recommendation",
+    )
+    parser.add_argument(
+        "--min-full-kmer-transcripts",
+        type=float,
+        default=0.0,
+        help="minimum full-kmer-but-not-full transcript count required for recommendation",
     )
     args = parser.parse_args()
 
@@ -163,7 +199,7 @@ def main() -> int:
     write_tsv(args.out, aggregate, aggregate_fieldnames(aggregate))
     recommendations: list[dict[str, str]] = []
     if args.recommendation_out or args.require_recommendation:
-        recommendations = recommendation_rows(aggregate)
+        recommendations = recommendation_rows(aggregate, args)
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendations, RECOMMENDATION_FIELDS)
 
@@ -171,8 +207,19 @@ def main() -> int:
         for message in skipped:
             print(message, file=sys.stderr)
         return 1
-    if args.require_recommendation and not recommendations:
-        print("no partial-completion plan recommendation available", file=sys.stderr)
+    missing_recommendations = [
+        row for row in recommendations if row.get("recommended", "").lower() != "true"
+    ]
+    if args.require_recommendation and (not recommendations or missing_recommendations):
+        if not recommendations:
+            print("no partial-completion plan recommendation available", file=sys.stderr)
+        for row in missing_recommendations:
+            group = row.get("group", "") or "<empty>"
+            reason = row.get("recommendation_reason", "") or "no_recommendation"
+            print(
+                f"{group}: no partial-completion plan recommendation ({reason})",
+                file=sys.stderr,
+            )
         return 1
     return 0
 
@@ -371,13 +418,24 @@ def plan_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
     )
 
 
-def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    recommendations = []
+def recommendation_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in rows:
-        if row.get("priority_rank") != "1":
-            continue
-        recommendations.append(recommendation_row(row))
-    recommendations.sort(key=lambda row: row.get("group", ""))
+        by_group[row.get("group", "")].append(row)
+
+    recommendations = []
+    for group in sorted(by_group):
+        group_rows = sorted(by_group[group], key=recommendation_sort_key)
+        for row in group_rows:
+            status, reasons = recommendation_status(row, args)
+            if status == "candidate":
+                recommendations.append(recommendation_row(row))
+                break
+        else:
+            recommendations.append(rejected_recommendation_row(group_rows[0], args))
     return recommendations
 
 
@@ -385,9 +443,65 @@ def recommendation_row(row: dict[str, str]) -> dict[str, str]:
     output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
     output["recommended"] = "true"
     output["recommendation_status"] = "recommended"
-    output["recommendation_reason"] = "rank_1_partial_completion_plan"
+    output["recommendation_reason"] = (
+        f"rank_{row.get('priority_rank') or '?'}_partial_completion_plan"
+    )
     output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
     return output
+
+
+def rejected_recommendation_row(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    _status, reasons = recommendation_status(row, args)
+    output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
+    output["recommended"] = "false"
+    output["recommendation_status"] = "rejected"
+    output["recommendation_reason"] = (
+        ";".join(reasons) or "no_passing_partial_completion_plan"
+    )
+    output["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    return output
+
+
+def recommendation_sort_key(
+    row: dict[str, str],
+) -> tuple[float, tuple[int, float, float, float, float, str, str, str]]:
+    return (parse_float(row.get("priority_rank", "")), plan_sort_key(row))
+
+
+def recommendation_status(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[str, list[str]]:
+    reasons = []
+    thresholds = [
+        ("runs", args.min_runs, "runs_below_min"),
+        ("input_rows", args.min_input_rows, "input_rows_below_min"),
+        ("transcripts", args.min_transcripts, "transcripts_below_min"),
+        (
+            "high_coverage_partial_transcripts",
+            args.min_high_coverage_partial_transcripts,
+            "high_coverage_partial_transcripts_below_min",
+        ),
+        (
+            "near_full_partial_transcripts",
+            args.min_near_full_partial_transcripts,
+            "near_full_partial_transcripts_below_min",
+        ),
+        (
+            "full_kmer_transcripts",
+            args.min_full_kmer_transcripts,
+            "full_kmer_transcripts_below_min",
+        ),
+    ]
+    for field, minimum, reason in thresholds:
+        if parse_float(row.get(field, "")) < minimum:
+            reasons.append(reason)
+    if reasons:
+        return "rejected", reasons
+    return "candidate", ["passes_constraints"]
 
 
 def summary_filter_args(group: str) -> str:

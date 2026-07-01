@@ -318,11 +318,16 @@ to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as
 `--partial-completion-plan-summary-out`, with optional per-run output and
 completion family/bucket filters. Add
-`--partial-completion-plan-summary-recommendation-out` to keep only the rank-1
+`--partial-completion-plan-summary-recommendation-out` to keep the top passing
 plan per group together with a `--variant-delta-summary-filter ...` hint and the
-candidate backlog gate for the follow-up strict sweep. The recommendation TSV
-can be passed back to `bench/summarize_mintx_run_deltas.py --summary-filter-groups`
-so the strict replay uses exactly the selected species/scenario/sample subset.
+candidate backlog gate for the follow-up strict sweep. Use the
+`--partial-completion-plan-summary-min-*` runner floors, or the matching
+summarizer flags such as `--min-transcripts` and `--min-runs`, when the next
+extend/bridge/stitch replay should require enough unresolved, high-coverage,
+near-full, or full-kmer partial backlog before a recommendation can pass. The
+recommendation TSV can be passed back to
+`bench/summarize_mintx_run_deltas.py --summary-filter-groups` so the strict
+replay uses exactly the selected species/scenario/sample subset.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected

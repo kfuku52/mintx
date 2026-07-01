@@ -205,11 +205,15 @@ with `--partial-completion-plan-summary-out`, optional `--per-run-out`
 forwarding, and completion family/bucket filters. Add
 `--partial-completion-plan-summary-recommendation-out` and optionally
 `--partial-completion-plan-summary-require-recommendation` when a replay should
-fail fast unless at least one rank-1 completion family is available; the
-recommendation rows include the group-specific `--variant-delta-summary-filter`
-arguments plus the candidate backlog gate. `bench/summarize_mintx_run_deltas.py
---summary-filter-groups` now accepts those `recommended=true` rows directly, so
-the strict no-regression gate can consume the selected partial-completion subset
+fail fast unless every group has a passing completion family; the recommendation
+rows include the group-specific `--variant-delta-summary-filter` arguments plus
+the candidate backlog gate. The recommendation step can require minimum runs,
+input rows, unresolved transcripts, high-coverage partials, near-full partials,
+or full-kmer misses before a group can pass, and the panel runners forward those
+floors with the `--partial-completion-plan-summary-min-*` options.
+`bench/summarize_mintx_run_deltas.py --summary-filter-groups` now accepts those
+`recommended=true` rows directly, so the strict no-regression gate can consume
+the selected partial-completion subset
 without translating it through a report-sum TSV. Both panel runners can also
 do this in one pass with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which makes

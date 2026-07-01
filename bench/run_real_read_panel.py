@@ -517,7 +517,7 @@ def main() -> int:
     parser.add_argument(
         "--partial-completion-plan-summary-recommendation-out",
         type=Path,
-        help="Optional one-row-per-group rank-1 partial-completion recommendations.",
+        help="Optional one-row-per-group top passing partial-completion recommendations.",
     )
     parser.add_argument(
         "--partial-completion-plan-summary-tool",
@@ -549,6 +549,24 @@ def main() -> int:
     )
     parser.add_argument("--partial-completion-plan-summary-fail-on-missing", action="store_true")
     parser.add_argument("--partial-completion-plan-summary-require-recommendation", action="store_true")
+    parser.add_argument("--partial-completion-plan-summary-min-runs", type=float, default=0.0)
+    parser.add_argument("--partial-completion-plan-summary-min-input-rows", type=float, default=0.0)
+    parser.add_argument("--partial-completion-plan-summary-min-transcripts", type=float, default=0.0)
+    parser.add_argument(
+        "--partial-completion-plan-summary-min-high-coverage-partial-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-min-near-full-partial-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-min-full-kmer-transcripts",
+        type=float,
+        default=0.0,
+    )
     parser.add_argument(
         "--read-terminal-candidate-recommendations-out",
         type=Path,
@@ -1778,6 +1796,22 @@ def build_partial_completion_plan_summary_cmd(
         cmd.extend(["--completion-family", family])
     for bucket in args.partial_completion_plan_summary_bucket:
         cmd.extend(["--completion-bucket", bucket])
+    cmd.extend(
+        [
+            "--min-runs",
+            f"{args.partial_completion_plan_summary_min_runs:.12g}",
+            "--min-input-rows",
+            f"{args.partial_completion_plan_summary_min_input_rows:.12g}",
+            "--min-transcripts",
+            f"{args.partial_completion_plan_summary_min_transcripts:.12g}",
+            "--min-high-coverage-partial-transcripts",
+            f"{args.partial_completion_plan_summary_min_high_coverage_partial_transcripts:.12g}",
+            "--min-near-full-partial-transcripts",
+            f"{args.partial_completion_plan_summary_min_near_full_partial_transcripts:.12g}",
+            "--min-full-kmer-transcripts",
+            f"{args.partial_completion_plan_summary_min_full_kmer_transcripts:.12g}",
+        ]
+    )
     if args.partial_completion_plan_summary_fail_on_missing:
         cmd.append("--fail-on-missing")
     if (

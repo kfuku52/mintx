@@ -327,6 +327,18 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "extend",
                     "--partial-completion-plan-summary-bucket",
                     "terminal_extend",
+                    "--partial-completion-plan-summary-min-runs",
+                    "2",
+                    "--partial-completion-plan-summary-min-input-rows",
+                    "3",
+                    "--partial-completion-plan-summary-min-transcripts",
+                    "4",
+                    "--partial-completion-plan-summary-min-high-coverage-partial-transcripts",
+                    "3",
+                    "--partial-completion-plan-summary-min-near-full-partial-transcripts",
+                    "2",
+                    "--partial-completion-plan-summary-min-full-kmer-transcripts",
+                    "1",
                     "--partial-completion-plan-summary-fail-on-missing",
                     "--partial-completion-plan-summary-require-recommendation",
                     "--read-terminal-candidate-recommendations-out",
@@ -572,6 +584,21 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--group-column species", plan_summary_commands[0]["command"])
             self.assertIn("--completion-family extend", plan_summary_commands[0]["command"])
             self.assertIn("--completion-bucket terminal_extend", plan_summary_commands[0]["command"])
+            self.assertIn("--min-runs 2", plan_summary_commands[0]["command"])
+            self.assertIn("--min-input-rows 3", plan_summary_commands[0]["command"])
+            self.assertIn("--min-transcripts 4", plan_summary_commands[0]["command"])
+            self.assertIn(
+                "--min-high-coverage-partial-transcripts 3",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-near-full-partial-transcripts 2",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-full-kmer-transcripts 1",
+                plan_summary_commands[0]["command"],
+            )
             self.assertIn("--fail-on-missing", plan_summary_commands[0]["command"])
             self.assertIn("--require-recommendation", plan_summary_commands[0]["command"])
 

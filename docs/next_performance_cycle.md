@@ -25,9 +25,11 @@ The local smoke dataset still shows the intended engineering profile:
   species, scenario, sample, or compare variant. It recomputes priority ranks
   per group, carries the candidate backlog gate forward, and is available from
   both panel runners through `--partial-completion-plan-summary-out` plus
-  family/bucket filters. The new recommendation output keeps only each group's
-  rank-1 row, adds strict-delta summary filter arguments, and can be required
-  before a mutating replay. The strict delta summarizer now accepts those
+  family/bucket filters. The recommendation output now keeps each group's top
+  passing row, adds strict-delta summary filter arguments, and can require
+  minimum runs, input rows, unresolved transcripts, high-coverage partials,
+  near-full partials, or full-kmer misses before a mutating replay. The strict
+  delta summarizer now accepts those
   `recommended=true` rows as `--summary-filter-groups`, so source-side terminal
   extend targets can be selected without hand-copying species/scenario filters.
   Both panel runners now expose

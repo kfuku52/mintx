@@ -280,6 +280,91 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn("missing partial-completion plan", failed.stderr)
 
+    def test_recommendation_evidence_floors_select_top_passing_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="1",
+                        high="1",
+                        near="1",
+                    ),
+                    plan_row(
+                        family="stitch_bridge",
+                        bucket="stitch_bridge",
+                        action="stitch_or_bridge_internal",
+                        side="internal",
+                        transcripts="3",
+                        high="3",
+                        near="2",
+                        internal_gap="360",
+                    ),
+                ],
+            )
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--min-transcripts",
+                    "2",
+                    "--min-high-coverage-partial-transcripts",
+                    "2",
+                    "--min-near-full-partial-transcripts",
+                    "1",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(recommendations)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["recommended"], "true")
+            self.assertEqual(rows[0]["recommendation_status"], "recommended")
+            self.assertEqual(rows[0]["recommendation_reason"], "rank_2_partial_completion_plan")
+            self.assertEqual(rows[0]["completion_bucket"], "stitch_bridge")
+            self.assertEqual(rows[0]["priority_rank"], "2")
+
+            rejected = root / "rejected.tsv"
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "aggregate.rejected.tsv"),
+                    "--recommendation-out",
+                    str(rejected),
+                    "--min-transcripts",
+                    "4",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("no partial-completion plan recommendation", failed.stderr)
+            rejected_rows = read_tsv(rejected)
+            self.assertEqual(len(rejected_rows), 1)
+            self.assertEqual(rejected_rows[0]["recommended"], "false")
+            self.assertEqual(rejected_rows[0]["recommendation_status"], "rejected")
+            self.assertIn("transcripts_below_min", rejected_rows[0]["recommendation_reason"])
+
 
 def summary_row(species: str, seed: str, plan: str) -> dict[str, str]:
     return {
