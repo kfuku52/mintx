@@ -292,9 +292,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 arabidopsis_recommendation["next_terminal_extend_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
-                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
-                "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations "
-                "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
@@ -520,9 +518,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 rejected_rows[0]["next_terminal_extend_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
-                "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
-                "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations "
-                "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
             )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:

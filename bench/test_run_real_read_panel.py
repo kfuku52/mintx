@@ -1742,6 +1742,74 @@ class RunRealReadPanelTest(unittest.TestCase):
                 delta_reuse[0]["command"],
             )
 
+            terminal_extend_calibration_outdir = (
+                root / "panel_terminal_extend_calibration_reuse"
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(terminal_extend_calibration_outdir),
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(existing_recommendations),
+                    "--read-terminal-candidate-recommendations-out",
+                    str(
+                        terminal_extend_calibration_outdir
+                        / "read_terminal_candidate_recommendations.tsv"
+                    ),
+                    "--read-terminal-applied-replacement-signals-out",
+                    str(
+                        terminal_extend_calibration_outdir
+                        / "read_terminal_replacement_signals.tsv"
+                    ),
+                    "--read-terminal-guard-effects-out",
+                    str(
+                        terminal_extend_calibration_outdir
+                        / "read_terminal_guard_effects.tsv"
+                    ),
+                    "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            terminal_extend_calibration_commands = read_tsv(
+                terminal_extend_calibration_outdir / "real_read_commands.tsv"
+            )
+            self.assertFalse(
+                [
+                    row
+                    for row in terminal_extend_calibration_commands
+                    if row["stage"] == "partial_completion_plan_summary"
+                ]
+            )
+            for stage in [
+                "read_terminal_candidate_recommendations",
+                "read_terminal_applied_replacement_signals",
+                "read_terminal_guard_effects",
+            ]:
+                stage_commands = [
+                    row
+                    for row in terminal_extend_calibration_commands
+                    if row["stage"] == stage
+                ]
+                self.assertEqual(len(stage_commands), 1)
+                self.assertIn(
+                    f"--summary-filter-groups {existing_recommendations}",
+                    stage_commands[0]["command"],
+                )
+                self.assertIn(
+                    "--summary-filter-group-next-stage "
+                    "read_terminal_candidate_recommendations",
+                    stage_commands[0]["command"],
+                )
+
             branch_delta_outdir = root / "panel_branch_candidate_delta"
             subprocess.run(
                 [

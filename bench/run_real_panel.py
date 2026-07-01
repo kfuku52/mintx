@@ -824,6 +824,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
+        action="store_true",
+        help=(
+            "restrict read-terminal candidate, applied replacement-signal, and "
+            "guard-effect aggregation to terminal-extend groups recommended by "
+            "--partial-completion-plan-summary-recommendation-out"
+        ),
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-out",
         type=Path,
         help=(
@@ -1762,9 +1771,25 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--variant-delta-require-partial-completion-candidate-delta-gates "
             "requires --variant-delta-filter-to-partial-completion-plan-recommendations"
         )
-    if (
-        args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
-    ):
+    if args.read_terminal_extend_calibration_filter_to_partial_completion_plan_recommendations:
+        if (
+            not args.read_terminal_candidate_recommendations_out
+            or not args.read_terminal_applied_replacement_signals_out
+            or not args.read_terminal_guard_effects_out
+        ):
+            parser.error(
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
+                "requires --read-terminal-candidate-recommendations-out, "
+                "--read-terminal-applied-replacement-signals-out, and "
+                "--read-terminal-guard-effects-out"
+            )
+        if not partial_completion_plan_summary_recommendation_groups_path(args):
+            parser.error(
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
+                "requires --partial-completion-plan-summary-recommendation-in "
+                "or --partial-completion-plan-summary-recommendation-out"
+            )
+    if read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations(args):
         if not args.read_terminal_candidate_recommendations_out:
             parser.error(
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations "
@@ -1804,9 +1829,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "requires --partial-completion-plan-summary-recommendation-in "
                 "or --partial-completion-plan-summary-recommendation-out"
             )
-    if (
-        args.read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations
-    ):
+    if read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations(args):
         if not args.read_terminal_applied_replacement_signals_out:
             parser.error(
                 "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations "
@@ -1818,7 +1841,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "requires --partial-completion-plan-summary-recommendation-in "
                 "or --partial-completion-plan-summary-recommendation-out"
             )
-    if args.read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations:
+    if read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations(args):
         if not args.read_terminal_guard_effects_out:
             parser.error(
                 "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations "
@@ -2579,11 +2602,38 @@ def has_partial_completion_plan_summary_request(args: argparse.Namespace) -> boo
         args.partial_completion_plan_summary_out
         or args.partial_completion_plan_summary_recommendation_out
         or args.variant_delta_filter_to_partial_completion_plan_recommendations
-        or args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
+        or read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations(args)
         or args.read_terminal_mate_union_recommendations_filter_to_partial_completion_plan_recommendations
         or args.boundary_join_candidate_sweeps_filter_to_partial_completion_plan_recommendations
-        or args.read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations
-        or args.read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations
+        or read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations(args)
+        or read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations(args)
+    )
+
+
+def read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
+        or args.read_terminal_extend_calibration_filter_to_partial_completion_plan_recommendations
+    )
+
+
+def read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations
+        or args.read_terminal_extend_calibration_filter_to_partial_completion_plan_recommendations
+    )
+
+
+def read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations
+        or args.read_terminal_extend_calibration_filter_to_partial_completion_plan_recommendations
     )
 
 
@@ -3060,9 +3110,7 @@ def build_read_terminal_candidate_recommendations_cmd(
         )
     for column in args.read_terminal_candidate_recommendations_group_column:
         cmd.extend(["--group-column", column])
-    if (
-        args.read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations
-    ):
+    if read_terminal_candidate_recommendations_filter_to_partial_completion_plan_recommendations(args):
         groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [
@@ -3307,9 +3355,7 @@ def build_read_terminal_applied_replacement_signals_cmd(
         )
     for column in args.read_terminal_applied_replacement_signals_group_column:
         cmd.extend(["--group-column", column])
-    if (
-        args.read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations
-    ):
+    if read_terminal_applied_replacement_signals_filter_to_partial_completion_plan_recommendations(args):
         groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [
@@ -3551,7 +3597,7 @@ def build_read_terminal_guard_effects_cmd(
         )
     for column in args.read_terminal_guard_effects_group_column:
         cmd.extend(["--group-column", column])
-    if args.read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations:
+    if read_terminal_guard_effects_filter_to_partial_completion_plan_recommendations(args):
         groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
             [

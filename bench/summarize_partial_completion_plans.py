@@ -132,10 +132,11 @@ EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION = (
 EXTEND_GUARD_EFFECT_FILTER_OPTION = (
     "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations"
 )
+EXTEND_CALIBRATION_FILTER_OPTION = (
+    "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations"
+)
 EXTEND_PANEL_FILTER_OPTIONS = (
-    FOLLOWUP_HINTS["extend"][2],
-    EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION,
-    EXTEND_GUARD_EFFECT_FILTER_OPTION,
+    EXTEND_CALIBRATION_FILTER_OPTION,
 )
 
 
