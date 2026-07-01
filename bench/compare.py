@@ -2578,6 +2578,12 @@ def run_read_terminal_candidate_summary(
     compound_gates_path = (
         run_dir / "mintx.component_read_terminal_candidates.compound_gates.tsv"
     )
+    recommendation_path = (
+        run_dir / "mintx.component_read_terminal_candidates.recommendations.tsv"
+    )
+    variant_plan_path = (
+        run_dir / "mintx.component_read_terminal_candidates.variant_plan.tsv"
+    )
     eval_path = run_dir / "mintx.component_read_terminal_candidates.eval.tsv"
     per_record_path = run_dir / "mintx.component_read_terminal_candidates.per_record.tsv"
     log_path = run_dir / "mintx.component_read_terminal_candidates.summary.log"
@@ -2590,6 +2596,8 @@ def run_read_terminal_candidate_summary(
         "read_terminal_candidate_summary_strata": str(strata_path),
         "read_terminal_candidate_summary_gates": str(gates_path),
         "read_terminal_candidate_summary_compound_gates": str(compound_gates_path),
+        "read_terminal_candidate_summary_recommendations": str(recommendation_path),
+        "read_terminal_candidate_summary_variant_plan": str(variant_plan_path),
         "read_terminal_candidate_summary_truth_status": "",
         "read_terminal_candidate_summary_truth_eval": "",
         "read_terminal_candidate_summary_truth_per_record": "",
@@ -2612,6 +2620,8 @@ def run_read_terminal_candidate_summary(
         strata_path,
         gates_path,
         compound_gates_path,
+        recommendation_path,
+        variant_plan_path,
     )
     result["read_terminal_candidate_summary_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -2654,6 +2664,8 @@ def run_read_terminal_candidate_summary(
             strata_path,
             gates_path,
             compound_gates_path,
+            recommendation_path,
+            variant_plan_path,
             truth_per_record_path,
         )
         result["read_terminal_candidate_summary_command"] = " ".join(cmd)
@@ -2667,7 +2679,11 @@ def run_read_terminal_candidate_summary(
 
     result["read_terminal_candidate_summary_status"] = "ok"
     result.update(
-        read_terminal_candidate_summary_metrics(summary_path, compound_gates_path)
+        read_terminal_candidate_summary_metrics(
+            summary_path,
+            compound_gates_path,
+            recommendation_path,
+        )
     )
     return result
 
@@ -2751,6 +2767,8 @@ def read_terminal_candidate_summary_command(
     strata_path: Path,
     gates_path: Path,
     compound_gates_path: Path,
+    recommendation_path: Path,
+    variant_plan_path: Path,
     per_record_path: Path | None = None,
 ) -> list[str]:
     cmd = [
@@ -2767,6 +2785,10 @@ def read_terminal_candidate_summary_command(
         str(strata_path),
         "--gate-summary-out",
         str(gates_path),
+        "--recommendation-out",
+        str(recommendation_path),
+        "--variant-plan-out",
+        str(variant_plan_path),
     ]
     for field in args.mintx_component_read_terminal_candidate_summary_gate_field:
         cmd.extend(["--gate-field", field])
@@ -2822,6 +2844,7 @@ def run_read_terminal_candidate_truth_eval(
 def read_terminal_candidate_summary_metrics(
     summary_path: Path,
     compound_gates_path: Path,
+    recommendation_path: Path,
 ) -> dict[str, str]:
     result: dict[str, str] = {}
     summary_row = first_tsv_row(summary_path)
@@ -2871,6 +2894,26 @@ def read_terminal_candidate_summary_metrics(
         ]:
             result[f"read_terminal_candidate_summary_{target_key}"] = compound_row.get(
                 source_key, ""
+            )
+    recommendation_row = first_tsv_row(recommendation_path)
+    if recommendation_row is not None:
+        for source_key, target_key in [
+            ("recommended", "recommended"),
+            ("recommendation_status", "recommended_status"),
+            ("recommendation_reason", "recommended_reason"),
+            ("recommendation_score", "recommended_score"),
+            ("gate", "recommended_gate"),
+            ("term_count", "recommended_gate_term_count"),
+            ("compare_arg", "recommended_compare_arg"),
+            ("panel_arg", "recommended_panel_arg"),
+            ("compare_variant", "recommended_compare_variant"),
+            ("compare_variant_arg", "recommended_compare_variant_arg"),
+            ("truth_supported_recall", "recommended_truth_supported_recall"),
+            ("truth_uncontained_dropped", "recommended_truth_uncontained_dropped"),
+            ("truth_uncontained_drop_rate", "recommended_truth_uncontained_drop_rate"),
+        ]:
+            result[f"read_terminal_candidate_summary_{target_key}"] = (
+                recommendation_row.get(source_key, "")
             )
     return result
 
@@ -3203,6 +3246,42 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
             "report_component_path_read_terminal_suffix_terminal_same_component_shared_rejected_extensions",
             "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
+            "read_terminal_candidate_summary_status",
+            "read_terminal_candidate_summary",
+            "read_terminal_candidate_summary_candidates",
+            "read_terminal_candidate_summary_records",
+            "read_terminal_candidate_summary_fasta",
+            "read_terminal_candidate_summary_gates",
+            "read_terminal_candidate_summary_compound_gates",
+            "read_terminal_candidate_summary_recommendations",
+            "read_terminal_candidate_summary_variant_plan",
+            "read_terminal_candidate_summary_truth_status",
+            "read_terminal_candidate_summary_truth_eval",
+            "read_terminal_candidate_summary_truth_per_record",
+            "read_terminal_candidate_summary_rows",
+            "read_terminal_candidate_summary_accepted",
+            "read_terminal_candidate_summary_novelty_rejected",
+            "read_terminal_candidate_summary_truth_evaluated_records",
+            "read_terminal_candidate_summary_truth_supported_records",
+            "read_terminal_candidate_summary_truth_uncontained_records",
+            "read_terminal_candidate_summary_local_pass_truth_supported_records",
+            "read_terminal_candidate_summary_local_pass_truth_uncontained_records",
+            "read_terminal_candidate_summary_best_compound_gate",
+            "read_terminal_candidate_summary_best_compound_gate_term_count",
+            "read_terminal_candidate_summary_best_compound_gate_truth_supported_recall",
+            "read_terminal_candidate_summary_best_compound_gate_truth_uncontained_dropped",
+            "read_terminal_candidate_summary_best_compound_gate_truth_uncontained_drop_rate",
+            "read_terminal_candidate_summary_recommended",
+            "read_terminal_candidate_summary_recommended_status",
+            "read_terminal_candidate_summary_recommended_reason",
+            "read_terminal_candidate_summary_recommended_gate",
+            "read_terminal_candidate_summary_recommended_gate_term_count",
+            "read_terminal_candidate_summary_recommended_truth_supported_recall",
+            "read_terminal_candidate_summary_recommended_truth_uncontained_dropped",
+            "read_terminal_candidate_summary_recommended_truth_uncontained_drop_rate",
+            "read_terminal_candidate_summary_recommended_compare_variant",
+            "read_terminal_candidate_summary_recommended_compare_arg",
+            "read_terminal_candidate_summary_recommended_compare_variant_arg",
             "read_terminal_applied_summary_status",
             "read_terminal_applied_summary",
             "read_terminal_applied_summary_applied",
@@ -4054,6 +4133,22 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_rescue_allow_graph_fill_free",
         "report_component_path_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction",
         "report_component_path_boundary_join_rescue_max_effect_min_end_fraction",
+        "read_terminal_candidate_summary_rows",
+        "read_terminal_candidate_summary_accepted",
+        "read_terminal_candidate_summary_novelty_rejected",
+        "read_terminal_candidate_summary_truth_evaluated_records",
+        "read_terminal_candidate_summary_truth_supported_records",
+        "read_terminal_candidate_summary_truth_uncontained_records",
+        "read_terminal_candidate_summary_local_pass_truth_supported_records",
+        "read_terminal_candidate_summary_local_pass_truth_uncontained_records",
+        "read_terminal_candidate_summary_best_compound_gate_term_count",
+        "read_terminal_candidate_summary_best_compound_gate_truth_supported_recall",
+        "read_terminal_candidate_summary_best_compound_gate_truth_uncontained_dropped",
+        "read_terminal_candidate_summary_best_compound_gate_truth_uncontained_drop_rate",
+        "read_terminal_candidate_summary_recommended_gate_term_count",
+        "read_terminal_candidate_summary_recommended_truth_supported_recall",
+        "read_terminal_candidate_summary_recommended_truth_uncontained_dropped",
+        "read_terminal_candidate_summary_recommended_truth_uncontained_drop_rate",
         "read_terminal_applied_summary_rows",
         "read_terminal_applied_summary_final_step_rows",
         "read_terminal_applied_summary_final_record_extension_bases_sum",
@@ -4243,6 +4338,22 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
         "report_component_path_read_terminal_suffix_terminal_same_component_shared_rejected_extensions",
         "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
+        "read_terminal_candidate_summary_status",
+        "read_terminal_candidate_summary",
+        "read_terminal_candidate_summary_candidates",
+        "read_terminal_candidate_summary_recommendations",
+        "read_terminal_candidate_summary_variant_plan",
+        "read_terminal_candidate_summary_truth_status",
+        "read_terminal_candidate_summary_truth_eval",
+        "read_terminal_candidate_summary_truth_per_record",
+        "read_terminal_candidate_summary_best_compound_gate",
+        "read_terminal_candidate_summary_recommended",
+        "read_terminal_candidate_summary_recommended_status",
+        "read_terminal_candidate_summary_recommended_reason",
+        "read_terminal_candidate_summary_recommended_gate",
+        "read_terminal_candidate_summary_recommended_compare_variant",
+        "read_terminal_candidate_summary_recommended_compare_arg",
+        "read_terminal_candidate_summary_recommended_compare_variant_arg",
         "read_terminal_applied_summary_status",
         "read_terminal_applied_summary",
         "read_terminal_applied_summary_applied",

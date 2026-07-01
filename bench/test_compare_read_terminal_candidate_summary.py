@@ -142,6 +142,34 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_recommended"],
+                "true",
+            )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_recommended_status"],
+                "recommended",
+            )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_recommended_gate"],
+                "source_mean_cov>=4.500000",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_recommended_truth_supported_recall"
+                ],
+                "1.000000",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_recommended_truth_uncontained_dropped"
+                ],
+                "1",
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-min-source-mean-cov 4.5",
+                result["read_terminal_candidate_summary_recommended_compare_arg"],
+            )
             self.assertTrue(
                 (root / "mintx.component_read_terminal_candidates.summary.tsv").exists()
             )
@@ -151,6 +179,23 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                     / "mintx.component_read_terminal_candidates.compound_gates.tsv"
                 ).exists()
             )
+            recommendation_path = (
+                root / "mintx.component_read_terminal_candidates.recommendations.tsv"
+            )
+            variant_plan_path = (
+                root / "mintx.component_read_terminal_candidates.variant_plan.tsv"
+            )
+            self.assertTrue(recommendation_path.exists())
+            self.assertTrue(variant_plan_path.exists())
+            with variant_plan_path.open(newline="") as handle:
+                rows = list(csv.DictReader(handle, delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["recommended"], "true")
+            self.assertEqual(
+                rows[0]["compare_variant"],
+                "rtgate_mintx_source_mean_cov_4.500000",
+            )
+            self.assertIn("--compare-variant", rows[0]["compare_variant_arg"])
 
 
 if __name__ == "__main__":

@@ -6,8 +6,9 @@ from __future__ import annotations
 import argparse
 import csv
 import re
+import shlex
 import statistics
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -158,6 +159,38 @@ COMPOUND_GATE_SUMMARY_FIELDS = [
     "source_local_pass_kept",
 ]
 
+RECOMMENDATION_FIELDS = [
+    "label",
+    "source",
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "gate",
+    "term_count",
+    "mintx_arg",
+    "compare_arg",
+    "panel_arg",
+    "compare_variant",
+    "compare_variant_arg",
+    "numeric_records",
+    "truth_evaluated_records",
+    "truth_supported_total",
+    "truth_supported_kept",
+    "truth_supported_dropped",
+    "truth_supported_recall",
+    "truth_uncontained_total",
+    "truth_uncontained_kept",
+    "truth_uncontained_dropped",
+    "truth_uncontained_drop_rate",
+    "unknown_truth_kept",
+    "accepted_kept",
+    "novelty_rejected_kept",
+    "local_pass_kept",
+    "source_local_pass_kept",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -223,6 +256,49 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--recommendation-out",
+        help=(
+            "optional one-row-per-label gate recommendation TSV with replay args "
+            "for supported MinTx read-terminal knobs"
+        ),
+    )
+    parser.add_argument(
+        "--variant-plan-out",
+        help=(
+            "optional runner-ready compare-variant plan TSV from recommended "
+            "read-terminal candidate gates"
+        ),
+    )
+    parser.add_argument(
+        "--recommend-min-records",
+        type=int,
+        default=1,
+        help="minimum numeric rows required before a read-terminal gate can be recommended",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-supported-recall",
+        type=float,
+        default=1.0,
+        help="minimum truth-supported candidate retention required for recommendation",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-uncontained-dropped",
+        type=int,
+        default=1,
+        help="minimum truth-uncontained rows a recommended gate must drop",
+    )
+    parser.add_argument(
+        "--recommend-min-truth-uncontained-drop-rate",
+        type=float,
+        default=0.0,
+        help="minimum truth-uncontained drop fraction required for recommendation",
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="return non-zero if any label lacks a replayable candidate-gate recommendation",
+    )
+    parser.add_argument(
         "--candidate-fasta-out",
         help="optional FASTA containing each row's candidate_sequence",
     )
@@ -257,26 +333,60 @@ def main() -> int:
             grouped,
             args.strata_by or DEFAULT_STRATA_BY,
         )
+    gate_rows: list[dict[str, str]] = []
+    if (
+        args.gate_summary_out
+        or args.recommendation_out
+        or args.variant_plan_out
+        or args.require_recommendation
+    ):
+        gate_rows = build_gate_summary_rows(grouped, args.gate_field or DEFAULT_GATE_FIELDS)
     if args.gate_summary_out:
-        write_gate_summary(
-            Path(args.gate_summary_out),
-            grouped,
-            args.gate_field or DEFAULT_GATE_FIELDS,
-        )
+        write_tsv(Path(args.gate_summary_out), gate_rows, GATE_SUMMARY_FIELDS)
+
+    compound_gates: list[list[tuple[str, str, float]]] = []
+    if (
+        args.compound_gate_summary_out
+        or args.recommendation_out
+        or args.variant_plan_out
+        or args.require_recommendation
+    ):
+        if args.compound_gate:
+            try:
+                compound_gates = [
+                    parse_compound_gate_spec(spec) for spec in args.compound_gate
+                ]
+            except ValueError as err:
+                parser.error(str(err))
+    compound_gate_rows: list[dict[str, str]] = []
     if args.compound_gate_summary_out:
         if not args.compound_gate:
             parser.error("--compound-gate-summary-out requires at least one --compound-gate")
-        try:
-            compound_gates = [
-                parse_compound_gate_spec(spec) for spec in args.compound_gate
-            ]
-        except ValueError as err:
-            parser.error(str(err))
-        write_compound_gate_summary(
+        compound_gate_rows = build_compound_gate_summary_rows(grouped, compound_gates)
+        write_tsv(
             Path(args.compound_gate_summary_out),
-            grouped,
-            compound_gates,
+            compound_gate_rows,
+            COMPOUND_GATE_SUMMARY_FIELDS,
         )
+    elif args.recommendation_out or args.variant_plan_out or args.require_recommendation:
+        compound_gate_rows = build_compound_gate_summary_rows(grouped, compound_gates)
+
+    recommendations: list[dict[str, str]] = []
+    if args.recommendation_out or args.variant_plan_out or args.require_recommendation:
+        recommendations = recommend_gate_rows(gate_rows + compound_gate_rows, args)
+    if args.recommendation_out:
+        write_tsv(Path(args.recommendation_out), recommendations, RECOMMENDATION_FIELDS)
+    if args.variant_plan_out:
+        write_tsv(Path(args.variant_plan_out), recommendations, RECOMMENDATION_FIELDS)
+    if args.require_recommendation:
+        missing = [
+            row
+            for row in recommendations
+            if row.get("recommended") != "true"
+        ]
+        if missing:
+            labels = ", ".join(row.get("label", "") or "<empty>" for row in missing)
+            parser.error(f"no read-terminal candidate-gate recommendation for: {labels}")
     if args.candidate_fasta_out:
         write_candidate_fasta(Path(args.candidate_fasta_out), all_rows)
     return 0
@@ -433,7 +543,13 @@ def write_gate_summary(
     grouped: list[tuple[str, Path, list[dict[str, str]]]],
     fields: list[str],
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    write_tsv(path, build_gate_summary_rows(grouped, fields), GATE_SUMMARY_FIELDS)
+
+
+def build_gate_summary_rows(
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    fields: list[str],
+) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for label, source, candidates in grouped:
         for field in fields:
@@ -448,13 +564,7 @@ def write_gate_summary(
             float(row["threshold"]) if row["threshold"] else 0.0,
         )
     )
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(
-            handle, fieldnames=GATE_SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
-        )
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
+    return rows
 
 
 def write_compound_gate_summary(
@@ -462,7 +572,17 @@ def write_compound_gate_summary(
     grouped: list[tuple[str, Path, list[dict[str, str]]]],
     gates: list[list[tuple[str, str, float]]],
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    write_tsv(
+        path,
+        build_compound_gate_summary_rows(grouped, gates),
+        COMPOUND_GATE_SUMMARY_FIELDS,
+    )
+
+
+def build_compound_gate_summary_rows(
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    gates: list[list[tuple[str, str, float]]],
+) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for label, source, candidates in grouped:
         for gate in gates:
@@ -475,12 +595,18 @@ def write_compound_gate_summary(
             row["gate"],
         )
     )
+    return rows
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(
             handle,
-            fieldnames=COMPOUND_GATE_SUMMARY_FIELDS,
+            fieldnames=fields,
             delimiter="\t",
             lineterminator="\n",
+            extrasaction="ignore",
         )
         writer.writeheader()
         for row in rows:
@@ -663,6 +789,288 @@ def format_compound_gate(gate: list[tuple[str, str, float]]) -> str:
         operator = ">=" if direction == "min" else "<="
         parts.append(f"{field}{operator}{format_optional_float(threshold)}")
     return "+".join(parts)
+
+
+def recommend_gate_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    by_label: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        annotated = recommendation_base_row(row)
+        status, reason = recommendation_status(annotated, args)
+        annotated["recommendation_status"] = status
+        annotated["recommendation_reason"] = reason
+        annotated["recommendation_score"] = format_optional_float(
+            recommendation_score(annotated)
+        )
+        by_label[annotated.get("label", "")].append(annotated)
+
+    out: list[dict[str, str]] = []
+    for label, label_rows in sorted(by_label.items()):
+        candidates = [
+            row for row in label_rows if row["recommendation_status"] == "candidate"
+        ]
+        candidates.sort(key=recommendation_sort_key)
+        for rank, row in enumerate(candidates, start=1):
+            row["recommendation_rank"] = str(rank)
+            if rank == 1:
+                row["recommended"] = "true"
+                row["recommendation_status"] = "recommended"
+                row["recommendation_reason"] = "passes_retention_and_rejects_rows"
+                add_variant_plan_fields(row)
+                out.append(row)
+        if candidates:
+            continue
+        reason = ";".join(
+            sorted(
+                {
+                    f"{row['recommendation_status']}:{row['recommendation_reason']}"
+                    for row in label_rows
+                }
+            )
+        )
+        out.append(empty_recommendation_row(label, label_rows, reason))
+    if not rows:
+        out.append(empty_recommendation_row("", [], "no_gate_rows"))
+    return out
+
+
+def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
+    terms = gate_terms_from_row(row)
+    mintx_arg, compare_arg, unsupported = replay_args_for_terms(terms)
+    out = {
+        field: row.get(field, "")
+        for field in [
+            "label",
+            "source",
+            "numeric_records",
+            "truth_evaluated_records",
+            "truth_supported_total",
+            "truth_supported_kept",
+            "truth_supported_dropped",
+            "truth_supported_recall",
+            "truth_uncontained_total",
+            "truth_uncontained_kept",
+            "truth_uncontained_dropped",
+            "truth_uncontained_drop_rate",
+            "unknown_truth_kept",
+            "accepted_kept",
+            "novelty_rejected_kept",
+            "local_pass_kept",
+            "source_local_pass_kept",
+        ]
+    }
+    out["recommended"] = "false"
+    out["recommendation_rank"] = ""
+    out["recommendation_status"] = ""
+    out["recommendation_reason"] = ""
+    out["recommendation_score"] = ""
+    out["gate"] = gate_label_from_row(row)
+    out["term_count"] = str(len(terms))
+    out["mintx_arg"] = mintx_arg
+    out["compare_arg"] = compare_arg
+    out["panel_arg"] = compare_arg
+    out["compare_variant"] = ""
+    out["compare_variant_arg"] = ""
+    out["_unsupported_replay_terms"] = ",".join(unsupported)
+    return out
+
+
+def recommendation_status(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[str, str]:
+    if row.get("_unsupported_replay_terms"):
+        return "unsupported_replay_gate", row["_unsupported_replay_terms"]
+    if not row.get("compare_arg"):
+        return "unsupported_replay_gate", "no_replay_arg"
+    if parse_int(row.get("numeric_records", "0")) < args.recommend_min_records:
+        return "too_few_records", f"numeric_records<{args.recommend_min_records}"
+    if parse_int(row.get("truth_supported_total", "0")) == 0:
+        return "no_truth_supported_rows", "truth_supported_total=0"
+    recall = parse_optional_float(row.get("truth_supported_recall", "")) or 0.0
+    if recall < args.recommend_min_truth_supported_recall:
+        return (
+            "truth_supported_loss",
+            f"truth_supported_recall<{args.recommend_min_truth_supported_recall:.6f}",
+        )
+    dropped = parse_int(row.get("truth_uncontained_dropped", "0"))
+    if dropped < args.recommend_min_truth_uncontained_dropped:
+        return (
+            "insufficient_truth_uncontained_drop",
+            f"truth_uncontained_dropped<{args.recommend_min_truth_uncontained_dropped}",
+        )
+    drop_rate = parse_optional_float(row.get("truth_uncontained_drop_rate", "")) or 0.0
+    if drop_rate < args.recommend_min_truth_uncontained_drop_rate:
+        return (
+            "insufficient_truth_uncontained_drop_rate",
+            f"truth_uncontained_drop_rate<{args.recommend_min_truth_uncontained_drop_rate:.6f}",
+        )
+    return "candidate", "passes"
+
+
+def recommendation_score(row: dict[str, str]) -> float:
+    dropped = parse_int(row.get("truth_uncontained_dropped", "0"))
+    drop_rate = parse_optional_float(row.get("truth_uncontained_drop_rate", "")) or 0.0
+    accepted_kept = parse_int(row.get("accepted_kept", "0"))
+    return dropped + drop_rate + accepted_kept / 1000.0
+
+
+def recommendation_sort_key(row: dict[str, str]) -> tuple[int, float, int, int, str]:
+    return (
+        -parse_int(row.get("truth_uncontained_dropped", "0")),
+        -(parse_optional_float(row.get("truth_uncontained_drop_rate", "")) or 0.0),
+        -parse_int(row.get("accepted_kept", "0")),
+        parse_int(row.get("term_count", "0")),
+        row.get("gate", ""),
+    )
+
+
+def empty_recommendation_row(
+    label: str,
+    rows: list[dict[str, str]],
+    reason: str,
+) -> dict[str, str]:
+    source = rows[0].get("source", "") if rows else ""
+    return {
+        field: ""
+        for field in RECOMMENDATION_FIELDS
+    } | {
+        "label": label,
+        "source": source,
+        "recommended": "false",
+        "recommendation_status": "no_recommendation",
+        "recommendation_reason": reason,
+    }
+
+
+def add_variant_plan_fields(row: dict[str, str]) -> None:
+    compare_variant = gate_variant_label(row.get("label", ""), row.get("gate", ""))
+    row["compare_variant"] = compare_variant
+    row["compare_variant_arg"] = compare_variant_arg(
+        compare_variant,
+        row.get("compare_arg", ""),
+    )
+
+
+def gate_terms_from_row(row: dict[str, str]) -> list[tuple[str, str, float]]:
+    if row.get("gate"):
+        try:
+            return parse_compound_gate_spec(row["gate"])
+        except ValueError:
+            return []
+    field = row.get("field", "")
+    direction = row.get("direction", "")
+    threshold = parse_optional_float(row.get("threshold", ""))
+    if field and direction in {"min", "max"} and threshold is not None:
+        return [(field, direction, threshold)]
+    return []
+
+
+def gate_label_from_row(row: dict[str, str]) -> str:
+    if row.get("gate"):
+        return row["gate"]
+    field = row.get("field", "")
+    direction = row.get("direction", "")
+    threshold = parse_optional_float(row.get("threshold", ""))
+    if not field or direction not in {"min", "max"} or threshold is None:
+        return ""
+    operator = ">=" if direction == "min" else "<="
+    return f"{field}{operator}{format_optional_float(threshold)}"
+
+
+def replay_args_for_terms(
+    terms: list[tuple[str, str, float]],
+) -> tuple[str, str, list[str]]:
+    mintx_parts: list[str] = []
+    compare_parts: list[str] = []
+    unsupported: list[str] = []
+    for field, direction, threshold in terms:
+        mapped = replay_args_for_term(field, direction, threshold)
+        if mapped is None:
+            operator = ">=" if direction == "min" else "<="
+            unsupported.append(f"{field}{operator}{format_optional_float(threshold)}")
+            continue
+        mintx_parts.extend(mapped[0])
+        compare_parts.extend(mapped[1])
+    return " ".join(mintx_parts), " ".join(compare_parts), unsupported
+
+
+def replay_args_for_term(
+    field: str,
+    direction: str,
+    threshold: float,
+) -> tuple[list[str], list[str]] | None:
+    value = format_cli_number(threshold)
+    int_value = format_cli_int(threshold)
+    if field == "source_mean_cov" and direction == "min":
+        return (
+            ["--component-read-terminal-extend-min-source-mean-cov", value],
+            ["--mintx-component-read-terminal-extend-min-source-mean-cov", value],
+        )
+    if field == "source_bridge_support_sum" and direction == "min":
+        return (
+            ["--component-read-terminal-extend-min-source-bridge-support-sum", int_value],
+            ["--mintx-component-read-terminal-extend-min-source-bridge-support-sum", int_value],
+        )
+    if field == "candidate_terminal_same_component_shared_fraction" and direction == "max":
+        return (
+            [
+                "--component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+                value,
+                "--component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+                value,
+            ],
+            [
+                "--mintx-component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+                value,
+                "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+                value,
+            ],
+        )
+    if field == "candidate_max_same_component_shared_fraction" and direction == "max":
+        return (
+            [
+                "--component-read-terminal-extend-prefix-max-same-component-shared-fraction",
+                value,
+                "--component-read-terminal-extend-suffix-max-same-component-shared-fraction",
+                value,
+            ],
+            [
+                "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction",
+                value,
+                "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction",
+                value,
+            ],
+        )
+    return None
+
+
+def format_cli_number(value: float) -> str:
+    return f"{value:.12g}"
+
+
+def format_cli_int(value: float) -> str:
+    return str(int(round(value)))
+
+
+def gate_variant_label(label: str, gate: str) -> str:
+    parts = ["rtgate"]
+    if label:
+        parts.append(safe_id(label))
+    if gate:
+        parts.append(safe_id(gate))
+    return "_".join(parts)
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
 
 
 def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:
