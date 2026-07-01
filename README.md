@@ -171,6 +171,12 @@ on identical ENA or local FASTQ subsets and summarized with
 `bench/summarize_compare_variants.py`, or directly from the runner with
 `--variant-summary-out PATH` and optional
 `--variant-summary-require-report-sum KEY>=VALUE` exercised-candidate gates.
+The real-read runner also exposes the same strict no-regression gate as the
+semi-real panel runner: `--variant-delta-out PATH --variant-delta-base BASE
+--variant-delta-new CANDIDATE` validates `real_read_summary.tsv` with default
+keys `sample_id,tool,replicate`, and `--variant-delta-report-sum-groups-out`
+can first find species/sample groups where required candidate report counters
+are nonzero.
 Raw GTEx sequencing reads may require
 controlled-access approval; authorized GTEx FASTQs should be supplied as local
 `left`/`right` files rather than assuming public download. The real-read runner

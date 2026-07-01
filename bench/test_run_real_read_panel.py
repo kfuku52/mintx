@@ -204,6 +204,24 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "remap_per_assembly_mbase",
                     "--variant-summary-require-report-sum",
                     "component_path_read_terminal_extended_paths>=1",
+                    "--variant-delta-out",
+                    str(outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "high",
+                    "--variant-delta-new",
+                    "low",
+                    "--variant-delta-tool",
+                    "mintx_multimin",
+                    "--variant-delta-summary-filter",
+                    "species=local_species",
+                    "--variant-delta-require-new-report",
+                    "multimin_counts_preset=low-resource",
+                    "--variant-delta-require-new-report-sum",
+                    "multimin_output_records>=1",
+                    "--variant-delta-report-sum-groups-out",
+                    str(outdir / "report_sum_groups.tsv"),
+                    "--variant-delta-report-sum-group-by",
+                    "species",
                     "--dry-run",
                 ],
                 check=True,
@@ -238,6 +256,47 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--require-report-sum 'component_path_read_terminal_extended_paths>=1'",
                 variant_summary_commands[0]["command"],
+            )
+
+            report_sum_commands = [
+                row for row in commands if row["stage"] == "variant_report_sum_groups"
+            ]
+            self.assertEqual(len(report_sum_commands), 1)
+            self.assertEqual(report_sum_commands[0]["status"], "dry_run")
+            self.assertEqual(report_sum_commands[0]["compare_variant"], "low")
+            self.assertIn(
+                "summarize_mintx_report_sum_groups.py",
+                report_sum_commands[0]["command"],
+            )
+            self.assertIn("real_read_summary.tsv", report_sum_commands[0]["command"])
+            self.assertIn("--filter tool=mintx_multimin", report_sum_commands[0]["command"])
+            self.assertIn("--filter compare_variant=low", report_sum_commands[0]["command"])
+            self.assertIn("--filter status=ok", report_sum_commands[0]["command"])
+            self.assertIn("--filter species=local_species", report_sum_commands[0]["command"])
+            self.assertIn("--group-by species", report_sum_commands[0]["command"])
+            self.assertIn(
+                "--require-sum 'multimin_output_records>=1'",
+                report_sum_commands[0]["command"],
+            )
+
+            delta_commands = [row for row in commands if row["stage"] == "variant_delta"]
+            self.assertEqual(len(delta_commands), 1)
+            self.assertEqual(delta_commands[0]["status"], "dry_run")
+            self.assertEqual(delta_commands[0]["compare_variant"], "high->low")
+            self.assertIn("summarize_mintx_run_deltas.py", delta_commands[0]["command"])
+            self.assertIn("real_read_summary.tsv", delta_commands[0]["command"])
+            self.assertIn("--summary-filter tool=mintx_multimin", delta_commands[0]["command"])
+            self.assertIn("--summary-filter species=local_species", delta_commands[0]["command"])
+            self.assertIn("--base-summary-filter compare_variant=high", delta_commands[0]["command"])
+            self.assertIn("--new-summary-filter compare_variant=low", delta_commands[0]["command"])
+            self.assertIn("--summary-key sample_id", delta_commands[0]["command"])
+            self.assertIn(
+                "--require-new-report multimin_counts_preset=low-resource",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-new-report-sum 'multimin_output_records>=1'",
+                delta_commands[0]["command"],
             )
 
     def test_compare_only_requires_existing_reads_and_truth(self) -> None:

@@ -20,7 +20,22 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PREPARE_REFERENCE_SCRIPT = SCRIPT_DIR / "prepare_real_transcriptome.py"
 PREPARE_READS_SCRIPT = SCRIPT_DIR / "prepare_public_reads.py"
 COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
+DELTA_SCRIPT = SCRIPT_DIR / "summarize_mintx_run_deltas.py"
+REPORT_SUM_GROUPS_SCRIPT = SCRIPT_DIR / "summarize_mintx_report_sum_groups.py"
 VARIANT_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_compare_variants.py"
+
+
+DEFAULT_VARIANT_DELTA_KEYS = ["sample_id", "tool", "replicate"]
+DEFAULT_VARIANT_DELTA_NONNEGATIVE = [
+    "full_transcript_recall",
+    "mean_transcript_coverage",
+    "full_transcript_kmer_recall",
+    "mean_transcript_kmer_coverage",
+    "kmer_recall",
+    "kmer_precision",
+]
+DEFAULT_VARIANT_DELTA_NONINCREASING = ["uncontained_contigs", "path_chimeric_records"]
+DEFAULT_VARIANT_REPORT_SUM_GROUPS = ["species", "sample_id"]
 
 
 ENA_SEARCH_FIELDS = [
@@ -331,6 +346,104 @@ def main() -> int:
     )
     parser.add_argument("--variant-summary-include-all-numeric", action="store_true")
     parser.add_argument("--variant-summary-allow-incomplete-variants", action="store_true")
+    parser.add_argument(
+        "--variant-delta-out",
+        type=Path,
+        help=(
+            "After real_read_summary.tsv is written, run strict baseline/candidate "
+            "variant delta validation and write the TSV here."
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-base",
+        default="default",
+        help="baseline compare_variant label for --variant-delta-out",
+    )
+    parser.add_argument(
+        "--variant-delta-new",
+        default="",
+        help="candidate compare_variant label for --variant-delta-out",
+    )
+    parser.add_argument(
+        "--variant-delta-tool",
+        default="mintx",
+        help="tool row filter used for --variant-delta-out",
+    )
+    parser.add_argument(
+        "--variant-delta-summary-key",
+        action="append",
+        default=[],
+        help=(
+            "summary key column forwarded to the delta gate; defaults to "
+            "sample_id,tool,replicate"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-summary-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help=(
+            "extra row filter forwarded to the variant delta gate; useful for "
+            "species/sample-specific validation and may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-eval-nonnegative",
+        action="append",
+        default=[],
+        help=(
+            "eval metric that must not decrease in the candidate; defaults to "
+            "recall/coverage/precision metrics"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-eval-nonincreasing",
+        action="append",
+        default=[],
+        help=(
+            "eval metric that must not increase in the candidate; defaults to "
+            "uncontained/path-chimeric metrics"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-new-report",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="report field requirement forwarded to the candidate delta gate; may be repeated",
+    )
+    parser.add_argument(
+        "--variant-delta-require-new-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help=(
+            "candidate numeric report-sum requirement forwarded to the delta gate; "
+            "use this to ensure a non-default gate actually fired"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-report-sum-groups-out",
+        type=Path,
+        help=(
+            "write candidate report-sum groups before the strict delta gate; "
+            "uses --variant-delta-require-new-report-sum metrics"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-report-sum-group-by",
+        action="append",
+        default=[],
+        help="column used to group report sums; defaults to species,sample_id",
+    )
+    parser.add_argument(
+        "--variant-delta-report-sum-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="extra row filter for report-sum group discovery; may be repeated",
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--reads-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -396,6 +509,8 @@ def main() -> int:
     try:
         aggregate_panel_summary(outdir, manifest_rows)
         run_variant_summary(outdir, args, command_rows)
+        run_variant_report_sum_groups(outdir, args, command_rows)
+        run_variant_delta_validation(outdir, args, command_rows)
     finally:
         write_tsv(outdir / "real_read_commands.tsv", command_rows)
     print(outdir / "real_read_summary.tsv")
@@ -418,6 +533,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("use at most one of --prepare-only, --reads-only, --compare-only")
     if args.panel == "none" and not args.sample_tsv:
         parser.error("--panel none requires at least one --sample-tsv")
+    if args.variant_delta_out and not args.variant_delta_new:
+        parser.error("--variant-delta-out requires --variant-delta-new")
+    if args.variant_delta_report_sum_groups_out:
+        if not args.variant_delta_new:
+            parser.error("--variant-delta-report-sum-groups-out requires --variant-delta-new")
+        if not args.variant_delta_require_new_report_sum:
+            parser.error(
+                "--variant-delta-report-sum-groups-out requires at least one "
+                "--variant-delta-require-new-report-sum"
+            )
 
 
 def load_samples(args: argparse.Namespace) -> list[RealReadSpec]:
@@ -783,6 +908,132 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
         cmd.append("--include-all-numeric")
     if args.variant_summary_allow_incomplete_variants:
         cmd.append("--allow-incomplete-variants")
+    return cmd
+
+
+def run_variant_delta_validation(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.variant_delta_out:
+        return
+    cmd = build_variant_delta_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "variant_delta",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scientific_name": "",
+        "accession": "",
+        "compare_variant": f"{args.variant_delta_base}->{args.variant_delta_new}",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "variant delta validation failed: "
+            f"{args.variant_delta_base}->{args.variant_delta_new}"
+        )
+
+
+def run_variant_report_sum_groups(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.variant_delta_report_sum_groups_out:
+        return
+    cmd = build_variant_report_sum_groups_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "variant_report_sum_groups",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scientific_name": "",
+        "accession": "",
+        "compare_variant": args.variant_delta_new,
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(f"variant report-sum group discovery failed: {args.variant_delta_new}")
+
+
+def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(REPORT_SUM_GROUPS_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--filter",
+        f"tool={args.variant_delta_tool}",
+        "--filter",
+        f"compare_variant={args.variant_delta_new}",
+        "--filter",
+        "status=ok",
+        "--out",
+        str(args.variant_delta_report_sum_groups_out),
+    ]
+    for item in args.variant_delta_summary_filter:
+        cmd.extend(["--filter", item])
+    for item in args.variant_delta_report_sum_filter:
+        cmd.extend(["--filter", item])
+    for key in args.variant_delta_report_sum_group_by or DEFAULT_VARIANT_REPORT_SUM_GROUPS:
+        cmd.extend(["--group-by", key])
+    for requirement in args.variant_delta_require_new_report_sum:
+        cmd.extend(["--require-sum", requirement])
+    return cmd
+
+
+def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]:
+    summary = outdir / "real_read_summary.tsv"
+    cmd = [
+        sys.executable,
+        str(DELTA_SCRIPT),
+        "--base-summary",
+        str(summary),
+        "--new-summary",
+        str(summary),
+        "--summary-filter",
+        f"tool={args.variant_delta_tool}",
+        "--base-summary-filter",
+        f"compare_variant={args.variant_delta_base}",
+        "--new-summary-filter",
+        f"compare_variant={args.variant_delta_new}",
+        "--out",
+        str(args.variant_delta_out),
+    ]
+    for item in args.variant_delta_summary_filter:
+        cmd.extend(["--summary-filter", item])
+    for key in args.variant_delta_summary_key or DEFAULT_VARIANT_DELTA_KEYS:
+        cmd.extend(["--summary-key", key])
+    for metric in args.variant_delta_require_eval_nonnegative or DEFAULT_VARIANT_DELTA_NONNEGATIVE:
+        cmd.extend(["--require-eval-nonnegative", metric])
+    for metric in args.variant_delta_require_eval_nonincreasing or DEFAULT_VARIANT_DELTA_NONINCREASING:
+        cmd.extend(["--require-eval-nonincreasing", metric])
+    for requirement in args.variant_delta_require_new_report:
+        cmd.extend(["--require-new-report", requirement])
+    for requirement in args.variant_delta_require_new_report_sum:
+        cmd.extend(["--require-new-report-sum", requirement])
     return cmd
 
 
