@@ -420,6 +420,105 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(failed_requirement["status"], "failed")
             self.assertEqual(failed_requirement["delta"], "-1")
 
+    def test_summary_mode_gates_raw_summary_backlog_delta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_backlog_row("sample-a", "1", "mintx", "12", "3"),
+                    summary_backlog_row("sample-b", "2", "mintx", "8", "2"),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_backlog_row("sample-a", "1", "mintx", "10", "4"),
+                    summary_backlog_row("sample-b", "2", "mintx", "7", "1"),
+                ],
+            )
+
+            out = root / "panel-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--summary-metric",
+                    "recall_failure_completion_extend_transcripts",
+                    "--require-aggregate-summary-sum-delta",
+                    "recall_failure_completion_extend_transcripts<=-3",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            metric = next(
+                row
+                for row in rows
+                if row["row_type"] == "summary_metric"
+                and row["source"] == "summary"
+                and row["metric"] == "recall_failure_completion_extend_transcripts"
+                and row["seed"] == "panel_id=sample-a;seed=1"
+            )
+            self.assertEqual(metric["delta"], "-2")
+            requirement = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            )
+            self.assertEqual(requirement["status"], "ok")
+            self.assertEqual(requirement["source"], "summary")
+            self.assertEqual(requirement["base"], "20")
+            self.assertEqual(requirement["new"], "17")
+            self.assertEqual(requirement["delta"], "-3")
+
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--require-aggregate-summary-sum-delta",
+                    "recall_failure_completion_stitch_bridge_transcripts<=-2",
+                    "--out",
+                    str(root / "panel-delta-failed.tsv"),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(failed.returncode, 1)
+            failed_rows = read_tsv(root / "panel-delta-failed.tsv")
+            failed_requirement = next(
+                row
+                for row in failed_rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            )
+            self.assertEqual(failed_requirement["status"], "failed")
+            self.assertEqual(failed_requirement["delta"], "0")
+
     def test_filters_summary_pairs_to_passing_report_sum_groups(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -667,6 +766,23 @@ def summary_panel_row(
         "eval_full_transcript_recall": recall,
         "eval_uncontained_contigs": uncontained,
         "report_component_prune_exact_delete_preset": preset,
+    }
+
+
+def summary_backlog_row(
+    panel_id: str,
+    seed: str,
+    tool: str,
+    terminal_extend: str,
+    stitch_bridge: str,
+) -> dict[str, str]:
+    return {
+        "panel_id": panel_id,
+        "seed": seed,
+        "tool": tool,
+        "status": "ok",
+        "recall_failure_completion_extend_transcripts": terminal_extend,
+        "recall_failure_completion_stitch_bridge_transcripts": stitch_bridge,
     }
 
 

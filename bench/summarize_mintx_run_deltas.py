@@ -152,6 +152,15 @@ def main() -> int:
         help="report metric to summarize; defaults to exact-prune report metrics",
     )
     parser.add_argument(
+        "--summary-metric",
+        action="append",
+        default=[],
+        help=(
+            "raw wide-summary metric column to summarize in --base-summary/--new-summary mode; "
+            "useful for compare.py sidecar columns such as recall_failure_completion_*"
+        ),
+    )
+    parser.add_argument(
         "--require-eval-nonnegative",
         action="append",
         default=[],
@@ -191,6 +200,16 @@ def main() -> int:
             "artifact-count drop after a non-default cleanup fires"
         ),
     )
+    parser.add_argument(
+        "--require-aggregate-summary-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help=(
+            "summary mode only: fail unless the aggregate sum of candidate-baseline "
+            "raw wide-summary column deltas satisfies KEY<=VALUE or KEY>=VALUE"
+        ),
+    )
     parser.add_argument("--tolerance", type=float, default=1e-12)
     parser.add_argument("--out", "-o", type=Path, help="write TSV here; stdout when omitted")
     args = parser.parse_args()
@@ -199,9 +218,17 @@ def main() -> int:
         args.require_aggregate_eval_sum_delta,
         "--require-aggregate-eval-sum-delta",
     )
+    required_aggregate_summary_sum_delta = parse_delta_requirements(
+        args.require_aggregate_summary_sum_delta,
+        "--require-aggregate-summary-sum-delta",
+    )
     eval_metrics = with_required_eval_metrics(
         args.eval_metric or DEFAULT_EVAL_METRICS,
         required_aggregate_eval_sum_delta,
+    )
+    summary_metrics = with_required_metric_list(
+        args.summary_metric,
+        required_aggregate_summary_sum_delta,
     )
     report_metrics = args.report_metric or DEFAULT_REPORT_METRICS
     required_new_report = parse_key_values(args.require_new_report)
@@ -213,14 +240,18 @@ def main() -> int:
         raise SystemExit("use either --base-summary/--new-summary or --base-pattern/--new-pattern")
     if args.summary_filter_groups and not summary_mode:
         raise SystemExit("--summary-filter-groups requires --base-summary/--new-summary")
+    if (summary_metrics or required_aggregate_summary_sum_delta) and not summary_mode:
+        raise SystemExit("--summary-metric and --require-aggregate-summary-sum-delta require summary mode")
     if summary_mode:
         rows, failed = summarize_summaries(
             args,
             eval_metrics,
             report_metrics,
+            summary_metrics,
             required_new_report,
             required_new_report_sum,
             required_aggregate_eval_sum_delta,
+            required_aggregate_summary_sum_delta,
         )
     else:
         if not args.base_pattern or not args.new_pattern:
@@ -316,6 +347,19 @@ def with_required_eval_metrics(
     result = list(eval_metrics)
     seen = set(result)
     for metric, _, _ in required_aggregate_eval_sum_delta:
+        if metric not in seen:
+            result.append(metric)
+            seen.add(metric)
+    return result
+
+
+def with_required_metric_list(
+    metrics: list[str],
+    required_aggregate_sum_delta: list[DeltaRequirement],
+) -> list[str]:
+    result = list(metrics)
+    seen = set(result)
+    for metric, _, _ in required_aggregate_sum_delta:
         if metric not in seen:
             result.append(metric)
             seen.add(metric)
@@ -426,9 +470,11 @@ def summarize_summaries(
     args: argparse.Namespace,
     eval_metrics: list[str],
     report_metrics: list[str],
+    summary_metrics: list[str],
     required_new_report: dict[str, str],
     required_new_report_sum: dict[str, float],
     required_aggregate_eval_sum_delta: list[DeltaRequirement],
+    required_aggregate_summary_sum_delta: list[DeltaRequirement],
 ) -> tuple[list[dict[str, str]], bool]:
     if not args.base_summary or not args.new_summary:
         raise SystemExit("--base-summary and --new-summary are both required in summary mode")
@@ -485,6 +531,20 @@ def summarize_summaries(
             rows.append(row)
             add_numeric_values(numeric_values, "report", metric, values)
 
+        for metric in summary_metrics:
+            row, values = metric_row(
+                "summary_metric",
+                pair["label"],
+                "summary",
+                metric,
+                pair["base_row"],
+                pair["new_row"],
+                pair["base_path"],
+                pair["new_path"],
+            )
+            rows.append(row)
+            add_numeric_values(numeric_values, "summary", metric, values)
+
         new_report = summary_metric_values(pair["new_row"], "report")
         for key, expected in required_new_report.items():
             actual = new_report.get(key, "")
@@ -518,6 +578,15 @@ def summarize_summaries(
         rows,
         numeric_values,
         required_aggregate_eval_sum_delta,
+        len(pairs),
+        args.tolerance,
+    ) or failed
+    failed = add_aggregate_sum_delta_requirements(
+        rows,
+        numeric_values,
+        "summary",
+        "aggregate_summary_sum_delta_requirement",
+        required_aggregate_summary_sum_delta,
         len(pairs),
         args.tolerance,
     ) or failed
@@ -929,9 +998,29 @@ def add_aggregate_eval_sum_delta_requirements(
     expected: int,
     tolerance: float,
 ) -> bool:
+    return add_aggregate_sum_delta_requirements(
+        rows,
+        numeric_values,
+        "eval",
+        "aggregate_eval_sum_delta_requirement",
+        requirements,
+        expected,
+        tolerance,
+    )
+
+
+def add_aggregate_sum_delta_requirements(
+    rows: list[dict[str, str]],
+    numeric_values: dict[tuple[str, str], dict[str, list[float]]],
+    source: str,
+    row_type: str,
+    requirements: list[DeltaRequirement],
+    expected: int,
+    tolerance: float,
+) -> bool:
     failed = False
     for metric, operator, threshold in requirements:
-        values = numeric_values.get(("eval", metric), {"base": [], "new": []})
+        values = numeric_values.get((source, metric), {"base": [], "new": []})
         base_values = values["base"]
         new_values = values["new"]
         base_sum = sum_values(base_values)
@@ -948,9 +1037,9 @@ def add_aggregate_eval_sum_delta_requirements(
         failed = failed or status != "ok"
         rows.append(
             make_row(
-                "aggregate_eval_sum_delta_requirement",
+                row_type,
                 "",
-                "eval",
+                source,
                 metric,
                 status,
                 base=format_number(base_sum),

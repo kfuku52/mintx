@@ -163,6 +163,10 @@ records each applied passing group as `row_type=summary_filter_group`. Add
 `--variant-delta-require-aggregate-eval-sum-delta KEY<=VALUE` (or `KEY>=VALUE`)
 when the strict gate should prove an aggregate eval-count change, such as
 `uncontained_contigs<=-1`, in addition to per-row no-regression checks.
+For raw `summary.tsv` columns such as the recall-failure backlog sidecars, add
+`--variant-delta-require-aggregate-summary-sum-delta KEY<=VALUE`; for example
+`recall_failure_completion_extend_transcripts<=-1` requires an aggregate
+terminal-extension backlog drop from a bridge/extend/stitch candidate.
 `bench/summarize_compare_variant_delta_groups.py` is the paired discovery
 counterpart: it compares baseline/candidate rows by `--pair-key`, groups them
 by species/scenario/sample, and emits only groups satisfying both candidate

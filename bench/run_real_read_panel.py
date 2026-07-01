@@ -642,6 +642,17 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-require-aggregate-summary-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help=(
+            "aggregate raw summary-column sum-delta requirement forwarded to the delta gate; "
+            "for example recall_failure_completion_extend_transcripts<=-1 requires "
+            "a partial-completion backlog drop"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-report-sum-groups-out",
         type=Path,
         help=(
@@ -1479,6 +1490,8 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(["--require-new-report-sum", requirement])
     for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
         cmd.extend(["--require-aggregate-eval-sum-delta", requirement])
+    for requirement in args.variant_delta_require_aggregate_summary_sum_delta:
+        cmd.extend(["--require-aggregate-summary-sum-delta", requirement])
     if args.variant_delta_filter_to_report_sum_passing_groups:
         cmd.extend(
             ["--summary-filter-groups", str(args.variant_delta_report_sum_groups_out)]
