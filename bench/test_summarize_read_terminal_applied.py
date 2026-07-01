@@ -289,6 +289,154 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                 "0",
             )
 
+    def test_mate_summary_groups_final_rows_by_best_same_component_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "applied.tsv"
+            fields = [
+                "record_idx",
+                "record_path",
+                "component_id",
+                "step",
+                "side",
+                "extension_bases",
+                "raw_status",
+                "novelty_status",
+                "source_bridge_support_sum",
+                "source_mean_cov",
+                "source_max_same_component_shared_record_idx",
+                "source_max_same_component_shared_record_path",
+                "source_max_same_component_shared_bases",
+                "source_max_same_component_shared_fraction",
+                "sequence_after_contains_same_component_best_record_idx",
+                "sequence_after_contains_same_component_best_record_path",
+                "sequence_after_contains_same_component_best_record_bases",
+                "sequence_after_contained_by_same_component_best_record_idx",
+                "sequence_after_contained_by_same_component_best_record_path",
+                "sequence_after_contained_by_same_component_best_record_bases",
+                "sequence_after_max_same_component_shared_record_idx",
+                "sequence_after_max_same_component_shared_record_path",
+                "sequence_after_max_same_component_shared_bases",
+                "sequence_after_max_same_component_shared_fraction",
+                "sequence_after_terminal_same_component_shared_record_idx",
+                "sequence_after_terminal_same_component_shared_record_path",
+                "sequence_after_terminal_same_component_shared_bases",
+                "sequence_after_terminal_same_component_shared_fraction",
+                "extension_same_component_shared_record_idx",
+                "extension_same_component_shared_record_path",
+                "extension_same_component_shared_bases",
+                "extension_same_component_shared_fraction",
+                "sequence_after",
+            ]
+            rows = [
+                {
+                    "record_idx": "1",
+                    "record_path": "pathA",
+                    "component_id": "7",
+                    "step": "1",
+                    "side": "prefix",
+                    "extension_bases": "4",
+                    "raw_status": "guaranteed",
+                    "novelty_status": "local_pass",
+                    "source_bridge_support_sum": "30",
+                    "source_mean_cov": "12.0",
+                    "sequence_after_max_same_component_shared_record_idx": "9",
+                    "sequence_after_max_same_component_shared_record_path": "matePath",
+                    "sequence_after_max_same_component_shared_bases": "5",
+                    "sequence_after_max_same_component_shared_fraction": "0.50",
+                    "sequence_after": "AAAAAAA",
+                },
+                {
+                    "record_idx": "2",
+                    "record_path": "pathB",
+                    "component_id": "7",
+                    "step": "1",
+                    "side": "suffix",
+                    "extension_bases": "8",
+                    "raw_status": "recounted",
+                    "novelty_status": "local_pass",
+                    "source_bridge_support_sum": "50",
+                    "source_mean_cov": "20.0",
+                    "sequence_after_max_same_component_shared_record_idx": "9",
+                    "sequence_after_max_same_component_shared_record_path": "matePath",
+                    "sequence_after_max_same_component_shared_bases": "7",
+                    "sequence_after_max_same_component_shared_fraction": "0.70",
+                    "sequence_after": "CCCCCCCCC",
+                },
+                {
+                    "record_idx": "3",
+                    "record_path": "pathC",
+                    "component_id": "7",
+                    "step": "1",
+                    "side": "prefix",
+                    "extension_bases": "2",
+                    "raw_status": "guaranteed",
+                    "novelty_status": "local_pass",
+                    "source_bridge_support_sum": "10",
+                    "source_mean_cov": "5.0",
+                    "sequence_after": "GGGG",
+                },
+            ]
+            with applied.open("w", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle, fieldnames=fields, delimiter="\t", lineterminator="\n"
+                )
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow({field: row.get(field, "") for field in fields})
+
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "sample_rta1\t7\tcontains_truth\t1.0\t0\t0\ttruthA\t1.0\t1.0\n"
+                "sample_rta2\t9\tuncontained\t0.8\t2\t1\ttruthB\t0.5\t0.8\n"
+            )
+            summary = root / "summary.tsv"
+            mate = root / "mate.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={applied}",
+                    "--out",
+                    str(summary),
+                    "--mate-summary-out",
+                    str(mate),
+                    "--per-record",
+                    f"sample={per_record}",
+                ],
+                check=True,
+            )
+
+            mate_rows = read_tsv(mate)
+            self.assertEqual(len(mate_rows), 1)
+            row = mate_rows[0]
+            self.assertEqual(row["mate_kind"], "sequence_after_max_shared")
+            self.assertEqual(row["component_id"], "7")
+            self.assertEqual(row["mate_record_idx"], "9")
+            self.assertEqual(row["mate_record_path"], "matePath")
+            self.assertEqual(row["final_step_rows"], "2")
+            self.assertEqual(row["source_records"], "2")
+            self.assertEqual(row["source_record_idxs"], "1;2")
+            self.assertEqual(row["source_record_paths"], "pathA;pathB")
+            self.assertEqual(row["steps"], "1")
+            self.assertEqual(row["sides"], "prefix;suffix")
+            self.assertEqual(row["truth_evaluated"], "2")
+            self.assertEqual(row["truth_supported"], "1")
+            self.assertEqual(row["contains_truth"], "1")
+            self.assertEqual(row["truth_uncontained"], "1")
+            self.assertEqual(row["truth_uncontained_truth_kmer_supported"], "1")
+            self.assertEqual(row["truth_uncontained_novel"], "1")
+            self.assertEqual(row["shared_bases_median"], "6.000000")
+            self.assertEqual(row["shared_fraction_median"], "0.600000")
+            self.assertEqual(row["source_bridge_support_sum_median"], "40.000000")
+            self.assertEqual(row["source_mean_cov_median"], "16.000000")
+            self.assertEqual(row["extension_bases_median"], "6.000000")
+            self.assertEqual(row["sequence_after_bases_median"], "8.000000")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
