@@ -191,7 +191,10 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                         "required_report_sum": (
                             "component_path_boundary_join_patch_paths>=1"
                         ),
-                        "required_eval_sum_delta": "interval_covered_50_recall>=0",
+                        "required_eval_sum_delta": (
+                            "interval_covered_50_recall>=0;"
+                            "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                        ),
                         "candidate_delta_gate": (
                             "recall_failure_completion_hit_partial_transcripts<=0"
                         ),
@@ -212,6 +215,8 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
 
             out = root / "aggregate.tsv"
             per_run = root / "per_run.tsv"
+            recommendation_out = root / "recommendations.tsv"
+            variant_plan_out = root / "variant_plan.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -231,6 +236,10 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     "--recommend",
                     "--base-compare-arg",
                     "--mintx-component-boundary-join-max-patches 8",
+                    "--recommendation-out",
+                    str(recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
                     "--out",
                     str(out),
                     "--per-run-out",
@@ -266,7 +275,10 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             )
             self.assertEqual(
                 rows[0]["required_eval_sum_delta"],
-                "interval_covered_50_recall>=0",
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
             )
             self.assertEqual(
                 rows[0]["candidate_delta_gate"],
@@ -277,6 +289,29 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 "recall_failure_completion_hit_partial_transcripts<=0",
             )
             self.assertEqual(len(read_tsv(per_run)), 1)
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(len(recommendations), 1)
+            self.assertEqual(recommendations[0]["recommended"], "true")
+            self.assertEqual(
+                recommendations[0]["required_eval_sum_delta"],
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
+            )
+            plan_rows = read_tsv(variant_plan_out)
+            self.assertEqual(len(plan_rows), 1)
+            self.assertEqual(
+                plan_rows[0]["required_eval_sum_delta"],
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
+            )
+            self.assertEqual(
+                plan_rows[0]["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
 
     def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -639,7 +639,13 @@ branch aggregate/rank-1 recommendation outputs and inferred group-by columns.
 The read-terminal candidate, mate-union, and boundary-join branch aggregators
 preserve those values as `summary_filter_group_replay_phase` and
 `summary_filter_group_replay_order` on their aggregate and rank-1 rows, so the
-chosen partial replay order remains visible after branch calibration.
+chosen partial replay order remains visible after branch calibration. They also
+preserve semicolon-separated `required_report_sum`, `required_eval_sum_delta`,
+`candidate_delta_gate`, and `required_summary_sum_delta` values through branch
+aggregate, rank-1 recommendation, and variant-plan rows; a partial
+recommendation that combines `interval_covered_50_recall>=0` with
+`full_interval_or_truth_contained_coverage_gap<=-0.05` therefore keeps that
+partial-to-full coverage-gap shortcut all the way into the branch replay gate.
 Use that order as the current bridge/extend/stitch plan for already recovered
 partials: first relation-guarded terminal extend on the partial subset with
 contained same-component evidence, then mate-union stitch for residual terminal

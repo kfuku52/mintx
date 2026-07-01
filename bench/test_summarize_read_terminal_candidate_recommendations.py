@@ -220,7 +220,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         "required_report_sum": (
                             "component_path_read_terminal_extended_paths>=1"
                         ),
-                        "required_eval_sum_delta": "interval_covered_50_recall>=0",
+                        "required_eval_sum_delta": (
+                            "interval_covered_50_recall>=0;"
+                            "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                        ),
                         "candidate_delta_gate": (
                             "recall_failure_completion_hit_partial_transcripts<=0"
                         ),
@@ -296,7 +299,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             )
             self.assertEqual(
                 aggregate[0]["required_eval_sum_delta"],
-                "interval_covered_50_recall>=0",
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
             )
             self.assertEqual(
                 aggregate[0]["candidate_delta_gate"],
@@ -310,6 +316,13 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             rank1 = read_tsv(recommendations)
             self.assertEqual(len(rank1), 1)
             self.assertEqual(rank1[0]["group"], "species=arabidopsis,scenario=degraded")
+            self.assertEqual(
+                rank1[0]["required_eval_sum_delta"],
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
+            )
             self.assertEqual(
                 rank1[0]["summary_filter_group_paths"],
                 "partial.tsv;candidate.tsv",

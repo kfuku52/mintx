@@ -213,7 +213,10 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         "required_report_sum": (
                             "read_terminal_mate_union_summary_terminal_gap_improved>=1"
                         ),
-                        "required_eval_sum_delta": "interval_covered_50_recall>=0",
+                        "required_eval_sum_delta": (
+                            "interval_covered_50_recall>=0;"
+                            "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                        ),
                         "candidate_delta_gate": (
                             "recall_failure_completion_hit_partial_transcripts<=0"
                         ),
@@ -289,7 +292,10 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             )
             self.assertEqual(
                 aggregate[0]["required_eval_sum_delta"],
-                "interval_covered_50_recall>=0",
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
             )
             self.assertEqual(
                 aggregate[0]["candidate_delta_gate"],
@@ -318,6 +324,13 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 rank1[0]["summary_filter_group_replay_order"],
                 "2",
+            )
+            self.assertEqual(
+                rank1[0]["required_eval_sum_delta"],
+                (
+                    "interval_covered_50_recall>=0;"
+                    "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                ),
             )
             self.assertEqual(
                 rank1[0]["required_summary_sum_delta"],

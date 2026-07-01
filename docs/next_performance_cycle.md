@@ -597,6 +597,14 @@ the default `interval_covered_75_recall>=0` gate, appends
 activity counter plus `recall_failure_completion_extend_transcripts<=-1` backlog
 gate for strict replay.
 
+The branch handoff tests now cover that compound gate shape directly. Candidate,
+mate-union, and boundary-join aggregators preserve a partial recommendation
+`required_eval_sum_delta` containing both `interval_covered_50_recall>=0` and
+`full_interval_or_truth_contained_coverage_gap<=-0.05`; the checks assert the
+value on aggregate rows, rank-1 recommendation rows, and boundary variant-plan
+rows, so the partial-to-full coverage-gap shortcut cannot disappear before the
+strict replay consumes the branch recommendation.
+
 Read-terminal extension now has disabled-by-default same-component containment
 guards, `--component-read-terminal-extend-prefix-min-contained-records` and
 `--component-read-terminal-extend-suffix-min-contained-records`, forwarded by
