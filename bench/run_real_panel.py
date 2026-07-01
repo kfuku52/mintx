@@ -336,6 +336,18 @@ def main() -> int:
         help="Forward the suffix read-terminal same-component shared-fraction increase guard.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help="Forward the prefix read-terminal terminal same-component shared-fraction guard.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help="Forward the suffix read-terminal terminal same-component shared-fraction guard.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
         choices=[
             "any",
@@ -1183,6 +1195,10 @@ def build_compare_cmd(
         f"{args.mintx_component_read_terminal_extend_prefix_max_same_component_shared_fraction_increase:.12g}",
         "--mintx-component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
         f"{args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase:.12g}",
+        "--mintx-component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+        f"{args.mintx_component_read_terminal_extend_prefix_max_terminal_same_component_shared_fraction:.12g}",
+        "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+        f"{args.mintx_component_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction:.12g}",
         "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
         args.mintx_component_read_terminal_extend_require_max_shared_path_relation,
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",

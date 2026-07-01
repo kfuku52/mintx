@@ -694,6 +694,16 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
         choices=[
             "any",
@@ -1489,6 +1499,14 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-read-terminal-extend-suffix-max-same-component-shared-fraction-increase",
                 str(
                     args.mintx_component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
+                ),
+                "--component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+                str(
+                    args.mintx_component_read_terminal_extend_prefix_max_terminal_same_component_shared_fraction
+                ),
+                "--component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+                str(
+                    args.mintx_component_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction
                 ),
                 "--component-read-terminal-extend-require-max-shared-path-relation",
                 args.mintx_component_read_terminal_extend_require_max_shared_path_relation,
@@ -3177,9 +3195,13 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "report_component_read_terminal_extend_singleton_require_source_local",
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
             "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
+            "report_component_path_read_terminal_extend_prefix_max_terminal_same_component_shared_fraction",
             "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+            "report_component_path_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction",
             "report_component_path_read_terminal_extend_require_max_shared_path_relation",
+            "report_component_path_read_terminal_prefix_terminal_same_component_shared_rejected_extensions",
             "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
+            "report_component_path_read_terminal_suffix_terminal_same_component_shared_rejected_extensions",
             "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
             "read_terminal_applied_summary_status",
             "read_terminal_applied_summary",
@@ -4213,9 +4235,13 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_read_terminal_extend_singleton_require_source_local",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_prefix_max_terminal_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_require_max_shared_path_relation",
+        "report_component_path_read_terminal_prefix_terminal_same_component_shared_rejected_extensions",
         "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
+        "report_component_path_read_terminal_suffix_terminal_same_component_shared_rejected_extensions",
         "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
         "read_terminal_applied_summary_status",
         "read_terminal_applied_summary",

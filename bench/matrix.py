@@ -142,6 +142,18 @@ def main() -> int:
         help="reject suffix read-terminal extensions whose sequence-after shared fraction increases above this amount",
     )
     parser.add_argument(
+        "--component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help="reject prefix read-terminal extensions above this terminal same-component shared fraction",
+    )
+    parser.add_argument(
+        "--component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help="reject suffix read-terminal extensions above this terminal same-component shared fraction",
+    )
+    parser.add_argument(
         "--component-read-terminal-extend-require-max-shared-path-relation",
         choices=[
             "any",
@@ -907,6 +919,14 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(
                 args.component_read_terminal_extend_suffix_max_same_component_shared_fraction_increase
             ),
+            "--component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction",
+            str(
+                args.component_read_terminal_extend_prefix_max_terminal_same_component_shared_fraction
+            ),
+            "--component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
+            str(
+                args.component_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction
+            ),
             "--component-read-terminal-extend-require-max-shared-path-relation",
             args.component_read_terminal_extend_require_max_shared_path_relation,
             "--component-read-terminal-post-prefix-graft-min-anchor-bases",
@@ -1415,9 +1435,13 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_read_terminal_extend_singleton_require_source_local",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_prefix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_prefix_max_terminal_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
+        "report_component_path_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_require_max_shared_path_relation",
+        "report_component_path_read_terminal_prefix_terminal_same_component_shared_rejected_extensions",
         "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
+        "report_component_path_read_terminal_suffix_terminal_same_component_shared_rejected_extensions",
         "report_component_path_read_terminal_suffix_same_component_path_relation_rejected_extensions",
         "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
         "report_component_path_read_terminal_post_prefix_graft_patch_paths",
