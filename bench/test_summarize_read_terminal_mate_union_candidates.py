@@ -36,18 +36,27 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "record\tlength\tstatus\tcontains_truth\ttruth_kmer_precision\t"
                 "novel_kmers\tuncontained_truth_kmer_supported\t"
                 "best_truth_kmer_transcript\tbest_truth_kmer_coverage\t"
-                "best_truth_record_kmer_fraction\n"
-                "cand1\t120\ttruth_contained\t0\t1.0\t0\t0\ttruthA\t0.8\t1.0\n"
-                "cand2\t105\tuncontained\t0\t0.9\t3\t1\ttruthB\t0.4\t0.7\n"
+                "best_truth_record_kmer_fraction\thits\n"
+                "cand1\t120\ttruth_contained\t0\t1.0\t0\t0\ttruthA\t0.8\t1.0\t"
+                "truthA:0-120:+\n"
+                "cand2\t105\tuncontained\t0\t0.9\t3\t1\ttruthB\t0.4\t0.7\t"
+                "truthB:20-80:+\n"
             )
             source_per_record = root / "source.per_record.tsv"
             source_per_record.write_text(
                 "record\tlength\tstatus\tcontains_truth\ttruth_kmer_precision\t"
                 "novel_kmers\tuncontained_truth_kmer_supported\t"
                 "best_truth_kmer_transcript\tbest_truth_kmer_coverage\t"
-                "best_truth_record_kmer_fraction\n"
-                "sample_rta1\t100\tuncontained\t0\t1.0\t0\t1\ttruthA\t0.6\t0.8\n"
-                "sample_rta2\t90\ttruth_contained\t0\t1.0\t0\t0\ttruthB\t0.5\t1.0\n"
+                "best_truth_record_kmer_fraction\thits\n"
+                "sample_rta1\t100\tuncontained\t0\t1.0\t0\t1\ttruthA\t0.6\t0.8\t"
+                "truthA:10-90:+\n"
+                "sample_rta2\t90\ttruth_contained\t0\t1.0\t0\t0\ttruthB\t0.5\t1.0\t"
+                "truthB:0-100:+\n"
+            )
+            truth = root / "truth.fa"
+            truth.write_text(
+                f">truthA\n{'A' * 120}\n"
+                f">truthB\n{'C' * 100}\n"
             )
             summary = root / "summary.tsv"
             records = root / "records.tsv"
@@ -61,6 +70,8 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     f"sample={candidate_per_record}",
                     "--source-per-record",
                     f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
                     "--out",
                     str(summary),
                     "--records-out",
@@ -82,17 +93,34 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(row["candidate_uncontained_novel"], "1")
             self.assertEqual(row["truth_class_improved"], "1")
             self.assertEqual(row["truth_class_worsened"], "1")
+            self.assertEqual(row["terminal_gap_improved"], "1")
+            self.assertEqual(row["terminal_gap_worsened"], "1")
+            self.assertEqual(row["terminal_gap_unchanged"], "0")
+            self.assertEqual(row["source_terminal_gap_evaluated"], "2")
+            self.assertEqual(row["candidate_terminal_gap_evaluated"], "2")
+            self.assertEqual(row["terminal_gap_delta_evaluated"], "2")
             self.assertEqual(row["coverage_delta_min"], "-0.100000")
             self.assertEqual(row["coverage_delta_median"], "0.050000")
             self.assertEqual(row["coverage_delta_max"], "0.200000")
             self.assertEqual(row["record_fraction_delta_median"], "-0.050000")
+            self.assertEqual(row["terminal_gap_delta_min"], "-40.000000")
+            self.assertEqual(row["terminal_gap_delta_median"], "0.000000")
+            self.assertEqual(row["terminal_gap_delta_max"], "40.000000")
+            self.assertEqual(row["source_terminal_gap_median"], "20.000000")
+            self.assertEqual(row["candidate_terminal_gap_median"], "20.000000")
             self.assertEqual(row["added_bases_median"], "17.500000")
             self.assertEqual(row["anchor_bases_median"], "75.000000")
 
             parsed = {row["candidate_id"]: row for row in read_tsv(records)}
             self.assertEqual(parsed["cand1"]["truth_class_delta"], "improved")
             self.assertEqual(parsed["cand1"]["coverage_delta"], "0.200000")
+            self.assertEqual(parsed["cand1"]["source_terminal_truth_gap"], "40")
+            self.assertEqual(parsed["cand1"]["candidate_terminal_truth_gap"], "0")
+            self.assertEqual(parsed["cand1"]["terminal_gap_delta"], "-40.000000")
+            self.assertEqual(parsed["cand1"]["terminal_gap_delta_class"], "improved")
             self.assertEqual(parsed["cand2"]["truth_class_delta"], "worsened")
+            self.assertEqual(parsed["cand2"]["terminal_gap_delta"], "40.000000")
+            self.assertEqual(parsed["cand2"]["terminal_gap_delta_class"], "worsened")
             self.assertEqual(parsed["cand2"]["candidate_novel_kmers"], "3")
 
 

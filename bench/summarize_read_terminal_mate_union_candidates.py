@@ -8,6 +8,7 @@ import csv
 import hashlib
 import statistics
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -40,6 +41,11 @@ RECORD_FIELDS = [
     "source_best_truth_kmer_coverage",
     "source_best_truth_record_kmer_fraction",
     "source_novel_kmers",
+    "source_truth_hit_transcript",
+    "source_left_truth_gap",
+    "source_right_truth_gap",
+    "source_terminal_truth_gap",
+    "source_missing_truth_side",
     "candidate_truth_status",
     "candidate_truth_class",
     "candidate_contains_truth",
@@ -48,8 +54,17 @@ RECORD_FIELDS = [
     "candidate_best_truth_record_kmer_fraction",
     "candidate_novel_kmers",
     "candidate_uncontained_truth_kmer_supported",
+    "candidate_truth_hit_transcript",
+    "candidate_left_truth_gap",
+    "candidate_right_truth_gap",
+    "candidate_terminal_truth_gap",
+    "candidate_missing_truth_side",
     "coverage_delta",
     "record_fraction_delta",
+    "left_gap_delta",
+    "right_gap_delta",
+    "terminal_gap_delta",
+    "terminal_gap_delta_class",
     "truth_class_delta",
     "candidate_sequence_key",
 ]
@@ -77,10 +92,23 @@ SUMMARY_FIELDS = [
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
+    "terminal_gap_improved",
+    "terminal_gap_worsened",
+    "terminal_gap_unchanged",
+    "source_terminal_gap_evaluated",
+    "candidate_terminal_gap_evaluated",
+    "terminal_gap_delta_evaluated",
     "coverage_delta_min",
     "coverage_delta_median",
     "coverage_delta_max",
     "record_fraction_delta_median",
+    "left_gap_delta_median",
+    "right_gap_delta_median",
+    "terminal_gap_delta_min",
+    "terminal_gap_delta_median",
+    "terminal_gap_delta_max",
+    "source_terminal_gap_median",
+    "candidate_terminal_gap_median",
     "candidate_precision_median",
     "candidate_coverage_median",
     "source_coverage_median",
@@ -122,17 +150,27 @@ def main() -> int:
     )
     parser.add_argument("--out", required=True, help="summary TSV output")
     parser.add_argument("--records-out", help="optional annotated candidate TSV")
+    parser.add_argument(
+        "--truth",
+        action="append",
+        default=[],
+        help=(
+            "optional truth FASTA for terminal gap annotation; may be repeated and "
+            "may use LABEL=PATH"
+        ),
+    )
     args = parser.parse_args()
 
     candidate_truth = read_per_record_truth_specs(args.candidate_per_record)
     source_truth = read_per_record_truth_specs(args.source_per_record)
+    truth_specs = read_truth_specs(args.truth) if args.truth else None
 
     grouped = []
     all_rows = []
     for spec in args.candidate_tsvs:
         label, path = parse_input_spec(spec)
         rows = read_candidate_tsv(path, label)
-        annotate_rows(rows, candidate_truth, source_truth)
+        annotate_rows(rows, candidate_truth, source_truth, truth_specs)
         grouped.append((label, path, rows))
         all_rows.extend(rows)
 
@@ -182,6 +220,114 @@ def read_per_record_truth_specs(
     return label_index, record_index
 
 
+def read_truth_specs(
+    specs: list[str],
+) -> tuple[dict[str, dict[str, str]], dict[str, str] | None]:
+    label_truth: dict[str, dict[str, str]] = {}
+    fallback_truth: dict[str, str] | None = None
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        truth = read_fasta(path)
+        if "=" in spec:
+            label_truth[label] = truth
+        else:
+            fallback_truth = truth
+    return label_truth, fallback_truth
+
+
+def read_fasta(path: Path) -> dict[str, str]:
+    records: dict[str, list[str]] = {}
+    current: str | None = None
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                current = line[1:].split()[0]
+                records[current] = []
+            elif current is not None:
+                records[current].append(line.upper())
+    return {name: "".join(parts) for name, parts in records.items()}
+
+
+def truth_for_label(
+    label: str,
+    truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None],
+) -> dict[str, str] | None:
+    label_truth, fallback_truth = truth_specs
+    return label_truth.get(label, fallback_truth)
+
+
+@dataclass
+class TruthHit:
+    transcript: str
+    start: int
+    end: int
+    orientation: str
+
+
+def annotate_truth_gap(
+    row: dict[str, str],
+    prefix: str,
+    truth_row: dict[str, str] | None,
+    truth: dict[str, str] | None,
+) -> None:
+    if truth_row is None or not truth:
+        return
+    hit = pick_truth_hit(truth_row, truth)
+    if hit is None:
+        return
+    truth_len = len(truth[hit.transcript])
+    left_gap = hit.start
+    right_gap = max(0, truth_len - hit.end)
+    row[f"{prefix}_truth_hit_transcript"] = hit.transcript
+    row[f"{prefix}_left_truth_gap"] = str(left_gap)
+    row[f"{prefix}_right_truth_gap"] = str(right_gap)
+    row[f"{prefix}_terminal_truth_gap"] = str(left_gap + right_gap)
+    row[f"{prefix}_missing_truth_side"] = missing_truth_side(left_gap, right_gap)
+
+
+def pick_truth_hit(
+    truth_row: dict[str, str], truth: dict[str, str]
+) -> TruthHit | None:
+    hits = parse_truth_hits(truth_row.get("hits", ""))
+    preferred = truth_row.get("best_truth_kmer_transcript", "")
+    for hit in hits:
+        if hit.transcript == preferred and hit.transcript in truth:
+            return hit
+    for hit in hits:
+        if hit.transcript in truth:
+            return hit
+    return None
+
+
+def parse_truth_hits(raw: str) -> list[TruthHit]:
+    hits = []
+    for item in raw.split(";"):
+        if not item:
+            continue
+        try:
+            transcript, interval, orientation = item.rsplit(":", 2)
+            start_raw, end_raw = interval.split("-", 1)
+            start = int(start_raw)
+            end = int(end_raw)
+        except ValueError:
+            continue
+        hits.append(TruthHit(transcript, start, end, orientation))
+    return hits
+
+
+def missing_truth_side(left_gap: int, right_gap: int) -> str:
+    if left_gap > 0 and right_gap > 0:
+        return "both"
+    if left_gap > 0:
+        return "left"
+    if right_gap > 0:
+        return "right"
+    return "none"
+
+
 def lookup_truth(
     truth_rows: tuple[
         dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
@@ -204,6 +350,7 @@ def annotate_rows(
     source_truth: tuple[
         dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
     ],
+    truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None] | None,
 ) -> None:
     for row in rows:
         label = row.get("label", "")
@@ -211,6 +358,10 @@ def annotate_rows(
         source = lookup_truth(source_truth, label, row.get("applied_id", ""))
         apply_truth(row, "candidate", candidate)
         apply_truth(row, "source", source)
+        if truth_specs is not None:
+            truth = truth_for_label(label, truth_specs)
+            annotate_truth_gap(row, "candidate", candidate, truth)
+            annotate_truth_gap(row, "source", source, truth)
         row["coverage_delta"] = format_optional_float(
             optional_delta(
                 row.get("candidate_best_truth_kmer_coverage", ""),
@@ -222,6 +373,27 @@ def annotate_rows(
                 row.get("candidate_best_truth_record_kmer_fraction", ""),
                 row.get("source_best_truth_record_kmer_fraction", ""),
             )
+        )
+        row["left_gap_delta"] = format_optional_float(
+            optional_delta(
+                row.get("candidate_left_truth_gap", ""),
+                row.get("source_left_truth_gap", ""),
+            )
+        )
+        row["right_gap_delta"] = format_optional_float(
+            optional_delta(
+                row.get("candidate_right_truth_gap", ""),
+                row.get("source_right_truth_gap", ""),
+            )
+        )
+        row["terminal_gap_delta"] = format_optional_float(
+            optional_delta(
+                row.get("candidate_terminal_truth_gap", ""),
+                row.get("source_terminal_truth_gap", ""),
+            )
+        )
+        row["terminal_gap_delta_class"] = gap_delta_class(
+            row.get("terminal_gap_delta", "")
         )
         row["truth_class_delta"] = truth_class_delta(
             row.get("source_truth_class", ""),
@@ -276,6 +448,17 @@ def truth_class_delta(source_class: str, candidate_class: str) -> str:
     if candidate_rank > source_rank:
         return "improved"
     if candidate_rank < source_rank:
+        return "worsened"
+    return "unchanged"
+
+
+def gap_delta_class(raw: str) -> str:
+    if raw == "":
+        return ""
+    value = float(raw)
+    if value < 0:
+        return "improved"
+    if value > 0:
         return "worsened"
     return "unchanged"
 
@@ -335,6 +518,9 @@ def summarize_group(
         row.get("candidate_truth_status", "") for row in rows
     )
     delta_counts = Counter(row.get("truth_class_delta", "") for row in rows)
+    gap_delta_counts = Counter(
+        row.get("terminal_gap_delta_class", "") for row in rows
+    )
     sequences = {row.get("candidate_sequence_key", "") for row in rows}
     sequences.discard("")
     return {
@@ -382,6 +568,18 @@ def summarize_group(
         "truth_class_improved": str(delta_counts.get("improved", 0)),
         "truth_class_worsened": str(delta_counts.get("worsened", 0)),
         "truth_class_unchanged": str(delta_counts.get("unchanged", 0)),
+        "terminal_gap_improved": str(gap_delta_counts.get("improved", 0)),
+        "terminal_gap_worsened": str(gap_delta_counts.get("worsened", 0)),
+        "terminal_gap_unchanged": str(gap_delta_counts.get("unchanged", 0)),
+        "source_terminal_gap_evaluated": str(
+            sum(1 for row in rows if row.get("source_terminal_truth_gap"))
+        ),
+        "candidate_terminal_gap_evaluated": str(
+            sum(1 for row in rows if row.get("candidate_terminal_truth_gap"))
+        ),
+        "terminal_gap_delta_evaluated": str(
+            sum(1 for row in rows if row.get("terminal_gap_delta"))
+        ),
         "coverage_delta_min": format_optional_float(min_float(rows, "coverage_delta")),
         "coverage_delta_median": format_optional_float(
             median_float(rows, "coverage_delta")
@@ -389,6 +587,27 @@ def summarize_group(
         "coverage_delta_max": format_optional_float(max_float(rows, "coverage_delta")),
         "record_fraction_delta_median": format_optional_float(
             median_float(rows, "record_fraction_delta")
+        ),
+        "left_gap_delta_median": format_optional_float(
+            median_float(rows, "left_gap_delta")
+        ),
+        "right_gap_delta_median": format_optional_float(
+            median_float(rows, "right_gap_delta")
+        ),
+        "terminal_gap_delta_min": format_optional_float(
+            min_float(rows, "terminal_gap_delta")
+        ),
+        "terminal_gap_delta_median": format_optional_float(
+            median_float(rows, "terminal_gap_delta")
+        ),
+        "terminal_gap_delta_max": format_optional_float(
+            max_float(rows, "terminal_gap_delta")
+        ),
+        "source_terminal_gap_median": format_optional_float(
+            median_float(rows, "source_terminal_truth_gap")
+        ),
+        "candidate_terminal_gap_median": format_optional_float(
+            median_float(rows, "candidate_terminal_truth_gap")
         ),
         "candidate_precision_median": format_optional_float(
             median_float(rows, "candidate_truth_kmer_precision")
