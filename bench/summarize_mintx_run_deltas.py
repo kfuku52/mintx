@@ -63,6 +63,7 @@ FIELDNAMES = [
     "base_path",
     "new_path",
     "note",
+    "summary_filter_group_next_stage",
     "summary_filter_group_replay_phase",
     "summary_filter_group_replay_order",
 ]
@@ -76,6 +77,7 @@ class SummaryFilterGroup:
     required_eval_sum_deltas: list[str]
     required_report_sums: list[str]
     required_summary_sum_deltas: list[str]
+    next_stages: list[str]
     replay_phases: list[str]
     replay_orders: list[str]
 
@@ -859,6 +861,7 @@ def read_summary_filter_groups(
     required_eval_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_report_sums: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_summary_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
+    next_stages: dict[tuple[tuple[str, str], ...], set[str]] = {}
     replay_phases: dict[tuple[tuple[str, str], ...], set[str]] = {}
     replay_orders: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
@@ -888,6 +891,8 @@ def read_summary_filter_groups(
                 if gate:
                     candidate_delta_gates.setdefault(key, set()).add(gate)
             if summary_filter_group_row_passes(row):
+                for value in row_stages:
+                    next_stages.setdefault(key, set()).add(value)
                 for requirement in split_required_delta_field(
                     row.get("required_eval_sum_delta", "")
                 ):
@@ -927,6 +932,7 @@ def read_summary_filter_groups(
             sorted(required_eval_sum_deltas.get(key, set())),
             sorted(required_report_sums.get(key, set())),
             sorted(required_summary_sum_deltas.get(key, set())),
+            sorted(next_stages.get(key, set())),
             sorted(replay_phases.get(key, set())),
             sorted(replay_orders.get(key, set())),
         )
@@ -1050,6 +1056,7 @@ def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str
             base_path=",".join(str(path) for path in group.source_paths),
             note=summary_filter_group_note(group),
         )
+        row["summary_filter_group_next_stage"] = ";".join(group.next_stages)
         row["summary_filter_group_replay_phase"] = ";".join(group.replay_phases)
         row["summary_filter_group_replay_order"] = ";".join(group.replay_orders)
         rows.append(row)

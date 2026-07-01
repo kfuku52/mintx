@@ -1303,6 +1303,134 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             audits = [row for row in rows if row["row_type"] == "summary_filter_group"]
             self.assertEqual([row["seed"] for row in audits], ["species=arabidopsis"])
             self.assertEqual(
+                audits[0]["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                audits[0]["summary_filter_group_replay_phase"],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(audits[0]["summary_filter_group_replay_order"], "1")
+
+    def test_summary_filter_group_post_prefix_plan_keeps_stage_and_variant_scope(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            post_prefix_plan = root / "postprefix.variant_plan.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "arabidopsis", "mintx", "0.8", "2", "none", "0"
+                    ),
+                    summary_group_panel_row(
+                        "sample-b", "2", "yeast", "mintx", "0.7", "3", "none", "0"
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_group_panel_row(
+                        "sample-a",
+                        "1",
+                        "arabidopsis",
+                        "mintx",
+                        "0.83",
+                        "2",
+                        "postprefix",
+                        "0",
+                    ),
+                    summary_group_panel_row(
+                        "sample-b",
+                        "2",
+                        "yeast",
+                        "mintx",
+                        "0.68",
+                        "3",
+                        "postprefix",
+                        "0",
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                post_prefix_plan,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "compare_variant": "postprefix_extend",
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
+                        "summary_filter_group_replay_phase": (
+                            "guarded_terminal_extend"
+                        ),
+                        "summary_filter_group_replay_order": "1",
+                    },
+                    {
+                        "group": "species=yeast",
+                        "recommended": "true",
+                        "compare_variant": "postprefix_other",
+                        "summary_filter_group_next_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
+                        "summary_filter_group_replay_phase": (
+                            "guarded_terminal_extend"
+                        ),
+                        "summary_filter_group_replay_order": "1",
+                    },
+                ],
+            )
+
+            out = root / "postprefix-stage-filtered-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(post_prefix_plan),
+                    "--summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--summary-filter-group-compare-variant",
+                    "postprefix_extend",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            labels = {
+                row["seed"]
+                for row in rows
+                if row["row_type"] == "summary_metric"
+                and row["metric"] == "full_transcript_recall"
+            }
+            self.assertEqual(labels, {"panel_id=sample-a;seed=1"})
+            audits = [row for row in rows if row["row_type"] == "summary_filter_group"]
+            self.assertEqual([row["seed"] for row in audits], ["species=arabidopsis"])
+            self.assertEqual(
+                audits[0]["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
                 audits[0]["summary_filter_group_replay_phase"],
                 "guarded_terminal_extend",
             )
