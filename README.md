@@ -477,7 +477,11 @@ Pass
 those family-level activity hints should be promoted into `required_report_sum`
 on the recommendation TSV, allowing a follow-up strict delta run that consumes
 the partial recommendation as `--summary-filter-groups` to require that the
-matching extend, mate-union, or boundary-join counter actually fired.
+matching extend, mate-union, or boundary-join counter actually fired. When this
+mode may recommend `extend_then_stitch`, the panel runners also auto-enable
+per-run mate-union summaries so the promoted
+`read_terminal_mate_union_summary_terminal_gap_improved>=1` activity gate is
+available to strict delta.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected

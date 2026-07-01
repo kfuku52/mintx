@@ -2452,10 +2452,27 @@ def read_terminal_mate_union_summary_value(args: argparse.Namespace) -> str:
     if (
         has_read_terminal_mate_union_summary_delta_requirement(args)
         or has_read_terminal_mate_union_summary_report_sum_requirement(args)
+        or has_partial_completion_mate_union_followup_report_sum_requirement(args)
         or args.read_terminal_mate_union_recommendations_out
     ):
         return "auto"
     return ""
+
+
+def has_partial_completion_mate_union_followup_report_sum_requirement(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.partial_completion_plan_summary_recommendation_required_report_sum == "next"
+        and has_partial_completion_plan_summary_request(args)
+        and partial_completion_family_may_be(args, "extend_then_stitch")
+    )
+
+
+def partial_completion_family_may_be(args: argparse.Namespace, family: str) -> bool:
+    return not args.partial_completion_plan_summary_family or (
+        family in set(args.partial_completion_plan_summary_family)
+    )
 
 
 def has_read_terminal_mate_union_summary_delta_requirement(

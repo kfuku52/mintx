@@ -1510,6 +1510,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "mintx",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
+                    "--partial-completion-plan-summary-recommendation-out",
+                    str(outdir / "partial_completion_plan_summary.recommendations.tsv"),
+                    "--partial-completion-plan-summary-recommendation-required-report-sum",
+                    "next",
+                    "--partial-completion-plan-summary-family",
+                    "extend_then_stitch",
                     "--dry-run",
                 ],
                 check=True,
@@ -1527,11 +1533,23 @@ class RunRealReadPanelTest(unittest.TestCase):
                 "--recall-failure-opportunity-plan-out auto",
                 compare_commands[0]["command"],
             )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary auto",
+                compare_commands[0]["command"],
+            )
             plan_summary_commands = [
                 row for row in commands if row["stage"] == "partial_completion_plan_summary"
             ]
             self.assertEqual(len(plan_summary_commands), 1)
             self.assertEqual(plan_summary_commands[0]["status"], "dry_run")
+            self.assertIn(
+                "--recommendation-required-report-sum next",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--completion-family extend_then_stitch",
+                plan_summary_commands[0]["command"],
+            )
 
     def test_compare_only_requires_existing_reads_and_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
