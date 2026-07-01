@@ -243,7 +243,11 @@ helper. When called with `--post-prefix-graft-base-compare-arg "..."`,
 `bench/summarize_partial_completion_plans.py` emits
 `next_post_prefix_graft_variant_plan_out` plus
 `next_post_prefix_graft_variant_plan_panel_args` on terminal-extend
-recommendations, so mixed-stage recommendation TSVs remain safe to reuse.
+recommendations, so mixed-stage recommendation TSVs remain safe to reuse. It
+also emits `next_post_prefix_graft_strict_delta_out` and
+`next_post_prefix_graft_replay_panel_args`, pairing the generated
+post-prefix compare-variant plan with the same partial recommendation TSV for
+the follow-up strict-delta run.
 `bench/summarize_mintx_run_deltas.py --summary-filter-groups` now accepts those
 `recommended=true` rows directly, so the strict no-regression gate can consume
 the selected partial-completion subset

@@ -85,7 +85,9 @@ RECOMMENDATION_FIELDS = [
     "next_terminal_extend_panel_filter_args",
     "next_terminal_extend_calibration_panel_args",
     "next_post_prefix_graft_variant_plan_out",
+    "next_post_prefix_graft_strict_delta_out",
     "next_post_prefix_graft_variant_plan_panel_args",
+    "next_post_prefix_graft_replay_panel_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -757,8 +759,22 @@ def recommendation_row(
             args.post_prefix_graft_base_compare_arg,
         )
     )
+    output["next_post_prefix_graft_strict_delta_out"] = (
+        post_prefix_graft_strict_delta_output(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
     output["next_post_prefix_graft_variant_plan_panel_args"] = (
         post_prefix_graft_variant_plan_panel_args(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
+    output["next_post_prefix_graft_replay_panel_args"] = (
+        post_prefix_graft_replay_panel_args(
             args.recommendation_out,
             row,
             args.post_prefix_graft_base_compare_arg,
@@ -853,8 +869,22 @@ def rejected_recommendation_row(
             args.post_prefix_graft_base_compare_arg,
         )
     )
+    output["next_post_prefix_graft_strict_delta_out"] = (
+        post_prefix_graft_strict_delta_output(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
     output["next_post_prefix_graft_variant_plan_panel_args"] = (
         post_prefix_graft_variant_plan_panel_args(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
+    output["next_post_prefix_graft_replay_panel_args"] = (
+        post_prefix_graft_replay_panel_args(
             args.recommendation_out,
             row,
             args.post_prefix_graft_base_compare_arg,
@@ -1283,6 +1313,16 @@ def post_prefix_graft_variant_plan_output(
     return f"{groups_path.with_suffix('')}.post_prefix_graft.variant_plan.tsv"
 
 
+def post_prefix_graft_strict_delta_output(
+    groups_path: Path | None,
+    row: dict[str, str],
+    base_compare_arg: str,
+) -> str:
+    if not post_prefix_graft_variant_plan_output(groups_path, row, base_compare_arg):
+        return ""
+    return f"{groups_path.with_suffix('')}.post_prefix_graft.strict_delta.tsv"
+
+
 def post_prefix_graft_variant_plan_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
@@ -1301,6 +1341,41 @@ def post_prefix_graft_variant_plan_panel_args(
             base_compare_arg,
             POST_PREFIX_GRAFT_FILTER_OPTION,
             POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION,
+        ]
+    )
+
+
+def post_prefix_graft_replay_panel_args(
+    groups_path: Path | None,
+    row: dict[str, str],
+    base_compare_arg: str,
+) -> str:
+    variant_plan_out = post_prefix_graft_variant_plan_output(
+        groups_path,
+        row,
+        base_compare_arg,
+    )
+    strict_delta_out = post_prefix_graft_strict_delta_output(
+        groups_path,
+        row,
+        base_compare_arg,
+    )
+    if not groups_path or not variant_plan_out or not strict_delta_out:
+        return ""
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            variant_plan_out,
+            "--partial-completion-plan-summary-recommendation-in",
+            str(groups_path),
+            "--variant-delta-filter-to-partial-completion-plan-recommendations",
+            "--variant-delta-summary-filter-group-next-stage",
+            "read_terminal_candidate_recommendations",
+            "--variant-delta-out",
+            strict_delta_out,
         ]
     )
 

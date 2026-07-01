@@ -439,12 +439,24 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation[
+                    "next_post_prefix_graft_strict_delta_out"
+                ],
+                post_prefix_graft_strict_delta_path(recommendations),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
                     "next_post_prefix_graft_variant_plan_panel_args"
                 ],
                 post_prefix_graft_variant_plan_args(
                     recommendations,
                     post_prefix_base,
                 ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_post_prefix_graft_replay_panel_args"
+                ],
+                post_prefix_graft_replay_args(recommendations),
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
@@ -1481,6 +1493,10 @@ def post_prefix_graft_variant_plan_path(recommendations: Path) -> str:
     return f"{recommendations.with_suffix('')}.post_prefix_graft.variant_plan.tsv"
 
 
+def post_prefix_graft_strict_delta_path(recommendations: Path) -> str:
+    return f"{recommendations.with_suffix('')}.post_prefix_graft.strict_delta.tsv"
+
+
 def post_prefix_graft_variant_plan_args(
     recommendations: Path,
     base_compare_arg: str,
@@ -1495,6 +1511,25 @@ def post_prefix_graft_variant_plan_args(
             base_compare_arg,
             "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
             "--post-prefix-graft-variant-plan-require-recommendation",
+        ]
+    )
+
+
+def post_prefix_graft_replay_args(recommendations: Path) -> str:
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            post_prefix_graft_variant_plan_path(recommendations),
+            "--partial-completion-plan-summary-recommendation-in",
+            str(recommendations),
+            "--variant-delta-filter-to-partial-completion-plan-recommendations",
+            "--variant-delta-summary-filter-group-next-stage",
+            "read_terminal_candidate_recommendations",
+            "--variant-delta-out",
+            post_prefix_graft_strict_delta_path(recommendations),
         ]
     )
 

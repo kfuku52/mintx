@@ -310,6 +310,10 @@ When the partial summary command is also given
 `next_post_prefix_graft_variant_plan_out` and
 `next_post_prefix_graft_variant_plan_panel_args` so terminal-extend groups can
 write that post-prefix replay plan without hand-copying the selected group TSV.
+They also expose `next_post_prefix_graft_strict_delta_out` and
+`next_post_prefix_graft_replay_panel_args`, which combine the generated
+post-prefix plan with the same partial recommendation TSV for the follow-up
+strict replay.
 The runner passes `--recommendation-next-stage read_terminal_candidate_recommendations`
 to the helper, so a mixed bridge/extend/stitch recommendation file cannot emit
 post-prefix rows for mate-union or boundary-join stages.
