@@ -15,6 +15,7 @@ FIELDS = [
     "summary_filter_args",
     "next_recommendation_stage",
     "summary_filter_group_next_stage",
+    "summary_filter_group_paths",
     "summary_filter_group_replay_phase",
     "summary_filter_group_replay_order",
     "compare_variant",
@@ -139,12 +140,16 @@ def plan_rows(
         parser.error(
             f"no recommended rows in --recommendation-in: {args.recommendation_in}"
         )
-    return [plan_row(args, row) for row in recommendation_rows]
+    return [
+        plan_row(args, row, recommendation_path=args.recommendation_in)
+        for row in recommendation_rows
+    ]
 
 
 def plan_row(
     args: argparse.Namespace,
     recommendation: dict[str, str] | None = None,
+    recommendation_path: Path | None = None,
 ) -> dict[str, str]:
     compare_variant = compare_variant_label(args, recommendation)
     compare_arg = " ".join(
@@ -174,6 +179,10 @@ def plan_row(
             recommendation,
             "summary_filter_group_next_stage",
             "next_recommendation_stage",
+        ),
+        "summary_filter_group_paths": recommendation_source_paths(
+            recommendation,
+            recommendation_path,
         ),
         "summary_filter_group_replay_phase": recommendation_metadata_value(
             recommendation,
@@ -303,6 +312,18 @@ def recommendation_metadata_value(
     if row is None:
         return ""
     return row.get(primary_field, "") or row.get(fallback_field, "")
+
+
+def recommendation_source_paths(
+    row: dict[str, str] | None,
+    recommendation_path: Path | None,
+) -> str:
+    value = recommendation_value(row, "summary_filter_group_paths")
+    if value:
+        return value
+    if row is None or recommendation_path is None:
+        return ""
+    return str(recommendation_path)
 
 
 def split_required_values(value: str) -> list[str]:

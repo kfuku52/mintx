@@ -184,6 +184,7 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                 row["summary_filter_group_next_stage"],
                 "read_terminal_mate_union_recommendations",
             )
+            self.assertEqual(row["summary_filter_group_paths"], str(recommendations))
             self.assertEqual(
                 row["summary_filter_group_replay_phase"],
                 "mate_union_stitch",
@@ -207,6 +208,7 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                             "guarded_terminal_extend"
                         ),
                         "summary_filter_group_replay_order": "1",
+                        "summary_filter_group_paths": "partial.tsv;branch.tsv",
                     },
                 ],
             )
@@ -235,6 +237,10 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                 "guarded_terminal_extend",
             )
             self.assertEqual(row["summary_filter_group_replay_order"], "1")
+            self.assertEqual(
+                row["summary_filter_group_paths"],
+                "partial.tsv;branch.tsv",
+            )
 
     def test_recommendation_next_stage_filters_mixed_partial_queues(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
