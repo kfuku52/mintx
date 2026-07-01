@@ -207,6 +207,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         "summary_filter_group_next_stage": (
                             "read_terminal_mate_union_recommendations"
                         ),
+                        "next_replay_phase": "mate_union_stitch",
+                        "next_replay_order": "2",
                         "required_report_sum": (
                             "read_terminal_mate_union_summary_terminal_gap_improved>=1"
                         ),
@@ -270,6 +272,14 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                 "read_terminal_mate_union_recommendations",
             )
             self.assertEqual(
+                aggregate[0]["summary_filter_group_replay_phase"],
+                "mate_union_stitch",
+            )
+            self.assertEqual(
+                aggregate[0]["summary_filter_group_replay_order"],
+                "2",
+            )
+            self.assertEqual(
                 aggregate[0]["required_report_sum"],
                 "read_terminal_mate_union_summary_terminal_gap_improved>=1",
             )
@@ -293,6 +303,14 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 rank1[0]["summary_filter_group_next_stage"],
                 "read_terminal_mate_union_recommendations",
+            )
+            self.assertEqual(
+                rank1[0]["summary_filter_group_replay_phase"],
+                "mate_union_stitch",
+            )
+            self.assertEqual(
+                rank1[0]["summary_filter_group_replay_order"],
+                "2",
             )
             self.assertEqual(
                 rank1[0]["required_summary_sum_delta"],

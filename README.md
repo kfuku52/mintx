@@ -589,6 +589,10 @@ recommendation rows add
 `--partial-completion-plan-summary-recommendation-in ... <branch-filter>` handoff,
 and `next_branch_recommendation_panel_args` with the same partial input plus the
 branch aggregate/rank-1 recommendation outputs and inferred group-by columns.
+The read-terminal candidate, mate-union, and boundary-join branch aggregators
+preserve those values as `summary_filter_group_replay_phase` and
+`summary_filter_group_replay_order` on their aggregate and rank-1 rows, so the
+chosen partial replay order remains visible after branch calibration.
 Add `--partial-completion-plan-summary-next-branch-min-runs` and
 `--partial-completion-plan-summary-next-branch-min-input-rows` when those
 copy/paste branch handoffs should also require repeated evidence in the next

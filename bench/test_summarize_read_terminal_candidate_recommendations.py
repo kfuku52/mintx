@@ -214,6 +214,8 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         "summary_filter_group_next_stage": (
                             "read_terminal_candidate_recommendations"
                         ),
+                        "next_replay_phase": "guarded_terminal_extend",
+                        "next_replay_order": "1",
                         "required_report_sum": (
                             "component_path_read_terminal_extended_paths>=1"
                         ),
@@ -277,6 +279,14 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 "read_terminal_candidate_recommendations",
             )
             self.assertEqual(
+                aggregate[0]["summary_filter_group_replay_phase"],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(
+                aggregate[0]["summary_filter_group_replay_order"],
+                "1",
+            )
+            self.assertEqual(
                 aggregate[0]["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
@@ -300,6 +310,14 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 rank1[0]["summary_filter_group_next_stage"],
                 "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                rank1[0]["summary_filter_group_replay_phase"],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(
+                rank1[0]["summary_filter_group_replay_order"],
+                "1",
             )
             self.assertEqual(
                 rank1[0]["required_summary_sum_delta"],

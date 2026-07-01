@@ -231,7 +231,11 @@ read-terminal candidate, mate-union, or boundary-join aggregate flags.
 Aggregate and recommendation TSVs also expose `next_replay_phase` plus
 `next_replay_order`, so a mixed partial queue can be sorted as guarded terminal
 extend first, mate-union stitch second, and boundary-join bridge third without
-reverse-mapping `next_recommendation_stage`.
+reverse-mapping `next_recommendation_stage`. When that TSV is consumed as
+`--summary-filter-groups`, the read-terminal candidate, mate-union, and
+boundary-join branch aggregators copy the same values into
+`summary_filter_group_replay_phase` and `summary_filter_group_replay_order` on
+their aggregate and rank-1 outputs.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
 `--post-prefix-graft-variant-plan-out PATH` and

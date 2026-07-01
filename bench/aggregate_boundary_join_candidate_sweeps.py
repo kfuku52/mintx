@@ -95,6 +95,8 @@ BASE_FIELDS = [
     "summary_filter_args",
     "summary_filter_group_paths",
     "summary_filter_group_next_stage",
+    "summary_filter_group_replay_phase",
+    "summary_filter_group_replay_order",
     "required_report_sum",
     *PLAN_GATE_FIELDS,
     "compare_arg",
@@ -119,6 +121,8 @@ class SummaryFilterGroup:
     required_eval_sum_deltas: list[str]
     candidate_delta_gates: list[str]
     required_summary_sum_deltas: list[str]
+    replay_phases: list[str]
+    replay_orders: list[str]
 
 
 def main() -> int:
@@ -487,6 +491,16 @@ def aggregate(
                 args.summary_filter_groups,
                 args.summary_filter_group_next_stage,
             ),
+            "summary_filter_group_replay_phase": summary_filter_group_metadata_values(
+                args._summary_filter_groups,
+                group,
+                "next_replay_phase",
+            ),
+            "summary_filter_group_replay_order": summary_filter_group_metadata_values(
+                args._summary_filter_groups,
+                group,
+                "next_replay_order",
+            ),
             "runs": str(len({row["_run_key"] for row in group_rows})),
             "input_rows": str(len(group_rows)),
             "source_paths": ";".join(sorted({row["_sweep_path"] for row in group_rows})),
@@ -569,6 +583,16 @@ def empty_recommendation_row(
         "summary_filter_group_next_stage": summary_filter_group_next_stage(
             args.summary_filter_groups,
             args.summary_filter_group_next_stage,
+        ),
+        "summary_filter_group_replay_phase": summary_filter_group_metadata_values(
+            args._summary_filter_groups,
+            group,
+            "next_replay_phase",
+        ),
+        "summary_filter_group_replay_order": summary_filter_group_metadata_values(
+            args._summary_filter_groups,
+            group,
+            "next_replay_order",
         ),
     }
 
@@ -793,6 +817,8 @@ def read_summary_filter_groups(
             required_values(rows, "required_eval_sum_delta"),
             required_values(rows, "candidate_delta_gate"),
             required_values(rows, "required_summary_sum_delta"),
+            required_values(rows, "next_replay_phase"),
+            required_values(rows, "next_replay_order"),
         )
         for key, rows in groups.items()
         if rows and all(summary_filter_group_row_passes(row) for row in rows)
@@ -859,12 +885,27 @@ def summary_filter_group_required_values(
     return combine_required_values(*values)
 
 
+def summary_filter_group_metadata_values(
+    groups: list[SummaryFilterGroup],
+    output_group: str,
+    field: str,
+) -> str:
+    values: list[str] = []
+    for group in groups:
+        if not summary_filter_group_applies_to_output(group, output_group):
+            continue
+        values.extend(getattr(group, summary_filter_group_attribute(field)))
+    return combine_required_values(*values)
+
+
 def summary_filter_group_attribute(field: str) -> str:
     return {
         "required_report_sum": "required_report_sums",
         "required_eval_sum_delta": "required_eval_sum_deltas",
         "candidate_delta_gate": "candidate_delta_gates",
         "required_summary_sum_delta": "required_summary_sum_deltas",
+        "next_replay_phase": "replay_phases",
+        "next_replay_order": "replay_orders",
     }[field]
 
 

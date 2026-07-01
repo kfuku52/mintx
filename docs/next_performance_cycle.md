@@ -512,6 +512,11 @@ Aggregate and recommendation rows now also carry `next_replay_phase` and
 the current partial recovery plan while `priority_rank` and
 `next_stage_priority_rank` continue to express the data-driven backlog ranking
 inside each group or follow-up stage.
+The read-terminal candidate, mate-union, and boundary-join branch aggregators
+now preserve that provenance from consumed `--summary-filter-groups` rows as
+`summary_filter_group_replay_phase` and `summary_filter_group_replay_order`,
+so branch calibration and rank-1 replay TSVs can still be ordered by the
+original partial recovery plan after the per-branch recommendation step.
 
 `bench/summarize_partial_completion_plans.py --recommendation-required-report-sum next` now lets that handoff become an explicit strict-delta activity gate by copying `next_required_report_sum` into `required_report_sum` on recommended rows. Both panel runners expose the same switch as `--partial-completion-plan-summary-recommendation-required-report-sum next`, so a partial-completion recommendation can scope the species/sample subset, require partial-backlog shrinkage, require nonnegative 75%-interval recovery, and optionally require the matching extend/mate-union/boundary report counter in the same `--summary-filter-groups` row. The default remains `none` to keep discovery-only partial backlog summaries from rejecting non-matching diagnostic replays.
 

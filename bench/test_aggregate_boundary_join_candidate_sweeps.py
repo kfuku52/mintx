@@ -185,6 +185,8 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                         "summary_filter_group_next_stage": (
                             "boundary_join_candidate_sweeps"
                         ),
+                        "next_replay_phase": "boundary_join_bridge",
+                        "next_replay_order": "3",
                         "required_report_sum": (
                             "component_path_boundary_join_patch_paths>=1"
                         ),
@@ -245,6 +247,14 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(
                 rows[0]["summary_filter_group_next_stage"],
                 "boundary_join_candidate_sweeps",
+            )
+            self.assertEqual(
+                rows[0]["summary_filter_group_replay_phase"],
+                "boundary_join_bridge",
+            )
+            self.assertEqual(
+                rows[0]["summary_filter_group_replay_order"],
+                "3",
             )
             self.assertEqual(
                 rows[0]["required_report_sum"],
