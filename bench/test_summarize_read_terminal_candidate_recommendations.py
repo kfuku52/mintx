@@ -255,10 +255,20 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 [row["group"] for row in aggregate],
                 ["species=arabidopsis,scenario=degraded"],
             )
+            self.assertEqual(aggregate[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                aggregate[0]["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
             self.assertEqual(len(read_tsv(per_run)), 1)
             rank1 = read_tsv(recommendations)
             self.assertEqual(len(rank1), 1)
             self.assertEqual(rank1[0]["group"], "species=arabidopsis,scenario=degraded")
+            self.assertEqual(rank1[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                rank1[0]["summary_filter_group_next_stage"],
+                "read_terminal_candidate_recommendations",
+            )
 
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

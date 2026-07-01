@@ -92,6 +92,8 @@ BASE_FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
     "required_report_sum",
     *PLAN_GATE_FIELDS,
     "compare_arg",
@@ -271,11 +273,11 @@ def main() -> int:
     thresholds = selected_thresholds(args.threshold, args.thresholds)
     if thresholds:
         rows = [row for row in rows if threshold_is_selected(row, thresholds)]
-    aggregate_rows = aggregate(rows, args.group_by, args.group_column)
+    aggregate_rows = aggregate(rows, args)
     recommendations: list[dict[str, str]] = []
     if args.recommend or args.recommendation_out or args.variant_plan_out or args.require_recommendation:
         annotate_recommendations(aggregate_rows, args)
-        recommendations = recommendation_rows(aggregate_rows)
+        recommendations = recommendation_rows(aggregate_rows, args)
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendations, OUTPUT_FIELDS)
@@ -416,15 +418,17 @@ def row_description(row: dict[str, str]) -> str:
 
 def aggregate(
     rows: list[dict[str, str]],
-    group_by: str,
-    group_columns: list[str],
+    args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     grouped: dict[tuple[str, float], list[dict[str, str]]] = {}
     for row in rows:
         threshold = parse_float(row.get("threshold", ""))
         if threshold is None:
             continue
-        grouped.setdefault((group_value(row, group_by, group_columns), threshold), []).append(row)
+        grouped.setdefault(
+            (group_value(row, args.group_by, args.group_column), threshold),
+            [],
+        ).append(row)
 
     output: list[dict[str, str]] = []
     for (group, threshold), group_rows in sorted(grouped.items(), key=lambda item: (item[0][0], item[0][1])):
@@ -432,6 +436,13 @@ def aggregate(
         result = {
             "group": group,
             "threshold": format_number(threshold),
+            "summary_filter_group_paths": summary_filter_group_paths(
+                args.summary_filter_groups
+            ),
+            "summary_filter_group_next_stage": summary_filter_group_next_stage(
+                args.summary_filter_groups,
+                args.summary_filter_group_next_stage,
+            ),
             "runs": str(len({row["_run_key"] for row in group_rows})),
             "input_rows": str(len(group_rows)),
             "source_paths": ";".join(sorted({row["_sweep_path"] for row in group_rows})),
@@ -482,25 +493,38 @@ def annotate_recommendations(rows: list[dict[str, str]], args: argparse.Namespac
                 row["recommendation_status"] = "recommended"
 
 
-def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+def recommendation_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
     by_group = {row["group"]: row for row in rows if row.get("recommended") == "true"}
     output = []
     for group in sorted({row.get("group", "") for row in rows}):
         row = by_group.get(group)
         if row is None:
-            output.append(empty_recommendation_row(group))
+            output.append(empty_recommendation_row(group, args))
         else:
             output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
     return output
 
 
-def empty_recommendation_row(group: str) -> dict[str, str]:
+def empty_recommendation_row(
+    group: str,
+    args: argparse.Namespace,
+) -> dict[str, str]:
     return {field: "" for field in OUTPUT_FIELDS} | {
         "group": group,
         "recommended": "false",
         "recommendation_status": "no_recommendation",
         "recommendation_reason": "no_passing_boundary_join_threshold",
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": summary_filter_group_paths(
+            args.summary_filter_groups
+        ),
+        "summary_filter_group_next_stage": summary_filter_group_next_stage(
+            args.summary_filter_groups,
+            args.summary_filter_group_next_stage,
+        ),
     }
 
 
@@ -663,6 +687,16 @@ def summary_filter_args(group: str) -> str:
             return ""
         tokens.extend(["--variant-delta-summary-filter", item])
     return shlex.join(tokens)
+
+
+def summary_filter_group_paths(paths: list[Path]) -> str:
+    return ";".join(str(path) for path in paths)
+
+
+def summary_filter_group_next_stage(paths: list[Path], next_stage: str) -> str:
+    if not paths:
+        return ""
+    return next_stage
 
 
 def split_group_items(group: str) -> list[str]:

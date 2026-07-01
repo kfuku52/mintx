@@ -223,6 +223,11 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 [row["group"] for row in rows],
                 ["species=arabidopsis_thaliana|scenario=fresh"],
             )
+            self.assertEqual(rows[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                rows[0]["summary_filter_group_next_stage"],
+                "boundary_join_candidate_sweeps",
+            )
             self.assertEqual(len(read_tsv(per_run)), 1)
 
     def test_recommendation_outputs_replay_variant_plan(self) -> None:

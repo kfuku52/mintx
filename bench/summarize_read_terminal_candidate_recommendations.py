@@ -48,6 +48,8 @@ BASE_FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
     "mintx_arg",
     "compare_arg",
     "panel_arg",
@@ -154,7 +156,7 @@ def main() -> int:
     rows, skipped = collect_rows(args)
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
-    aggregate_rows = aggregate_recommendations(rows, args.group_by, args.group_column)
+    aggregate_rows = aggregate_recommendations(rows, args)
     write_tsv(args.out, aggregate_rows, OUTPUT_FIELDS)
 
     recommendation_rows = rank_one_recommendations(aggregate_rows, rows, args)
@@ -265,8 +267,7 @@ def rows_from_recommendation(
 
 def aggregate_recommendations(
     rows: list[dict[str, str]],
-    group_by: str,
-    group_columns: list[str],
+    args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     groups: dict[tuple[str, str, str], list[dict[str, str]]] = defaultdict(list)
     for row in rows:
@@ -276,10 +277,16 @@ def aggregate_recommendations(
         compare_arg = row.get("compare_arg", "")
         if not gate or not compare_arg:
             continue
-        groups[(group_key(row, group_by, group_columns), gate, compare_arg)].append(row)
+        groups[
+            (
+                group_key(row, args.group_by, args.group_column),
+                gate,
+                compare_arg,
+            )
+        ].append(row)
 
     out = [
-        summarize_group(group, gate, compare_arg, group_rows)
+        summarize_group(group, gate, compare_arg, group_rows, args)
         for (group, gate, compare_arg), group_rows in groups.items()
     ]
     out.sort(key=aggregate_sort_key)
@@ -292,6 +299,7 @@ def summarize_group(
     gate: str,
     compare_arg: str,
     rows: list[dict[str, str]],
+    args: argparse.Namespace,
 ) -> dict[str, str]:
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
     variant = candidate_variant_label(group, gate)
@@ -311,6 +319,13 @@ def summarize_group(
         "compare_variant": variant,
         "compare_variant_arg": compare_variant_arg(variant, compare_arg),
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": summary_filter_group_paths(
+            args.summary_filter_groups
+        ),
+        "summary_filter_group_next_stage": summary_filter_group_next_stage(
+            args.summary_filter_groups,
+            args.summary_filter_group_next_stage,
+        ),
         "mintx_arg": first_nonempty(rows, "mintx_arg"),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
@@ -379,7 +394,7 @@ def rank_one_recommendations(
     for group in groups:
         row = by_group.get(group)
         if row is None:
-            output.append(empty_recommendation_row(group, source_rows))
+            output.append(empty_recommendation_row(group, source_rows, args))
         else:
             output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
     return output
@@ -388,6 +403,7 @@ def rank_one_recommendations(
 def empty_recommendation_row(
     group: str,
     rows: list[dict[str, str]],
+    args: argparse.Namespace,
 ) -> dict[str, str]:
     return {
         field: ""
@@ -398,6 +414,13 @@ def empty_recommendation_row(
         "recommendation_status": "no_recommendation",
         "recommendation_reason": "no_replayable_candidate_gate",
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": summary_filter_group_paths(
+            args.summary_filter_groups
+        ),
+        "summary_filter_group_next_stage": summary_filter_group_next_stage(
+            args.summary_filter_groups,
+            args.summary_filter_group_next_stage,
+        ),
         "source_paths": ";".join(
             sorted(
                 {
@@ -552,6 +575,16 @@ def summary_filter_args(group: str) -> str:
             return ""
         tokens.extend(["--variant-delta-summary-filter", item])
     return shlex.join(tokens)
+
+
+def summary_filter_group_paths(paths: list[Path]) -> str:
+    return ";".join(str(path) for path in paths)
+
+
+def summary_filter_group_next_stage(paths: list[Path], next_stage: str) -> str:
+    if not paths:
+        return ""
+    return next_stage
 
 
 def split_group_items(group: str) -> list[str]:

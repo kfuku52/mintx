@@ -248,10 +248,20 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                 [row["group"] for row in aggregate],
                 ["species=arabidopsis,scenario=degraded"],
             )
+            self.assertEqual(aggregate[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                aggregate[0]["summary_filter_group_next_stage"],
+                "read_terminal_mate_union_recommendations",
+            )
             self.assertEqual(len(read_tsv(per_run)), 1)
             rank1 = read_tsv(recommendations)
             self.assertEqual(len(rank1), 1)
             self.assertEqual(rank1[0]["group"], "species=arabidopsis,scenario=degraded")
+            self.assertEqual(rank1[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                rank1[0]["summary_filter_group_next_stage"],
+                "read_terminal_mate_union_recommendations",
+            )
 
     def test_fail_on_missing_reports_missing_sidecar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

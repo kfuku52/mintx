@@ -94,6 +94,8 @@ BASE_FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
     "compare_arg",
     "panel_arg",
     "required_report_sum",
@@ -396,6 +398,13 @@ def summarize_group(
         "compare_variant": compare_variant,
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": summary_filter_group_paths(
+            args.summary_filter_groups
+        ),
+        "summary_filter_group_next_stage": summary_filter_group_next_stage(
+            args.summary_filter_groups,
+            args.summary_filter_group_next_stage,
+        ),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
         "required_report_sum": first_nonempty(rows, "required_report_sum")
@@ -585,7 +594,7 @@ def rank_one_recommendations(
     for group in groups:
         row = by_group.get(group)
         if row is None:
-            output.append(empty_recommendation_row(group, source_rows))
+            output.append(empty_recommendation_row(group, source_rows, args))
         else:
             output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
     return output
@@ -610,6 +619,7 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
 def empty_recommendation_row(
     group: str,
     rows: list[dict[str, str]],
+    args: argparse.Namespace,
 ) -> dict[str, str]:
     return {
         field: ""
@@ -620,6 +630,13 @@ def empty_recommendation_row(
         "recommendation_status": "no_recommendation",
         "recommendation_reason": "no_passing_aggregate_mate_union",
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": summary_filter_group_paths(
+            args.summary_filter_groups
+        ),
+        "summary_filter_group_next_stage": summary_filter_group_next_stage(
+            args.summary_filter_groups,
+            args.summary_filter_group_next_stage,
+        ),
         "source_paths": ";".join(
             sorted(
                 {
@@ -775,6 +792,16 @@ def summary_filter_args(group: str) -> str:
             return ""
         tokens.extend(["--variant-delta-summary-filter", item])
     return shlex.join(tokens)
+
+
+def summary_filter_group_paths(paths: list[Path]) -> str:
+    return ";".join(str(path) for path in paths)
+
+
+def summary_filter_group_next_stage(paths: list[Path], next_stage: str) -> str:
+    if not paths:
+        return ""
+    return next_stage
 
 
 def mate_union_compare_arg(mate_kind: str, alignment_mode: str) -> str:
