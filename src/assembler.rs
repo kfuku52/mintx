@@ -21149,9 +21149,10 @@ fn boundary_join_rate_info(
     pair_links: &HashMap<(usize, usize), u32>,
 ) -> BoundaryJoinRateInfo {
     let collapsed = collapse_adjacent_unitig_ids(unitig_path.iter().copied());
+    let evidence = component_pair_evidence_for_unitigs(&collapsed, pair_links);
     BoundaryJoinRateInfo {
-        pair_support: component_pair_consistency_support(&collapsed, pair_links),
-        long_pair_support: component_long_pair_support(&collapsed, pair_links),
+        pair_support: evidence.pair_consistency_support,
+        long_pair_support: evidence.long_pair_support,
         unitig_path: collapsed,
     }
 }
@@ -36471,6 +36472,32 @@ mod tests {
             assert!(pair_delta < 1e-12);
             assert!(long_delta < 1e-12);
         }
+    }
+
+    #[test]
+    fn boundary_join_rate_info_matches_separate_support_scans() {
+        let path = vec![1, 1, 2, 3, 3, 4, 12, 21, 21, 28];
+        let collapsed = collapse_adjacent_unitig_ids(path.iter().copied());
+        let mut pair_links = HashMap::new();
+        for from in 0..32 {
+            for to in 0..32 {
+                if from != to && (from + to) % 2 == 0 {
+                    pair_links.insert((from, to), ((from * 13 + to * 5) % 11 + 1) as u32);
+                }
+            }
+        }
+
+        let info = boundary_join_rate_info(&path, &pair_links);
+
+        assert_eq!(info.unitig_path, collapsed);
+        assert_eq!(
+            info.pair_support,
+            component_pair_consistency_support(&info.unitig_path, &pair_links)
+        );
+        assert_eq!(
+            info.long_pair_support,
+            component_long_pair_support(&info.unitig_path, &pair_links)
+        );
     }
 
     #[test]
