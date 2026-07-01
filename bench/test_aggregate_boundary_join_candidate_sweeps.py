@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -146,6 +147,117 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(rows[arabidopsis_group]["recommended"], "true")
             self.assertEqual(rows[yeast_group]["truth_uncontained_drop_rate"], "0")
             self.assertEqual(rows[yeast_group]["recommended"], "true")
+
+    def test_recommendation_outputs_replay_variant_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            arabidopsis = root / "arabidopsis.tsv"
+            yeast = root / "yeast.tsv"
+            write_sweep(arabidopsis, "1", "1", "3", "2", "3", "1")
+            write_sweep(yeast, "1", "1", "5", "5", "5", "0")
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row("mintx", "arabidopsis_thaliana", "fresh", arabidopsis),
+                    summary_row("mintx", "saccharomyces_cerevisiae", "fresh", yeast),
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            recommendation_out = root / "recommendations.tsv"
+            variant_plan_out = root / "variant_plan.tsv"
+            base_arg = (
+                "--mintx-component-boundary-join-max-patches 8 "
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction 0"
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
+                    "--base-compare-arg",
+                    base_arg,
+                    "--recommendation-out",
+                    str(recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
+                    "--require-recommendation",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            recommendations = {row["group"]: row for row in read_tsv(recommendation_out)}
+            arabidopsis_group = "species=arabidopsis_thaliana|scenario=fresh"
+            row = recommendations[arabidopsis_group]
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["recommendation_status"], "recommended")
+            self.assertEqual(row["threshold"], "0.1")
+            self.assertEqual(
+                row["summary_filter_args"],
+                "--variant-delta-summary-filter species=arabidopsis_thaliana "
+                "--variant-delta-summary-filter scenario=fresh",
+            )
+
+            plan_rows = read_tsv(variant_plan_out)
+            self.assertEqual(len(plan_rows), 2)
+            plan_row = {row["group"]: row for row in plan_rows}[arabidopsis_group]
+            self.assertTrue(
+                plan_row["compare_variant"].startswith(
+                    "bjfit_species_arabidopsis_thaliana_scenario_fresh_abund0.1"
+                )
+            )
+            compare_tokens = shlex.split(plan_row["compare_arg"])
+            self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
+            self.assertIn(
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction",
+                compare_tokens,
+            )
+            self.assertEqual(
+                compare_tokens.count(
+                    "--mintx-component-boundary-join-min-local-fit-abundance-fraction"
+                ),
+                1,
+            )
+            threshold_index = compare_tokens.index(
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction"
+            )
+            self.assertEqual(compare_tokens[threshold_index + 1], "0.1")
+            self.assertNotIn("0", compare_tokens)
+            self.assertIn("--compare-variant", plan_row["compare_variant_arg"])
+
+    def test_variant_plan_requires_base_compare_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweep = root / "sweep.tsv"
+            write_sweep(sweep, "1", "1", "3", "2", "3", "1")
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--sweep",
+                    f"direct={sweep}",
+                    "--variant-plan-out",
+                    str(root / "variant_plan.tsv"),
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("requires --base-compare-arg", proc.stderr)
 
     def test_recommendation_rejects_truth_supported_loss(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

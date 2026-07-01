@@ -6,9 +6,13 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import re
+import shlex
 import sys
 from pathlib import Path
 
+
+REPLAY_THRESHOLD_ARG = "--mintx-component-boundary-join-min-local-fit-abundance-fraction"
 
 COUNT_FIELDS = [
     "records",
@@ -69,6 +73,8 @@ RATE_FIELDS = [
     ("truth_uncontained_drop_rate", "dropped_truth_uncontained_records", "truth_uncontained_records"),
 ]
 
+RATE_FIELD_NAMES = [field for field, _numerator, _denominator in RATE_FIELDS]
+
 BASE_FIELDS = [
     "group",
     "threshold",
@@ -77,10 +83,17 @@ BASE_FIELDS = [
     "recommendation_status",
     "recommendation_reason",
     "recommendation_score",
+    "compare_variant",
+    "compare_variant_arg",
+    "summary_filter_args",
+    "compare_arg",
+    "panel_arg",
     "runs",
     "input_rows",
     "source_paths",
 ]
+
+OUTPUT_FIELDS = BASE_FIELDS + COUNT_FIELDS + RATE_FIELD_NAMES
 
 
 def main() -> int:
@@ -108,6 +121,29 @@ def main() -> int:
         "--per-run-out",
         type=Path,
         help="optional normalized per-run threshold rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--recommendation-out",
+        type=Path,
+        help="optional one-row-per-group rank-1 boundary-join threshold recommendation TSV",
+    )
+    parser.add_argument(
+        "--variant-plan-out",
+        type=Path,
+        help="optional runner-ready compare-variant plan from rank-1 recommendations",
+    )
+    parser.add_argument(
+        "--base-compare-arg",
+        default="",
+        help=(
+            "bench/compare.py argument string for the boundary-join candidate being "
+            "replayed; the recommended abundance threshold is inserted or replaced"
+        ),
+    )
+    parser.add_argument(
+        "--compare-variant-prefix",
+        default="bjfit",
+        help="prefix for compare_variant labels written to --variant-plan-out",
     )
     parser.add_argument(
         "--group-by",
@@ -141,6 +177,11 @@ def main() -> int:
         "--recommend",
         action="store_true",
         help="rank threshold rows by conservative truth/status retention constraints",
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="return non-zero when any group lacks a passing threshold recommendation",
     )
     parser.add_argument(
         "--min-positive-recall",
@@ -179,21 +220,42 @@ def main() -> int:
         help="minimum truth-uncontained candidate records required for recommendation",
     )
     args = parser.parse_args()
+    if args.variant_plan_out and not args.base_compare_arg.strip():
+        print(
+            "--variant-plan-out requires --base-compare-arg to avoid a no-op replay",
+            file=sys.stderr,
+        )
+        return 1
 
     rows, skipped = collect_rows(args.matrix, args.summary, args.sweep)
     thresholds = selected_thresholds(args.threshold, args.thresholds)
     if thresholds:
         rows = [row for row in rows if threshold_is_selected(row, thresholds)]
     aggregate_rows = aggregate(rows, args.group_by, args.group_column)
-    if args.recommend:
+    recommendations: list[dict[str, str]] = []
+    if args.recommend or args.recommendation_out or args.variant_plan_out or args.require_recommendation:
         annotate_recommendations(aggregate_rows, args)
+        recommendations = recommendation_rows(aggregate_rows)
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
+    if args.recommendation_out:
+        write_tsv(args.recommendation_out, recommendations, OUTPUT_FIELDS)
+    if args.variant_plan_out:
+        write_tsv(args.variant_plan_out, variant_plan_rows(recommendations), OUTPUT_FIELDS)
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
     if skipped:
         for message in skipped:
             print(message, file=sys.stderr)
     if skipped and args.fail_on_missing:
+        return 1
+    missing = [row for row in recommendations if row.get("recommended") != "true"]
+    if args.require_recommendation and (missing or not recommendations):
+        if not recommendations:
+            print("no boundary-join threshold recommendation available", file=sys.stderr)
+        for row in missing:
+            group = row.get("group", "") or "<empty>"
+            reason = row.get("recommendation_reason", "") or "no_recommendation"
+            print(f"{group}: {reason}", file=sys.stderr)
         return 1
     print(args.out)
     return 0
@@ -342,13 +404,72 @@ def annotate_recommendations(rows: list[dict[str, str]], args: argparse.Namespac
             row["recommendation_status"] = status
             row["recommendation_reason"] = ";".join(reasons)
             row["recommendation_score"] = format_number(score[0])
+            clear_replay_fields(row)
             if status == "candidate":
+                add_replay_fields(row, args)
                 scored.append((score, row))
         for rank, (_score, row) in enumerate(sorted(scored, key=lambda item: item[0], reverse=True), start=1):
             row["recommendation_rank"] = str(rank)
             if rank == 1:
                 row["recommended"] = "true"
                 row["recommendation_status"] = "recommended"
+
+
+def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    by_group = {row["group"]: row for row in rows if row.get("recommended") == "true"}
+    output = []
+    for group in sorted({row.get("group", "") for row in rows}):
+        row = by_group.get(group)
+        if row is None:
+            output.append(empty_recommendation_row(group))
+        else:
+            output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
+    return output
+
+
+def empty_recommendation_row(group: str) -> dict[str, str]:
+    return {field: "" for field in OUTPUT_FIELDS} | {
+        "group": group,
+        "recommended": "false",
+        "recommendation_status": "no_recommendation",
+        "recommendation_reason": "no_passing_boundary_join_threshold",
+        "summary_filter_args": summary_filter_args(group),
+    }
+
+
+def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        copied = {field: row.get(field, "") for field in OUTPUT_FIELDS}
+        if copied.get("recommended") != "true":
+            clear_replay_fields(copied)
+        out.append(copied)
+    return out
+
+
+def clear_replay_fields(row: dict[str, str]) -> None:
+    row["compare_variant"] = ""
+    row["compare_variant_arg"] = ""
+    row["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    row["compare_arg"] = ""
+    row["panel_arg"] = ""
+
+
+def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
+    if not args.base_compare_arg.strip():
+        return
+    threshold = row.get("threshold", "")
+    compare_arg = boundary_join_compare_arg(args.base_compare_arg, threshold)
+    compare_variant = boundary_join_variant_label(
+        args.compare_variant_prefix,
+        row.get("group", ""),
+        threshold,
+    )
+    row["compare_variant"] = compare_variant
+    row["compare_variant_arg"] = compare_variant_arg(compare_variant, compare_arg)
+    row["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    row["compare_arg"] = compare_arg
+    row["panel_arg"] = compare_arg
 
 
 def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tuple[str, list[str]]:
@@ -410,6 +531,68 @@ def group_value(row: dict[str, str], group_by: str, group_columns: list[str]) ->
         parts = [f"{column}={row.get(f'_row_{column}', '')}" for column in columns]
         return "|".join(parts)
     raise ValueError(f"unknown group_by: {group_by}")
+
+
+def boundary_join_compare_arg(base_arg: str, threshold: str) -> str:
+    tokens = shlex.split(base_arg)
+    tokens = without_valued_arg(tokens, REPLAY_THRESHOLD_ARG)
+    tokens.extend([REPLAY_THRESHOLD_ARG, threshold])
+    return shlex.join(tokens)
+
+
+def without_valued_arg(tokens: list[str], flag: str) -> list[str]:
+    out = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == flag:
+            index += 2
+            continue
+        if token.startswith(f"{flag}="):
+            index += 1
+            continue
+        out.append(token)
+        index += 1
+    return out
+
+
+def boundary_join_variant_label(prefix: str, group: str, threshold: str) -> str:
+    parts = [safe_label(prefix or "bjfit")]
+    if group and group != "all":
+        parts.append(safe_label(group))
+    parts.append(f"abund{safe_label(threshold)}")
+    return "_".join(parts)
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
+
+
+def summary_filter_args(group: str) -> str:
+    if not group or group == "all":
+        return ""
+    tokens = []
+    for item in split_group_items(group):
+        if not item or "=" not in item:
+            return ""
+        tokens.extend(["--variant-delta-summary-filter", item])
+    return shlex.join(tokens)
+
+
+def split_group_items(group: str) -> list[str]:
+    if "," in group:
+        return [item for item in group.split(",") if item]
+    return [item for item in group.split("|") if item]
+
+
+def safe_label(value: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
+    return safe or "all"
 
 
 def selected_thresholds(repeated: list[float], csv_value: str | None) -> list[float]:
@@ -508,8 +691,15 @@ def per_run_fieldnames(rows: list[dict[str, str]]) -> list[str]:
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer = csv.DictWriter(
+            handle,
+            delimiter="\t",
+            fieldnames=fieldnames,
+            lineterminator="\n",
+            extrasaction="ignore",
+        )
         writer.writeheader()
         writer.writerows(rows)
 
