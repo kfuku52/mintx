@@ -192,6 +192,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     "0",
                     "--max-candidate-uncontained-novel",
                     "0",
+                    "--summary-filter",
+                    "sample=species=arabidopsis",
+                    "--summary-filter",
+                    "sample=scenario=degraded",
                 ],
                 check=True,
             )
@@ -203,6 +207,12 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["mate_kind"], "extension_shared")
             self.assertEqual(rows[0]["truth_class_improved"], "1")
             self.assertEqual(rows[0]["terminal_gap_improved"], "1")
+            self.assertEqual(rows[0]["group"], "species=arabidopsis,scenario=degraded")
+            self.assertEqual(
+                rows[0]["summary_filter_args"],
+                "--variant-delta-summary-filter species=arabidopsis "
+                "--variant-delta-summary-filter scenario=degraded",
+            )
 
             failed = subprocess.run(
                 [

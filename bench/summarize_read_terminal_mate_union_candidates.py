@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import shlex
 import statistics
 import sys
 from collections import Counter, defaultdict
@@ -119,10 +120,12 @@ SUMMARY_FIELDS = [
 
 RECOMMENDATION_FIELDS = [
     "label",
+    "group",
     "recommended",
     "recommendation_status",
     "recommendation_reason",
     "recommendation_rank",
+    "summary_filter_args",
 ] + [field for field in SUMMARY_FIELDS if field != "label"]
 
 
@@ -180,6 +183,16 @@ def main() -> int:
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
     parser.add_argument("--max-candidate-uncontained-novel", type=float)
     parser.add_argument(
+        "--summary-filter",
+        action="append",
+        default=[],
+        metavar="LABEL=KEY=VALUE",
+        help=(
+            "summary filter attached to recommendation rows for downstream "
+            "--summary-filter-groups use; may be repeated per label"
+        ),
+    )
+    parser.add_argument(
         "--truth",
         action="append",
         default=[],
@@ -189,6 +202,7 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    summary_filters = parse_summary_filter_specs(args.summary_filter)
 
     candidate_truth = read_per_record_truth_specs(args.candidate_per_record)
     source_truth = read_per_record_truth_specs(args.source_per_record)
@@ -209,7 +223,7 @@ def main() -> int:
         write_records(Path(args.records_out), all_rows)
     recommendations: list[dict[str, str]] = []
     if args.recommendation_out or args.require_recommendation:
-        recommendations = recommendation_rows(summary, args)
+        recommendations = recommendation_rows(summary, args, summary_filters)
     if args.recommendation_out:
         write_tsv(Path(args.recommendation_out), recommendations, RECOMMENDATION_FIELDS)
     missing_recommendations = [
@@ -244,6 +258,28 @@ def read_candidate_tsv(path: Path, label: str) -> list[dict[str, str]]:
             row["source"] = str(path)
             rows.append(row)
     return rows
+
+
+def parse_summary_filter_specs(specs: list[str]) -> dict[str, list[str]]:
+    filters: dict[str, list[str]] = defaultdict(list)
+    for spec in specs:
+        label, filter_text = split_labeled_filter(spec)
+        filters[label].append(filter_text)
+    return filters
+
+
+def split_labeled_filter(spec: str) -> tuple[str, str]:
+    label, sep, filter_text = spec.partition("=")
+    if not sep or not label or "=" not in filter_text:
+        raise SystemExit(
+            f"--summary-filter must be LABEL=KEY=VALUE, got: {spec!r}"
+        )
+    key, value = filter_text.split("=", 1)
+    if not key:
+        raise SystemExit(
+            f"--summary-filter has an empty key in: {spec!r}"
+        )
+    return label, f"{key}={value}"
 
 
 def read_per_record_truth_specs(
@@ -678,6 +714,7 @@ def summarize_group(
 def recommendation_rows(
     rows: list[dict[str, str]],
     args: argparse.Namespace,
+    summary_filters: dict[str, list[str]],
 ) -> list[dict[str, str]]:
     by_label: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in rows:
@@ -692,26 +729,36 @@ def recommendation_rows(
         for rank, row in enumerate(label_rows, start=1):
             status, reasons = recommendation_status(row, args)
             if status == "candidate":
-                recommendations.append(recommendation_row(row, rank))
+                recommendations.append(
+                    recommendation_row(row, rank, summary_filters)
+                )
                 break
         else:
             top = label_rows[0]
-            recommendations.append(rejected_recommendation_row(top, args))
+            recommendations.append(
+                rejected_recommendation_row(top, args, summary_filters)
+            )
     return recommendations
 
 
-def recommendation_row(row: dict[str, str], rank: int) -> dict[str, str]:
+def recommendation_row(
+    row: dict[str, str],
+    rank: int,
+    summary_filters: dict[str, list[str]],
+) -> dict[str, str]:
     output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
     output["recommended"] = "true"
     output["recommendation_status"] = "recommended"
     output["recommendation_reason"] = "passes_mate_union_constraints"
     output["recommendation_rank"] = str(rank)
+    add_summary_filter_fields(output, summary_filters)
     return output
 
 
 def rejected_recommendation_row(
     row: dict[str, str],
     args: argparse.Namespace,
+    summary_filters: dict[str, list[str]],
 ) -> dict[str, str]:
     _status, reasons = recommendation_status(row, args)
     output = {field: row.get(field, "") for field in RECOMMENDATION_FIELDS}
@@ -719,7 +766,27 @@ def rejected_recommendation_row(
     output["recommendation_status"] = "rejected"
     output["recommendation_reason"] = ";".join(reasons) or "no_passing_mate_union"
     output["recommendation_rank"] = ""
+    add_summary_filter_fields(output, summary_filters)
     return output
+
+
+def add_summary_filter_fields(
+    row: dict[str, str],
+    summary_filters: dict[str, list[str]],
+) -> None:
+    filters = summary_filters.get(row.get("label", ""), [])
+    group = ",".join(filters)
+    row["group"] = group
+    row["summary_filter_args"] = summary_filter_args(filters)
+
+
+def summary_filter_args(filters: list[str]) -> str:
+    if not filters:
+        return ""
+    tokens = []
+    for item in filters:
+        tokens.extend(["--variant-delta-summary-filter", item])
+    return shlex.join(tokens)
 
 
 def recommendation_status(
