@@ -608,6 +608,12 @@ are already relation-guarded when strict replay consumes them. Aggregate
 candidate recommendations now also suffix generated compare-variant labels with
 the relation guard, preventing same-group/same-gate guarded and unguarded replay
 plans from colliding.
+`bench/summarize_partial_completion_plans.py` now pushes that default into its
+terminal-extend `next_branch_recommendation_panel_args` and
+`next_branch_variant_plan_panel_args` via
+`--next-branch-read-terminal-candidate-relation-guard
+terminal-extension-or-overlap`, with matching panel-runner forwarding and `any`
+as the explicit unguarded escape hatch.
 
 `bench/compare.py` now copies that rank-1 candidate recommendation into
 `summary.tsv` as `read_terminal_candidate_summary_recommended_mintx_arg`,

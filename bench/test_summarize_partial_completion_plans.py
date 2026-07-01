@@ -1557,6 +1557,7 @@ def branch_recommendation_args(
     branch_min_runs: str = "",
     branch_min_input_rows_option: str = "",
     branch_min_input_rows: str = "",
+    read_terminal_relation_guard: str = "terminal-extension-or-overlap",
 ) -> str:
     aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     tokens = [
@@ -1582,6 +1583,13 @@ def branch_recommendation_args(
                     base_compare_arg,
                 ]
             )
+    if output_stem == "read_terminal_candidate" and read_terminal_relation_guard != "any":
+        tokens.extend(
+            [
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+                read_terminal_relation_guard,
+            ]
+        )
     if group_columns:
         tokens.extend([group_by_option, "columns"])
         for column in group_columns:

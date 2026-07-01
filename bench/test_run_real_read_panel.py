@@ -1075,6 +1075,11 @@ class RunRealReadPanelTest(unittest.TestCase):
                 "--next-branch-min-input-rows 3",
                 plan_summary_commands[0]["command"],
             )
+            self.assertIn(
+                "--next-branch-read-terminal-candidate-relation-guard "
+                "terminal-extension-or-overlap",
+                plan_summary_commands[0]["command"],
+            )
             self.assertIn("--min-transcripts 4", plan_summary_commands[0]["command"])
             self.assertIn(
                 "--min-high-coverage-partial-transcripts 3",

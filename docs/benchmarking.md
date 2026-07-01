@@ -250,6 +250,12 @@ forwarded by `bench/compare.py` and both panel runners as
 The panel-level candidate aggregator includes that guard in generated
 compare-variant labels, so strict replay plans can compare guarded and unguarded
 forms without overwriting one another.
+Partial-completion recommendation handoffs now emit the same relation-guarded
+terminal-extend candidate-summary knob by default through
+`--next-branch-read-terminal-candidate-relation-guard
+terminal-extension-or-overlap`; set the panel-runner
+`--partial-completion-plan-summary-next-branch-read-terminal-candidate-relation-guard any`
+for an explicit unguarded calibration handoff.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
 `--post-prefix-graft-variant-plan-out PATH`; the read-terminal base replay

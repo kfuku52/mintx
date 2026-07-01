@@ -63,6 +63,16 @@ DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
     "degraded-prefix1-longest-terminal-contained-source"
 )
+READ_TERMINAL_PATH_RELATION_GUARDS = [
+    "any",
+    "non-internal-variant",
+    "terminal-extension",
+    "terminal-overlap",
+    "terminal-extension-or-overlap",
+]
+DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD = (
+    "terminal-extension-or-overlap"
+)
 
 
 ENA_SEARCH_FIELDS = [
@@ -741,6 +751,15 @@ def main() -> int:
         help=(
             "minimum input-row floor to include in next branch recommendation "
             "handoff args emitted by summarize_partial_completion_plans.py."
+        ),
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-read-terminal-candidate-relation-guard",
+        choices=READ_TERMINAL_PATH_RELATION_GUARDS,
+        default=DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD,
+        help=(
+            "read-terminal candidate summary relation guard to include in emitted "
+            "terminal-extend branch handoff args; use 'any' to suppress it."
         ),
     )
     parser.add_argument(
@@ -3405,6 +3424,8 @@ def build_partial_completion_plan_summary_cmd(
             f"{args.partial_completion_plan_summary_next_branch_min_runs:.12g}",
             "--next-branch-min-input-rows",
             f"{args.partial_completion_plan_summary_next_branch_min_input_rows:.12g}",
+            "--next-branch-read-terminal-candidate-relation-guard",
+            args.partial_completion_plan_summary_next_branch_read_terminal_candidate_relation_guard,
         ]
     )
     for column in args.partial_completion_plan_summary_group_column:

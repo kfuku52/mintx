@@ -615,6 +615,11 @@ Add `--partial-completion-plan-summary-next-branch-min-runs` and
 `--partial-completion-plan-summary-next-branch-min-input-rows` when those
 copy/paste branch handoffs should also require repeated evidence in the next
 read-terminal candidate, mate-union, or boundary-join aggregator.
+Terminal-extend branch handoffs default their emitted candidate-summary replay
+args to `--next-branch-read-terminal-candidate-relation-guard
+terminal-extension-or-overlap`; pass the panel-runner
+`--partial-completion-plan-summary-next-branch-read-terminal-candidate-relation-guard any`
+when a calibration handoff should compare unguarded candidate recommendations.
 The derived `next_branch_aggregate_out` and
 `next_branch_rank1_recommendation_out` columns expose those output paths without
 requiring downstream automation to parse the args string.

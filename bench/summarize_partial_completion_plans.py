@@ -122,6 +122,16 @@ FAMILY_PRIORITY = {
 
 PARTIAL_RESCUE_FAMILIES = {"extend", "extend_then_stitch", "stitch_bridge"}
 DEFAULT_PARTIAL_RESCUE_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+READ_TERMINAL_PATH_RELATION_GUARDS = [
+    "any",
+    "non-internal-variant",
+    "terminal-extension",
+    "terminal-overlap",
+    "terminal-extension-or-overlap",
+]
+DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD = (
+    "terminal-extension-or-overlap"
+)
 
 FOLLOWUP_HINTS = {
     "extend": (
@@ -349,6 +359,15 @@ def main() -> int:
         help=(
             "optional minimum input-row floor to include in emitted next-branch "
             "recommendation panel args"
+        ),
+    )
+    parser.add_argument(
+        "--next-branch-read-terminal-candidate-relation-guard",
+        choices=READ_TERMINAL_PATH_RELATION_GUARDS,
+        default=DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD,
+        help=(
+            "read-terminal candidate summary relation guard to include in emitted "
+            "terminal-extend branch panel args; use 'any' to suppress it"
         ),
     )
     parser.add_argument(
@@ -778,6 +797,7 @@ def recommendation_row(
             row,
             args.next_branch_min_runs,
             args.next_branch_min_input_rows,
+            args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
     output["next_branch_variant_plan_panel_args"] = (
@@ -787,6 +807,7 @@ def recommendation_row(
             args.boundary_join_candidate_sweeps_base_compare_arg,
             args.next_branch_min_runs,
             args.next_branch_min_input_rows,
+            args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
     output["next_branch_replay_panel_args"] = next_branch_replay_panel_args(
@@ -875,6 +896,7 @@ def rejected_recommendation_row(
             row,
             args.next_branch_min_runs,
             args.next_branch_min_input_rows,
+            args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
     output["next_branch_variant_plan_panel_args"] = (
@@ -884,6 +906,7 @@ def rejected_recommendation_row(
             args.boundary_join_candidate_sweeps_base_compare_arg,
             args.next_branch_min_runs,
             args.next_branch_min_input_rows,
+            args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
     output["next_branch_replay_panel_args"] = next_branch_replay_panel_args(
@@ -1010,6 +1033,9 @@ def next_branch_recommendation_panel_args(
     row: dict[str, str],
     min_runs: float = 0.0,
     min_input_rows: float = 0.0,
+    read_terminal_candidate_relation_guard: str = (
+        DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD
+    ),
 ) -> str:
     return shlex.join(
         branch_recommendation_panel_tokens(
@@ -1018,6 +1044,7 @@ def next_branch_recommendation_panel_args(
             False,
             min_runs=min_runs,
             min_input_rows=min_input_rows,
+            read_terminal_candidate_relation_guard=read_terminal_candidate_relation_guard,
         )
     )
 
@@ -1028,6 +1055,9 @@ def next_branch_variant_plan_panel_args(
     boundary_base_compare_arg: str = "",
     min_runs: float = 0.0,
     min_input_rows: float = 0.0,
+    read_terminal_candidate_relation_guard: str = (
+        DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD
+    ),
 ) -> str:
     return shlex.join(
         branch_recommendation_panel_tokens(
@@ -1037,6 +1067,7 @@ def next_branch_variant_plan_panel_args(
             boundary_base_compare_arg,
             min_runs=min_runs,
             min_input_rows=min_input_rows,
+            read_terminal_candidate_relation_guard=read_terminal_candidate_relation_guard,
         )
     )
 
@@ -1062,6 +1093,9 @@ def branch_recommendation_panel_tokens(
     boundary_base_compare_arg: str = "",
     min_runs: float = 0.0,
     min_input_rows: float = 0.0,
+    read_terminal_candidate_relation_guard: str = (
+        DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD
+    ),
 ) -> list[str]:
     if not groups_path:
         return []
@@ -1111,6 +1145,12 @@ def branch_recommendation_panel_tokens(
                     boundary_base_compare_arg,
                 ]
             )
+    tokens.extend(
+        read_terminal_candidate_relation_guard_tokens(
+            row,
+            read_terminal_candidate_relation_guard,
+        )
+    )
     group_columns = summary_group_columns(row.get("group", ""))
     if group_columns:
         tokens.extend([group_by_option, "columns"])
@@ -1121,6 +1161,18 @@ def branch_recommendation_panel_tokens(
     tokens.extend(branch_evidence_floor_tokens(row, min_runs, min_input_rows))
     tokens.append(require_recommendation_option)
     return tokens
+
+
+def read_terminal_candidate_relation_guard_tokens(
+    row: dict[str, str],
+    guard: str,
+) -> list[str]:
+    if row.get("completion_family", "") != "extend" or not guard or guard == "any":
+        return []
+    return [
+        "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+        guard,
+    ]
 
 
 def branch_evidence_floor_tokens(
