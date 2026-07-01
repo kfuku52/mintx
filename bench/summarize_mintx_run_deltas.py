@@ -7,6 +7,7 @@ import argparse
 import csv
 import math
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -50,6 +51,12 @@ FIELDNAMES = [
     "new_path",
     "note",
 ]
+
+
+@dataclass
+class SummaryFilterGroup:
+    filters: dict[str, str]
+    source_paths: list[Path]
 
 
 def main() -> int:
@@ -367,6 +374,7 @@ def summarize_summaries(
         summary_filter_groups,
     )
     rows: list[dict[str, str]] = []
+    rows.extend(summary_filter_group_rows(summary_filter_groups))
     numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
     failed = False
     for pair in pairs:
@@ -438,7 +446,7 @@ def summary_pairs(
     labels: list[str],
     base_filters: dict[str, str],
     new_filters: dict[str, str],
-    group_filters: list[dict[str, str]],
+    group_filters: list[SummaryFilterGroup],
 ) -> list[dict[str, object]]:
     pairs: list[dict[str, object]] = []
     if keys:
@@ -504,7 +512,7 @@ def add_summary_rows_to_index(
     path: Path,
     keys: list[str],
     filters: dict[str, str],
-    group_filters: list[dict[str, str]],
+    group_filters: list[SummaryFilterGroup],
     side: str,
 ) -> None:
     for row in filtered_summary_rows(path, filters, group_filters):
@@ -520,7 +528,7 @@ def add_summary_rows_to_index(
 def filtered_summary_rows(
     path: Path,
     filters: dict[str, str],
-    group_filters: list[dict[str, str]],
+    group_filters: list[SummaryFilterGroup],
 ) -> list[dict[str, str]]:
     rows = read_tsv_dicts(path)
     if filters:
@@ -541,15 +549,17 @@ def filtered_summary_rows(
     return rows
 
 
-def read_summary_filter_groups(paths: list[Path]) -> list[dict[str, str]]:
+def read_summary_filter_groups(paths: list[Path]) -> list[SummaryFilterGroup]:
     if not paths:
         return []
     groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
+    source_paths: dict[tuple[tuple[str, str], ...], set[Path]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
             groups.setdefault(key, []).append(row)
+            source_paths.setdefault(key, set()).add(path)
     passing = [
         key
         for key, rows in groups.items()
@@ -557,7 +567,25 @@ def read_summary_filter_groups(paths: list[Path]) -> list[dict[str, str]]:
     ]
     if not passing:
         raise SystemExit("summary filter groups contain no passing groups")
-    return [dict(key) for key in sorted(passing)]
+    return [
+        SummaryFilterGroup(dict(key), sorted(source_paths[key], key=str))
+        for key in sorted(passing)
+    ]
+
+
+def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str, str]]:
+    return [
+        make_row(
+            "summary_filter_group",
+            format_summary_filter_group(group.filters),
+            "summary",
+            "report_sum_group",
+            "ok",
+            base_path=",".join(str(path) for path in group.source_paths),
+            note=summary_filter_group_hint(group.filters),
+        )
+        for group in groups
+    ]
 
 
 def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
@@ -578,9 +606,24 @@ def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
 
 def row_matches_summary_filter_group(
     row: dict[str, str],
-    group_filter: dict[str, str],
+    group_filter: SummaryFilterGroup,
 ) -> bool:
-    return all(row.get(key, "") == value for key, value in group_filter.items())
+    return all(row.get(key, "") == value for key, value in group_filter.filters.items())
+
+
+def format_summary_filter_group(group_filter: dict[str, str]) -> str:
+    if not group_filter:
+        return "all"
+    return ",".join(f"{key}={value}" for key, value in sorted(group_filter.items()))
+
+
+def summary_filter_group_hint(group_filter: dict[str, str]) -> str:
+    if not group_filter:
+        return "matches_all_summary_rows"
+    return " ".join(
+        f"--summary-filter {key}={value}"
+        for key, value in sorted(group_filter.items())
+    )
 
 
 def read_tsv_dicts(path: Path) -> list[dict[str, str]]:

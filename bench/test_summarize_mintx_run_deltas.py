@@ -423,6 +423,13 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             )
             self.assertEqual(sum_requirement["status"], "ok")
             self.assertEqual(sum_requirement["new"], "1")
+            audit = next(row for row in rows if row["row_type"] == "summary_filter_group")
+            self.assertEqual(audit["seed"], "species=arabidopsis")
+            self.assertEqual(audit["source"], "summary")
+            self.assertEqual(audit["metric"], "report_sum_group")
+            self.assertEqual(audit["status"], "ok")
+            self.assertEqual(audit["base_path"], str(groups))
+            self.assertEqual(audit["note"], "--summary-filter species=arabidopsis")
 
     def test_fails_when_summary_filter_groups_have_no_passing_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -141,7 +141,8 @@ same discovery TSV with `--variant-delta-report-sum-groups-out PATH`; add
 `--variant-delta-report-sum-require-passing-group` to fail immediately when no
 group satisfies every requested report-sum requirement, and
 `--variant-delta-filter-to-report-sum-passing-groups` to restrict the strict
-delta gate to those exercised groups automatically. When adding `--read-remap`, pass `--bowtie2` and
+delta gate to those exercised groups automatically; the delta TSV records each
+applied passing group as `row_type=summary_filter_group`. When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
 truth before running comparisons, so a fresh outdir fails early with a clear
@@ -183,7 +184,7 @@ can first find species/sample groups where required candidate report counters
 are nonzero; `--variant-delta-report-sum-require-passing-group` makes that
 discovery step fail when the public-read candidate is only a no-op, while
 `--variant-delta-filter-to-report-sum-passing-groups` reuses those passing
-groups as the strict delta subset.
+groups as the strict delta subset and records the applied groups in the delta TSV.
 Raw GTEx sequencing reads may require
 controlled-access approval; authorized GTEx FASTQs should be supplied as local
 `left`/`right` files rather than assuming public download. The real-read runner
