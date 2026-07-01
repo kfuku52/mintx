@@ -24518,42 +24518,41 @@ fn component_edge_candidate(
         .find(|candidate| candidate.to == edge.1)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ComponentTerminalEdgeEvidence {
+    source_support: u32,
+    sink_support: u32,
+    terminal_graph_fill: bool,
+}
+
 fn component_path_terminal_edge_supports(
     path_unitigs: &[usize],
     adjacency: &[Vec<PathCandidate>],
 ) -> Option<(u32, u32)> {
+    let evidence = component_path_terminal_edge_evidence(path_unitigs, adjacency)?;
+    Some((evidence.source_support, evidence.sink_support))
+}
+
+fn component_path_terminal_edge_evidence(
+    path_unitigs: &[usize],
+    adjacency: &[Vec<PathCandidate>],
+) -> Option<ComponentTerminalEdgeEvidence> {
     if path_unitigs.len() <= 1 {
         return None;
     }
-    let first = component_edge_support((path_unitigs[0], path_unitigs[1]), adjacency)?;
-    let last = component_edge_support(
-        (
-            path_unitigs[path_unitigs.len() - 2],
-            path_unitigs[path_unitigs.len() - 1],
-        ),
-        adjacency,
-    )?;
-    Some((first, last))
-}
-
-fn component_path_has_terminal_graph_fill(
-    path_unitigs: &[usize],
-    adjacency: &[Vec<PathCandidate>],
-) -> bool {
-    if path_unitigs.len() <= 1 {
-        return false;
-    }
-    let first = component_edge_candidate((path_unitigs[0], path_unitigs[1]), adjacency)
-        .is_some_and(|candidate| candidate.graph_fill);
+    let first = component_edge_candidate((path_unitigs[0], path_unitigs[1]), adjacency)?;
     let last = component_edge_candidate(
         (
             path_unitigs[path_unitigs.len() - 2],
             path_unitigs[path_unitigs.len() - 1],
         ),
         adjacency,
-    )
-    .is_some_and(|candidate| candidate.graph_fill);
-    first || last
+    )?;
+    Some(ComponentTerminalEdgeEvidence {
+        source_support: first.support,
+        sink_support: last.support,
+        terminal_graph_fill: first.graph_fill || last.graph_fill,
+    })
 }
 
 fn component_long_pair_rate(
@@ -24807,9 +24806,16 @@ fn diagnose_component_source_sink_candidates(
             let pair_consistency = pair_evidence.pair_consistency_rate;
             let long_pair_rate = pair_evidence.long_pair_rate;
             let graph_fill_fraction = component_path_graph_fill_fraction(&path);
-            let (source_terminal_support, sink_terminal_support) =
-                component_path_terminal_edge_supports(&path.unitigs, context.adjacency)
-                    .unwrap_or((0, 0));
+            let terminal_evidence =
+                component_path_terminal_edge_evidence(&path.unitigs, context.adjacency);
+            let (source_terminal_support, sink_terminal_support, terminal_graph_fill) =
+                terminal_evidence.map_or((0, 0, false), |evidence| {
+                    (
+                        evidence.source_support,
+                        evidence.sink_support,
+                        evidence.terminal_graph_fill,
+                    )
+                });
             let terminal_support = source_terminal_support.min(sink_terminal_support);
             pair_consistency_rates.push(pair_consistency);
             long_pair_rates.push(long_pair_rate);
@@ -24818,7 +24824,7 @@ fn diagnose_component_source_sink_candidates(
             source_terminal_support_rates.push(f64::from(source_terminal_support));
             sink_terminal_support_rates.push(f64::from(sink_terminal_support));
             min_bridge_support_rates.push(f64::from(path.min_bridge_support));
-            if component_path_has_terminal_graph_fill(&path.unitigs, context.adjacency) {
+            if terminal_graph_fill {
                 diagnostics.terminal_graph_fill_candidates += 1;
             }
 
@@ -34879,6 +34885,28 @@ mod tests {
             .paths
             .iter()
             .any(|path| path.unitigs == vec![0, 2, 4]));
+    }
+
+    #[test]
+    fn terminal_edge_evidence_reports_supports_and_graph_fill() {
+        let adjacency = component_adjacency(
+            3,
+            &[
+                test_candidate(0, 1, 5, true),
+                test_candidate(1, 2, 7, false),
+            ],
+        );
+
+        let evidence = component_path_terminal_edge_evidence(&[0, 1, 2], &adjacency).unwrap();
+
+        assert_eq!(evidence.source_support, 5);
+        assert_eq!(evidence.sink_support, 7);
+        assert!(evidence.terminal_graph_fill);
+        assert_eq!(
+            component_path_terminal_edge_supports(&[0, 1, 2], &adjacency),
+            Some((5, 7))
+        );
+        assert!(component_path_terminal_edge_evidence(&[0], &adjacency).is_none());
     }
 
     #[test]
