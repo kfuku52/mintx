@@ -15,6 +15,57 @@ SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
 
 
 class SummarizeMintxRunDeltasTest(unittest.TestCase):
+    def test_default_metrics_include_partial_interval_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_run(
+                root / "base-31" / "memory",
+                recall="0.5",
+                uncontained="2",
+                preset="none",
+                interval_50="0.7",
+                interval_75="0.6",
+                partial="4",
+            )
+            write_run(
+                root / "new-31" / "memory",
+                recall="0.6",
+                uncontained="2",
+                preset="none",
+                interval_50="0.8",
+                interval_75="0.7",
+                partial="3",
+            )
+
+            out = root / "summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "31",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            by_key = {(row["row_type"], row["seed"], row["source"], row["metric"]): row for row in rows}
+            interval50 = by_key[("seed_metric", "31", "eval", "interval_covered_50_recall")]
+            self.assertEqual(interval50["base"], "0.7")
+            self.assertEqual(interval50["new"], "0.8")
+            self.assertEqual(interval50["delta"], "0.1")
+            interval75 = by_key[("seed_metric", "31", "eval", "interval_covered_75_recall")]
+            self.assertEqual(interval75["delta"], "0.1")
+            partial = by_key[("seed_metric", "31", "eval", "partial_interval_transcripts")]
+            self.assertEqual(partial["delta"], "-1")
+
     def test_summarizes_per_seed_and_aggregate_deltas(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -506,15 +557,22 @@ def write_run(
     uncontained: str,
     preset: str,
     pruned: str = "0",
+    interval_50: str = "",
+    interval_75: str = "",
+    partial: str = "",
 ) -> None:
     run_dir.mkdir(parents=True)
-    write_metric_tsv(
-        run_dir / "mintx.eval.tsv",
-        [
-            {"metric": "full_transcript_recall", "value": recall},
-            {"metric": "uncontained_contigs", "value": uncontained},
-        ],
-    )
+    eval_rows = [
+        {"metric": "full_transcript_recall", "value": recall},
+        {"metric": "uncontained_contigs", "value": uncontained},
+    ]
+    if interval_50:
+        eval_rows.append({"metric": "interval_covered_50_recall", "value": interval_50})
+    if interval_75:
+        eval_rows.append({"metric": "interval_covered_75_recall", "value": interval_75})
+    if partial:
+        eval_rows.append({"metric": "partial_interval_transcripts", "value": partial})
+    write_metric_tsv(run_dir / "mintx.eval.tsv", eval_rows)
     write_metric_tsv(
         run_dir / "mintx.report.tsv",
         [
