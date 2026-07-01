@@ -88,6 +88,7 @@ BASE_FIELDS = [
     "summary_filter_args",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "runs",
     "recommended_runs",
     "rejected_runs",
@@ -357,6 +358,8 @@ def summarize_group(
         "summary_filter_args": summary_filter_args(group),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
+        "required_report_sum": first_nonempty(rows, "required_report_sum")
+        or mate_union_required_report_sum(compare_arg),
         "runs": str(len(run_keys)),
         "recommended_runs": str(len(recommended_run_keys)),
         "rejected_runs": str(len(rejected_run_keys)),
@@ -546,6 +549,7 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             copied["compare_variant_arg"] = ""
             copied["compare_arg"] = ""
             copied["panel_arg"] = ""
+            copied["required_report_sum"] = ""
         out.append(copied)
     return out
 
@@ -667,6 +671,20 @@ def mate_union_compare_arg(mate_kind: str, alignment_mode: str) -> str:
             ]
         )
     return shlex.join(tokens)
+
+
+def mate_union_required_report_sum(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return "read_terminal_mate_union_summary_terminal_gap_improved>=1"
+
+
+def first_nonempty(rows: list[dict[str, str]], field: str) -> str:
+    for row in rows:
+        value = row.get(field, "")
+        if value:
+            return value
+    return ""
 
 
 def mate_union_variant_label(

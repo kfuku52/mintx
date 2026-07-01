@@ -174,6 +174,7 @@ RECOMMENDATION_FIELDS = [
     "panel_arg",
     "compare_variant",
     "compare_variant_arg",
+    "required_report_sum",
     "numeric_records",
     "truth_evaluated_records",
     "truth_supported_total",
@@ -873,6 +874,7 @@ def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
     out["panel_arg"] = compare_arg
     out["compare_variant"] = ""
     out["compare_variant_arg"] = ""
+    out["required_report_sum"] = read_terminal_required_report_sum(compare_arg)
     out["_unsupported_replay_terms"] = ",".join(unsupported)
     return out
 
@@ -1084,6 +1086,12 @@ def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
         f"--compare-variant {shlex.quote(compare_variant)} "
         f"{shlex.quote(compare_arg)}"
     )
+
+
+def read_terminal_required_report_sum(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return "component_path_read_terminal_extended_paths>=1"
 
 
 def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:

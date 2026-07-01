@@ -43,6 +43,7 @@ BASE_FIELDS = [
     "mintx_arg",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "runs",
     "input_rows",
     "source_paths",
@@ -273,6 +274,8 @@ def summarize_group(
         "mintx_arg": first_nonempty(rows, "mintx_arg"),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
+        "required_report_sum": first_nonempty(rows, "required_report_sum")
+        or read_terminal_required_report_sum(compare_arg),
         "runs": str(len({row.get("_run_key", "") for row in rows})),
         "input_rows": str(len(rows)),
         "source_paths": ";".join(
@@ -366,6 +369,7 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             empty["mintx_arg"] = ""
             empty["compare_arg"] = ""
             empty["panel_arg"] = ""
+            empty["required_report_sum"] = ""
             out.append(empty)
             continue
         out.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
@@ -454,6 +458,12 @@ def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
         f"--compare-variant {shlex.quote(compare_variant)} "
         f"{shlex.quote(compare_arg)}"
     )
+
+
+def read_terminal_required_report_sum(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return "component_path_read_terminal_extended_paths>=1"
 
 
 def parse_input_spec(spec: str) -> tuple[str, Path]:

@@ -354,11 +354,16 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction 0.2",
                 row["compare_arg"],
             )
+            self.assertEqual(
+                row["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
+            )
 
             plan = read_tsv(variant_plan)
             self.assertEqual(plan[0]["compare_variant"], row["compare_variant"])
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
+            self.assertEqual(plan[0]["required_report_sum"], row["required_report_sum"])
 
     def test_recommends_novelty_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -425,6 +430,10 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             plan = read_tsv(variant_plan)
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
             self.assertIn("rtgate_sample", plan[0]["compare_variant"])
+            self.assertEqual(
+                plan[0]["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
+            )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

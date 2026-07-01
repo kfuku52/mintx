@@ -155,12 +155,17 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(len(rank1), 1)
             self.assertEqual(rank1[0]["recommended"], "true")
             self.assertEqual(rank1[0]["mate_kind"], "sequence_after_max_shared")
+            self.assertEqual(
+                rank1[0]["required_report_sum"],
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1",
+            )
 
             plan = read_tsv(variant_plan)
             self.assertEqual(len(plan), 1)
             self.assertEqual(plan[0]["compare_arg"], rank1[0]["compare_arg"])
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertIn("rtmate_species_arabidopsis_scenario_degraded", plan[0]["compare_variant"])
+            self.assertEqual(plan[0]["required_report_sum"], rank1[0]["required_report_sum"])
 
     def test_fail_on_missing_reports_missing_sidecar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

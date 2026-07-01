@@ -153,6 +153,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(plan[0]["compare_arg"], rank1[0]["compare_arg"])
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertIn("rtcandidate_species_", plan[0]["compare_variant"])
+            self.assertEqual(
+                plan[0]["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
+            )
 
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -241,6 +245,7 @@ def recommendation_row(
         "mintx_arg": compare_arg.replace("--mintx-", "--"),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
+        "required_report_sum": "component_path_read_terminal_extended_paths>=1",
         "compare_variant": "rtgate_mintx",
         "compare_variant_arg": f"--compare-variant rtgate_mintx '{compare_arg}'",
         "numeric_records": str(int(supported_total) + int(uncontained_total)),

@@ -207,6 +207,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["mate_kind"], "extension_shared")
             self.assertEqual(rows[0]["truth_class_improved"], "1")
             self.assertEqual(rows[0]["terminal_gap_improved"], "1")
+            self.assertEqual(
+                rows[0]["required_report_sum"],
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1",
+            )
             self.assertEqual(rows[0]["group"], "species=arabidopsis,scenario=degraded")
             self.assertEqual(
                 rows[0]["summary_filter_args"],
