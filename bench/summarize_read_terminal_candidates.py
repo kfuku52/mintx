@@ -1004,6 +1004,19 @@ def replay_args_for_term(
 ) -> tuple[list[str], list[str]] | None:
     value = format_cli_number(threshold)
     int_value = format_cli_int(threshold)
+    if field == "novel_kmer_fraction" and direction == "min":
+        return (
+            ["--component-read-terminal-extend-min-novel-kmer-fraction", value],
+            ["--mintx-component-read-terminal-extend-min-novel-kmer-fraction", value],
+        )
+    if field == "introduced_novel_kmer_fraction" and direction == "min":
+        return (
+            ["--component-read-terminal-extend-min-local-novel-kmer-fraction", value],
+            [
+                "--mintx-component-read-terminal-extend-min-local-novel-kmer-fraction",
+                value,
+            ],
+        )
     if field == "source_mean_cov" and direction == "min":
         return (
             ["--component-read-terminal-extend-min-source-mean-cov", value],

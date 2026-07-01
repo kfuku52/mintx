@@ -360,6 +360,72 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
 
+    def test_recommends_novelty_replay_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "record_idx\trecord_path\tcomponent_id\tside\tstatus\t"
+                "novelty_status\tnovel_kmer_fraction\t"
+                "introduced_novel_kmer_fraction\t"
+                "component_introduced_novel_kmer_fraction\tcandidate_sequence\n"
+                "1\t0,1\t1\tprefix\taccepted\tlocal_pass\t0.6\t0.7\t1.0\tAAACCC\n"
+                "2\t2,3\t1\tprefix\tnovelty_rejected\trejected\t0.1\t0.2\t0.0\tAAAGGG\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "sample_rt1\t6\ttruth_contained\t1.0\t0\t0\ttruthA\t1.0\t1.0\n"
+                "sample_rt2\t6\tuncontained\t0.9\t0\t1\ttruthB\t0.7\t0.8\n"
+            )
+            summary = root / "summary.tsv"
+            recommendations = root / "recommendations.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--out",
+                    str(summary),
+                    "--gate-field",
+                    "component_introduced_novel_kmer_fraction",
+                    "--compound-gate",
+                    "novel_kmer_fraction>=0.6+introduced_novel_kmer_fraction>=0.7",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--per-record",
+                    f"sample={per_record}",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(recommendations)[0]
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["term_count"], "2")
+            self.assertEqual(
+                row["gate"],
+                "novel_kmer_fraction>=0.600000+"
+                "introduced_novel_kmer_fraction>=0.700000",
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-min-novel-kmer-fraction 0.6",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-min-local-novel-kmer-fraction 0.7",
+                row["compare_arg"],
+            )
+
+            plan = read_tsv(variant_plan)
+            self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
+            self.assertIn("rtgate_sample", plan[0]["compare_variant"])
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
