@@ -276,10 +276,12 @@ opening the recommendation sidecar. Add
 through `bench/compare.py` or either panel runner when those emitted replay args
 should also carry the native/compare read-terminal max-shared path-relation guard;
 the candidate summarizer exposes the same switch as
-`--recommendation-require-max-shared-path-relation`. Panel-level candidate
-aggregation keeps guard-qualified replay rows under distinct compare-variant
-labels, so guarded and unguarded rank-1 plans can coexist without label
-collisions.
+`--recommendation-require-max-shared-path-relation`. The panel runners also
+accept `auto` for that forwarded switch; in a terminal-extend calibration filter
+it resolves to `terminal-extension-or-overlap`, while explicit `any` keeps an
+unguarded calibration probe. Panel-level candidate aggregation keeps
+guard-qualified replay rows under distinct compare-variant labels, so guarded
+and unguarded rank-1 plans can coexist without label collisions.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require
@@ -664,7 +666,10 @@ Recommendation rows also include
 `next_terminal_extend_calibration_panel_args` as the combined copy/paste form
 with the selected partial recommendation input, the calibration filter, a
 derived output prefix, the guarded candidate-summary relation knob, and the
-strict-delta calibration filter already bundled;
+strict-delta calibration filter already bundled. Direct runner invocations of
+the calibration filter use the same default through the candidate-summary
+relation guard's `auto` mode, so manual terminal-extend probes start from the
+guarded partial subset unless `any` is passed explicitly;
 terminal-extend backlogs point to the read-terminal candidate recommendation
 stage, terminal-then-stitch backlogs to mate-union recommendations, and internal
 stitch/bridge backlogs to boundary-join candidate sweeps. These are not strict

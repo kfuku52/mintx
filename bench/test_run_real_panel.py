@@ -2063,6 +2063,22 @@ class RunRealPanelTest(unittest.TestCase):
             terminal_extend_calibration_commands = read_tsv(
                 terminal_extend_calibration_outdir / "panel_commands.tsv"
             )
+            relation_guard_arg = (
+                "--mintx-component-read-terminal-candidate-summary-recommendation-"
+                "require-max-shared-path-relation terminal-extension-or-overlap"
+            )
+            terminal_extend_compare_commands = [
+                row
+                for row in terminal_extend_calibration_commands
+                if row["stage"] == "compare"
+            ]
+            self.assertTrue(terminal_extend_compare_commands)
+            self.assertTrue(
+                any(
+                    relation_guard_arg in row["command"]
+                    for row in terminal_extend_compare_commands
+                )
+            )
             self.assertFalse(
                 [
                     row
@@ -2172,6 +2188,50 @@ class RunRealPanelTest(unittest.TestCase):
                 terminal_extend_guard["command"],
             ]:
                 self.assertIn("--require-recommendation", command)
+
+            terminal_extend_calibration_any_outdir = (
+                root / "panel_terminal_extend_calibration_any"
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(terminal_extend_calibration_any_outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(existing_recommendations),
+                    "--read-terminal-extend-calibration-out-prefix",
+                    str(terminal_extend_calibration_any_outdir / "terminal_extend"),
+                    "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
+                    "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
+                    "any",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            terminal_extend_calibration_any_commands = read_tsv(
+                terminal_extend_calibration_any_outdir / "panel_commands.tsv"
+            )
+            self.assertFalse(
+                [
+                    row
+                    for row in terminal_extend_calibration_any_commands
+                    if row["stage"] == "compare"
+                    and relation_guard_arg in row["command"]
+                ]
+            )
 
             branch_delta_outdir = root / "panel_branch_candidate_delta"
             subprocess.run(

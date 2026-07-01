@@ -66,6 +66,10 @@ READ_TERMINAL_PATH_RELATION_GUARDS = [
     "terminal-overlap",
     "terminal-extension-or-overlap",
 ]
+READ_TERMINAL_CANDIDATE_SUMMARY_RELATION_GUARDS = [
+    "auto",
+    *READ_TERMINAL_PATH_RELATION_GUARDS,
+]
 DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD = (
     "terminal-extension-or-overlap"
 )
@@ -467,17 +471,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
-        choices=[
-            "any",
-            "non-internal-variant",
-            "terminal-extension",
-            "terminal-overlap",
-            "terminal-extension-or-overlap",
-        ],
-        default="any",
+        choices=READ_TERMINAL_CANDIDATE_SUMMARY_RELATION_GUARDS,
+        default="auto",
         help=(
             "Forward the path-relation guard appended to read-terminal candidate "
-            "recommendation replay args."
+            "recommendation replay args; auto enables the terminal-extension-or-overlap "
+            "guard for terminal-extend calibration filters and otherwise behaves like any."
         ),
     )
     parser.add_argument(
@@ -2844,9 +2843,7 @@ def build_compare_cmd(
                     gate,
                 ]
             )
-        relation_guard = (
-            args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
-        )
+        relation_guard = read_terminal_candidate_summary_relation_guard_value(args)
         if relation_guard != "any":
             cmd.extend(
                 [
@@ -3074,6 +3071,17 @@ def read_terminal_guard_effects_filter_to_partial_completion_plan_recommendation
     )
 
 
+def read_terminal_candidate_summary_relation_guard_value(args: argparse.Namespace) -> str:
+    relation_guard = (
+        args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
+    )
+    if relation_guard != "auto":
+        return relation_guard
+    if args.read_terminal_extend_calibration_filter_to_partial_completion_plan_recommendations:
+        return DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD
+    return "any"
+
+
 def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
     if args.mintx_component_read_terminal_candidate_summary:
         return args.mintx_component_read_terminal_candidate_summary
@@ -3081,10 +3089,7 @@ def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
         args.read_terminal_candidate_recommendations_out
         or args.mintx_component_read_terminal_candidate_summary_gate_field
         or args.mintx_component_read_terminal_candidate_summary_compound_gate
-        or (
-            args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
-            != "any"
-        )
+        or read_terminal_candidate_summary_relation_guard_value(args) != "any"
     ):
         return "auto"
     return ""
