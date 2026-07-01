@@ -706,36 +706,62 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             write_summary_tsv(
                 base,
                 [
-                    summary_group_panel_row(
-                        "sample-a", "1", "arabidopsis", "mintx", "0.8", "2", "none", "0"
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.8",
+                            "2",
+                            "none",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "2"}
                     ),
-                    summary_group_panel_row(
-                        "sample-b", "2", "yeast", "mintx", "0.7", "3", "none", "0"
+                    (
+                        summary_group_panel_row(
+                            "sample-b",
+                            "2",
+                            "yeast",
+                            "mintx",
+                            "0.7",
+                            "3",
+                            "none",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "4"}
                     ),
                 ],
             )
             write_summary_tsv(
                 new,
                 [
-                    summary_group_panel_row(
-                        "sample-a",
-                        "1",
-                        "arabidopsis",
-                        "mintx",
-                        "0.82",
-                        "2",
-                        "partial-probe",
-                        "0",
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.82",
+                            "2",
+                            "partial-probe",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "1"}
                     ),
-                    summary_group_panel_row(
-                        "sample-b",
-                        "2",
-                        "yeast",
-                        "mintx",
-                        "0.68",
-                        "3",
-                        "partial-probe",
-                        "0",
+                    (
+                        summary_group_panel_row(
+                            "sample-b",
+                            "2",
+                            "yeast",
+                            "mintx",
+                            "0.68",
+                            "3",
+                            "partial-probe",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "4"}
                     ),
                 ],
             )
@@ -769,6 +795,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     "tool=mintx",
                     "--summary-filter-groups",
                     str(recommendations),
+                    "--require-summary-filter-group-candidate-delta-gates",
                     "--summary-key",
                     "panel_id",
                     "--summary-key",
@@ -794,6 +821,14 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(audit["seed"], "species=arabidopsis")
             self.assertEqual(audit["base_path"], str(recommendations))
             self.assertEqual(audit["note"], "--summary-filter species=arabidopsis")
+            requirement = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            )
+            self.assertEqual(requirement["metric"], "recall_failure_completion_extend_transcripts")
+            self.assertEqual(requirement["status"], "ok")
+            self.assertEqual(requirement["delta"], "-1")
 
 
 def write_run(

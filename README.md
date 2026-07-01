@@ -376,7 +376,11 @@ replay uses exactly the selected species/scenario/sample subset.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected
-groups as additional `--summary-filter-groups` input. For the concrete guarded
+groups as additional `--summary-filter-groups` input. Add
+`--variant-delta-require-partial-completion-candidate-delta-gates` when that
+strict gate should also enforce each selected plan's `candidate_delta_gate`
+backlog movement, for example
+`recall_failure_completion_extend_transcripts<=-1`. For the concrete guarded
 extend replay, `bench/summarize_read_terminal_candidate_recommendations.py
 --summary panel_summary.tsv --variant-plan-out PATH` aggregates the candidate
 gate recommendation sidecars and writes the `compare_variant` / `compare_arg`

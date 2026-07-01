@@ -1330,6 +1330,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-require-partial-completion-candidate-delta-gates",
+        action="store_true",
+        help=(
+            "when filtering to partial-completion plan recommendations, require "
+            "their candidate_delta_gate backlog movements in the strict delta gate"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-filter-to-read-terminal-candidate-recommendations",
         action="store_true",
         help=(
@@ -1537,6 +1545,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-partial-completion-plan-recommendations "
                 "requires --partial-completion-plan-summary-recommendation-out"
             )
+    if (
+        args.variant_delta_require_partial_completion_candidate_delta_gates
+        and not args.variant_delta_filter_to_partial_completion_plan_recommendations
+    ):
+        parser.error(
+            "--variant-delta-require-partial-completion-candidate-delta-gates "
+            "requires --variant-delta-filter-to-partial-completion-plan-recommendations"
+        )
     if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
         if not args.variant_delta_out:
             parser.error(
@@ -3271,6 +3287,8 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
                 str(args.partial_completion_plan_summary_recommendation_out),
             ]
         )
+    if args.variant_delta_require_partial_completion_candidate_delta_gates:
+        cmd.append("--require-summary-filter-group-candidate-delta-gates")
     if args.variant_delta_filter_to_read_terminal_candidate_recommendations:
         cmd.extend(
             [

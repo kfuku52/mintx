@@ -70,6 +70,7 @@ FIELDNAMES = [
 class SummaryFilterGroup:
     filters: dict[str, str]
     source_paths: list[Path]
+    candidate_delta_gates: list[str]
 
 
 def main() -> int:
@@ -137,6 +138,14 @@ def main() -> int:
         help=(
             "group TSV whose passing or recommended groups are used as OR filters "
             "on both summary sides; may be repeated"
+        ),
+    )
+    parser.add_argument(
+        "--require-summary-filter-group-candidate-delta-gates",
+        action="store_true",
+        help=(
+            "when --summary-filter-groups rows include candidate_delta_gate values, "
+            "treat those gates as aggregate summary sum-delta requirements"
         ),
     )
     parser.add_argument(
@@ -486,7 +495,28 @@ def summarize_summaries(
     shared_filters = parse_key_values(args.summary_filter)
     base_filters = {**shared_filters, **parse_key_values(args.base_summary_filter)}
     new_filters = {**shared_filters, **parse_key_values(args.new_summary_filter)}
-    summary_filter_groups = read_summary_filter_groups(args.summary_filter_groups)
+    summary_filter_groups = read_summary_filter_groups(
+        args.summary_filter_groups,
+        args.require_summary_filter_group_candidate_delta_gates,
+    )
+    filter_group_summary_requirements = summary_filter_group_candidate_delta_requirements(
+        summary_filter_groups,
+        "--require-summary-filter-group-candidate-delta-gates",
+    )
+    if (
+        args.require_summary_filter_group_candidate_delta_gates
+        and not filter_group_summary_requirements
+    ):
+        raise SystemExit("summary filter groups contain no candidate_delta_gate values")
+    if filter_group_summary_requirements:
+        summary_metrics = with_required_metric_list(
+            summary_metrics,
+            filter_group_summary_requirements,
+        )
+        required_aggregate_summary_sum_delta = (
+            list(required_aggregate_summary_sum_delta)
+            + filter_group_summary_requirements
+        )
 
     pairs = summary_pairs(
         args.base_summary,
@@ -703,17 +733,25 @@ def filtered_summary_rows(
     return rows
 
 
-def read_summary_filter_groups(paths: list[Path]) -> list[SummaryFilterGroup]:
+def read_summary_filter_groups(
+    paths: list[Path],
+    collect_candidate_delta_gates: bool = False,
+) -> list[SummaryFilterGroup]:
     if not paths:
         return []
     groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
     source_paths: dict[tuple[tuple[str, str], ...], set[Path]] = {}
+    candidate_delta_gates: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
             groups.setdefault(key, []).append(row)
             source_paths.setdefault(key, set()).add(path)
+            if collect_candidate_delta_gates and summary_filter_group_row_passes(row):
+                gate = row.get("candidate_delta_gate", "").strip()
+                if gate:
+                    candidate_delta_gates.setdefault(key, set()).add(gate)
     passing = [
         key
         for key, rows in groups.items()
@@ -722,9 +760,27 @@ def read_summary_filter_groups(paths: list[Path]) -> list[SummaryFilterGroup]:
     if not passing:
         raise SystemExit("summary filter groups contain no passing groups")
     return [
-        SummaryFilterGroup(dict(key), sorted(source_paths[key], key=str))
+        SummaryFilterGroup(
+            dict(key),
+            sorted(source_paths[key], key=str),
+            sorted(candidate_delta_gates.get(key, set())),
+        )
         for key in sorted(passing)
     ]
+
+
+def summary_filter_group_candidate_delta_requirements(
+    groups: list[SummaryFilterGroup],
+    option_name: str,
+) -> list[DeltaRequirement]:
+    gates: list[str] = []
+    seen = set()
+    for group in groups:
+        for gate in group.candidate_delta_gates:
+            if gate not in seen:
+                seen.add(gate)
+                gates.append(gate)
+    return parse_delta_requirements(gates, option_name)
 
 
 def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str, str]]:

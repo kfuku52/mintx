@@ -189,6 +189,16 @@ For strict candidate acceptance, `run_real_panel.py --variant-delta-out PATH --v
 
 The delta TSV includes partial interval recovery metrics such as `interval_covered_50_recall` and `interval_covered_75_recall` when they are present. Add them explicitly with repeated `--variant-delta-require-eval-nonnegative` when a rescue must preserve partial coverage; the default runner gate keeps older summaries usable when those newer columns are absent.
 
+When `--summary-filter-groups` comes from partial-completion recommendations,
+add
+`bench/summarize_mintx_run_deltas.py --require-summary-filter-group-candidate-delta-gates`
+or the runner-side
+`--variant-delta-require-partial-completion-candidate-delta-gates` to read each
+passing row's `candidate_delta_gate` and enforce it as an aggregate raw-summary
+delta requirement. This closes the loop from a selected extend/stitch/bridge
+backlog family to a strict validation row, without hand-copying
+`recall_failure_completion_*<=-1` gates.
+
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,
 and missing side, then writes priority ranks, gap totals, mean coverage, and a
@@ -218,7 +228,11 @@ without translating it through a report-sum TSV. Both panel runners can also
 do this in one pass with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which makes
 the recommendation stage fail-fast and forwards its TSV into the following
-strict delta validation.
+strict delta validation. Add
+`--variant-delta-require-partial-completion-candidate-delta-gates` to make that
+same strict delta command consume the recommendation row's `candidate_delta_gate`
+as an aggregate summary-delta requirement, so a replay must reduce the selected
+partial-completion backlog rather than merely pass no-regression filters.
 
 Current public quick smoke evidence:
 
