@@ -1,0 +1,657 @@
+#!/usr/bin/env python3
+"""Probe exact superstring unions between read-terminal rows and mate records."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+MATE_SPECS = {
+    "source_max_shared": (
+        "source_max_same_component_shared_record_idx",
+        "source_max_same_component_shared_record_path",
+        "source_max_same_component_shared_bases",
+        "source_max_same_component_shared_fraction",
+    ),
+    "sequence_after_max_shared": (
+        "sequence_after_max_same_component_shared_record_idx",
+        "sequence_after_max_same_component_shared_record_path",
+        "sequence_after_max_same_component_shared_bases",
+        "sequence_after_max_same_component_shared_fraction",
+    ),
+    "sequence_after_terminal_shared": (
+        "sequence_after_terminal_same_component_shared_record_idx",
+        "sequence_after_terminal_same_component_shared_record_path",
+        "sequence_after_terminal_same_component_shared_bases",
+        "sequence_after_terminal_same_component_shared_fraction",
+    ),
+    "extension_shared": (
+        "extension_same_component_shared_record_idx",
+        "extension_same_component_shared_record_path",
+        "extension_same_component_shared_bases",
+        "extension_same_component_shared_fraction",
+    ),
+}
+
+DEFAULT_MATE_KINDS = list(MATE_SPECS)
+
+CANDIDATE_FIELDS = [
+    "candidate_id",
+    "label",
+    "source",
+    "component_fasta",
+    "mate_kind",
+    "candidate_status",
+    "union_mode",
+    "applied_id",
+    "record_idx",
+    "record_path",
+    "component_id",
+    "step",
+    "side",
+    "mate_record_idx",
+    "mate_record_id",
+    "mate_record_path",
+    "source_bases",
+    "mate_bases",
+    "mate_shared_bases",
+    "mate_shared_fraction",
+    "overlap_bases",
+    "added_bases",
+    "candidate_bases",
+    "candidate_sequence",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "component_fasta",
+    "mate_kind",
+    "candidate_status",
+    "rows",
+    "fasta_records",
+    "overlap_bases_min",
+    "overlap_bases_median",
+    "overlap_bases_max",
+    "added_bases_median",
+    "candidate_bases_median",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Construct exact terminal-overlap superstring candidates between final "
+            "read-terminal applied sequence_after rows and their concrete "
+            "same-component mate records."
+        )
+    )
+    parser.add_argument(
+        "applied_tsvs",
+        nargs="+",
+        help="applied TSV path, or LABEL=PATH to control output labels",
+    )
+    parser.add_argument(
+        "--component-fasta",
+        action="append",
+        required=True,
+        help=(
+            "component FASTA containing MinTx_cp records; may be repeated and may "
+            "use LABEL=PATH for label-specific inputs"
+        ),
+    )
+    parser.add_argument("--out", required=True, help="candidate TSV output")
+    parser.add_argument("--fasta-out", help="optional FASTA for union candidates")
+    parser.add_argument("--summary-out", help="optional candidate-status summary TSV")
+    parser.add_argument("--min-overlap", type=int, default=25)
+    parser.add_argument(
+        "--mate-kind",
+        action="append",
+        choices=sorted(MATE_SPECS) + ["all"],
+        default=[],
+        help=(
+            "mate relation to probe; may be repeated. Defaults to all non-exact "
+            "same-component sharing relations."
+        ),
+    )
+    parser.add_argument(
+        "--fasta-include-contained",
+        action="store_true",
+        help="also write source/mate containment rows to FASTA",
+    )
+    args = parser.parse_args()
+
+    if args.min_overlap < 0:
+        parser.error("--min-overlap must be non-negative")
+
+    selected_kinds = selected_mate_kinds(args.mate_kind)
+    component_fastas = read_component_fasta_specs(args.component_fasta)
+
+    grouped: list[tuple[str, Path, Path, list[dict[str, str]]]] = []
+    all_rows: list[dict[str, str]] = []
+    for spec in args.applied_tsvs:
+        label, path = parse_input_spec(spec)
+        component_path, component_records = component_records_for_label(
+            label, component_fastas
+        )
+        rows = read_applied_tsv(path, label)
+        annotate_record_groups(rows)
+        candidates = probe_rows(
+            rows,
+            path,
+            component_path,
+            component_records,
+            selected_kinds,
+            args.min_overlap,
+        )
+        grouped.append((label, path, component_path, candidates))
+        all_rows.extend(candidates)
+
+    write_candidates(Path(args.out), all_rows)
+    if args.fasta_out:
+        write_candidate_fasta(
+            Path(args.fasta_out),
+            all_rows,
+            include_contained=args.fasta_include_contained,
+        )
+    if args.summary_out:
+        write_summary(Path(args.summary_out), grouped, args.fasta_include_contained)
+    return 0
+
+
+def selected_mate_kinds(raw_kinds: list[str]) -> list[str]:
+    if not raw_kinds or "all" in raw_kinds:
+        return DEFAULT_MATE_KINDS
+    selected = []
+    for kind in raw_kinds:
+        if kind not in selected:
+            selected.append(kind)
+    return selected
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def read_component_fasta_specs(
+    specs: list[str],
+) -> tuple[dict[str, tuple[Path, dict[str, str]]], tuple[Path, dict[str, str]] | None]:
+    labeled: dict[str, tuple[Path, dict[str, str]]] = {}
+    fallback: tuple[Path, dict[str, str]] | None = None
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        records = read_fasta(path)
+        if "=" in spec:
+            labeled[label] = (path, records)
+        else:
+            fallback = (path, records)
+    return labeled, fallback
+
+
+def component_records_for_label(
+    label: str,
+    component_fastas: tuple[
+        dict[str, tuple[Path, dict[str, str]]], tuple[Path, dict[str, str]] | None
+    ],
+) -> tuple[Path, dict[str, str]]:
+    labeled, fallback = component_fastas
+    if label in labeled:
+        return labeled[label]
+    if fallback is not None:
+        return fallback
+    raise ValueError(f"missing --component-fasta for label {label!r}")
+
+
+def read_applied_tsv(path: Path, label: str) -> list[dict[str, str]]:
+    rows = []
+    with path.open(newline="") as handle:
+        for idx, row in enumerate(csv.DictReader(handle, delimiter="\t"), start=1):
+            row = dict(row)
+            row["label"] = label
+            row["source"] = str(path)
+            row["applied_id"] = f"{safe_id(label)}_rta{idx}"
+            row["applied_is_final_step"] = "0"
+            rows.append(row)
+    return rows
+
+
+def annotate_record_groups(rows: list[dict[str, str]]) -> None:
+    groups: dict[tuple[str, str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        groups[
+            (
+                row.get("label", ""),
+                row.get("source", ""),
+                row.get("record_idx", ""),
+                row.get("component_id", ""),
+            )
+        ].append(row)
+    for group_rows in groups.values():
+        max_step = max(parse_int(row.get("step", "0")) for row in group_rows)
+        for row in group_rows:
+            row["applied_is_final_step"] = (
+                "1" if parse_int(row.get("step", "0")) == max_step else "0"
+            )
+
+
+def probe_rows(
+    rows: list[dict[str, str]],
+    source: Path,
+    component_path: Path,
+    component_records: dict[str, str],
+    mate_kinds: list[str],
+    min_overlap: int,
+) -> list[dict[str, str]]:
+    candidates = []
+    seen_ids: Counter[str] = Counter()
+    final_rows = [row for row in rows if row.get("applied_is_final_step") == "1"]
+    for row in final_rows:
+        source_seq = normalize_seq(row.get("sequence_after", ""))
+        for mate_kind in mate_kinds:
+            idx_field, path_field, bases_field, fraction_field = MATE_SPECS[mate_kind]
+            mate_idx = row.get(idx_field, "")
+            mate_path = row.get(path_field, "")
+            if not mate_idx and not mate_path:
+                candidates.append(
+                    candidate_row(
+                        row,
+                        source,
+                        component_path,
+                        mate_kind,
+                        "missing_mate",
+                        "",
+                        mate_idx,
+                        mate_path,
+                        "",
+                        source_seq,
+                        "",
+                        row.get(bases_field, ""),
+                        row.get(fraction_field, ""),
+                        0,
+                        0,
+                        "",
+                        seen_ids,
+                    )
+                )
+                continue
+            mate_id = component_record_id(mate_idx)
+            mate_seq = normalize_seq(component_records.get(mate_id, ""))
+            if not mate_seq:
+                candidates.append(
+                    candidate_row(
+                        row,
+                        source,
+                        component_path,
+                        mate_kind,
+                        "mate_record_missing",
+                        "",
+                        mate_idx,
+                        mate_path,
+                        mate_id,
+                        source_seq,
+                        "",
+                        row.get(bases_field, ""),
+                        row.get(fraction_field, ""),
+                        0,
+                        0,
+                        "",
+                        seen_ids,
+                    )
+                )
+                continue
+            unions = exact_superstrings(source_seq, mate_seq, min_overlap)
+            if not unions:
+                best_overlap = max(
+                    suffix_prefix_overlap(source_seq, mate_seq),
+                    suffix_prefix_overlap(mate_seq, source_seq),
+                )
+                candidates.append(
+                    candidate_row(
+                        row,
+                        source,
+                        component_path,
+                        mate_kind,
+                        "no_terminal_overlap",
+                        "",
+                        mate_idx,
+                        mate_path,
+                        mate_id,
+                        source_seq,
+                        mate_seq,
+                        row.get(bases_field, ""),
+                        row.get(fraction_field, ""),
+                        best_overlap,
+                        0,
+                        "",
+                        seen_ids,
+                    )
+                )
+                continue
+            for union in unions:
+                candidates.append(
+                    candidate_row(
+                        row,
+                        source,
+                        component_path,
+                        mate_kind,
+                        union.status,
+                        union.mode,
+                        mate_idx,
+                        mate_path,
+                        mate_id,
+                        source_seq,
+                        mate_seq,
+                        row.get(bases_field, ""),
+                        row.get(fraction_field, ""),
+                        union.overlap,
+                        len(union.sequence) - len(source_seq),
+                        union.sequence,
+                        seen_ids,
+                    )
+                )
+    return candidates
+
+
+class Union:
+    def __init__(self, status: str, mode: str, overlap: int, sequence: str):
+        self.status = status
+        self.mode = mode
+        self.overlap = overlap
+        self.sequence = sequence
+
+
+def exact_superstrings(source_seq: str, mate_seq: str, min_overlap: int) -> list[Union]:
+    if not source_seq or not mate_seq:
+        return []
+    if mate_seq in source_seq:
+        return [Union("source_contains_mate", "source_contains_mate", len(mate_seq), source_seq)]
+    if source_seq in mate_seq:
+        return [Union("mate_contains_source", "mate_contains_source", len(source_seq), mate_seq)]
+
+    unions = []
+    source_mate_overlap = suffix_prefix_overlap(source_seq, mate_seq)
+    if source_mate_overlap >= min_overlap:
+        unions.append(
+            Union(
+                "union_candidate",
+                "source_then_mate",
+                source_mate_overlap,
+                source_seq + mate_seq[source_mate_overlap:],
+            )
+        )
+    mate_source_overlap = suffix_prefix_overlap(mate_seq, source_seq)
+    if mate_source_overlap >= min_overlap:
+        union_seq = mate_seq + source_seq[mate_source_overlap:]
+        if all(union.sequence != union_seq for union in unions):
+            unions.append(
+                Union(
+                    "union_candidate",
+                    "mate_then_source",
+                    mate_source_overlap,
+                    union_seq,
+                )
+            )
+    return unions
+
+
+def suffix_prefix_overlap(left: str, right: str) -> int:
+    max_len = min(len(left), len(right))
+    for size in range(max_len, 0, -1):
+        if left[-size:] == right[:size]:
+            return size
+    return 0
+
+
+def candidate_row(
+    row: dict[str, str],
+    source: Path,
+    component_path: Path,
+    mate_kind: str,
+    status: str,
+    mode: str,
+    mate_idx: str,
+    mate_path: str,
+    mate_id: str,
+    source_seq: str,
+    mate_seq: str,
+    mate_shared_bases: str,
+    mate_shared_fraction: str,
+    overlap_bases: int,
+    added_bases: int,
+    candidate_sequence: str,
+    seen_ids: Counter[str],
+) -> dict[str, str]:
+    base_id = "_".join(
+        safe_id(part)
+        for part in [
+            row.get("applied_id", ""),
+            mate_kind,
+            mate_id or "missing",
+            mode or status,
+        ]
+        if part
+    )
+    seen_ids[base_id] += 1
+    candidate_id = base_id if seen_ids[base_id] == 1 else f"{base_id}_{seen_ids[base_id]}"
+    return {
+        "candidate_id": candidate_id,
+        "label": row.get("label", ""),
+        "source": str(source),
+        "component_fasta": str(component_path),
+        "mate_kind": mate_kind,
+        "candidate_status": status,
+        "union_mode": mode,
+        "applied_id": row.get("applied_id", ""),
+        "record_idx": row.get("record_idx", ""),
+        "record_path": row.get("record_path", ""),
+        "component_id": row.get("component_id", ""),
+        "step": row.get("step", ""),
+        "side": row.get("side", ""),
+        "mate_record_idx": mate_idx,
+        "mate_record_id": mate_id,
+        "mate_record_path": mate_path,
+        "source_bases": str(len(source_seq)),
+        "mate_bases": str(len(mate_seq)),
+        "mate_shared_bases": mate_shared_bases,
+        "mate_shared_fraction": mate_shared_fraction,
+        "overlap_bases": str(overlap_bases),
+        "added_bases": str(added_bases),
+        "candidate_bases": str(len(candidate_sequence)) if candidate_sequence else "",
+        "candidate_sequence": candidate_sequence,
+    }
+
+
+def write_candidates(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=CANDIDATE_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in CANDIDATE_FIELDS})
+
+
+def write_candidate_fasta(
+    path: Path, rows: list[dict[str, str]], include_contained: bool
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for row in rows:
+            sequence = row.get("candidate_sequence", "")
+            if not sequence:
+                continue
+            if not include_contained and row.get("candidate_status") != "union_candidate":
+                continue
+            header = [
+                row["candidate_id"],
+                f"label={row['label']}",
+                f"mate_kind={row['mate_kind']}",
+                f"candidate_status={row['candidate_status']}",
+                f"union_mode={row['union_mode']}",
+                f"applied_id={row['applied_id']}",
+                f"record_idx={row['record_idx']}",
+                f"component_id={row['component_id']}",
+                f"mate_record_id={row['mate_record_id']}",
+                f"overlap_bases={row['overlap_bases']}",
+                f"added_bases={row['added_bases']}",
+            ]
+            handle.write(">" + " ".join(header) + "\n")
+            for start in range(0, len(sequence), 80):
+                handle.write(sequence[start : start + 80] + "\n")
+
+
+def write_summary(
+    path: Path,
+    grouped: list[tuple[str, Path, Path, list[dict[str, str]]]],
+    include_contained: bool,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for label, source, component_path, rows in grouped:
+            for (mate_kind, status), status_rows in status_groups(rows):
+                writer.writerow(
+                    summarize_status_rows(
+                        label,
+                        source,
+                        component_path,
+                        mate_kind,
+                        status,
+                        status_rows,
+                        include_contained,
+                    )
+                )
+
+
+def status_groups(
+    rows: list[dict[str, str]]
+) -> list[tuple[tuple[str, str], list[dict[str, str]]]]:
+    groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        groups[(row.get("mate_kind", ""), row.get("candidate_status", ""))].append(row)
+    return sorted(groups.items())
+
+
+def summarize_status_rows(
+    label: str,
+    source: Path,
+    component_path: Path,
+    mate_kind: str,
+    status: str,
+    rows: list[dict[str, str]],
+    include_contained: bool,
+) -> dict[str, str]:
+    fasta_rows = [
+        row
+        for row in rows
+        if row.get("candidate_sequence")
+        and (
+            include_contained
+            or row.get("candidate_status") == "union_candidate"
+        )
+    ]
+    return {
+        "label": label,
+        "source": str(source),
+        "component_fasta": str(component_path),
+        "mate_kind": mate_kind,
+        "candidate_status": status,
+        "rows": str(len(rows)),
+        "fasta_records": str(len(fasta_rows)),
+        "overlap_bases_min": format_optional_float(min_float(rows, "overlap_bases")),
+        "overlap_bases_median": format_optional_float(
+            median_float(rows, "overlap_bases")
+        ),
+        "overlap_bases_max": format_optional_float(max_float(rows, "overlap_bases")),
+        "added_bases_median": format_optional_float(median_float(rows, "added_bases")),
+        "candidate_bases_median": format_optional_float(
+            median_float(fasta_rows, "candidate_bases")
+        ),
+    }
+
+
+def read_fasta(path: Path) -> dict[str, str]:
+    records: dict[str, list[str]] = {}
+    current: str | None = None
+    with path.open() as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                current = line[1:].split()[0]
+                records[current] = []
+            elif current is not None:
+                records[current].append(normalize_seq(line))
+    return {name: "".join(parts) for name, parts in records.items()}
+
+
+def normalize_seq(seq: str) -> str:
+    return "".join(base for base in seq.upper() if base in "ACGTN")
+
+
+def component_record_id(record_idx: str) -> str:
+    if record_idx == "":
+        return ""
+    return f"MinTx_cp{parse_int(record_idx) + 1}"
+
+
+def parse_int(text: str) -> int:
+    if text == "":
+        return 0
+    return int(float(text))
+
+
+def float_values(rows: list[dict[str, str]], field: str) -> list[float]:
+    values = []
+    for row in rows:
+        text = row.get(field, "")
+        if text == "":
+            continue
+        values.append(float(text))
+    return values
+
+
+def min_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return min(values) if values else None
+
+
+def median_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return statistics.median(values) if values else None
+
+
+def max_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return max(values) if values else None
+
+
+def format_optional_float(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.6f}"
+
+
+def safe_id(value: str) -> str:
+    safe = []
+    for char in value:
+        safe.append(char if char.isalnum() or char in "_.-" else "_")
+    return "".join(safe).strip("_") or "readterm_union"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
