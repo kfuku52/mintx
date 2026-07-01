@@ -39,14 +39,44 @@ def mintx_component_boundary_join_candidates_args(
 def mintx_component_read_terminal_candidates_args(
     value: str | None, outdir: Path, stem: str
 ) -> list[str]:
-    if not value:
+    path = mintx_component_read_terminal_candidates_path(value, outdir, stem)
+    if path is None:
         return []
+    return ["--component-read-terminal-candidates", str(path)]
+
+
+def mintx_component_read_terminal_candidates_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
     path = (
         outdir / f"{stem}.component_read_terminal_candidates.tsv"
         if value == "auto"
         else Path(value)
     )
-    return ["--component-read-terminal-candidates", str(path)]
+    return path
+
+
+def mintx_component_read_terminal_candidate_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_read_terminal_candidates", None)
+    if value:
+        return value
+    if getattr(args, "mintx_component_read_terminal_candidate_summary", None):
+        return "auto"
+    return None
+
+
+def mintx_component_read_terminal_candidate_summary_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_candidates.summary.tsv"
+    return Path(value)
 
 
 def mintx_component_read_terminal_applied_args(
@@ -626,6 +656,30 @@ def main() -> int:
         default=0,
     )
     parser.add_argument("--mintx-component-read-terminal-candidates")
+    parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "write a summarized TSV bundle from the read-terminal candidate TSV; "
+            "use auto for mintx.component_read_terminal_candidates.summary.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary-gate-field",
+        action="append",
+        default=[],
+        help="numeric candidate field passed to summarize_read_terminal_candidates.py",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary-compound-gate",
+        action="append",
+        default=[],
+        help=(
+            "compound gate passed to summarize_read_terminal_candidates.py "
+            "--compound-gate; may be repeated"
+        ),
+    )
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
         "--mintx-component-read-terminal-applied-summary",
@@ -966,6 +1020,7 @@ def main() -> int:
                             row["eval_per_record"] = str(record_details_path)
                             component_per_record_path = record_details_path
                 if name == "mintx":
+                    row.update(run_read_terminal_candidate_summary(args, run_dir))
                     row.update(
                         run_read_terminal_applied_summary(
                             args,
@@ -1369,7 +1424,9 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources
                 ),
                 *mintx_component_read_terminal_candidates_args(
-                    args.mintx_component_read_terminal_candidates, outdir, "mintx"
+                    mintx_component_read_terminal_candidate_output_value(args),
+                    outdir,
+                    "mintx",
                 ),
                 *mintx_component_read_terminal_applied_args(
                     mintx_component_read_terminal_applied_output_value(args),
@@ -2397,6 +2454,257 @@ def run_read_terminal_applied_summary(
             args.mintx_component_read_terminal_applied_summary_guard,
         )
     )
+    return result
+
+
+def run_read_terminal_candidate_summary(
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> dict[str, str]:
+    summary_path = mintx_component_read_terminal_candidate_summary_path(
+        args.mintx_component_read_terminal_candidate_summary,
+        run_dir,
+        "mintx",
+    )
+    if summary_path is None:
+        return {}
+
+    candidates_path = mintx_component_read_terminal_candidates_path(
+        mintx_component_read_terminal_candidate_output_value(args),
+        run_dir,
+        "mintx",
+    )
+    records_path = run_dir / "mintx.component_read_terminal_candidates.records.tsv"
+    fasta_path = run_dir / "mintx.component_read_terminal_candidates.fa"
+    strata_path = run_dir / "mintx.component_read_terminal_candidates.strata.tsv"
+    gates_path = run_dir / "mintx.component_read_terminal_candidates.gates.tsv"
+    compound_gates_path = (
+        run_dir / "mintx.component_read_terminal_candidates.compound_gates.tsv"
+    )
+    eval_path = run_dir / "mintx.component_read_terminal_candidates.eval.tsv"
+    per_record_path = run_dir / "mintx.component_read_terminal_candidates.per_record.tsv"
+    log_path = run_dir / "mintx.component_read_terminal_candidates.summary.log"
+    result = {
+        "read_terminal_candidate_summary_status": "",
+        "read_terminal_candidate_summary": str(summary_path),
+        "read_terminal_candidate_summary_candidates": str(candidates_path or ""),
+        "read_terminal_candidate_summary_records": str(records_path),
+        "read_terminal_candidate_summary_fasta": str(fasta_path),
+        "read_terminal_candidate_summary_strata": str(strata_path),
+        "read_terminal_candidate_summary_gates": str(gates_path),
+        "read_terminal_candidate_summary_compound_gates": str(compound_gates_path),
+        "read_terminal_candidate_summary_truth_status": "",
+        "read_terminal_candidate_summary_truth_eval": "",
+        "read_terminal_candidate_summary_truth_per_record": "",
+        "read_terminal_candidate_summary_truth_log": "",
+        "read_terminal_candidate_summary_truth_command": "",
+        "read_terminal_candidate_summary_log": str(log_path),
+        "read_terminal_candidate_summary_command": "",
+    }
+    if candidates_path is None or not candidates_path.exists():
+        result["read_terminal_candidate_summary_status"] = "missing_candidates"
+        log_path.write_text(f"missing read-terminal candidate TSV: {candidates_path}\n")
+        return result
+
+    cmd = read_terminal_candidate_summary_command(
+        args,
+        candidates_path,
+        summary_path,
+        records_path,
+        fasta_path,
+        strata_path,
+        gates_path,
+        compound_gates_path,
+    )
+    result["read_terminal_candidate_summary_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_candidate_summary_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    truth_per_record_path = None
+    if args.truth:
+        if fasta_has_records(fasta_path):
+            truth_result = run_read_terminal_candidate_truth_eval(
+                args,
+                fasta_path,
+                eval_path,
+                per_record_path,
+                run_dir / "mintx.component_read_terminal_candidates.evaluate_sim.log",
+            )
+            result.update(truth_result)
+            if truth_result.get("read_terminal_candidate_summary_truth_status") != "ok":
+                result["read_terminal_candidate_summary_status"] = "truth_failed"
+                return result
+            truth_per_record_path = per_record_path
+        else:
+            result["read_terminal_candidate_summary_truth_status"] = "no_records"
+            result["read_terminal_candidate_summary_truth_eval"] = str(eval_path)
+            result["read_terminal_candidate_summary_truth_per_record"] = str(
+                per_record_path
+            )
+
+    if truth_per_record_path is not None:
+        cmd = read_terminal_candidate_summary_command(
+            args,
+            candidates_path,
+            summary_path,
+            records_path,
+            fasta_path,
+            strata_path,
+            gates_path,
+            compound_gates_path,
+            truth_per_record_path,
+        )
+        result["read_terminal_candidate_summary_command"] = " ".join(cmd)
+        proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if proc.returncode != 0:
+            result["read_terminal_candidate_summary_status"] = "failed"
+            log_path.write_text(proc.stdout + proc.stderr)
+            return result
+        if proc.stdout or proc.stderr:
+            log_path.write_text(proc.stdout + proc.stderr)
+
+    result["read_terminal_candidate_summary_status"] = "ok"
+    result.update(
+        read_terminal_candidate_summary_metrics(summary_path, compound_gates_path)
+    )
+    return result
+
+
+def read_terminal_candidate_summary_command(
+    args: argparse.Namespace,
+    candidates_path: Path,
+    summary_path: Path,
+    records_path: Path,
+    fasta_path: Path,
+    strata_path: Path,
+    gates_path: Path,
+    compound_gates_path: Path,
+    per_record_path: Path | None = None,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_read_terminal_candidates.py")),
+        f"mintx={candidates_path}",
+        "--out",
+        str(summary_path),
+        "--records-out",
+        str(records_path),
+        "--candidate-fasta-out",
+        str(fasta_path),
+        "--strata-out",
+        str(strata_path),
+        "--gate-summary-out",
+        str(gates_path),
+    ]
+    for field in args.mintx_component_read_terminal_candidate_summary_gate_field:
+        cmd.extend(["--gate-field", field])
+    compound_gates = args.mintx_component_read_terminal_candidate_summary_compound_gate
+    if compound_gates:
+        cmd.extend(["--compound-gate-summary-out", str(compound_gates_path)])
+        for gate in compound_gates:
+            cmd.extend(["--compound-gate", gate])
+    if per_record_path is not None:
+        cmd.extend(["--per-record", f"mintx={per_record_path}"])
+    return cmd
+
+
+def run_read_terminal_candidate_truth_eval(
+    args: argparse.Namespace,
+    fasta_path: Path,
+    eval_path: Path,
+    per_record_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(fasta_path),
+        "--out",
+        str(eval_path),
+        "--per-record-out",
+        str(per_record_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    result = {
+        "read_terminal_candidate_summary_truth_status": "",
+        "read_terminal_candidate_summary_truth_eval": str(eval_path),
+        "read_terminal_candidate_summary_truth_per_record": str(per_record_path),
+        "read_terminal_candidate_summary_truth_log": str(log_path),
+        "read_terminal_candidate_summary_truth_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_candidate_summary_truth_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_candidate_summary_truth_status"] = "ok"
+    return result
+
+
+def read_terminal_candidate_summary_metrics(
+    summary_path: Path,
+    compound_gates_path: Path,
+) -> dict[str, str]:
+    result: dict[str, str] = {}
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is not None:
+        for source_key, target_key in [
+            ("rows", "rows"),
+            ("accepted", "accepted"),
+            ("novelty_rejected", "novelty_rejected"),
+            ("truth_evaluated_records", "truth_evaluated_records"),
+            ("truth_supported_records", "truth_supported_records"),
+            ("truth_uncontained_records", "truth_uncontained_records"),
+            ("local_pass_truth_supported_records", "local_pass_truth_supported_records"),
+            ("local_pass_truth_uncontained_records", "local_pass_truth_uncontained_records"),
+            (
+                "source_local_pass_truth_supported_records",
+                "source_local_pass_truth_supported_records",
+            ),
+            (
+                "source_local_pass_truth_uncontained_records",
+                "source_local_pass_truth_uncontained_records",
+            ),
+        ]:
+            result[f"read_terminal_candidate_summary_{target_key}"] = summary_row.get(
+                source_key, ""
+            )
+
+    compound_row = first_tsv_row(compound_gates_path)
+    if compound_row is not None:
+        for source_key, target_key in [
+            ("gate", "best_compound_gate"),
+            ("term_count", "best_compound_gate_term_count"),
+            ("numeric_records", "best_compound_gate_numeric_records"),
+            ("truth_evaluated_records", "best_compound_gate_truth_evaluated_records"),
+            ("truth_supported_total", "best_compound_gate_truth_supported_total"),
+            ("truth_supported_kept", "best_compound_gate_truth_supported_kept"),
+            ("truth_supported_dropped", "best_compound_gate_truth_supported_dropped"),
+            ("truth_supported_recall", "best_compound_gate_truth_supported_recall"),
+            ("truth_uncontained_total", "best_compound_gate_truth_uncontained_total"),
+            ("truth_uncontained_kept", "best_compound_gate_truth_uncontained_kept"),
+            ("truth_uncontained_dropped", "best_compound_gate_truth_uncontained_dropped"),
+            (
+                "truth_uncontained_drop_rate",
+                "best_compound_gate_truth_uncontained_drop_rate",
+            ),
+            ("accepted_kept", "best_compound_gate_accepted_kept"),
+            ("novelty_rejected_kept", "best_compound_gate_novelty_rejected_kept"),
+        ]:
+            result[f"read_terminal_candidate_summary_{target_key}"] = compound_row.get(
+                source_key, ""
+            )
     return result
 
 

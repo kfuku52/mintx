@@ -96,6 +96,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "auto",
                     "--mintx-component-read-terminal-applied-summary-guard",
                     "non-internal-variant",
+                    "--mintx-component-read-terminal-candidate-summary",
+                    "auto",
+                    "--mintx-component-read-terminal-candidate-summary-gate-field",
+                    "source_mean_cov",
+                    "--mintx-component-read-terminal-candidate-summary-compound-gate",
+                    "source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2",
                     "--mintx-component-prune-exact-delete-preset",
                     "guarded-isolated",
                     "--mintx-component-prune-exact-delete-soft-normal-only",
@@ -132,6 +138,19 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-applied-summary-guard non-internal-variant",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-candidate-summary auto",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-candidate-summary-gate-field source_mean_cov",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-candidate-summary-compound-gate "
+                "'source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2'",
                 commands[2]["command"],
             )
             self.assertIn(

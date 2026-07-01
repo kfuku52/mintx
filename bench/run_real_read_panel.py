@@ -326,6 +326,27 @@ def main() -> int:
         help="Forward the read-terminal applied guard row copied into compare summary.tsv.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "Forward read-terminal candidate summary generation to bench/compare.py; "
+            "use auto for per-run mintx.component_read_terminal_candidates.summary.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary-gate-field",
+        action="append",
+        default=[],
+        help="Forward a read-terminal candidate summary numeric gate field.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-candidate-summary-compound-gate",
+        action="append",
+        default=[],
+        help="Forward a read-terminal candidate summary compound gate.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         type=int,
         default=0,
@@ -997,6 +1018,27 @@ def build_compare_cmd(
                 args.mintx_component_read_terminal_applied_summary_guard,
             ]
         )
+    if args.mintx_component_read_terminal_candidate_summary:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-candidate-summary",
+                args.mintx_component_read_terminal_candidate_summary,
+            ]
+        )
+        for field in args.mintx_component_read_terminal_candidate_summary_gate_field:
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-candidate-summary-gate-field",
+                    field,
+                ]
+            )
+        for gate in args.mintx_component_read_terminal_candidate_summary_compound_gate:
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-candidate-summary-compound-gate",
+                    gate,
+                ]
+            )
     if args.mintx_component_prune_exact_delete_soft_normal_only:
         cmd.append("--mintx-component-prune-exact-delete-soft-normal-only")
     if args.mintx_output == "component":
