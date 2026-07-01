@@ -346,12 +346,12 @@ The replay handoff uses the post-prefix plan itself as
 candidate variant also carries the partial subset, activity requirements, and
 backlog gates into strict replay.
 When that plan contains multiple recommended groups, the handoff also forwards
-the selected candidate label into strict delta. If the copied plan is supplied
-directly as `--variant-delta-summary-filter-groups` and `--variant-delta-new`
-is set, the panel runners now infer the matching
-`--summary-filter-group-compare-variant` from the plan's `compare_variant`
-rows, so strict delta reads only the row that belongs to the replayed candidate
-instead of applying every group in the TSV.
+the selected candidate label through `--variant-delta-new`. If the copied plan
+is supplied directly as `--variant-delta-summary-filter-groups`, the panel
+runners now infer the matching `--summary-filter-group-compare-variant` from
+the plan's `compare_variant` rows, so generated
+`next_post_prefix_graft_replay_panel_args` no longer need to carry an explicit
+compare-variant filter for multi-row plans.
 Those handoff args now preserve the post-prefix replay's explicit
 `required_report_sum`, `required_eval_sum_delta`, `candidate_delta_gate`, and
 `required_summary_sum_delta` options as well as the graft thresholds, keeping

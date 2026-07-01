@@ -1826,8 +1826,6 @@ def post_prefix_graft_replay_panel_args(
             compare_variant,
             "--variant-delta-summary-filter-groups",
             variant_plan_out,
-            "--variant-delta-summary-filter-group-compare-variant",
-            compare_variant,
             "--variant-delta-summary-filter-group-next-stage",
             "read_terminal_candidate_recommendations",
             "--variant-delta-require-summary-filter-group-candidate-delta-gates",

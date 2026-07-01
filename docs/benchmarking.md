@@ -292,7 +292,11 @@ recommendations, so mixed-stage recommendation TSVs remain safe to reuse. It
 also emits `next_post_prefix_graft_strict_delta_out` and
 `next_post_prefix_graft_replay_panel_args`, pairing the generated
 post-prefix compare-variant plan with the same partial recommendation TSV for
-the follow-up strict-delta run.
+the follow-up strict-delta run. The generated replay args set
+`--variant-delta-new` and reuse the plan as
+`--variant-delta-summary-filter-groups`; the panel runner then infers the
+strict-delta compare-variant filter from the plan rows, so multi-row plans stay
+candidate-scoped without another copied flag.
 `bench/summarize_mintx_run_deltas.py --summary-filter-groups` now accepts those
 `recommended=true` rows directly, so the strict no-regression gate can consume
 the selected partial-completion subset
