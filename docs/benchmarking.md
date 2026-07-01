@@ -382,6 +382,9 @@ before a mutating bridge/extend/stitch replay.
 Both panel runners expose that aggregate through
 `--read-terminal-applied-replacement-signals-*`. Requesting it auto-enables
 per-run applied summary sidecars; use
+`--read-terminal-applied-replacement-signals-min-input-rows` when a replacement
+signal needs repeated sidecar evidence before a rank-1 replay plan is emitted,
+and use
 `--read-terminal-applied-replacement-signals-variant-plan-out PATH` to leave a
 runner-ready replay plan next to the aggregate. The
 `--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations`

@@ -219,6 +219,7 @@ def main() -> int:
         help="return non-zero if any aggregate group lacks a passing replacement signal",
     )
     parser.add_argument("--min-runs", type=float, default=1.0)
+    parser.add_argument("--min-input-rows", type=float, default=0.0)
     parser.add_argument("--min-final-step-rows", type=float, default=1.0)
     parser.add_argument("--min-truth-evaluated", type=float, default=1.0)
     parser.add_argument("--min-truth-supported", type=float, default=0.0)
@@ -507,6 +508,7 @@ def recommendation_status(
     reasons = []
     minimums = [
         ("runs", args.min_runs, "runs_below_min"),
+        ("input_rows", args.min_input_rows, "input_rows_below_min"),
         ("final_step_rows", args.min_final_step_rows, "final_step_rows_below_min"),
         ("truth_evaluated", args.min_truth_evaluated, "truth_evaluated_below_min"),
         ("truth_supported", args.min_truth_supported, "truth_supported_below_min"),

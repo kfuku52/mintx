@@ -226,6 +226,50 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
                 recommendation_row["required_report_sum"],
             )
 
+    def test_min_input_rows_floor_rejects_one_off_replacement_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            replacement = root / "run1.replacement.tsv"
+            write_replacement_summary(replacement, "run1")
+            aggregate = root / "aggregate.tsv"
+            recommendation = root / "recommendation.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--replacement-summary",
+                    str(replacement),
+                    "--out",
+                    str(aggregate),
+                    "--recommendation-out",
+                    str(recommendation),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--min-input-rows",
+                    "2",
+                ],
+                check=True,
+            )
+
+            rows = {row["signal"]: row for row in read_tsv(aggregate)}
+            self.assertEqual(rows["contains_same_component"]["recommendation_status"], "rejected")
+            self.assertIn(
+                "input_rows_below_min",
+                rows["contains_same_component"]["recommendation_reason"],
+            )
+            recommendation_rows = read_tsv(recommendation)
+            self.assertEqual(recommendation_rows[0]["recommended"], "false")
+            self.assertEqual(
+                recommendation_rows[0]["recommendation_status"],
+                "no_recommendation",
+            )
+            variant_plan_rows = read_tsv(variant_plan)
+            self.assertEqual(variant_plan_rows[0]["compare_arg"], "")
+            self.assertEqual(variant_plan_rows[0]["required_report_sum"], "")
+            self.assertEqual(variant_plan_rows[0]["required_summary_sum_delta"], "")
+
 
 def write_replacement_summary(path: Path, label: str) -> None:
     path.write_text(

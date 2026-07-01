@@ -545,6 +545,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "low_relation_lt_0_75",
                     "--read-terminal-applied-replacement-signals-min-runs",
                     "2",
+                    "--read-terminal-applied-replacement-signals-min-input-rows",
+                    "3",
                     "--read-terminal-applied-replacement-signals-min-final-step-rows",
                     "3",
                     "--read-terminal-applied-replacement-signals-min-truth-evaluated",
@@ -1150,6 +1152,7 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn("--signal low_relation_lt_0_75", replacement_signal_commands[0]["command"])
             self.assertIn("--min-runs 2", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-input-rows 3", replacement_signal_commands[0]["command"])
             self.assertIn("--min-final-step-rows 3", replacement_signal_commands[0]["command"])
             self.assertIn("--min-truth-evaluated 2", replacement_signal_commands[0]["command"])
             self.assertIn("--min-truth-supported 1", replacement_signal_commands[0]["command"])

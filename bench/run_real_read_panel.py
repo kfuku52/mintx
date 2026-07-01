@@ -1045,6 +1045,11 @@ def main() -> int:
     )
     parser.add_argument("--read-terminal-applied-replacement-signals-min-runs", type=float, default=1.0)
     parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-input-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--read-terminal-applied-replacement-signals-min-final-step-rows",
         type=float,
         default=1.0,
@@ -3440,6 +3445,8 @@ def build_read_terminal_applied_replacement_signals_cmd(
         args.read_terminal_applied_replacement_signals_group_by,
         "--min-runs",
         f"{args.read_terminal_applied_replacement_signals_min_runs:.12g}",
+        "--min-input-rows",
+        f"{args.read_terminal_applied_replacement_signals_min_input_rows:.12g}",
         "--min-final-step-rows",
         f"{args.read_terminal_applied_replacement_signals_min_final_step_rows:.12g}",
         "--min-truth-evaluated",
