@@ -451,6 +451,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--partial-completion-plan-summary-recommendation-required-report-sum",
                     "next",
                     "--partial-completion-plan-summary-recommendation-split-by-next-stage",
+                    "--partial-completion-plan-summary-next-recommendation-stage",
+                    "read_terminal_candidate_recommendations",
                     "--partial-completion-plan-summary-group-by",
                     "columns",
                     "--partial-completion-plan-summary-group-column",
@@ -898,6 +900,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--recommendation-split-by-next-stage",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--next-recommendation-stage read_terminal_candidate_recommendations",
                 plan_summary_commands[0]["command"],
             )
             self.assertIn("--tool mintx", plan_summary_commands[0]["command"])
@@ -1620,6 +1626,52 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertNotIn(
                 "--mintx-component-read-terminal-mate-union-summary auto",
                 bucket_compare[0]["command"],
+            )
+
+            stage_outdir = root / "panel_stage"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(stage_outdir),
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-out",
+                    str(stage_outdir / "partial_completion_plan_summary.tsv"),
+                    "--partial-completion-plan-summary-recommendation-out",
+                    str(
+                        stage_outdir
+                        / "partial_completion_plan_summary.recommendations.tsv"
+                    ),
+                    "--partial-completion-plan-summary-recommendation-required-report-sum",
+                    "next",
+                    "--partial-completion-plan-summary-next-recommendation-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            stage_commands = read_tsv(stage_outdir / "real_read_commands.tsv")
+            stage_compare = [row for row in stage_commands if row["stage"] == "compare"]
+            self.assertEqual(len(stage_compare), 1)
+            self.assertNotIn(
+                "--mintx-component-read-terminal-mate-union-summary auto",
+                stage_compare[0]["command"],
+            )
+            stage_plan_summary = [
+                row
+                for row in stage_commands
+                if row["stage"] == "partial_completion_plan_summary"
+            ]
+            self.assertEqual(len(stage_plan_summary), 1)
+            self.assertIn(
+                "--next-recommendation-stage read_terminal_candidate_recommendations",
+                stage_plan_summary[0]["command"],
             )
 
     def test_compare_only_requires_existing_reads_and_truth(self) -> None:

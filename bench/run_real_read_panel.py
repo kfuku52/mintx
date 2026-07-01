@@ -698,6 +698,15 @@ def main() -> int:
         default=[],
         help="completion_bucket filter forwarded to summarize_partial_completion_plans.py.",
     )
+    parser.add_argument(
+        "--partial-completion-plan-summary-next-recommendation-stage",
+        action="append",
+        default=[],
+        help=(
+            "next_recommendation_stage filter forwarded to "
+            "summarize_partial_completion_plans.py."
+        ),
+    )
     parser.add_argument("--partial-completion-plan-summary-fail-on-missing", action="store_true")
     parser.add_argument("--partial-completion-plan-summary-require-recommendation", action="store_true")
     parser.add_argument("--partial-completion-plan-summary-min-runs", type=float, default=0.0)
@@ -2488,6 +2497,12 @@ def partial_completion_family_may_be(args: argparse.Namespace, family: str) -> b
     family_filters = set(args.partial_completion_plan_summary_family)
     if family_filters and family not in family_filters:
         return False
+    stage_filters = set(args.partial_completion_plan_summary_next_recommendation_stage)
+    if (
+        stage_filters
+        and partial_completion_family_next_stage(family) not in stage_filters
+    ):
+        return False
     bucket_filters = set(args.partial_completion_plan_summary_bucket)
     if not bucket_filters:
         return True
@@ -2507,6 +2522,14 @@ def partial_completion_bucket_family(bucket: str) -> str:
         "no_hit_kmer_full": "recover_missing_kmer",
         "no_hit": "collect_evidence",
     }.get(bucket, "")
+
+
+def partial_completion_family_next_stage(family: str) -> str:
+    return {
+        "extend": "read_terminal_candidate_recommendations",
+        "extend_then_stitch": "read_terminal_mate_union_recommendations",
+        "stitch_bridge": "boundary_join_candidate_sweeps",
+    }.get(family, "")
 
 
 def has_read_terminal_mate_union_summary_delta_requirement(
@@ -2776,6 +2799,8 @@ def build_partial_completion_plan_summary_cmd(
         cmd.extend(["--completion-family", family])
     for bucket in args.partial_completion_plan_summary_bucket:
         cmd.extend(["--completion-bucket", bucket])
+    for stage in args.partial_completion_plan_summary_next_recommendation_stage:
+        cmd.extend(["--next-recommendation-stage", stage])
     cmd.extend(
         [
             "--min-runs",

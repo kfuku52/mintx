@@ -532,6 +532,73 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "component_path_boundary_join_patch_paths>=1",
             )
 
+    def test_can_filter_by_next_recommendation_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="2",
+                    ),
+                    plan_row(
+                        family="extend_then_stitch",
+                        bucket="terminal_extend_then_stitch",
+                        action="extend_mixed_then_stitch",
+                        side="mixed",
+                        transcripts="3",
+                    ),
+                    plan_row(
+                        family="stitch_bridge",
+                        bucket="stitch_bridge",
+                        action="stitch_or_bridge_internal",
+                        side="internal",
+                        transcripts="4",
+                    ),
+                ],
+            )
+            out = root / "aggregate.tsv"
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--next-recommendation-stage",
+                    "boundary_join_candidate_sweeps",
+                    "--require-recommendation",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["completion_family"], "stitch_bridge")
+            self.assertEqual(
+                rows[0]["next_recommendation_stage"],
+                "boundary_join_candidate_sweeps",
+            )
+            self.assertEqual(rows[0]["priority_rank"], "1")
+
+            recommendation_rows = read_tsv(recommendations)
+            self.assertEqual(len(recommendation_rows), 1)
+            self.assertEqual(recommendation_rows[0]["recommended"], "true")
+            self.assertEqual(
+                recommendation_rows[0]["next_variant_plan_option"],
+                "--boundary-join-candidate-sweeps-variant-plan-out",
+            )
+
 
 def summary_row(species: str, seed: str, plan: str) -> dict[str, str]:
     return {

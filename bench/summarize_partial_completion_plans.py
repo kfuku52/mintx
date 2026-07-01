@@ -182,6 +182,15 @@ def main() -> int:
         help="completion_bucket to keep; may be repeated",
     )
     parser.add_argument(
+        "--next-recommendation-stage",
+        action="append",
+        default=[],
+        help=(
+            "keep rows whose completion_family maps to this next_recommendation_stage; "
+            "may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--require-summary-status",
         default="ok",
         help="required recall_failure_summary_status; empty disables the filter",
@@ -241,6 +250,13 @@ def main() -> int:
     if args.completion_bucket:
         allowed = set(args.completion_bucket)
         rows = [row for row in rows if row.get("completion_bucket", "") in allowed]
+    if args.next_recommendation_stage:
+        allowed = set(args.next_recommendation_stage)
+        rows = [
+            row
+            for row in rows
+            if followup_hint(row.get("completion_family", ""))[0] in allowed
+        ]
 
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
