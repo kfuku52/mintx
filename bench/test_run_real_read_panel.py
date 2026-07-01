@@ -419,6 +419,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "recall_failure_completion_extend_transcripts<=-1",
                     "--variant-delta-require-aggregate-summary-sum-delta",
                     "read_terminal_mate_union_summary_terminal_gap_improved>=1",
+                    "--variant-delta-require-aggregate-summary-sum-delta",
+                    "read_terminal_applied_summary_replacement_contains_truth>=1",
                     "--variant-delta-report-sum-groups-out",
                     str(outdir / "report_sum_groups.tsv"),
                     "--variant-delta-report-sum-group-by",
@@ -708,6 +710,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--require-aggregate-summary-sum-delta "
                 "'read_terminal_mate_union_summary_terminal_gap_improved>=1'",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-aggregate-summary-sum-delta "
+                "'read_terminal_applied_summary_replacement_contains_truth>=1'",
                 delta_commands[0]["command"],
             )
             self.assertIn(

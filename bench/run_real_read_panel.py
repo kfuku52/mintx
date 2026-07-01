@@ -2036,9 +2036,21 @@ def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
 def read_terminal_applied_summary_value(args: argparse.Namespace) -> str:
     if args.mintx_component_read_terminal_applied_summary:
         return args.mintx_component_read_terminal_applied_summary
-    if args.read_terminal_guard_effects_out:
+    if (
+        has_read_terminal_applied_summary_delta_requirement(args)
+        or args.read_terminal_guard_effects_out
+    ):
         return "auto"
     return ""
+
+
+def has_read_terminal_applied_summary_delta_requirement(
+    args: argparse.Namespace,
+) -> bool:
+    return any(
+        delta_requirement_key(requirement).startswith("read_terminal_applied_summary_")
+        for requirement in args.variant_delta_require_aggregate_summary_sum_delta
+    )
 
 
 def read_terminal_mate_union_summary_value(args: argparse.Namespace) -> str:
