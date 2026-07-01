@@ -469,6 +469,35 @@ class RunRealPanelTest(unittest.TestCase):
                     "1",
                     "--partial-completion-plan-summary-fail-on-missing",
                     "--partial-completion-plan-summary-require-recommendation",
+                    "--post-prefix-graft-variant-plan-out",
+                    str(outdir / "post_prefix_graft.variant_plan.tsv"),
+                    "--post-prefix-graft-base-compare-arg",
+                    (
+                        "--mintx-component-read-terminal-extend "
+                        "--mintx-component-read-terminal-extend-direction both"
+                    ),
+                    "--post-prefix-graft-compare-variant",
+                    "postprefix_safe",
+                    "--post-prefix-graft-min-anchor-bases",
+                    "90",
+                    "--post-prefix-graft-min-added-bases",
+                    "70",
+                    "--post-prefix-graft-max-patches",
+                    "5",
+                    "--post-prefix-graft-min-replaced-sources",
+                    "2",
+                    "--post-prefix-graft-min-contained-records",
+                    "4",
+                    "--post-prefix-graft-required-report-sum",
+                    "component_path_read_terminal_extended_paths>=1",
+                    "--post-prefix-graft-required-eval-sum-delta",
+                    "interval_covered_75_recall>=0",
+                    "--post-prefix-graft-candidate-delta-gate",
+                    "recall_failure_completion_extend_transcripts<=-1",
+                    "--post-prefix-graft-required-summary-sum-delta",
+                    "recall_failure_completion_extend_transcripts<=-1",
+                    "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
+                    "--post-prefix-graft-variant-plan-require-recommendation",
                     "--read-terminal-candidate-recommendations-out",
                     str(outdir / "readterm_candidate_recommendations.tsv"),
                     "--read-terminal-candidate-recommendations-per-run-out",
@@ -960,6 +989,66 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn("--fail-on-missing", plan_summary_commands[0]["command"])
             self.assertIn("--require-recommendation", plan_summary_commands[0]["command"])
+
+            post_prefix_plan_commands = [
+                row for row in commands if row["stage"] == "post_prefix_graft_variant_plan"
+            ]
+            self.assertEqual(len(post_prefix_plan_commands), 1)
+            self.assertEqual(post_prefix_plan_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(plan_summary_commands[0]),
+                commands.index(post_prefix_plan_commands[0]),
+            )
+            self.assertLess(
+                commands.index(post_prefix_plan_commands[0]),
+                commands.index(delta_commands[0]),
+            )
+            self.assertIn(
+                "write_post_prefix_graft_variant_plan.py",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--out {outdir / 'post_prefix_graft.variant_plan.tsv'}",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                "--base-compare-arg=--mintx-component-read-terminal-extend",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-direction both",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--recommendation-in {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn("--require-recommendation", post_prefix_plan_commands[0]["command"])
+            self.assertIn("--compare-variant postprefix_safe", post_prefix_plan_commands[0]["command"])
+            self.assertIn("--min-anchor-bases 90", post_prefix_plan_commands[0]["command"])
+            self.assertIn("--min-added-bases 70", post_prefix_plan_commands[0]["command"])
+            self.assertIn("--max-patches 5", post_prefix_plan_commands[0]["command"])
+            self.assertIn("--min-replaced-sources 2", post_prefix_plan_commands[0]["command"])
+            self.assertIn("--min-contained-records 4", post_prefix_plan_commands[0]["command"])
+            self.assertIn(
+                "--required-report-sum "
+                "'component_path_read_terminal_extended_paths>=1'",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                "--required-eval-sum-delta 'interval_covered_75_recall>=0'",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                "--candidate-delta-gate "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                "--required-summary-sum-delta "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                post_prefix_plan_commands[0]["command"],
+            )
 
             candidate_recommendation_commands = [
                 row

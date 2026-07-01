@@ -38,6 +38,9 @@ READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS_SCRIPT = (
 BOUNDARY_JOIN_CANDIDATE_SWEEPS_SCRIPT = (
     SCRIPT_DIR / "aggregate_boundary_join_candidate_sweeps.py"
 )
+POST_PREFIX_GRAFT_VARIANT_PLAN_SCRIPT = (
+    SCRIPT_DIR / "write_post_prefix_graft_variant_plan.py"
+)
 
 
 DEFAULT_VARIANT_DELTA_KEYS = ["sample_id", "tool", "replicate"]
@@ -764,6 +767,86 @@ def main() -> int:
         "--partial-completion-plan-summary-min-full-kmer-transcripts",
         type=float,
         default=0.0,
+    )
+    parser.add_argument(
+        "--post-prefix-graft-variant-plan-out",
+        type=Path,
+        help=(
+            "After partial-completion recommendations are available, write a "
+            "post-read-terminal prefix-graft compare-variant plan here."
+        ),
+    )
+    parser.add_argument(
+        "--post-prefix-graft-variant-plan-recommendation-in",
+        type=Path,
+        help=(
+            "Existing partial-completion recommendation TSV to feed into the "
+            "post-prefix graft variant-plan writer."
+        ),
+    )
+    parser.add_argument(
+        "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
+        action="store_true",
+        help=(
+            "feed --partial-completion-plan-summary-recommendation-in/out into "
+            "the post-prefix graft variant-plan writer."
+        ),
+    )
+    parser.add_argument(
+        "--post-prefix-graft-variant-plan-require-recommendation",
+        action="store_true",
+        help="fail the post-prefix graft plan writer unless an input recommendation passes.",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-base-compare-arg",
+        default="",
+        help=(
+            "base bench/compare.py argument string for the read-terminal variant "
+            "that the post-prefix graft replay should build on"
+        ),
+    )
+    parser.add_argument(
+        "--post-prefix-graft-compare-variant",
+        default="",
+        help="optional compare_variant label prefix for post-prefix graft replay rows.",
+    )
+    parser.add_argument("--post-prefix-graft-min-anchor-bases", type=int, default=80)
+    parser.add_argument("--post-prefix-graft-min-added-bases", type=int, default=80)
+    parser.add_argument("--post-prefix-graft-max-patches", type=int, default=8)
+    parser.add_argument("--post-prefix-graft-min-replaced-sources", type=int, default=2)
+    parser.add_argument("--post-prefix-graft-min-contained-records", type=int, default=3)
+    parser.add_argument(
+        "--post-prefix-graft-required-report-sum",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra required_report_sum value for emitted post-prefix graft plan rows.",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-no-default-required-report-sum",
+        action="store_true",
+        help="do not add the default post-prefix graft activity counter to plan rows.",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-required-eval-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra required_eval_sum_delta value for emitted plan rows.",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-candidate-delta-gate",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help="extra candidate_delta_gate value for emitted plan rows.",
+    )
+    parser.add_argument(
+        "--post-prefix-graft-required-summary-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help="extra required_summary_sum_delta value for emitted plan rows.",
     )
     parser.add_argument(
         "--read-terminal-candidate-recommendations-out",
@@ -1692,6 +1775,7 @@ def main() -> int:
         run_variant_report_sum_groups(outdir, args, command_rows)
         run_variant_delta_compare_groups(outdir, args, command_rows)
         run_partial_completion_plan_summary(outdir, args, command_rows)
+        run_post_prefix_graft_variant_plan(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
         run_read_terminal_mate_union_recommendations(outdir, args, command_rows)
         run_read_terminal_applied_replacement_signals(outdir, args, command_rows)
@@ -1832,6 +1916,49 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--variant-delta-require-partial-completion-candidate-delta-gates "
             "requires --variant-delta-filter-to-partial-completion-plan-recommendations"
+        )
+    if args.post_prefix_graft_variant_plan_out:
+        if not args.post_prefix_graft_base_compare_arg:
+            parser.error(
+                "--post-prefix-graft-variant-plan-out requires "
+                "--post-prefix-graft-base-compare-arg"
+            )
+    if (
+        args.post_prefix_graft_variant_plan_recommendation_in
+        and not args.post_prefix_graft_variant_plan_out
+    ):
+        parser.error(
+            "--post-prefix-graft-variant-plan-recommendation-in requires "
+            "--post-prefix-graft-variant-plan-out"
+        )
+    if (
+        args.post_prefix_graft_variant_plan_recommendation_in
+        and not args.post_prefix_graft_variant_plan_recommendation_in.exists()
+    ):
+        parser.error(
+            "--post-prefix-graft-variant-plan-recommendation-in does not exist: "
+            f"{args.post_prefix_graft_variant_plan_recommendation_in}"
+        )
+    if args.post_prefix_graft_variant_plan_filter_to_partial_completion_plan_recommendations:
+        if not args.post_prefix_graft_variant_plan_out:
+            parser.error(
+                "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations "
+                "requires --post-prefix-graft-variant-plan-out"
+            )
+        if not partial_completion_plan_summary_recommendation_groups_path(args):
+            parser.error(
+                "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations "
+                "requires --partial-completion-plan-summary-recommendation-in "
+                "or --partial-completion-plan-summary-recommendation-out"
+            )
+    if (
+        args.post_prefix_graft_variant_plan_require_recommendation
+        and not post_prefix_graft_variant_plan_recommendation_path(args)
+    ):
+        parser.error(
+            "--post-prefix-graft-variant-plan-require-recommendation requires "
+            "--post-prefix-graft-variant-plan-recommendation-in or "
+            "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations"
         )
     if args.read_terminal_extend_calibration_filter_to_partial_completion_plan_recommendations:
         if (
@@ -3190,6 +3317,81 @@ def build_partial_completion_plan_summary_cmd(
     return cmd
 
 
+def run_post_prefix_graft_variant_plan(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.post_prefix_graft_variant_plan_out:
+        return
+    cmd = build_post_prefix_graft_variant_plan_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "post_prefix_graft_variant_plan",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "accession": "",
+        "compare_variant": args.post_prefix_graft_compare_variant,
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "post-prefix graft variant-plan writing failed: "
+            f"{args.post_prefix_graft_variant_plan_out}"
+        )
+
+
+def build_post_prefix_graft_variant_plan_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(POST_PREFIX_GRAFT_VARIANT_PLAN_SCRIPT),
+        "--out",
+        str(args.post_prefix_graft_variant_plan_out),
+        f"--base-compare-arg={args.post_prefix_graft_base_compare_arg}",
+        "--min-anchor-bases",
+        str(args.post_prefix_graft_min_anchor_bases),
+        "--min-added-bases",
+        str(args.post_prefix_graft_min_added_bases),
+        "--max-patches",
+        str(args.post_prefix_graft_max_patches),
+        "--min-replaced-sources",
+        str(args.post_prefix_graft_min_replaced_sources),
+        "--min-contained-records",
+        str(args.post_prefix_graft_min_contained_records),
+    ]
+    if args.post_prefix_graft_compare_variant:
+        cmd.extend(["--compare-variant", args.post_prefix_graft_compare_variant])
+    recommendation_path = post_prefix_graft_variant_plan_recommendation_path(args)
+    if recommendation_path:
+        cmd.extend(["--recommendation-in", str(recommendation_path)])
+    if args.post_prefix_graft_variant_plan_require_recommendation:
+        cmd.append("--require-recommendation")
+    if args.post_prefix_graft_no_default_required_report_sum:
+        cmd.append("--no-default-required-report-sum")
+    for value in args.post_prefix_graft_required_report_sum:
+        cmd.extend(["--required-report-sum", value])
+    for value in args.post_prefix_graft_required_eval_sum_delta:
+        cmd.extend(["--required-eval-sum-delta", value])
+    for value in args.post_prefix_graft_candidate_delta_gate:
+        cmd.extend(["--candidate-delta-gate", value])
+    for value in args.post_prefix_graft_required_summary_sum_delta:
+        cmd.extend(["--required-summary-sum-delta", value])
+    return cmd
+
+
 def run_read_terminal_candidate_recommendations(
     outdir: Path,
     args: argparse.Namespace,
@@ -4144,6 +4346,16 @@ def partial_completion_plan_summary_recommendation_groups_path(
         args.partial_completion_plan_summary_recommendation_in
         or args.partial_completion_plan_summary_recommendation_out
     )
+
+
+def post_prefix_graft_variant_plan_recommendation_path(
+    args: argparse.Namespace,
+) -> Path | None:
+    if args.post_prefix_graft_variant_plan_recommendation_in:
+        return args.post_prefix_graft_variant_plan_recommendation_in
+    if args.post_prefix_graft_variant_plan_filter_to_partial_completion_plan_recommendations:
+        return partial_completion_plan_summary_recommendation_groups_path(args)
+    return None
 
 
 def partial_completion_summary_filter_next_stages(args: argparse.Namespace) -> set[str]:

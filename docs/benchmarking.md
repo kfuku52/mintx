@@ -228,6 +228,16 @@ with evidence floors, add
 `next_branch_recommendation_panel_args` and
 `next_branch_variant_plan_panel_args` translate them to the matching
 read-terminal candidate, mate-union, or boundary-join aggregate flags.
+For the post-read-terminal prefix-graft follow-up, both panel runners can write
+the replay plan directly after this recommendation step with
+`--post-prefix-graft-variant-plan-out PATH` and
+`--post-prefix-graft-base-compare-arg "..."`. Add
+`--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations`
+or `--post-prefix-graft-variant-plan-recommendation-in PATH` to feed the selected
+partial groups into `bench/write_post_prefix_graft_variant_plan.py`; the plan
+keeps the partial recommendation's activity, partial-recovery, and
+`recall_failure_completion_*` backlog gates while adding the configured
+post-prefix graft min-contained/min-replaced activity gate.
 `bench/summarize_mintx_run_deltas.py --summary-filter-groups` now accepts those
 `recommended=true` rows directly, so the strict no-regression gate can consume
 the selected partial-completion subset
