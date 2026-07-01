@@ -15,6 +15,47 @@ SCRIPT = Path(__file__).with_name("evaluate_sim.py")
 
 
 class EvaluateSimTest(unittest.TestCase):
+    def test_interval_partial_recovery_counts_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            truth = root / "truth.fa"
+            truth.write_text(
+                ">tx_full gene_id=g1 copy_group=g1\nTTTTGGGGAA\n"
+                ">tx_partial gene_id=g2 copy_group=g2\nAAAACCCCGG\n"
+            )
+            assembly = root / "asm.fa"
+            assembly.write_text(">full\nTTTTGGGGAA\n>partial\nAAAAC\n")
+            out = root / "eval.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--truth",
+                    str(truth),
+                    "--assembly",
+                    str(assembly),
+                    "--out",
+                    str(out),
+                    "-k",
+                    "3",
+                ],
+                check=True,
+            )
+
+            metrics = read_metric_tsv(out)
+            self.assertEqual(float(metrics["full_transcript_recall"]), 0.5)
+            self.assertEqual(int(float(metrics["interval_covered_transcripts"])), 2)
+            self.assertEqual(float(metrics["interval_covered_recall"]), 1.0)
+            self.assertEqual(int(float(metrics["partial_interval_transcripts"])), 1)
+            self.assertEqual(float(metrics["partial_interval_recall"]), 0.5)
+            self.assertEqual(int(float(metrics["interval_covered_25_transcripts"])), 2)
+            self.assertEqual(float(metrics["interval_covered_25_recall"]), 1.0)
+            self.assertEqual(int(float(metrics["interval_covered_50_transcripts"])), 2)
+            self.assertEqual(float(metrics["interval_covered_50_recall"]), 1.0)
+            self.assertEqual(int(float(metrics["interval_covered_75_transcripts"])), 1)
+            self.assertEqual(float(metrics["interval_covered_75_recall"]), 0.5)
+
     def test_fragment_supported_metrics_ignore_unobserved_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

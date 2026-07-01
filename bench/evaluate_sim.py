@@ -130,6 +130,13 @@ def main() -> int:
         name: interval_coverage(intervals, len(truth[name])) for name, intervals in covered.items()
     }
     full_recovered = sum(1 for frac in coverage_fracs.values() if frac >= args.full_threshold)
+    interval_covered = sum(1 for frac in coverage_fracs.values() if frac > 0.0)
+    partial_interval = sum(
+        1 for frac in coverage_fracs.values() if 0.0 < frac < args.full_threshold
+    )
+    interval_coverage_threshold_metrics = interval_threshold_metrics(
+        coverage_fracs, len(truth), (0.25, 0.50, 0.75)
+    )
     mean_tx_coverage = sum(coverage_fracs.values()) / len(coverage_fracs) if coverage_fracs else 0.0
     kmer_coverage_fracs = {
         name: kmer_coverage(seq, asm_kmers, args.k) for name, seq in truth.items()
@@ -243,6 +250,11 @@ def main() -> int:
         "path_chimeric_records": path_chimeric_records,
         "path_chimeric_rate": ratio(path_chimeric_records, len(assembly)),
         "full_transcript_recall": ratio(full_recovered, len(truth)),
+        "interval_covered_transcripts": interval_covered,
+        "interval_covered_recall": ratio(interval_covered, len(truth)),
+        "partial_interval_transcripts": partial_interval,
+        "partial_interval_recall": ratio(partial_interval, len(truth)),
+        **interval_coverage_threshold_metrics,
         "mean_transcript_coverage": mean_tx_coverage,
         "full_transcript_kmer_recall": ratio(full_kmer_recovered, len(truth)),
         "mean_transcript_kmer_coverage": mean_tx_kmer_coverage,
@@ -1068,6 +1080,18 @@ def format_contained_truths(hits: list[tuple[str, str]]) -> str:
 
 def format_record_kmer_hits(hits: list[tuple[str, float, int]]) -> str:
     return ";".join(f"{name}:{fraction:.6g}:{shared}" for name, fraction, shared in hits)
+
+
+def interval_threshold_metrics(
+    coverage_fracs: dict[str, float], transcript_count: int, thresholds: tuple[float, ...]
+) -> dict[str, float | int]:
+    metrics: dict[str, float | int] = {}
+    for threshold in thresholds:
+        label = f"{int(round(threshold * 100)):02d}"
+        count = sum(1 for frac in coverage_fracs.values() if frac >= threshold)
+        metrics[f"interval_covered_{label}_transcripts"] = count
+        metrics[f"interval_covered_{label}_recall"] = ratio(count, transcript_count)
+    return metrics
 
 
 def ratio(num: int, den: int) -> float:
