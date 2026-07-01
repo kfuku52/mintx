@@ -298,6 +298,13 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ),
             )
             self.assertEqual(
+                arabidopsis_recommendation["next_branch_strict_delta_out"],
+                branch_strict_delta_path(
+                    recommendations,
+                    "read_terminal_candidate",
+                ),
+            )
+            self.assertEqual(
                 arabidopsis_recommendation[
                     "next_branch_recommendation_panel_args"
                 ],
@@ -345,6 +352,19 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     group_columns=["species", "scenario"],
                     variant_plan_option=(
                         "--read-terminal-candidate-recommendations-variant-plan-out"
+                    ),
+                ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation["next_branch_replay_panel_args"],
+                branch_replay_args(
+                    recommendations,
+                    output_stem="read_terminal_candidate",
+                    recommendation_out_option=(
+                        "--read-terminal-candidate-recommendations-recommendation-out"
+                    ),
+                    filter_option=(
+                        "--variant-delta-filter-to-read-terminal-candidate-recommendations"
                     ),
                 ),
             )
@@ -832,6 +852,15 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_strict_delta_out"
+                ],
+                branch_strict_delta_path(
+                    recommendations,
+                    "read_terminal_mate_union",
+                ),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
                     "next_branch_recommendation_panel_args"
                 ],
                 branch_recommendation_args(
@@ -878,6 +907,21 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     group_columns=[],
                     variant_plan_option=(
                         "--read-terminal-mate-union-recommendations-variant-plan-out"
+                    ),
+                ),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_replay_panel_args"
+                ],
+                branch_replay_args(
+                    recommendations,
+                    output_stem="read_terminal_mate_union",
+                    recommendation_out_option=(
+                        "--read-terminal-mate-union-recommendations-recommendation-out"
+                    ),
+                    filter_option=(
+                        "--variant-delta-filter-to-read-terminal-mate-union-recommendations"
                     ),
                 ),
             )
@@ -952,6 +996,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_strict_delta_out"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
                     "next_branch_recommendation_panel_args"
                 ],
                 branch_recommendation_args(
@@ -975,6 +1025,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_branch_variant_plan_panel_args"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_replay_panel_args"
                 ],
                 "",
             )
@@ -1122,6 +1178,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 branch_variant_plan_path(recommendations, "boundary_join_candidate"),
             )
             self.assertEqual(
+                row["next_branch_strict_delta_out"],
+                branch_strict_delta_path(recommendations, "boundary_join_candidate"),
+            )
+            self.assertEqual(
                 row["next_branch_variant_plan_panel_args"],
                 branch_recommendation_args(
                     recommendations,
@@ -1140,6 +1200,20 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     output_stem="boundary_join_candidate",
                     group_columns=[],
                     variant_plan_option="--boundary-join-candidate-sweeps-variant-plan-out",
+                    base_compare_arg=base_compare_arg,
+                ),
+            )
+            self.assertEqual(
+                row["next_branch_replay_panel_args"],
+                branch_replay_args(
+                    recommendations,
+                    output_stem="boundary_join_candidate",
+                    recommendation_out_option=(
+                        "--boundary-join-candidate-sweeps-recommendation-out"
+                    ),
+                    filter_option=(
+                        "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations"
+                    ),
                     base_compare_arg=base_compare_arg,
                 ),
             )
@@ -1318,6 +1392,42 @@ def branch_variant_plan_path(
 ) -> str:
     output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
     return f"{output_prefix}.variant_plan.tsv"
+
+
+def branch_strict_delta_path(
+    recommendations: Path,
+    output_stem: str,
+) -> str:
+    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    return f"{output_prefix}.strict_delta.tsv"
+
+
+def branch_replay_args(
+    recommendations: Path,
+    *,
+    output_stem: str,
+    recommendation_out_option: str,
+    filter_option: str,
+    base_compare_arg: str = "",
+) -> str:
+    _aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
+    tokens = [
+        "--compare-variant-plan",
+        branch_variant_plan_path(recommendations, output_stem),
+        recommendation_out_option,
+        rank1_out,
+        filter_option,
+        "--variant-delta-out",
+        branch_strict_delta_path(recommendations, output_stem),
+    ]
+    if base_compare_arg:
+        tokens.extend(
+            [
+                "--boundary-join-candidate-sweeps-base-compare-arg",
+                base_compare_arg,
+            ]
+        )
+    return shlex.join(tokens)
 
 
 def branch_strict_delta_filter_args(

@@ -75,8 +75,10 @@ RECOMMENDATION_FIELDS = [
     "next_branch_aggregate_out",
     "next_branch_rank1_recommendation_out",
     "next_branch_variant_plan_out",
+    "next_branch_strict_delta_out",
     "next_branch_recommendation_panel_args",
     "next_branch_variant_plan_panel_args",
+    "next_branch_replay_panel_args",
     "next_branch_strict_delta_filter_args",
     "next_applied_replacement_panel_filter_args",
     "next_guard_effect_panel_filter_args",
@@ -176,6 +178,12 @@ FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {
 SAFE_BRANCH_VARIANT_PLAN_OPTIONS = {
     "extend": "--read-terminal-candidate-recommendations-variant-plan-out",
     "extend_then_stitch": "--read-terminal-mate-union-recommendations-variant-plan-out",
+}
+
+FOLLOWUP_BRANCH_STRICT_DELTA_FILTER_OPTIONS = {
+    "extend": "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+    "extend_then_stitch": "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
+    "stitch_bridge": "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
 }
 
 
@@ -643,6 +651,11 @@ def recommendation_row(
         row,
         args.boundary_join_candidate_sweeps_base_compare_arg,
     )
+    output["next_branch_strict_delta_out"] = branch_strict_delta_output(
+        args.recommendation_out,
+        row,
+        args.boundary_join_candidate_sweeps_base_compare_arg,
+    )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
@@ -652,6 +665,11 @@ def recommendation_row(
             row,
             args.boundary_join_candidate_sweeps_base_compare_arg,
         )
+    )
+    output["next_branch_replay_panel_args"] = next_branch_replay_panel_args(
+        args.recommendation_out,
+        row,
+        args.boundary_join_candidate_sweeps_base_compare_arg,
     )
     output["next_branch_strict_delta_filter_args"] = (
         next_branch_strict_delta_filter_args(args.recommendation_out, row)
@@ -708,6 +726,11 @@ def rejected_recommendation_row(
         row,
         args.boundary_join_candidate_sweeps_base_compare_arg,
     )
+    output["next_branch_strict_delta_out"] = branch_strict_delta_output(
+        args.recommendation_out,
+        row,
+        args.boundary_join_candidate_sweeps_base_compare_arg,
+    )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
@@ -717,6 +740,11 @@ def rejected_recommendation_row(
             row,
             args.boundary_join_candidate_sweeps_base_compare_arg,
         )
+    )
+    output["next_branch_replay_panel_args"] = next_branch_replay_panel_args(
+        args.recommendation_out,
+        row,
+        args.boundary_join_candidate_sweeps_base_compare_arg,
     )
     output["next_branch_strict_delta_filter_args"] = (
         next_branch_strict_delta_filter_args(args.recommendation_out, row)
@@ -839,6 +867,20 @@ def next_branch_variant_plan_panel_args(
     )
 
 
+def next_branch_replay_panel_args(
+    groups_path: Path | None,
+    row: dict[str, str],
+    boundary_base_compare_arg: str = "",
+) -> str:
+    return shlex.join(
+        branch_replay_panel_tokens(
+            groups_path,
+            row,
+            boundary_base_compare_arg,
+        )
+    )
+
+
 def branch_recommendation_panel_tokens(
     groups_path: Path | None,
     row: dict[str, str],
@@ -904,6 +946,52 @@ def branch_recommendation_panel_tokens(
     return tokens
 
 
+def branch_replay_panel_tokens(
+    groups_path: Path | None,
+    row: dict[str, str],
+    boundary_base_compare_arg: str = "",
+) -> list[str]:
+    if not groups_path:
+        return []
+    options = FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS.get(
+        row.get("completion_family", "")
+    )
+    if not options:
+        return []
+    _out_option, recommendation_out_option, *_unused = options
+    variant_plan_out = branch_variant_plan_output(
+        groups_path,
+        row,
+        boundary_base_compare_arg,
+    )
+    strict_delta_out = branch_strict_delta_output(
+        groups_path,
+        row,
+        boundary_base_compare_arg,
+    )
+    _aggregate_out, rank1_out = branch_recommendation_outputs(groups_path, row)
+    filter_option = branch_strict_delta_filter_option(row)
+    if not variant_plan_out or not strict_delta_out or not rank1_out or not filter_option:
+        return []
+    tokens = [
+        "--compare-variant-plan",
+        variant_plan_out,
+        recommendation_out_option,
+        rank1_out,
+        filter_option,
+        "--variant-delta-out",
+        strict_delta_out,
+    ]
+    if row.get("completion_family", "") == "stitch_bridge":
+        tokens.extend(
+            [
+                "--boundary-join-candidate-sweeps-base-compare-arg",
+                boundary_base_compare_arg,
+            ]
+        )
+    return tokens
+
+
 def branch_recommendation_output_prefix(groups_path: Path, output_stem: str) -> str:
     return f"{groups_path.with_suffix('')}.{output_stem}"
 
@@ -937,6 +1025,22 @@ def branch_variant_plan_output(
     return f"{branch_recommendation_output_prefix(groups_path, output_stem)}.variant_plan.tsv"
 
 
+def branch_strict_delta_output(
+    groups_path: Path | None,
+    row: dict[str, str],
+    boundary_base_compare_arg: str = "",
+) -> str:
+    if not groups_path or not branch_variant_plan_option(
+        row,
+        boundary_base_compare_arg,
+    ):
+        return ""
+    output_stem = branch_recommendation_output_stem(row)
+    if not output_stem:
+        return ""
+    return f"{branch_recommendation_output_prefix(groups_path, output_stem)}.strict_delta.tsv"
+
+
 def branch_variant_plan_option(
     row: dict[str, str],
     boundary_base_compare_arg: str = "",
@@ -948,6 +1052,13 @@ def branch_variant_plan_option(
     if family == "stitch_bridge" and boundary_base_compare_arg.strip():
         return "--boundary-join-candidate-sweeps-variant-plan-out"
     return ""
+
+
+def branch_strict_delta_filter_option(row: dict[str, str]) -> str:
+    return FOLLOWUP_BRANCH_STRICT_DELTA_FILTER_OPTIONS.get(
+        row.get("completion_family", ""),
+        "",
+    )
 
 
 def next_branch_strict_delta_filter_args(
