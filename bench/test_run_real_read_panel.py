@@ -2496,6 +2496,53 @@ class RunRealReadPanelTest(unittest.TestCase):
                 branch_reuse_delta[0]["command"],
             )
 
+            stage_metadata_recommendations = root / "stage_metadata_partial.tsv"
+            stage_metadata_recommendations.write_text(
+                "group\trecommended\tsummary_filter_group_next_stage\n"
+                "all\ttrue\tread_terminal_candidate_recommendations\n"
+            )
+            stage_metadata_outdir = root / "panel_stage_metadata_partial_delta"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(stage_metadata_outdir),
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(stage_metadata_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(stage_metadata_recommendations),
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            stage_metadata_commands = read_tsv(
+                stage_metadata_outdir / "real_read_commands.tsv"
+            )
+            stage_metadata_delta = [
+                row for row in stage_metadata_commands if row["stage"] == "variant_delta"
+            ]
+            self.assertEqual(len(stage_metadata_delta), 1)
+            self.assertIn(
+                f"--summary-filter-groups {stage_metadata_recommendations}",
+                stage_metadata_delta[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                stage_metadata_delta[0]["command"],
+            )
+
             missing_branch_recommendations = root / "missing_branch_rank1.tsv"
             missing_branch = subprocess.run(
                 [

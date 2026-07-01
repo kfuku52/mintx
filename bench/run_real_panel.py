@@ -4642,8 +4642,9 @@ def partial_completion_recommendation_input_next_stages(
     if not path:
         return set()
     stages = {
-        row.get("next_recommendation_stage", "").strip()
+        row.get(field, "").strip()
         for row in read_tsv_dicts(path)
+        for field in ("next_recommendation_stage", "summary_filter_group_next_stage")
     }
     stages.discard("")
     return stages
