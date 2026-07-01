@@ -300,6 +300,7 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             analysis = root / "candidate_analysis.tsv"
             gates = root / "candidate_gates.tsv"
             recommendations = root / "candidate_recommendations.tsv"
+            variant_plan = root / "candidate_variant_plan.tsv"
 
             subprocess.run(
                 [
@@ -323,6 +324,16 @@ class RerunMinTxMatrixTest(unittest.TestCase):
                     str(gates),
                     "--boundary-candidate-recommend-out",
                     str(recommendations),
+                    "--boundary-candidate-analysis-variant-plan-out",
+                    str(variant_plan),
+                    "--boundary-candidate-analysis-base-compare-arg",
+                    (
+                        "--mintx-component-boundary-join-max-patches 8 "
+                        "--mintx-component-boundary-join-rescue-min-score 25 "
+                        "--mintx-component-boundary-join-rescue-max-effect-prefix-suffix-overlap-fraction 0"
+                    ),
+                    "--boundary-candidate-analysis-compare-variant-prefix",
+                    "bjrerun",
                     "--boundary-candidate-per-record-pattern",
                     str(root / "truth-{seed}.tsv"),
                     "--boundary-candidate-max-gate",
@@ -349,6 +360,65 @@ class RerunMinTxMatrixTest(unittest.TestCase):
             self.assertEqual(gate["kept_truth_supported_records"], "1")
             self.assertEqual(gate["dropped_truth_uncontained_records"], "1")
             self.assertEqual(gate["recommended"], "true")
+
+            plan_row = single_row(read_tsv(variant_plan), "recommended", "true")
+            self.assertEqual(plan_row["replay_status"], "ready")
+            self.assertEqual(
+                plan_row["compare_variant"],
+                "bjrerun_labeled_effect_prefix_suffix_overlap_fraction_le0.25",
+            )
+            compare_tokens = shlex.split(plan_row["compare_arg"])
+            self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
+            self.assertIn("--mintx-component-boundary-join-rescue-min-score", compare_tokens)
+            effect_flag = (
+                "--mintx-component-boundary-join-rescue-max-effect-prefix-suffix-overlap-fraction"
+            )
+            self.assertEqual(compare_tokens.count(effect_flag), 1)
+            self.assertEqual(compare_tokens[compare_tokens.index(effect_flag) + 1], "0.25")
+
+    def test_boundary_candidate_variant_plan_requires_base_compare_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_matrix(
+                root / "base-43" / "matrix.tsv",
+                command_for(
+                    root / "base-43",
+                    candidate_header=(
+                        ">MinTx_bj1 len=100 boundary_join_evidence:abundance_fraction=0.4|"
+                        "boundary_join_candidate_status=rescued\nCCCC\n"
+                    ),
+                ),
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-pattern",
+                    str(root / "base-{seed}"),
+                    "--new-pattern",
+                    str(root / "new-{seed}"),
+                    "--seed",
+                    "43",
+                    "--boundary-candidate-summary-out",
+                    str(root / "candidate_summary.tsv"),
+                    "--boundary-candidate-records-out",
+                    str(root / "candidate_records.tsv"),
+                    "--boundary-candidate-analysis-out",
+                    str(root / "candidate_analysis.tsv"),
+                    "--boundary-candidate-analysis-variant-plan-out",
+                    str(root / "candidate_variant_plan.tsv"),
+                ],
+                check=False,
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "--boundary-candidate-analysis-variant-plan-out requires "
+                "--boundary-candidate-analysis-base-compare-arg",
+                result.stderr,
+            )
 
 
 def command_for(

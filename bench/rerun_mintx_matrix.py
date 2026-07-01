@@ -136,6 +136,24 @@ def main() -> int:
         help="optional recommended gate TSV for boundary candidate analysis",
     )
     parser.add_argument(
+        "--boundary-candidate-analysis-variant-plan-out",
+        type=Path,
+        help="optional runner-ready compare-variant plan from boundary candidate analysis",
+    )
+    parser.add_argument(
+        "--boundary-candidate-analysis-base-compare-arg",
+        default="",
+        help=(
+            "bench/compare.py boundary-join replay args forwarded to analyzer "
+            "--base-compare-arg when writing a variant plan"
+        ),
+    )
+    parser.add_argument(
+        "--boundary-candidate-analysis-compare-variant-prefix",
+        default="bjrecord",
+        help="compare_variant prefix forwarded to the boundary candidate analyzer",
+    )
+    parser.add_argument(
         "--boundary-candidate-gate",
         action="append",
         default=[],
@@ -429,6 +447,8 @@ def validate_boundary_candidate_analysis_args(args: argparse.Namespace) -> None:
     analysis_options = [
         args.boundary_candidate_gates_out,
         args.boundary_candidate_recommend_out,
+        args.boundary_candidate_analysis_variant_plan_out,
+        args.boundary_candidate_analysis_base_compare_arg,
         *args.boundary_candidate_gate,
         *args.boundary_candidate_max_gate,
         *args.boundary_candidate_compound_gate,
@@ -448,6 +468,22 @@ def validate_boundary_candidate_analysis_args(args: argparse.Namespace) -> None:
         raise SystemExit(
             "--boundary-candidate-analysis-out requires --boundary-candidate-records-out"
         )
+    if (
+        args.boundary_candidate_analysis_base_compare_arg
+        and not args.boundary_candidate_analysis_variant_plan_out
+    ):
+        raise SystemExit(
+            "--boundary-candidate-analysis-base-compare-arg requires "
+            "--boundary-candidate-analysis-variant-plan-out"
+        )
+    if (
+        args.boundary_candidate_analysis_variant_plan_out
+        and not args.boundary_candidate_analysis_base_compare_arg.strip()
+    ):
+        raise SystemExit(
+            "--boundary-candidate-analysis-variant-plan-out requires "
+            "--boundary-candidate-analysis-base-compare-arg"
+        )
 
 
 def analyze_boundary_candidates(args: argparse.Namespace) -> None:
@@ -466,6 +502,17 @@ def analyze_boundary_candidates(args: argparse.Namespace) -> None:
         cmd.extend(["--gates-out", str(args.boundary_candidate_gates_out)])
     if args.boundary_candidate_recommend_out:
         cmd.extend(["--recommend-out", str(args.boundary_candidate_recommend_out)])
+    if args.boundary_candidate_analysis_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(args.boundary_candidate_analysis_variant_plan_out),
+                "--base-compare-arg",
+                args.boundary_candidate_analysis_base_compare_arg,
+                "--compare-variant-prefix",
+                args.boundary_candidate_analysis_compare_variant_prefix,
+            ]
+        )
     for gate in args.boundary_candidate_gate:
         cmd.extend(["--gate", gate])
     for gate in args.boundary_candidate_max_gate:
