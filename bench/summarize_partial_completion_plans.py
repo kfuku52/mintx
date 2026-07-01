@@ -223,6 +223,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--boundary-join-candidate-sweeps-base-compare-arg",
+        default="",
+        help=(
+            "optional base bench/compare.py argument string used when emitting "
+            "boundary-join branch variant-plan handoff columns"
+        ),
+    )
+    parser.add_argument(
         "--tool",
         default="mintx",
         help="summary row tool to include; empty keeps every summary row",
@@ -633,12 +641,17 @@ def recommendation_row(
     output["next_branch_variant_plan_out"] = branch_variant_plan_output(
         args.recommendation_out,
         row,
+        args.boundary_join_candidate_sweeps_base_compare_arg,
     )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
     output["next_branch_variant_plan_panel_args"] = (
-        next_branch_variant_plan_panel_args(args.recommendation_out, row)
+        next_branch_variant_plan_panel_args(
+            args.recommendation_out,
+            row,
+            args.boundary_join_candidate_sweeps_base_compare_arg,
+        )
     )
     output["next_branch_strict_delta_filter_args"] = (
         next_branch_strict_delta_filter_args(args.recommendation_out, row)
@@ -693,12 +706,17 @@ def rejected_recommendation_row(
     output["next_branch_variant_plan_out"] = branch_variant_plan_output(
         args.recommendation_out,
         row,
+        args.boundary_join_candidate_sweeps_base_compare_arg,
     )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
     output["next_branch_variant_plan_panel_args"] = (
-        next_branch_variant_plan_panel_args(args.recommendation_out, row)
+        next_branch_variant_plan_panel_args(
+            args.recommendation_out,
+            row,
+            args.boundary_join_candidate_sweeps_base_compare_arg,
+        )
     )
     output["next_branch_strict_delta_filter_args"] = (
         next_branch_strict_delta_filter_args(args.recommendation_out, row)
@@ -809,14 +827,23 @@ def next_branch_recommendation_panel_args(
 def next_branch_variant_plan_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
+    boundary_base_compare_arg: str = "",
 ) -> str:
-    return shlex.join(branch_recommendation_panel_tokens(groups_path, row, True))
+    return shlex.join(
+        branch_recommendation_panel_tokens(
+            groups_path,
+            row,
+            True,
+            boundary_base_compare_arg,
+        )
+    )
 
 
 def branch_recommendation_panel_tokens(
     groups_path: Path | None,
     row: dict[str, str],
     include_variant_plan: bool,
+    boundary_base_compare_arg: str = "",
 ) -> list[str]:
     if not groups_path:
         return []
@@ -847,11 +874,25 @@ def branch_recommendation_panel_tokens(
         rank1_out,
     ]
     if include_variant_plan:
-        variant_plan_option = branch_variant_plan_option(row)
-        variant_plan_out = branch_variant_plan_output(groups_path, row)
+        variant_plan_option = branch_variant_plan_option(
+            row,
+            boundary_base_compare_arg,
+        )
+        variant_plan_out = branch_variant_plan_output(
+            groups_path,
+            row,
+            boundary_base_compare_arg,
+        )
         if not variant_plan_option or not variant_plan_out:
             return []
         tokens.extend([variant_plan_option, variant_plan_out])
+        if row.get("completion_family", "") == "stitch_bridge":
+            tokens.extend(
+                [
+                    "--boundary-join-candidate-sweeps-base-compare-arg",
+                    boundary_base_compare_arg,
+                ]
+            )
     group_columns = summary_group_columns(row.get("group", ""))
     if group_columns:
         tokens.extend([group_by_option, "columns"])
@@ -883,8 +924,12 @@ def branch_recommendation_outputs(
 def branch_variant_plan_output(
     groups_path: Path | None,
     row: dict[str, str],
+    boundary_base_compare_arg: str = "",
 ) -> str:
-    if not groups_path or not branch_variant_plan_option(row):
+    if not groups_path or not branch_variant_plan_option(
+        row,
+        boundary_base_compare_arg,
+    ):
         return ""
     output_stem = branch_recommendation_output_stem(row)
     if not output_stem:
@@ -892,8 +937,17 @@ def branch_variant_plan_output(
     return f"{branch_recommendation_output_prefix(groups_path, output_stem)}.variant_plan.tsv"
 
 
-def branch_variant_plan_option(row: dict[str, str]) -> str:
-    return SAFE_BRANCH_VARIANT_PLAN_OPTIONS.get(row.get("completion_family", ""), "")
+def branch_variant_plan_option(
+    row: dict[str, str],
+    boundary_base_compare_arg: str = "",
+) -> str:
+    family = row.get("completion_family", "")
+    option = SAFE_BRANCH_VARIANT_PLAN_OPTIONS.get(family, "")
+    if option:
+        return option
+    if family == "stitch_bridge" and boundary_base_compare_arg.strip():
+        return "--boundary-join-candidate-sweeps-variant-plan-out"
+    return ""
 
 
 def next_branch_strict_delta_filter_args(

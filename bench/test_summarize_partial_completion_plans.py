@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1072,6 +1073,77 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
             )
 
+    def test_boundary_variant_plan_handoff_requires_base_compare_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="stitch_bridge",
+                        bucket="stitch_bridge",
+                        action="stitch_or_bridge_internal",
+                        side="internal",
+                        transcripts="4",
+                        internal_gap="240",
+                    )
+                ],
+            )
+            recommendations = root / "recommendations.tsv"
+            base_compare_arg = (
+                "--mintx-component-boundary-join-max-patches 8 "
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction 0"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    str(plan),
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--boundary-join-candidate-sweeps-base-compare-arg",
+                    base_compare_arg,
+                    "--require-recommendation",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(recommendations)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["completion_family"], "stitch_bridge")
+            self.assertEqual(
+                row["next_branch_variant_plan_out"],
+                branch_variant_plan_path(recommendations, "boundary_join_candidate"),
+            )
+            self.assertEqual(
+                row["next_branch_variant_plan_panel_args"],
+                branch_recommendation_args(
+                    recommendations,
+                    filter_option=(
+                        "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--boundary-join-candidate-sweeps-out",
+                    recommendation_out_option=(
+                        "--boundary-join-candidate-sweeps-recommendation-out"
+                    ),
+                    group_by_option="--boundary-join-candidate-sweeps-group-by",
+                    group_column_option="--boundary-join-candidate-sweeps-group-column",
+                    require_recommendation_option=(
+                        "--boundary-join-candidate-sweeps-require-recommendation"
+                    ),
+                    output_stem="boundary_join_candidate",
+                    group_columns=[],
+                    variant_plan_option="--boundary-join-candidate-sweeps-variant-plan-out",
+                    base_compare_arg=base_compare_arg,
+                ),
+            )
+
     def test_rejects_unknown_next_recommendation_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1196,6 +1268,7 @@ def branch_recommendation_args(
     output_stem: str,
     group_columns: list[str],
     variant_plan_option: str = "",
+    base_compare_arg: str = "",
 ) -> str:
     aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     tokens = [
@@ -1214,6 +1287,13 @@ def branch_recommendation_args(
                 branch_variant_plan_path(recommendations, output_stem),
             ]
         )
+        if base_compare_arg:
+            tokens.extend(
+                [
+                    "--boundary-join-candidate-sweeps-base-compare-arg",
+                    base_compare_arg,
+                ]
+            )
     if group_columns:
         tokens.extend([group_by_option, "columns"])
         for column in group_columns:
@@ -1221,7 +1301,7 @@ def branch_recommendation_args(
     else:
         tokens.extend([group_by_option, "all"])
     tokens.append(require_recommendation_option)
-    return " ".join(tokens)
+    return shlex.join(tokens)
 
 
 def branch_output_paths(
