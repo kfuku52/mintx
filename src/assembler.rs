@@ -16385,24 +16385,29 @@ struct ReadTerminalCandidateContextStats {
     contains_same_component_bases: usize,
     contains_best_record_idx: Option<usize>,
     contains_best_record_path: String,
+    contains_best_record_path_relation: String,
     contains_best_record_bases: usize,
     contained_by_same_component_records: usize,
     contained_by_same_component_bases: usize,
     contained_by_best_record_idx: Option<usize>,
     contained_by_best_record_path: String,
+    contained_by_best_record_path_relation: String,
     contained_by_best_record_bases: usize,
     max_shared_bases: usize,
     max_shared_fraction: f64,
     max_shared_record_idx: Option<usize>,
     max_shared_record_path: String,
+    max_shared_record_path_relation: String,
     terminal_shared_bases: usize,
     terminal_shared_fraction: f64,
     terminal_shared_record_idx: Option<usize>,
     terminal_shared_record_path: String,
+    terminal_shared_record_path_relation: String,
     extension_shared_bases: usize,
     extension_shared_fraction: f64,
     extension_shared_record_idx: Option<usize>,
     extension_shared_record_path: String,
+    extension_shared_record_path_relation: String,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -17230,6 +17235,12 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
             format!("{:.6}", row.context.extension_shared_fraction),
             String::from_utf8_lossy(&extension.extension).to_string(),
             String::from_utf8_lossy(&row.sequence_after).to_string(),
+            row.source_context.max_shared_record_path_relation.clone(),
+            row.context.contains_best_record_path_relation.clone(),
+            row.context.contained_by_best_record_path_relation.clone(),
+            row.context.max_shared_record_path_relation.clone(),
+            row.context.terminal_shared_record_path_relation.clone(),
+            row.context.extension_shared_record_path_relation.clone(),
         ];
         writeln!(writer, "{}", fields.join("\t"))?;
     }
@@ -17239,7 +17250,7 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
 fn write_read_terminal_applied_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsource_max_same_component_shared_record_idx\tsource_max_same_component_shared_record_path\tsource_max_same_component_shared_bases\tsource_max_same_component_shared_fraction\tsequence_after_max_same_component_shared_fraction_increase\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contains_same_component_best_record_idx\tsequence_after_contains_same_component_best_record_path\tsequence_after_contains_same_component_best_record_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_contained_by_same_component_best_record_idx\tsequence_after_contained_by_same_component_best_record_path\tsequence_after_contained_by_same_component_best_record_bases\tsequence_after_max_same_component_shared_record_idx\tsequence_after_max_same_component_shared_record_path\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_record_idx\tsequence_after_terminal_same_component_shared_record_path\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_record_idx\textension_same_component_shared_record_path\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after"
+        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsource_max_same_component_shared_record_idx\tsource_max_same_component_shared_record_path\tsource_max_same_component_shared_bases\tsource_max_same_component_shared_fraction\tsequence_after_max_same_component_shared_fraction_increase\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contains_same_component_best_record_idx\tsequence_after_contains_same_component_best_record_path\tsequence_after_contains_same_component_best_record_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_contained_by_same_component_best_record_idx\tsequence_after_contained_by_same_component_best_record_path\tsequence_after_contained_by_same_component_best_record_bases\tsequence_after_max_same_component_shared_record_idx\tsequence_after_max_same_component_shared_record_path\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_record_idx\tsequence_after_terminal_same_component_shared_record_path\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_record_idx\textension_same_component_shared_record_path\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after\tsource_max_same_component_shared_path_relation\tsequence_after_contains_same_component_best_path_relation\tsequence_after_contained_by_same_component_best_path_relation\tsequence_after_max_same_component_shared_path_relation\tsequence_after_terminal_same_component_shared_path_relation\textension_same_component_shared_path_relation"
     )?;
     Ok(())
 }
@@ -17346,6 +17357,11 @@ fn write_read_terminal_candidate_tsv(
             record.min_bridge_support.to_string(),
             record.bridge_support_sum.to_string(),
             format!("{:.6}", path_sequence_mean_cov(record)),
+            context.contains_best_record_path_relation,
+            context.contained_by_best_record_path_relation,
+            context.max_shared_record_path_relation,
+            context.terminal_shared_record_path_relation,
+            context.extension_shared_record_path_relation,
         ];
         writeln!(writer, "{}", fields.join("\t"))?;
     }
@@ -17355,7 +17371,7 @@ fn write_read_terminal_candidate_tsv(
 fn write_read_terminal_candidate_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contains_same_component_best_record_idx\tcandidate_contains_same_component_best_record_path\tcandidate_contains_same_component_best_record_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_contained_by_same_component_best_record_idx\tcandidate_contained_by_same_component_best_record_path\tcandidate_contained_by_same_component_best_record_bases\tcandidate_max_same_component_shared_record_idx\tcandidate_max_same_component_shared_record_path\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_record_idx\tcandidate_terminal_same_component_shared_record_path\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_record_idx\textension_same_component_shared_record_path\textension_same_component_shared_bases\textension_same_component_shared_fraction\tsource_bases\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov"
+        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contains_same_component_best_record_idx\tcandidate_contains_same_component_best_record_path\tcandidate_contains_same_component_best_record_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_contained_by_same_component_best_record_idx\tcandidate_contained_by_same_component_best_record_path\tcandidate_contained_by_same_component_best_record_bases\tcandidate_max_same_component_shared_record_idx\tcandidate_max_same_component_shared_record_path\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_record_idx\tcandidate_terminal_same_component_shared_record_path\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_record_idx\textension_same_component_shared_record_path\textension_same_component_shared_bases\textension_same_component_shared_fraction\tsource_bases\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcandidate_contains_same_component_best_path_relation\tcandidate_contained_by_same_component_best_path_relation\tcandidate_max_same_component_shared_path_relation\tcandidate_terminal_same_component_shared_path_relation\textension_same_component_shared_path_relation"
     )?;
     Ok(())
 }
@@ -17391,11 +17407,13 @@ fn read_terminal_candidate_context_stats(
             continue;
         }
         stats.same_component_records += 1;
+        let path_relation = read_terminal_path_relation(&source.unitig_path, &record.unitig_path);
         let max_shared_bases = longest_shared_substring_bases(candidate_sequence, &record.seq);
         if max_shared_bases > stats.max_shared_bases {
             stats.max_shared_bases = max_shared_bases;
             stats.max_shared_record_idx = Some(idx);
             stats.max_shared_record_path = record.path.clone();
+            stats.max_shared_record_path_relation = path_relation.to_string();
         }
         let terminal_shared_bases =
             longest_end_contained_bases(candidate_sequence, &record.seq, prefix);
@@ -17403,12 +17421,14 @@ fn read_terminal_candidate_context_stats(
             stats.terminal_shared_bases = terminal_shared_bases;
             stats.terminal_shared_record_idx = Some(idx);
             stats.terminal_shared_record_path = record.path.clone();
+            stats.terminal_shared_record_path_relation = path_relation.to_string();
         }
         let extension_shared_bases = longest_shared_substring_bases(extension, &record.seq);
         if extension_shared_bases > stats.extension_shared_bases {
             stats.extension_shared_bases = extension_shared_bases;
             stats.extension_shared_record_idx = Some(idx);
             stats.extension_shared_record_path = record.path.clone();
+            stats.extension_shared_record_path_relation = path_relation.to_string();
         }
         if sequence_contains(candidate_sequence, &record.seq) {
             stats.contains_same_component_records += 1;
@@ -17416,6 +17436,7 @@ fn read_terminal_candidate_context_stats(
             if record.seq.len() > stats.contains_best_record_bases {
                 stats.contains_best_record_idx = Some(idx);
                 stats.contains_best_record_path = record.path.clone();
+                stats.contains_best_record_path_relation = path_relation.to_string();
                 stats.contains_best_record_bases = record.seq.len();
             }
         }
@@ -17427,6 +17448,7 @@ fn read_terminal_candidate_context_stats(
             {
                 stats.contained_by_best_record_idx = Some(idx);
                 stats.contained_by_best_record_path = record.path.clone();
+                stats.contained_by_best_record_path_relation = path_relation.to_string();
                 stats.contained_by_best_record_bases = record.seq.len();
             }
         }
@@ -17458,6 +17480,116 @@ fn sanitize_tsv_field(value: &str) -> String {
 
 fn format_optional_record_idx(record_idx: Option<usize>) -> String {
     record_idx.map(|idx| idx.to_string()).unwrap_or_default()
+}
+
+fn read_terminal_path_relation(source_units: &[usize], mate_units: &[usize]) -> &'static str {
+    if source_units.is_empty() || mate_units.is_empty() {
+        return "missing_path";
+    }
+    if source_units == mate_units {
+        return "identical";
+    }
+
+    if let Some(source_start) = contiguous_unitig_subsequence_start(source_units, mate_units) {
+        return containing_unitig_path_relation(
+            true,
+            source_start,
+            mate_units
+                .len()
+                .saturating_sub(source_start)
+                .saturating_sub(source_units.len()),
+        );
+    }
+
+    if let Some(mate_start) = contiguous_unitig_subsequence_start(mate_units, source_units) {
+        return containing_unitig_path_relation(
+            false,
+            mate_start,
+            source_units
+                .len()
+                .saturating_sub(mate_start)
+                .saturating_sub(mate_units.len()),
+        );
+    }
+
+    if source_units.len() >= 2
+        && mate_units.len() >= 2
+        && source_units.first() == mate_units.first()
+        && source_units.last() == mate_units.last()
+    {
+        return "internal_variant_same_ends";
+    }
+
+    let source_mate_overlap = suffix_prefix_unitig_overlap(source_units, mate_units);
+    let mate_source_overlap = suffix_prefix_unitig_overlap(mate_units, source_units);
+    if source_mate_overlap > 0 || mate_source_overlap > 0 {
+        if source_mate_overlap >= mate_source_overlap {
+            return "source_then_mate_path_overlap";
+        }
+        return "mate_then_source_path_overlap";
+    }
+
+    if common_unitig_prefix_len(source_units, mate_units) > 0 {
+        return "shared_prefix";
+    }
+    if common_unitig_suffix_len(source_units, mate_units) > 0 {
+        return "shared_suffix";
+    }
+    if unitig_paths_share_any_unit(source_units, mate_units) {
+        return "internal_shared";
+    }
+    "disjoint"
+}
+
+fn containing_unitig_path_relation(
+    mate_extends_source: bool,
+    left_extra: usize,
+    right_extra: usize,
+) -> &'static str {
+    match (mate_extends_source, left_extra > 0, right_extra > 0) {
+        (_, false, false) => "identical",
+        (true, true, true) => "mate_extends_source_both",
+        (true, true, false) => "mate_extends_source_left",
+        (true, false, true) => "mate_extends_source_right",
+        (false, true, true) => "source_extends_mate_both",
+        (false, true, false) => "source_extends_mate_left",
+        (false, false, true) => "source_extends_mate_right",
+    }
+}
+
+fn contiguous_unitig_subsequence_start(needle: &[usize], haystack: &[usize]) -> Option<usize> {
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    (0..=haystack.len() - needle.len())
+        .find(|&start| haystack[start..start + needle.len()] == *needle)
+}
+
+fn suffix_prefix_unitig_overlap(left: &[usize], right: &[usize]) -> usize {
+    let max_overlap = left.len().min(right.len());
+    (1..=max_overlap)
+        .rev()
+        .find(|&overlap| left[left.len() - overlap..] == right[..overlap])
+        .unwrap_or(0)
+}
+
+fn common_unitig_prefix_len(left: &[usize], right: &[usize]) -> usize {
+    left.iter()
+        .zip(right)
+        .take_while(|(left_unit, right_unit)| left_unit == right_unit)
+        .count()
+}
+
+fn common_unitig_suffix_len(left: &[usize], right: &[usize]) -> usize {
+    left.iter()
+        .rev()
+        .zip(right.iter().rev())
+        .take_while(|(left_unit, right_unit)| left_unit == right_unit)
+        .count()
+}
+
+fn unitig_paths_share_any_unit(left: &[usize], right: &[usize]) -> bool {
+    left.iter().any(|left_unit| right.contains(left_unit))
 }
 
 fn read_terminal_candidate_kmers_guarantee_raw_support(
@@ -27337,6 +27469,61 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_path_relation_classifies_source_mate_paths() {
+        assert_eq!(read_terminal_path_relation(&[], &[1]), "missing_path");
+        assert_eq!(read_terminal_path_relation(&[1, 2], &[1, 2]), "identical");
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2], &[0, 1, 2]),
+            "mate_extends_source_left"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2], &[1, 2, 3]),
+            "mate_extends_source_right"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2], &[0, 1, 2, 3]),
+            "mate_extends_source_both"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[0, 1, 2], &[1, 2]),
+            "source_extends_mate_left"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2, 3], &[1, 2]),
+            "source_extends_mate_right"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[0, 1, 2, 3], &[1, 2]),
+            "source_extends_mate_both"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2, 3], &[1, 4, 3]),
+            "internal_variant_same_ends"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2], &[2, 3]),
+            "source_then_mate_path_overlap"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[2, 3], &[1, 2]),
+            "mate_then_source_path_overlap"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2, 3], &[1, 4, 5]),
+            "shared_prefix"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2, 3], &[4, 5, 3]),
+            "shared_suffix"
+        );
+        assert_eq!(
+            read_terminal_path_relation(&[1, 2, 3], &[4, 2, 5]),
+            "internal_shared"
+        );
+        assert_eq!(read_terminal_path_relation(&[1, 2], &[3, 4]), "disjoint");
+    }
+
+    #[test]
     fn component_confidence_tier_uses_support_and_patch_risk() {
         let mut hard = test_path_sequence_record(0, b"AAAACCCCGGGG", "plain");
         hard.bridge_edges = 2;
@@ -28741,8 +28928,9 @@ mod tests {
         assert!(
             rows[0].contains("component_introduced_novel_kmer_fraction\tsame_component_records")
         );
+        assert!(rows[0].contains("candidate_max_same_component_shared_path_relation"));
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 57);
+        assert_eq!(fields.len(), 62);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "prefix");
@@ -28792,6 +28980,11 @@ mod tests {
         assert_eq!(fields[54], "0");
         assert_eq!(fields[55], "0");
         assert_eq!(fields[56], "1.000000");
+        assert_eq!(fields[57], "identical");
+        assert_eq!(fields[58], "");
+        assert_eq!(fields[59], "identical");
+        assert_eq!(fields[60], "identical");
+        assert_eq!(fields[61], "identical");
     }
 
     #[test]
@@ -28856,8 +29049,9 @@ mod tests {
         assert!(rows[0].contains("record_idx\trecord_path\tcomponent_id\tstep\tside"));
         assert!(rows[0].contains("source_max_same_component_shared_fraction"));
         assert!(rows[0].contains("sequence_after_max_same_component_shared_fraction_increase"));
+        assert!(rows[0].contains("sequence_after_max_same_component_shared_path_relation"));
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 63);
+        assert_eq!(fields.len(), 69);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "1");
@@ -28903,6 +29097,12 @@ mod tests {
         assert_eq!(fields[60], "1.000000");
         assert_eq!(fields[61], "AAA");
         assert_eq!(fields[62], "AAACCCGGG");
+        assert_eq!(fields[63], "identical");
+        assert_eq!(fields[64], "");
+        assert_eq!(fields[65], "identical");
+        assert_eq!(fields[66], "identical");
+        assert_eq!(fields[67], "identical");
+        assert_eq!(fields[68], "identical");
     }
 
     #[test]
