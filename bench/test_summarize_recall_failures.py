@@ -117,6 +117,15 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             self.assertEqual(row["terminal_truncation_both_transcripts"], "0")
             self.assertEqual(row["internal_or_mixed_partial_transcripts"], "1")
             self.assertEqual(row["low_coverage_hit_transcripts"], "1")
+            self.assertEqual(row["completion_hit_partial_transcripts"], "3")
+            self.assertEqual(row["completion_high_coverage_partial_transcripts"], "2")
+            self.assertEqual(row["completion_near_full_partial_transcripts"], "1")
+            self.assertEqual(row["completion_extend_transcripts"], "1")
+            self.assertEqual(row["completion_extend_left_transcripts"], "1")
+            self.assertEqual(row["completion_stitch_bridge_transcripts"], "1")
+            self.assertEqual(row["completion_missing_sequence_transcripts"], "3")
+            self.assertEqual(row["completion_low_coverage_expand_transcripts"], "1")
+            self.assertEqual(row["completion_no_hit_full_kmer_transcripts"], "1")
             self.assertEqual(row["fragment_weighted_full_or_contained_recall"], "0.142857142857")
             self.assertEqual(row["expression_weighted_full_or_contained_recall"], "0.428571428571")
             self.assertEqual(row["records"], "3")
@@ -184,6 +193,104 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
             self.assertEqual(row["terminal_truncation_both_transcripts"], "1")
             self.assertEqual(row["internal_or_mixed_partial_transcripts"], "1")
 
+    def test_writes_completion_opportunities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            per_transcript = root / "per_transcript.tsv"
+            out = root / "summary.tsv"
+            opportunities = root / "opportunities.tsv"
+            write_tsv(
+                per_transcript,
+                [
+                    tx_row(
+                        "left_terminal",
+                        "0.85",
+                        "0.86",
+                        left_gap="120",
+                        right_gap="5",
+                        largest_gap="120",
+                        length="1000",
+                        uncovered="125",
+                        intervals="120-995",
+                    ),
+                    tx_row(
+                        "internal_kmer_full",
+                        "0.70",
+                        "0.95",
+                        full_kmer="1",
+                        left_gap="0",
+                        right_gap="0",
+                        largest_gap="300",
+                        length="1000",
+                        uncovered="300",
+                        intervals="0-350;650-1000",
+                    ),
+                    tx_row(
+                        "mixed",
+                        "0.70",
+                        "0.72",
+                        left_gap="20",
+                        right_gap="30",
+                        largest_gap="80",
+                        length="1000",
+                        uncovered="130",
+                        intervals="20-500;580-970",
+                    ),
+                    tx_row(
+                        "missing_kmer_full",
+                        "0.00",
+                        "0.93",
+                        full_kmer="1",
+                        hits="0",
+                        length="1000",
+                        uncovered="1000",
+                    ),
+                    tx_row("full", "1.0", "1.0", full_interval="1"),
+                ],
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--case",
+                    f"case4:{per_transcript}",
+                    "--out",
+                    str(out),
+                    "--opportunity-out",
+                    str(opportunities),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["completion_hit_partial_transcripts"], "3")
+            self.assertEqual(row["completion_near_full_partial_transcripts"], "1")
+            self.assertEqual(row["completion_kmer_ordering_transcripts"], "1")
+            self.assertEqual(row["completion_extend_then_stitch_transcripts"], "1")
+            self.assertEqual(row["completion_stitch_bridge_transcripts"], "2")
+            self.assertEqual(row["completion_residual_gap_bases"], "555")
+            self.assertEqual(row["completion_terminal_gap_bases"], "175")
+            self.assertEqual(row["completion_internal_gap_bases"], "380")
+            self.assertEqual(row["completion_mean_residual_gap_bases"], "185")
+
+            by_tx = {row["transcript"]: row for row in read_tsv(opportunities)}
+            self.assertNotIn("full", by_tx)
+            self.assertEqual(by_tx["left_terminal"]["completion_bucket"], "terminal_extend")
+            self.assertEqual(
+                by_tx["left_terminal"]["primary_completion_action"], "extend_left"
+            )
+            self.assertEqual(by_tx["left_terminal"]["missing_side"], "left")
+            self.assertEqual(by_tx["internal_kmer_full"]["completion_bucket"], "kmer_ordering")
+            self.assertEqual(
+                by_tx["internal_kmer_full"]["primary_completion_action"],
+                "stitch_or_bridge_kmer_ordering",
+            )
+            self.assertEqual(by_tx["mixed"]["completion_bucket"], "terminal_extend_then_stitch")
+            self.assertEqual(by_tx["mixed"]["missing_side"], "mixed")
+            self.assertEqual(by_tx["mixed"]["internal_gap_bases"], "80")
+            self.assertEqual(by_tx["missing_kmer_full"]["completion_bucket"], "no_hit_kmer_full")
+
 
 def tx_row(
     transcript: str,
@@ -199,20 +306,31 @@ def tx_row(
     largest_gap: str = "0",
     fragments: str = "1",
     expr: str = "1",
+    length: str = "",
+    uncovered: str = "",
+    intervals: str = "",
+    hits_detail: str = "",
 ) -> dict[str, str]:
     return {
         "transcript": transcript,
+        "gene_id": transcript,
+        "copy_group": transcript,
         "expression_weight": expr,
         "fragment_count": fragments,
+        "length": length,
+        "status": "full" if full_interval == "1" else ("partial" if hits != "0" else "missing"),
         "interval_coverage": interval,
         "kmer_coverage": kmer,
         "full_interval": full_interval,
         "full_kmer": full_kmer,
         "truth_contained_in_assembly": truth_contained,
         "hit_contigs": hits,
+        "uncovered_bases": uncovered,
         "left_gap_bases": left_gap,
         "right_gap_bases": right_gap,
         "largest_gap_bases": largest_gap,
+        "covered_intervals": intervals,
+        "hits": hits_detail,
     }
 
 
