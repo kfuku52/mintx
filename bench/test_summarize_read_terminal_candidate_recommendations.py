@@ -214,6 +214,16 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         "summary_filter_group_next_stage": (
                             "read_terminal_candidate_recommendations"
                         ),
+                        "required_report_sum": (
+                            "component_path_read_terminal_extended_paths>=1"
+                        ),
+                        "required_eval_sum_delta": "interval_covered_50_recall>=0",
+                        "candidate_delta_gate": (
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
+                        "required_summary_sum_delta": (
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
                     },
                     {
                         "group": "species=yeast,scenario=degraded",
@@ -266,6 +276,22 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 aggregate[0]["summary_filter_group_next_stage"],
                 "read_terminal_candidate_recommendations",
             )
+            self.assertEqual(
+                aggregate[0]["required_report_sum"],
+                "component_path_read_terminal_extended_paths>=1",
+            )
+            self.assertEqual(
+                aggregate[0]["required_eval_sum_delta"],
+                "interval_covered_50_recall>=0",
+            )
+            self.assertEqual(
+                aggregate[0]["candidate_delta_gate"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
+            self.assertEqual(
+                aggregate[0]["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
             self.assertEqual(len(read_tsv(per_run)), 1)
             rank1 = read_tsv(recommendations)
             self.assertEqual(len(rank1), 1)
@@ -274,6 +300,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 rank1[0]["summary_filter_group_next_stage"],
                 "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                rank1[0]["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
             )
 
     def test_summary_filter_groups_reject_conflicting_stage_metadata(self) -> None:

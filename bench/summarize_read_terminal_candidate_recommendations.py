@@ -9,6 +9,7 @@ import re
 import shlex
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -35,6 +36,15 @@ PLAN_GATE_FIELDS = [
 ]
 
 DEFAULT_READ_TERMINAL_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+
+
+@dataclass(frozen=True)
+class SummaryFilterGroup:
+    filters: dict[str, str]
+    required_report_sums: list[str]
+    required_eval_sum_deltas: list[str]
+    candidate_delta_gates: list[str]
+    required_summary_sum_deltas: list[str]
 
 BASE_FIELDS = [
     "group",
@@ -304,8 +314,31 @@ def summarize_group(
 ) -> dict[str, str]:
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
     variant = candidate_variant_label(group, gate)
+    filter_required_report_sum = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "required_report_sum",
+    )
+    filter_required_eval_sum_delta = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "required_eval_sum_delta",
+    )
+    filter_candidate_delta_gate = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "candidate_delta_gate",
+    )
+    filter_required_summary_sum_delta = summary_filter_group_required_values(
+        args._summary_filter_groups,
+        group,
+        "required_summary_sum_delta",
+    )
     candidate_delta_gate = (
-        joined_required_values(rows, "candidate_delta_gate")
+        combine_required_values(
+            joined_required_values(rows, "candidate_delta_gate"),
+            filter_candidate_delta_gate,
+        )
         or read_terminal_candidate_delta_gate(compare_arg)
     )
     result = {
@@ -330,19 +363,28 @@ def summarize_group(
         "mintx_arg": first_nonempty(rows, "mintx_arg"),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
-        "required_report_sum": first_nonempty(rows, "required_report_sum")
-        or read_terminal_required_report_sum(compare_arg),
-        "required_eval_sum_delta": joined_required_values(
-            rows,
-            "required_eval_sum_delta",
-        )
-        or read_terminal_required_eval_sum_delta(compare_arg),
+        "required_report_sum": (
+            combine_required_values(
+                joined_required_values(rows, "required_report_sum"),
+                filter_required_report_sum,
+            )
+            or read_terminal_required_report_sum(compare_arg)
+        ),
+        "required_eval_sum_delta": (
+            combine_required_values(
+                joined_required_values(rows, "required_eval_sum_delta"),
+                filter_required_eval_sum_delta,
+            )
+            or read_terminal_required_eval_sum_delta(compare_arg)
+        ),
         "candidate_delta_gate": candidate_delta_gate,
-        "required_summary_sum_delta": joined_required_values(
-            rows,
-            "required_summary_sum_delta",
-        )
-        or candidate_delta_gate,
+        "required_summary_sum_delta": (
+            combine_required_values(
+                joined_required_values(rows, "required_summary_sum_delta"),
+                filter_required_summary_sum_delta,
+            )
+            or candidate_delta_gate
+        ),
         "runs": str(len({row.get("_run_key", "") for row in rows})),
         "input_rows": str(len(rows)),
         "source_paths": ";".join(
@@ -505,10 +547,10 @@ def row_group_matches(row: dict[str, str], group: str) -> bool:
 def read_summary_filter_groups(
     paths: list[Path],
     next_stage: str = "",
-) -> list[dict[str, str]]:
+) -> list[SummaryFilterGroup]:
     if not paths:
         return []
-    groups: dict[tuple[tuple[str, str], ...], bool] = {}
+    groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
     for path in paths:
         if not path.exists():
             raise SystemExit(f"missing summary filter groups: {path}")
@@ -524,11 +566,21 @@ def read_summary_filter_groups(
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
-            groups[key] = groups.get(key, True) and summary_filter_group_row_passes(row)
-    passing = [dict(key) for key, passes in groups.items() if passes]
+            groups.setdefault(key, []).append(row)
+    passing = [
+        SummaryFilterGroup(
+            dict(key),
+            required_values(rows, "required_report_sum"),
+            required_values(rows, "required_eval_sum_delta"),
+            required_values(rows, "candidate_delta_gate"),
+            required_values(rows, "required_summary_sum_delta"),
+        )
+        for key, rows in groups.items()
+        if rows and all(summary_filter_group_row_passes(row) for row in rows)
+    ]
     if not passing:
         raise SystemExit("summary filter groups contain no passing groups")
-    return sorted(passing, key=format_summary_filter_group)
+    return sorted(passing, key=lambda group: format_summary_filter_group(group.filters))
 
 
 def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
@@ -565,14 +617,61 @@ def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
 
 def row_matches_summary_filter_groups(
     row: dict[str, str],
-    groups: list[dict[str, str]],
+    groups: list[SummaryFilterGroup],
 ) -> bool:
     if not groups:
         return True
     return any(
-        all(row.get(key, "") == value for key, value in group.items())
+        all(row.get(key, "") == value for key, value in group.filters.items())
         for group in groups
     )
+
+
+def summary_filter_group_required_values(
+    groups: list[SummaryFilterGroup],
+    output_group: str,
+    field: str,
+) -> str:
+    values: list[str] = []
+    for group in groups:
+        if not summary_filter_group_applies_to_output(group, output_group):
+            continue
+        values.extend(getattr(group, summary_filter_group_attribute(field)))
+    return combine_required_values(*values)
+
+
+def summary_filter_group_attribute(field: str) -> str:
+    return {
+        "required_report_sum": "required_report_sums",
+        "required_eval_sum_delta": "required_eval_sum_deltas",
+        "candidate_delta_gate": "candidate_delta_gates",
+        "required_summary_sum_delta": "required_summary_sum_deltas",
+    }[field]
+
+
+def summary_filter_group_applies_to_output(
+    group: SummaryFilterGroup,
+    output_group: str,
+) -> bool:
+    output_filters = output_group_filters(output_group)
+    if output_filters is None:
+        return True
+    return all(
+        output_filters.get(key, value) == value
+        for key, value in group.filters.items()
+    )
+
+
+def output_group_filters(output_group: str) -> dict[str, str] | None:
+    if not output_group or output_group == "all":
+        return {}
+    filters: dict[str, str] = {}
+    for item in split_group_items(output_group):
+        if "=" not in item:
+            return None
+        key, value = item.split("=", 1)
+        filters[key] = value
+    return filters
 
 
 def format_summary_filter_group(group: dict[str, str]) -> str:
@@ -645,10 +744,18 @@ def read_terminal_candidate_delta_gate(compare_arg: str) -> str:
 
 
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
+    return combine_required_values(*(row.get(field, "") for row in rows))
+
+
+def required_values(rows: list[dict[str, str]], field: str) -> list[str]:
+    return split_required_values(joined_required_values(rows, field))
+
+
+def combine_required_values(*values: str) -> str:
     out: list[str] = []
     seen: set[str] = set()
-    for row in rows:
-        for value in split_required_values(row.get(field, "")):
+    for raw_value in values:
+        for value in split_required_values(raw_value):
             if value in seen:
                 continue
             seen.add(value)

@@ -185,6 +185,16 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                         "summary_filter_group_next_stage": (
                             "boundary_join_candidate_sweeps"
                         ),
+                        "required_report_sum": (
+                            "component_path_boundary_join_patch_paths>=1"
+                        ),
+                        "required_eval_sum_delta": "interval_covered_50_recall>=0",
+                        "candidate_delta_gate": (
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
+                        "required_summary_sum_delta": (
+                            "recall_failure_completion_hit_partial_transcripts<=0"
+                        ),
                     },
                     {
                         "group": "species=saccharomyces_cerevisiae,scenario=fresh",
@@ -216,6 +226,8 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     "--group-column",
                     "scenario",
                     "--recommend",
+                    "--base-compare-arg",
+                    "--mintx-component-boundary-join-max-patches 8",
                     "--out",
                     str(out),
                     "--per-run-out",
@@ -233,6 +245,22 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(
                 rows[0]["summary_filter_group_next_stage"],
                 "boundary_join_candidate_sweeps",
+            )
+            self.assertEqual(
+                rows[0]["required_report_sum"],
+                "component_path_boundary_join_patch_paths>=1",
+            )
+            self.assertEqual(
+                rows[0]["required_eval_sum_delta"],
+                "interval_covered_50_recall>=0",
+            )
+            self.assertEqual(
+                rows[0]["candidate_delta_gate"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
+            )
+            self.assertEqual(
+                rows[0]["required_summary_sum_delta"],
+                "recall_failure_completion_hit_partial_transcripts<=0",
             )
             self.assertEqual(len(read_tsv(per_run)), 1)
 
