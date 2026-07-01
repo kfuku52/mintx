@@ -279,6 +279,30 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation[
+                    "next_branch_recommendation_panel_args"
+                ],
+                branch_recommendation_args(
+                    recommendations,
+                    filter_option=(
+                        "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--read-terminal-candidate-recommendations-out",
+                    recommendation_out_option=(
+                        "--read-terminal-candidate-recommendations-recommendation-out"
+                    ),
+                    group_by_option="--read-terminal-candidate-recommendations-group-by",
+                    group_column_option=(
+                        "--read-terminal-candidate-recommendations-group-column"
+                    ),
+                    require_recommendation_option=(
+                        "--read-terminal-candidate-recommendations-require-recommendation"
+                    ),
+                    output_stem="read_terminal_candidate",
+                    group_columns=["species", "scenario"],
+                ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
                     "next_applied_replacement_panel_filter_args"
                 ],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
@@ -526,6 +550,28 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
             )
             self.assertEqual(
+                rejected_rows[0]["next_branch_recommendation_panel_args"],
+                branch_recommendation_args(
+                    rejected,
+                    filter_option=(
+                        "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--read-terminal-candidate-recommendations-out",
+                    recommendation_out_option=(
+                        "--read-terminal-candidate-recommendations-recommendation-out"
+                    ),
+                    group_by_option="--read-terminal-candidate-recommendations-group-by",
+                    group_column_option=(
+                        "--read-terminal-candidate-recommendations-group-column"
+                    ),
+                    require_recommendation_option=(
+                        "--read-terminal-candidate-recommendations-require-recommendation"
+                    ),
+                    output_stem="read_terminal_candidate",
+                    group_columns=[],
+                ),
+            )
+            self.assertEqual(
                 rejected_rows[0]["next_terminal_extend_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
                 "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
@@ -655,6 +701,30 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_recommendation_panel_args"
+                ],
+                branch_recommendation_args(
+                    recommendations,
+                    filter_option=(
+                        "--read-terminal-mate-union-recommendations-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--read-terminal-mate-union-recommendations-out",
+                    recommendation_out_option=(
+                        "--read-terminal-mate-union-recommendations-recommendation-out"
+                    ),
+                    group_by_option="--read-terminal-mate-union-recommendations-group-by",
+                    group_column_option=(
+                        "--read-terminal-mate-union-recommendations-group-column"
+                    ),
+                    require_recommendation_option=(
+                        "--read-terminal-mate-union-recommendations-require-recommendation"
+                    ),
+                    output_stem="read_terminal_mate_union",
+                    group_columns=[],
+                ),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
                     "next_terminal_extend_panel_filter_args"
                 ],
                 "",
@@ -689,6 +759,28 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 by_stage["boundary_join_candidate_sweeps"]["next_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
                 "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_recommendation_panel_args"
+                ],
+                branch_recommendation_args(
+                    recommendations,
+                    filter_option=(
+                        "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations"
+                    ),
+                    out_option="--boundary-join-candidate-sweeps-out",
+                    recommendation_out_option=(
+                        "--boundary-join-candidate-sweeps-recommendation-out"
+                    ),
+                    group_by_option="--boundary-join-candidate-sweeps-group-by",
+                    group_column_option="--boundary-join-candidate-sweeps-group-column",
+                    require_recommendation_option=(
+                        "--boundary-join-candidate-sweeps-require-recommendation"
+                    ),
+                    output_stem="boundary_join_candidate",
+                    group_columns=[],
+                ),
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
@@ -885,6 +977,38 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def branch_recommendation_args(
+    recommendations: Path,
+    *,
+    filter_option: str,
+    out_option: str,
+    recommendation_out_option: str,
+    group_by_option: str,
+    group_column_option: str,
+    require_recommendation_option: str,
+    output_stem: str,
+    group_columns: list[str],
+) -> str:
+    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    tokens = [
+        "--partial-completion-plan-summary-recommendation-in",
+        str(recommendations),
+        filter_option,
+        out_option,
+        f"{output_prefix}.tsv",
+        recommendation_out_option,
+        f"{output_prefix}.rank1.tsv",
+    ]
+    if group_columns:
+        tokens.extend([group_by_option, "columns"])
+        for column in group_columns:
+            tokens.extend([group_column_option, column])
+    else:
+        tokens.extend([group_by_option, "all"])
+    tokens.append(require_recommendation_option)
+    return " ".join(tokens)
 
 
 if __name__ == "__main__":

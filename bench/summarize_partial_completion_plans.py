@@ -72,6 +72,7 @@ RECOMMENDATION_FIELDS = [
     "summary_filter_args",
     "next_summary_filter_group_args",
     "next_panel_filter_args",
+    "next_branch_recommendation_panel_args",
     "next_applied_replacement_panel_filter_args",
     "next_guard_effect_panel_filter_args",
     "next_terminal_extend_panel_filter_args",
@@ -139,6 +140,33 @@ EXTEND_CALIBRATION_FILTER_OPTION = (
 EXTEND_PANEL_FILTER_OPTIONS = (
     EXTEND_CALIBRATION_FILTER_OPTION,
 )
+
+FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {
+    "extend": (
+        "--read-terminal-candidate-recommendations-out",
+        "--read-terminal-candidate-recommendations-recommendation-out",
+        "--read-terminal-candidate-recommendations-group-by",
+        "--read-terminal-candidate-recommendations-group-column",
+        "--read-terminal-candidate-recommendations-require-recommendation",
+        "read_terminal_candidate",
+    ),
+    "extend_then_stitch": (
+        "--read-terminal-mate-union-recommendations-out",
+        "--read-terminal-mate-union-recommendations-recommendation-out",
+        "--read-terminal-mate-union-recommendations-group-by",
+        "--read-terminal-mate-union-recommendations-group-column",
+        "--read-terminal-mate-union-recommendations-require-recommendation",
+        "read_terminal_mate_union",
+    ),
+    "stitch_bridge": (
+        "--boundary-join-candidate-sweeps-out",
+        "--boundary-join-candidate-sweeps-recommendation-out",
+        "--boundary-join-candidate-sweeps-group-by",
+        "--boundary-join-candidate-sweeps-group-column",
+        "--boundary-join-candidate-sweeps-require-recommendation",
+        "boundary_join_candidate",
+    ),
+}
 
 
 def main() -> int:
@@ -588,6 +616,9 @@ def recommendation_row(
         args.recommendation_out,
         row.get("next_partial_filter_option", ""),
     )
+    output["next_branch_recommendation_panel_args"] = (
+        next_branch_recommendation_panel_args(args.recommendation_out, row)
+    )
     output["next_applied_replacement_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
         row.get("next_applied_replacement_filter_option", ""),
@@ -630,6 +661,9 @@ def rejected_recommendation_row(
     output["next_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
         row.get("next_partial_filter_option", ""),
+    )
+    output["next_branch_recommendation_panel_args"] = (
+        next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
     output["next_applied_replacement_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
@@ -725,6 +759,66 @@ def next_panel_filter_args(groups_path: Path | None, filter_option: str) -> str:
             filter_option,
         ]
     )
+
+
+def next_branch_recommendation_panel_args(
+    groups_path: Path | None,
+    row: dict[str, str],
+) -> str:
+    if not groups_path:
+        return ""
+    filter_option = row.get("next_partial_filter_option", "")
+    options = FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS.get(
+        row.get("completion_family", "")
+    )
+    if not filter_option or not options:
+        return ""
+    (
+        out_option,
+        recommendation_out_option,
+        group_by_option,
+        group_column_option,
+        require_recommendation_option,
+        output_stem,
+    ) = options
+    output_prefix = branch_recommendation_output_prefix(groups_path, output_stem)
+    tokens = [
+        "--partial-completion-plan-summary-recommendation-in",
+        str(groups_path),
+        filter_option,
+        out_option,
+        f"{output_prefix}.tsv",
+        recommendation_out_option,
+        f"{output_prefix}.rank1.tsv",
+    ]
+    group_columns = summary_group_columns(row.get("group", ""))
+    if group_columns:
+        tokens.extend([group_by_option, "columns"])
+        for column in group_columns:
+            tokens.extend([group_column_option, column])
+    else:
+        tokens.extend([group_by_option, "all"])
+    tokens.append(require_recommendation_option)
+    return shlex.join(tokens)
+
+
+def branch_recommendation_output_prefix(groups_path: Path, output_stem: str) -> str:
+    return f"{groups_path.with_suffix('')}.{output_stem}"
+
+
+def summary_group_columns(group: str) -> list[str]:
+    if not group or group == "all":
+        return []
+    columns: list[str] = []
+    seen: set[str] = set()
+    for item in split_group_items(group):
+        if "=" not in item:
+            return []
+        column, _value = item.split("=", 1)
+        if column and column not in seen:
+            columns.append(column)
+            seen.add(column)
+    return columns
 
 
 def terminal_extend_panel_filter_args(groups_path: Path | None, family: str) -> str:
