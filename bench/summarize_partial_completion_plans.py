@@ -175,6 +175,21 @@ FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {
     ),
 }
 
+FOLLOWUP_BRANCH_EVIDENCE_FLOOR_OPTIONS = {
+    "extend": (
+        "--read-terminal-candidate-recommendations-min-runs",
+        "--read-terminal-candidate-recommendations-min-input-rows",
+    ),
+    "extend_then_stitch": (
+        "--read-terminal-mate-union-recommendations-min-runs",
+        "--read-terminal-mate-union-recommendations-min-input-rows",
+    ),
+    "stitch_bridge": (
+        "--boundary-join-candidate-sweeps-min-runs",
+        "--boundary-join-candidate-sweeps-min-input-rows",
+    ),
+}
+
 SAFE_BRANCH_VARIANT_PLAN_OPTIONS = {
     "extend": "--read-terminal-candidate-recommendations-variant-plan-out",
     "extend_then_stitch": "--read-terminal-mate-union-recommendations-variant-plan-out",
@@ -236,6 +251,24 @@ def main() -> int:
         help=(
             "optional base bench/compare.py argument string used when emitting "
             "boundary-join branch variant-plan handoff columns"
+        ),
+    )
+    parser.add_argument(
+        "--next-branch-min-runs",
+        type=float,
+        default=0.0,
+        help=(
+            "optional minimum run floor to include in emitted next-branch "
+            "recommendation panel args"
+        ),
+    )
+    parser.add_argument(
+        "--next-branch-min-input-rows",
+        type=float,
+        default=0.0,
+        help=(
+            "optional minimum input-row floor to include in emitted next-branch "
+            "recommendation panel args"
         ),
     )
     parser.add_argument(
@@ -657,13 +690,20 @@ def recommendation_row(
         args.boundary_join_candidate_sweeps_base_compare_arg,
     )
     output["next_branch_recommendation_panel_args"] = (
-        next_branch_recommendation_panel_args(args.recommendation_out, row)
+        next_branch_recommendation_panel_args(
+            args.recommendation_out,
+            row,
+            args.next_branch_min_runs,
+            args.next_branch_min_input_rows,
+        )
     )
     output["next_branch_variant_plan_panel_args"] = (
         next_branch_variant_plan_panel_args(
             args.recommendation_out,
             row,
             args.boundary_join_candidate_sweeps_base_compare_arg,
+            args.next_branch_min_runs,
+            args.next_branch_min_input_rows,
         )
     )
     output["next_branch_replay_panel_args"] = next_branch_replay_panel_args(
@@ -732,13 +772,20 @@ def rejected_recommendation_row(
         args.boundary_join_candidate_sweeps_base_compare_arg,
     )
     output["next_branch_recommendation_panel_args"] = (
-        next_branch_recommendation_panel_args(args.recommendation_out, row)
+        next_branch_recommendation_panel_args(
+            args.recommendation_out,
+            row,
+            args.next_branch_min_runs,
+            args.next_branch_min_input_rows,
+        )
     )
     output["next_branch_variant_plan_panel_args"] = (
         next_branch_variant_plan_panel_args(
             args.recommendation_out,
             row,
             args.boundary_join_candidate_sweeps_base_compare_arg,
+            args.next_branch_min_runs,
+            args.next_branch_min_input_rows,
         )
     )
     output["next_branch_replay_panel_args"] = next_branch_replay_panel_args(
@@ -848,14 +895,26 @@ def next_panel_filter_args(groups_path: Path | None, filter_option: str) -> str:
 def next_branch_recommendation_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
+    min_runs: float = 0.0,
+    min_input_rows: float = 0.0,
 ) -> str:
-    return shlex.join(branch_recommendation_panel_tokens(groups_path, row, False))
+    return shlex.join(
+        branch_recommendation_panel_tokens(
+            groups_path,
+            row,
+            False,
+            min_runs=min_runs,
+            min_input_rows=min_input_rows,
+        )
+    )
 
 
 def next_branch_variant_plan_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
     boundary_base_compare_arg: str = "",
+    min_runs: float = 0.0,
+    min_input_rows: float = 0.0,
 ) -> str:
     return shlex.join(
         branch_recommendation_panel_tokens(
@@ -863,6 +922,8 @@ def next_branch_variant_plan_panel_args(
             row,
             True,
             boundary_base_compare_arg,
+            min_runs=min_runs,
+            min_input_rows=min_input_rows,
         )
     )
 
@@ -886,6 +947,8 @@ def branch_recommendation_panel_tokens(
     row: dict[str, str],
     include_variant_plan: bool,
     boundary_base_compare_arg: str = "",
+    min_runs: float = 0.0,
+    min_input_rows: float = 0.0,
 ) -> list[str]:
     if not groups_path:
         return []
@@ -942,7 +1005,27 @@ def branch_recommendation_panel_tokens(
             tokens.extend([group_column_option, column])
     else:
         tokens.extend([group_by_option, "all"])
+    tokens.extend(branch_evidence_floor_tokens(row, min_runs, min_input_rows))
     tokens.append(require_recommendation_option)
+    return tokens
+
+
+def branch_evidence_floor_tokens(
+    row: dict[str, str],
+    min_runs: float,
+    min_input_rows: float,
+) -> list[str]:
+    options = FOLLOWUP_BRANCH_EVIDENCE_FLOOR_OPTIONS.get(
+        row.get("completion_family", "")
+    )
+    if not options:
+        return []
+    min_runs_option, min_input_rows_option = options
+    tokens: list[str] = []
+    if min_runs > 0.0:
+        tokens.extend([min_runs_option, format_number(min_runs)])
+    if min_input_rows > 0.0:
+        tokens.extend([min_input_rows_option, format_number(min_input_rows)])
     return tokens
 
 

@@ -550,6 +550,10 @@ recommendation rows add
 `--partial-completion-plan-summary-recommendation-in ... <branch-filter>` handoff,
 and `next_branch_recommendation_panel_args` with the same partial input plus the
 branch aggregate/rank-1 recommendation outputs and inferred group-by columns.
+Add `--partial-completion-plan-summary-next-branch-min-runs` and
+`--partial-completion-plan-summary-next-branch-min-input-rows` when those
+copy/paste branch handoffs should also require repeated evidence in the next
+read-terminal candidate, mate-union, or boundary-join aggregator.
 The derived `next_branch_aggregate_out` and
 `next_branch_rank1_recommendation_out` columns expose those output paths without
 requiring downstream automation to parse the args string.

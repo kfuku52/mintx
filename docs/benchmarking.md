@@ -221,6 +221,13 @@ the candidate backlog gate. The recommendation step can require minimum runs,
 input rows, unresolved transcripts, high-coverage partials, near-full partials,
 or full-kmer misses before a group can pass, and the panel runners forward those
 floors with the `--partial-completion-plan-summary-min-*` options.
+When the recommendation TSV should also generate branch-calibration commands
+with evidence floors, add
+`--partial-completion-plan-summary-next-branch-min-runs` and
+`--partial-completion-plan-summary-next-branch-min-input-rows`; the emitted
+`next_branch_recommendation_panel_args` and
+`next_branch_variant_plan_panel_args` translate them to the matching
+read-terminal candidate, mate-union, or boundary-join aggregate flags.
 `bench/summarize_mintx_run_deltas.py --summary-filter-groups` now accepts those
 `recommended=true` rows directly, so the strict no-regression gate can consume
 the selected partial-completion subset

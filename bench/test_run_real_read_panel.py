@@ -463,6 +463,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "2",
                     "--partial-completion-plan-summary-min-input-rows",
                     "3",
+                    "--partial-completion-plan-summary-next-branch-min-runs",
+                    "2",
+                    "--partial-completion-plan-summary-next-branch-min-input-rows",
+                    "3",
                     "--partial-completion-plan-summary-min-transcripts",
                     "4",
                     "--partial-completion-plan-summary-min-high-coverage-partial-transcripts",
@@ -944,6 +948,14 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--completion-bucket terminal_extend", plan_summary_commands[0]["command"])
             self.assertIn("--min-runs 2", plan_summary_commands[0]["command"])
             self.assertIn("--min-input-rows 3", plan_summary_commands[0]["command"])
+            self.assertIn(
+                "--next-branch-min-runs 2",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--next-branch-min-input-rows 3",
+                plan_summary_commands[0]["command"],
+            )
             self.assertIn("--min-transcripts 4", plan_summary_commands[0]["command"])
             self.assertIn(
                 "--min-high-coverage-partial-transcripts 3",

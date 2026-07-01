@@ -37,6 +37,11 @@ The local smoke dataset still shows the intended engineering profile:
   plan does not provide an explicit eval-delta gate, tying partial backlog
   shrinkage to partial-inclusive recovery non-regression in the same strict
   replay handoff.
+  The same handoff can now carry next-branch evidence floors via
+  `--partial-completion-plan-summary-next-branch-min-runs` and
+  `--partial-completion-plan-summary-next-branch-min-input-rows`, so emitted
+  copy/paste branch calibration commands keep the one-off replay guard for
+  read-terminal candidate, mate-union, and boundary-join aggregators.
   Both panel runners now expose
   `--variant-delta-filter-to-partial-completion-plan-recommendations` to run that
   recommendation step before the strict delta gate and feed its selected groups

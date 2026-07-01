@@ -130,6 +130,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "species",
                     "--group-column",
                     "scenario",
+                    "--next-branch-min-runs",
+                    "2",
+                    "--next-branch-min-input-rows",
+                    "3",
                 ],
                 check=True,
             )
@@ -326,6 +330,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="read_terminal_candidate",
                     group_columns=["species", "scenario"],
+                    branch_min_runs_option=(
+                        "--read-terminal-candidate-recommendations-min-runs"
+                    ),
+                    branch_min_runs="2",
+                    branch_min_input_rows_option=(
+                        "--read-terminal-candidate-recommendations-min-input-rows"
+                    ),
+                    branch_min_input_rows="3",
                 ),
             )
             self.assertEqual(
@@ -353,6 +365,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     variant_plan_option=(
                         "--read-terminal-candidate-recommendations-variant-plan-out"
                     ),
+                    branch_min_runs_option=(
+                        "--read-terminal-candidate-recommendations-min-runs"
+                    ),
+                    branch_min_runs="2",
+                    branch_min_input_rows_option=(
+                        "--read-terminal-candidate-recommendations-min-input-rows"
+                    ),
+                    branch_min_input_rows="3",
                 ),
             )
             self.assertEqual(
@@ -760,6 +780,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "--recommendation-required-report-sum",
                     "next",
                     "--recommendation-split-by-next-stage",
+                    "--next-branch-min-runs",
+                    "2",
+                    "--next-branch-min-input-rows",
+                    "3",
                     "--require-recommendation",
                 ],
                 check=True,
@@ -881,6 +905,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="read_terminal_mate_union",
                     group_columns=[],
+                    branch_min_runs_option=(
+                        "--read-terminal-mate-union-recommendations-min-runs"
+                    ),
+                    branch_min_runs="2",
+                    branch_min_input_rows_option=(
+                        "--read-terminal-mate-union-recommendations-min-input-rows"
+                    ),
+                    branch_min_input_rows="3",
                 ),
             )
             self.assertEqual(
@@ -908,6 +940,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     variant_plan_option=(
                         "--read-terminal-mate-union-recommendations-variant-plan-out"
                     ),
+                    branch_min_runs_option=(
+                        "--read-terminal-mate-union-recommendations-min-runs"
+                    ),
+                    branch_min_runs="2",
+                    branch_min_input_rows_option=(
+                        "--read-terminal-mate-union-recommendations-min-input-rows"
+                    ),
+                    branch_min_input_rows="3",
                 ),
             )
             self.assertEqual(
@@ -1020,6 +1060,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="boundary_join_candidate",
                     group_columns=[],
+                    branch_min_runs_option="--boundary-join-candidate-sweeps-min-runs",
+                    branch_min_runs="2",
+                    branch_min_input_rows_option=(
+                        "--boundary-join-candidate-sweeps-min-input-rows"
+                    ),
+                    branch_min_input_rows="3",
                 ),
             )
             self.assertEqual(
@@ -1343,6 +1389,10 @@ def branch_recommendation_args(
     group_columns: list[str],
     variant_plan_option: str = "",
     base_compare_arg: str = "",
+    branch_min_runs_option: str = "",
+    branch_min_runs: str = "",
+    branch_min_input_rows_option: str = "",
+    branch_min_input_rows: str = "",
 ) -> str:
     aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     tokens = [
@@ -1374,6 +1424,10 @@ def branch_recommendation_args(
             tokens.extend([group_column_option, column])
     else:
         tokens.extend([group_by_option, "all"])
+    if branch_min_runs_option and branch_min_runs:
+        tokens.extend([branch_min_runs_option, branch_min_runs])
+    if branch_min_input_rows_option and branch_min_input_rows:
+        tokens.extend([branch_min_input_rows_option, branch_min_input_rows])
     tokens.append(require_recommendation_option)
     return shlex.join(tokens)
 

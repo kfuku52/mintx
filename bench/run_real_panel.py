@@ -705,6 +705,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-min-runs",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum run floor to include in next branch recommendation handoff "
+            "args emitted by summarize_partial_completion_plans.py."
+        ),
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-min-input-rows",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum input-row floor to include in next branch recommendation "
+            "handoff args emitted by summarize_partial_completion_plans.py."
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_partial_completion_plans.py.",
@@ -3191,6 +3209,14 @@ def build_partial_completion_plan_summary_cmd(
                 args.boundary_join_candidate_sweeps_base_compare_arg,
             ]
         )
+    cmd.extend(
+        [
+            "--next-branch-min-runs",
+            f"{args.partial_completion_plan_summary_next_branch_min_runs:.12g}",
+            "--next-branch-min-input-rows",
+            f"{args.partial_completion_plan_summary_next_branch_min_input_rows:.12g}",
+        ]
+    )
     for column in args.partial_completion_plan_summary_group_column:
         cmd.extend(["--group-column", column])
     for family in args.partial_completion_plan_summary_family:
