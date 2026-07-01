@@ -376,6 +376,10 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                 plan_row["candidate_delta_gate"],
                 "recall_failure_completion_stitch_bridge_transcripts<=-1",
             )
+            self.assertEqual(
+                plan_row["required_summary_sum_delta"],
+                "recall_failure_completion_stitch_bridge_transcripts<=-1",
+            )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
             self.assertIn("--mintx-component-boundary-join-rescue-min-score", compare_tokens)

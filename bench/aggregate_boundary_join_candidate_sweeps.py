@@ -505,6 +505,8 @@ def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
         row["required_eval_sum_delta"] = BOUNDARY_JOIN_REQUIRED_EVAL_SUM_DELTA
     if not row.get("candidate_delta_gate", ""):
         row["candidate_delta_gate"] = BOUNDARY_JOIN_CANDIDATE_DELTA_GATE
+    if not row.get("required_summary_sum_delta", ""):
+        row["required_summary_sum_delta"] = row.get("candidate_delta_gate", "")
     row["compare_arg"] = compare_arg
     row["panel_arg"] = compare_arg
 

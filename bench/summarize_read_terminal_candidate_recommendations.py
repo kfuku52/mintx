@@ -268,6 +268,10 @@ def summarize_group(
 ) -> dict[str, str]:
     totals = {field: sum_float(rows, field) for field in COUNT_FIELDS}
     variant = candidate_variant_label(group, gate)
+    candidate_delta_gate = (
+        joined_required_values(rows, "candidate_delta_gate")
+        or read_terminal_candidate_delta_gate(compare_arg)
+    )
     result = {
         "group": group,
         "recommended": "false",
@@ -290,12 +294,12 @@ def summarize_group(
             "required_eval_sum_delta",
         )
         or read_terminal_required_eval_sum_delta(compare_arg),
-        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate")
-        or read_terminal_candidate_delta_gate(compare_arg),
+        "candidate_delta_gate": candidate_delta_gate,
         "required_summary_sum_delta": joined_required_values(
             rows,
             "required_summary_sum_delta",
-        ),
+        )
+        or candidate_delta_gate,
         "runs": str(len({row.get("_run_key", "") for row in rows})),
         "input_rows": str(len(rows)),
         "source_paths": ";".join(

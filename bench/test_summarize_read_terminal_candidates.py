@@ -366,6 +366,10 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 row["required_eval_sum_delta"],
                 "interval_covered_75_recall>=0",
             )
+            self.assertEqual(
+                row["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
 
             plan = read_tsv(variant_plan)
             self.assertEqual(plan[0]["compare_variant"], row["compare_variant"])
@@ -376,6 +380,10 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(
                 plan[0]["required_eval_sum_delta"],
                 row["required_eval_sum_delta"],
+            )
+            self.assertEqual(
+                plan[0]["required_summary_sum_delta"],
+                row["required_summary_sum_delta"],
             )
 
     def test_recommends_novelty_replay_gate(self) -> None:

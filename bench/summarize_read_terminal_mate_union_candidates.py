@@ -770,7 +770,9 @@ def recommendation_row(
         "candidate_delta_gate",
         "",
     ) or mate_union_candidate_delta_gate()
-    output["required_summary_sum_delta"] = row.get("required_summary_sum_delta", "")
+    output["required_summary_sum_delta"] = (
+        row.get("required_summary_sum_delta", "") or output["candidate_delta_gate"]
+    )
     add_summary_filter_fields(output, summary_filters)
     return output
 

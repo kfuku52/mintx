@@ -352,6 +352,10 @@ def summarize_group(
         alignment_mode,
         candidate_status,
     )
+    candidate_delta_gate = (
+        joined_required_values(rows, "candidate_delta_gate")
+        or mate_union_candidate_delta_gate(compare_arg)
+    )
     result = {
         "group": group,
         "recommended": "false",
@@ -374,12 +378,12 @@ def summarize_group(
             "required_eval_sum_delta",
         )
         or mate_union_required_eval_sum_delta(compare_arg),
-        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate")
-        or mate_union_candidate_delta_gate(compare_arg),
+        "candidate_delta_gate": candidate_delta_gate,
         "required_summary_sum_delta": joined_required_values(
             rows,
             "required_summary_sum_delta",
-        ),
+        )
+        or candidate_delta_gate,
         "runs": str(len(run_keys)),
         "recommended_runs": str(len(recommended_run_keys)),
         "rejected_runs": str(len(rejected_run_keys)),

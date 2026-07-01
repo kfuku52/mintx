@@ -37,9 +37,6 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                             "recall_failure_completion_extend_then_stitch_transcripts<=-1"
                         ),
                         required_eval_sum_delta="interval_covered_75_recall>=0",
-                        required_summary_sum_delta=(
-                            "recall_failure_completion_stitch_bridge_transcripts<=0"
-                        ),
                     )
                 ],
             )
@@ -183,7 +180,7 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             )
             self.assertEqual(
                 plan[0]["required_summary_sum_delta"],
-                "recall_failure_completion_stitch_bridge_transcripts<=0",
+                "recall_failure_completion_extend_then_stitch_transcripts<=-1",
             )
 
     def test_fail_on_missing_reports_missing_sidecar(self) -> None:

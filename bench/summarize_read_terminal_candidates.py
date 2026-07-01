@@ -892,7 +892,9 @@ def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
         "candidate_delta_gate",
         "",
     ) or read_terminal_candidate_delta_gate(compare_arg)
-    out["required_summary_sum_delta"] = row.get("required_summary_sum_delta", "")
+    out["required_summary_sum_delta"] = (
+        row.get("required_summary_sum_delta", "") or out["candidate_delta_gate"]
+    )
     out["_unsupported_replay_terms"] = ",".join(unsupported)
     return out
 
