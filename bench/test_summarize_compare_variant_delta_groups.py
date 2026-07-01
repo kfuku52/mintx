@@ -70,6 +70,10 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             self.assertEqual(arabidopsis_eval["candidate_sum"], "2")
             self.assertEqual(arabidopsis_eval["delta_sum"], "-2")
             self.assertEqual(
+                arabidopsis_eval["required_eval_sum_delta"],
+                "uncontained_contigs<=-1",
+            )
+            self.assertEqual(
                 arabidopsis_eval["summary_filters"],
                 "--variant-delta-summary-filter species=arabidopsis",
             )

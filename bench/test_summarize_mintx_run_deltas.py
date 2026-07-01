@@ -1115,6 +1115,12 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     },
                     {
                         "group": "species=arabidopsis",
+                        "row_type": "eval_sum_delta",
+                        "passes_requirement": "true",
+                        "required_eval_sum_delta": "uncontained_contigs<=0",
+                    },
+                    {
+                        "group": "species=arabidopsis",
                         "row_type": "summary_sum_delta",
                         "passes_requirement": "true",
                         "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
@@ -1162,6 +1168,15 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             )
             self.assertEqual(summary_requirement["status"], "ok")
             self.assertEqual(summary_requirement["delta"], "-2")
+            eval_requirement = next(
+                row
+                for row in rows
+                if row["row_type"] == "summary_filter_group_eval_sum_delta_requirement"
+            )
+            self.assertEqual(eval_requirement["seed"], "species=arabidopsis")
+            self.assertEqual(eval_requirement["metric"], "uncontained_contigs")
+            self.assertEqual(eval_requirement["status"], "ok")
+            self.assertEqual(eval_requirement["delta"], "0")
             report_requirement = next(
                 row
                 for row in rows
