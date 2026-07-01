@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import re
 import shlex
 import sys
 from collections import defaultdict
@@ -84,6 +85,7 @@ RECOMMENDATION_FIELDS = [
     "next_guard_effect_panel_filter_args",
     "next_terminal_extend_panel_filter_args",
     "next_terminal_extend_calibration_panel_args",
+    "next_post_prefix_graft_compare_variant",
     "next_post_prefix_graft_variant_plan_out",
     "next_post_prefix_graft_strict_delta_out",
     "next_post_prefix_graft_variant_plan_panel_args",
@@ -273,6 +275,16 @@ def main() -> int:
             "post-prefix graft variant-plan handoff columns for terminal-extend rows"
         ),
     )
+    parser.add_argument(
+        "--post-prefix-graft-compare-variant",
+        default="",
+        help="optional compare_variant label prefix for post-prefix graft replay rows",
+    )
+    parser.add_argument("--post-prefix-graft-min-anchor-bases", type=int, default=80)
+    parser.add_argument("--post-prefix-graft-min-added-bases", type=int, default=80)
+    parser.add_argument("--post-prefix-graft-max-patches", type=int, default=8)
+    parser.add_argument("--post-prefix-graft-min-replaced-sources", type=int, default=2)
+    parser.add_argument("--post-prefix-graft-min-contained-records", type=int, default=3)
     parser.add_argument(
         "--next-branch-min-runs",
         type=float,
@@ -752,33 +764,20 @@ def recommendation_row(
             row.get("completion_family", ""),
         )
     )
+    output["next_post_prefix_graft_compare_variant"] = (
+        post_prefix_graft_compare_variant(args.recommendation_out, row, args)
+    )
     output["next_post_prefix_graft_variant_plan_out"] = (
-        post_prefix_graft_variant_plan_output(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_variant_plan_output(args.recommendation_out, row, args)
     )
     output["next_post_prefix_graft_strict_delta_out"] = (
-        post_prefix_graft_strict_delta_output(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_strict_delta_output(args.recommendation_out, row, args)
     )
     output["next_post_prefix_graft_variant_plan_panel_args"] = (
-        post_prefix_graft_variant_plan_panel_args(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_variant_plan_panel_args(args.recommendation_out, row, args)
     )
     output["next_post_prefix_graft_replay_panel_args"] = (
-        post_prefix_graft_replay_panel_args(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_replay_panel_args(args.recommendation_out, row, args)
     )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
@@ -862,33 +861,20 @@ def rejected_recommendation_row(
             row.get("completion_family", ""),
         )
     )
+    output["next_post_prefix_graft_compare_variant"] = (
+        post_prefix_graft_compare_variant(args.recommendation_out, row, args)
+    )
     output["next_post_prefix_graft_variant_plan_out"] = (
-        post_prefix_graft_variant_plan_output(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_variant_plan_output(args.recommendation_out, row, args)
     )
     output["next_post_prefix_graft_strict_delta_out"] = (
-        post_prefix_graft_strict_delta_output(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_strict_delta_output(args.recommendation_out, row, args)
     )
     output["next_post_prefix_graft_variant_plan_panel_args"] = (
-        post_prefix_graft_variant_plan_panel_args(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_variant_plan_panel_args(args.recommendation_out, row, args)
     )
     output["next_post_prefix_graft_replay_panel_args"] = (
-        post_prefix_graft_replay_panel_args(
-            args.recommendation_out,
-            row,
-            args.post_prefix_graft_base_compare_arg,
-        )
+        post_prefix_graft_replay_panel_args(args.recommendation_out, row, args)
     )
     return output
 
@@ -1304,11 +1290,11 @@ def terminal_extend_calibration_output_prefix(groups_path: Path) -> str:
 def post_prefix_graft_variant_plan_output(
     groups_path: Path | None,
     row: dict[str, str],
-    base_compare_arg: str,
+    args: argparse.Namespace,
 ) -> str:
     if not groups_path or row.get("completion_family", "") != "extend":
         return ""
-    if not base_compare_arg.strip():
+    if not args.post_prefix_graft_base_compare_arg.strip():
         return ""
     return f"{groups_path.with_suffix('')}.post_prefix_graft.variant_plan.tsv"
 
@@ -1316,51 +1302,92 @@ def post_prefix_graft_variant_plan_output(
 def post_prefix_graft_strict_delta_output(
     groups_path: Path | None,
     row: dict[str, str],
-    base_compare_arg: str,
+    args: argparse.Namespace,
 ) -> str:
-    if not post_prefix_graft_variant_plan_output(groups_path, row, base_compare_arg):
+    if not post_prefix_graft_variant_plan_output(groups_path, row, args):
         return ""
     return f"{groups_path.with_suffix('')}.post_prefix_graft.strict_delta.tsv"
+
+
+def post_prefix_graft_compare_variant(
+    groups_path: Path | None,
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> str:
+    if not post_prefix_graft_variant_plan_output(groups_path, row, args):
+        return ""
+    base = (
+        args.post_prefix_graft_compare_variant
+        or post_prefix_graft_default_compare_variant(args)
+    )
+    group = safe_label(row.get("group", ""))
+    if not group:
+        return base
+    return safe_label(f"{base}_{group}")
+
+
+def post_prefix_graft_default_compare_variant(args: argparse.Namespace) -> str:
+    return safe_label(
+        "postprefix"
+        f"_a{args.post_prefix_graft_min_anchor_bases}"
+        f"_add{args.post_prefix_graft_min_added_bases}"
+        f"_max{args.post_prefix_graft_max_patches}"
+        f"_r{args.post_prefix_graft_min_replaced_sources}"
+        f"_c{args.post_prefix_graft_min_contained_records}"
+    )
 
 
 def post_prefix_graft_variant_plan_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
-    base_compare_arg: str,
+    args: argparse.Namespace,
 ) -> str:
-    output = post_prefix_graft_variant_plan_output(groups_path, row, base_compare_arg)
+    output = post_prefix_graft_variant_plan_output(groups_path, row, args)
     if not groups_path or not output:
         return ""
-    return shlex.join(
+    tokens = [
+        "--partial-completion-plan-summary-recommendation-in",
+        str(groups_path),
+        POST_PREFIX_GRAFT_VARIANT_PLAN_OPTION,
+        output,
+        POST_PREFIX_GRAFT_BASE_COMPARE_ARG_OPTION,
+        args.post_prefix_graft_base_compare_arg,
+    ]
+    if args.post_prefix_graft_compare_variant:
+        tokens.extend(
+            [
+                "--post-prefix-graft-compare-variant",
+                args.post_prefix_graft_compare_variant,
+            ]
+        )
+    tokens.extend(
         [
-            "--partial-completion-plan-summary-recommendation-in",
-            str(groups_path),
-            POST_PREFIX_GRAFT_VARIANT_PLAN_OPTION,
-            output,
-            POST_PREFIX_GRAFT_BASE_COMPARE_ARG_OPTION,
-            base_compare_arg,
+            "--post-prefix-graft-min-anchor-bases",
+            str(args.post_prefix_graft_min_anchor_bases),
+            "--post-prefix-graft-min-added-bases",
+            str(args.post_prefix_graft_min_added_bases),
+            "--post-prefix-graft-max-patches",
+            str(args.post_prefix_graft_max_patches),
+            "--post-prefix-graft-min-replaced-sources",
+            str(args.post_prefix_graft_min_replaced_sources),
+            "--post-prefix-graft-min-contained-records",
+            str(args.post_prefix_graft_min_contained_records),
             POST_PREFIX_GRAFT_FILTER_OPTION,
             POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION,
         ]
     )
+    return shlex.join(tokens)
 
 
 def post_prefix_graft_replay_panel_args(
     groups_path: Path | None,
     row: dict[str, str],
-    base_compare_arg: str,
+    args: argparse.Namespace,
 ) -> str:
-    variant_plan_out = post_prefix_graft_variant_plan_output(
-        groups_path,
-        row,
-        base_compare_arg,
-    )
-    strict_delta_out = post_prefix_graft_strict_delta_output(
-        groups_path,
-        row,
-        base_compare_arg,
-    )
-    if not groups_path or not variant_plan_out or not strict_delta_out:
+    variant_plan_out = post_prefix_graft_variant_plan_output(groups_path, row, args)
+    strict_delta_out = post_prefix_graft_strict_delta_output(groups_path, row, args)
+    compare_variant = post_prefix_graft_compare_variant(groups_path, row, args)
+    if not variant_plan_out or not strict_delta_out or not compare_variant:
         return ""
     return shlex.join(
         [
@@ -1369,15 +1396,21 @@ def post_prefix_graft_replay_panel_args(
             "",
             "--compare-variant-plan",
             variant_plan_out,
-            "--partial-completion-plan-summary-recommendation-in",
-            str(groups_path),
-            "--variant-delta-filter-to-partial-completion-plan-recommendations",
+            "--variant-delta-new",
+            compare_variant,
+            "--variant-delta-summary-filter-groups",
+            variant_plan_out,
             "--variant-delta-summary-filter-group-next-stage",
             "read_terminal_candidate_recommendations",
+            "--variant-delta-require-summary-filter-group-candidate-delta-gates",
             "--variant-delta-out",
             strict_delta_out,
         ]
     )
+
+
+def safe_label(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
 
 
 def split_group_items(group: str) -> list[str]:

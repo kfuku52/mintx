@@ -433,6 +433,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation[
+                    "next_post_prefix_graft_compare_variant"
+                ],
+                post_prefix_graft_compare_variant(
+                    "species=arabidopsis,scenario=degraded"
+                ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
                     "next_post_prefix_graft_variant_plan_out"
                 ],
                 post_prefix_graft_variant_plan_path(recommendations),
@@ -456,7 +464,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 arabidopsis_recommendation[
                     "next_post_prefix_graft_replay_panel_args"
                 ],
-                post_prefix_graft_replay_args(recommendations),
+                post_prefix_graft_replay_args(
+                    recommendations,
+                    "species=arabidopsis,scenario=degraded",
+                ),
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
@@ -1509,13 +1520,28 @@ def post_prefix_graft_variant_plan_args(
             post_prefix_graft_variant_plan_path(recommendations),
             "--post-prefix-graft-base-compare-arg",
             base_compare_arg,
+            "--post-prefix-graft-min-anchor-bases",
+            "80",
+            "--post-prefix-graft-min-added-bases",
+            "80",
+            "--post-prefix-graft-max-patches",
+            "8",
+            "--post-prefix-graft-min-replaced-sources",
+            "2",
+            "--post-prefix-graft-min-contained-records",
+            "3",
             "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
             "--post-prefix-graft-variant-plan-require-recommendation",
         ]
     )
 
 
-def post_prefix_graft_replay_args(recommendations: Path) -> str:
+def post_prefix_graft_compare_variant(group: str) -> str:
+    group_label = group.replace("=", "_").replace(",", "_").replace("|", "_")
+    return f"postprefix_a80_add80_max8_r2_c3_{group_label}"
+
+
+def post_prefix_graft_replay_args(recommendations: Path, group: str) -> str:
     return shlex.join(
         [
             "--compare-variant",
@@ -1523,11 +1549,13 @@ def post_prefix_graft_replay_args(recommendations: Path) -> str:
             "",
             "--compare-variant-plan",
             post_prefix_graft_variant_plan_path(recommendations),
-            "--partial-completion-plan-summary-recommendation-in",
-            str(recommendations),
-            "--variant-delta-filter-to-partial-completion-plan-recommendations",
+            "--variant-delta-new",
+            post_prefix_graft_compare_variant(group),
+            "--variant-delta-summary-filter-groups",
+            post_prefix_graft_variant_plan_path(recommendations),
             "--variant-delta-summary-filter-group-next-stage",
             "read_terminal_candidate_recommendations",
+            "--variant-delta-require-summary-filter-group-candidate-delta-gates",
             "--variant-delta-out",
             post_prefix_graft_strict_delta_path(recommendations),
         ]

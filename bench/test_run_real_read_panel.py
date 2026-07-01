@@ -439,6 +439,9 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--variant-delta-compare-group-require-passing-group",
                     "--variant-delta-filter-to-compare-passing-groups",
+                    "--variant-delta-summary-filter-groups",
+                    str(outdir / "post_prefix_graft.variant_plan.tsv"),
+                    "--variant-delta-require-summary-filter-group-candidate-delta-gates",
                     "--variant-delta-filter-to-partial-completion-plan-recommendations",
                     "--variant-delta-require-partial-completion-candidate-delta-gates",
                     "--variant-delta-filter-to-read-terminal-candidate-recommendations",
@@ -891,6 +894,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                 delta_commands[0]["command"],
             )
             self.assertIn(
+                f"--summary-filter-groups {outdir / 'post_prefix_graft.variant_plan.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
                 f"--summary-filter-groups "
                 f"{outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
                 delta_commands[0]["command"],
@@ -978,6 +985,30 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-extend-direction both",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-compare-variant postprefix_safe",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-min-anchor-bases 90",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-min-added-bases 70",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-max-patches 5",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-min-replaced-sources 2",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--post-prefix-graft-min-contained-records 4",
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(

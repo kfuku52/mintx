@@ -1571,6 +1571,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-summary-filter-groups",
+        type=Path,
+        action="append",
+        default=[],
+        help=(
+            "additional summary-filter-groups TSV forwarded directly to "
+            "summarize_mintx_run_deltas.py; may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-report-sum-groups-out",
         type=Path,
         help=(
@@ -1667,6 +1677,14 @@ def main() -> int:
         help=(
             "when filtering to partial-completion plan recommendations, require "
             "their candidate_delta_gate backlog movements in the strict delta gate"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-require-summary-filter-group-candidate-delta-gates",
+        action="store_true",
+        help=(
+            "require candidate_delta_gate values carried by any "
+            "--variant-delta-summary-filter-groups TSV in the strict delta gate"
         ),
     )
     parser.add_argument(
@@ -1846,6 +1864,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--panel none requires at least one --reference-tsv")
     if args.variant_delta_out and not args.variant_delta_new:
         parser.error("--variant-delta-out requires --variant-delta-new")
+    if args.variant_delta_summary_filter_groups and not args.variant_delta_out:
+        parser.error("--variant-delta-summary-filter-groups requires --variant-delta-out")
+    if (
+        args.variant_delta_require_summary_filter_group_candidate_delta_gates
+        and not args.variant_delta_out
+    ):
+        parser.error(
+            "--variant-delta-require-summary-filter-group-candidate-delta-gates "
+            "requires --variant-delta-out"
+        )
     if (
         args.variant_summary_min_selection_delta is not None
         and not args.variant_summary_selection_metric
@@ -3351,6 +3379,27 @@ def build_partial_completion_plan_summary_cmd(
                 args.post_prefix_graft_base_compare_arg,
             ]
         )
+        if args.post_prefix_graft_compare_variant:
+            cmd.extend(
+                [
+                    "--post-prefix-graft-compare-variant",
+                    args.post_prefix_graft_compare_variant,
+                ]
+            )
+        cmd.extend(
+            [
+                "--post-prefix-graft-min-anchor-bases",
+                str(args.post_prefix_graft_min_anchor_bases),
+                "--post-prefix-graft-min-added-bases",
+                str(args.post_prefix_graft_min_added_bases),
+                "--post-prefix-graft-max-patches",
+                str(args.post_prefix_graft_max_patches),
+                "--post-prefix-graft-min-replaced-sources",
+                str(args.post_prefix_graft_min_replaced_sources),
+                "--post-prefix-graft-min-contained-records",
+                str(args.post_prefix_graft_min_contained_records),
+            ]
+        )
     cmd.extend(
         [
             "--next-branch-min-runs",
@@ -4332,6 +4381,8 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(
             ["--summary-filter-groups", str(args.variant_delta_compare_groups_out)]
         )
+    for groups_path in args.variant_delta_summary_filter_groups:
+        cmd.extend(["--summary-filter-groups", str(groups_path)])
     if args.variant_delta_filter_to_partial_completion_plan_recommendations:
         groups_path = partial_completion_plan_summary_recommendation_groups_path(args)
         cmd.extend(
@@ -4349,7 +4400,8 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             ]
         )
     if (
-        args.variant_delta_require_partial_completion_candidate_delta_gates
+        args.variant_delta_require_summary_filter_group_candidate_delta_gates
+        or args.variant_delta_require_partial_completion_candidate_delta_gates
         or (
             args.variant_delta_filter_to_compare_passing_groups
             and variant_delta_required_aggregate_summary_sum_deltas(args)
