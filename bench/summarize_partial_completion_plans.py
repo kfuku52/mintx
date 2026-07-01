@@ -42,6 +42,8 @@ BASE_FIELDS = [
     "missing_side",
     "priority_rank",
     "next_stage_priority_rank",
+    "next_replay_phase",
+    "next_replay_order",
     "runs",
     "input_rows",
     "source_paths",
@@ -70,6 +72,8 @@ RECOMMENDATION_FIELDS = [
     "missing_side",
     "priority_rank",
     "next_stage_priority_rank",
+    "next_replay_phase",
+    "next_replay_order",
     "summary_filter_args",
     "next_summary_filter_group_args",
     "next_panel_filter_args",
@@ -140,6 +144,12 @@ FOLLOWUP_HINTS = {
     ),
 }
 FOLLOWUP_STAGES = sorted({hint[0] for hint in FOLLOWUP_HINTS.values()})
+
+REPLAY_PHASES = {
+    "extend": ("guarded_terminal_extend", "1"),
+    "extend_then_stitch": ("mate_union_stitch", "2"),
+    "stitch_bridge": ("boundary_join_bridge", "3"),
+}
 
 EXTEND_APPLIED_REPLACEMENT_FILTER_OPTION = (
     "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations"
@@ -606,6 +616,8 @@ def summarize_group(
         "missing_side": side,
         "priority_rank": "",
         "next_stage_priority_rank": "",
+        "next_replay_phase": "",
+        "next_replay_order": "",
         "runs": str(len({row.get("_run_key", "") for row in rows})),
         "input_rows": str(len(rows)),
         "source_paths": ";".join(
@@ -659,6 +671,7 @@ def summarize_group(
         result["next_applied_replacement_filter_option"],
         result["next_guard_effect_filter_option"],
     ) = applied_diagnostic_filter_options(family)
+    result["next_replay_phase"], result["next_replay_order"] = replay_phase(family)
     return result
 
 
@@ -1502,6 +1515,10 @@ def default_summary_sum_delta(backlog_metric: str) -> str:
 
 def followup_hint(family: str) -> tuple[str, str, str, str]:
     return FOLLOWUP_HINTS.get(family, ("", "", "", ""))
+
+
+def replay_phase(family: str) -> tuple[str, str]:
+    return REPLAY_PHASES.get(family, ("", ""))
 
 
 def applied_diagnostic_filter_options(family: str) -> tuple[str, str]:

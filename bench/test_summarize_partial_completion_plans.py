@@ -872,6 +872,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_candidate_recommendations"][
+                    "next_replay_phase"
+                ],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
+                    "next_replay_order"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
                     "required_report_sum"
                 ],
                 "component_path_read_terminal_extended_paths>=1",
@@ -895,6 +907,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "next_stage_priority_rank"
                 ],
                 "1",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_replay_phase"
+                ],
+                "mate_union_stitch",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_replay_order"
+                ],
+                "2",
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
@@ -1064,6 +1088,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["next_stage_priority_rank"],
                 "1",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["next_replay_phase"],
+                "boundary_join_bridge",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["next_replay_order"],
+                "3",
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["required_report_sum"],

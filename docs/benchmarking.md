@@ -228,6 +228,10 @@ with evidence floors, add
 `next_branch_recommendation_panel_args` and
 `next_branch_variant_plan_panel_args` translate them to the matching
 read-terminal candidate, mate-union, or boundary-join aggregate flags.
+Aggregate and recommendation TSVs also expose `next_replay_phase` plus
+`next_replay_order`, so a mixed partial queue can be sorted as guarded terminal
+extend first, mate-union stitch second, and boundary-join bridge third without
+reverse-mapping `next_recommendation_stage`.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
 `--post-prefix-graft-variant-plan-out PATH` and

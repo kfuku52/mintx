@@ -505,6 +505,14 @@ Terminal-extend recommendation rows now also include `next_terminal_extend_panel
 
 Aggregate and recommendation rows now also carry `next_stage_priority_rank`, ranking rows within each follow-up stage separately from the global `priority_rank`. In mixed groups this keeps, for example, the top boundary-join candidate visibly stage-rank 1 even when a terminal-extension backlog is still the overall group rank 1.
 
+Aggregate and recommendation rows now also carry `next_replay_phase` and
+`next_replay_order`. These are fixed execution hints rather than evidence ranks:
+`guarded_terminal_extend` is order 1, `mate_union_stitch` is order 2, and
+`boundary_join_bridge` is order 3. That gives automation a stable sort key for
+the current partial recovery plan while `priority_rank` and
+`next_stage_priority_rank` continue to express the data-driven backlog ranking
+inside each group or follow-up stage.
+
 `bench/summarize_partial_completion_plans.py --recommendation-required-report-sum next` now lets that handoff become an explicit strict-delta activity gate by copying `next_required_report_sum` into `required_report_sum` on recommended rows. Both panel runners expose the same switch as `--partial-completion-plan-summary-recommendation-required-report-sum next`, so a partial-completion recommendation can scope the species/sample subset, require partial-backlog shrinkage, require nonnegative 75%-interval recovery, and optionally require the matching extend/mate-union/boundary report counter in the same `--summary-filter-groups` row. The default remains `none` to keep discovery-only partial backlog summaries from rejecting non-matching diagnostic replays.
 
 Partial-completion recommendations can now keep separate bridge/extend/stitch branches visible for the same group. `bench/summarize_partial_completion_plans.py --recommendation-split-by-next-stage` changes recommendation output from one top passing row per group to one top passing row per `(group, next_recommendation_stage)`, and both panel runners forward it as `--partial-completion-plan-summary-recommendation-split-by-next-stage`. This matters when, for example, a species has both terminal-extend and internal stitch/bridge backlogs: the default group rank can still pick the immediate terminal extension, while the split mode also preserves the boundary-join candidate for a later stage-aware replay.

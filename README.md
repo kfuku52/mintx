@@ -570,7 +570,10 @@ Aggregate and recommendation rows report both `priority_rank` across the whole
 group and `next_stage_priority_rank` within the row's
 `next_recommendation_stage`, so a mixed bridge/extend/stitch group can show the
 top boundary-join candidate as stage-rank 1 even when terminal extension remains
-the global rank-1 backlog.
+the global rank-1 backlog. They also expose `next_replay_phase` and
+`next_replay_order`, a fixed experimental order (`guarded_terminal_extend` = 1,
+`mate_union_stitch` = 2, `boundary_join_bridge` = 3) that downstream automation
+can sort on without parsing `completion_family` names.
 Partial-completion aggregate and recommendation rows also include
 `next_recommendation_stage`, `next_variant_plan_option`, and
 `next_required_report_sum` hints. They also include
