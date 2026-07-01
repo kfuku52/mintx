@@ -173,6 +173,95 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             self.assertEqual(tier["passes_min_sum"], "false")
             self.assertEqual(tier["sum"], "1")
 
+    def test_require_passing_group_checks_all_metrics_per_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        **row("arabidopsis", "degraded", "guarded", "2"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "3",
+                    },
+                    {
+                        **row("yeast", "degraded", "guarded", "2"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "0",
+                    },
+                ],
+            )
+
+            out = root / "passing_group.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--filter",
+                    "compare_variant=guarded",
+                    "--group-by",
+                    "species",
+                    "--require-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
+                    "--require-sum",
+                    "component_path_exact_delete_prune_tier_protected_paths>=1",
+                    "--require-passing-group",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 4)
+            self.assertEqual(rows[0]["group"], "species=arabidopsis")
+
+    def test_require_passing_group_fails_when_no_group_passes_every_metric(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        **row("arabidopsis", "degraded", "guarded", "2"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "0",
+                    },
+                    {
+                        **row("yeast", "degraded", "guarded", "0"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "2",
+                    },
+                ],
+            )
+
+            out = root / "no_passing_group.tsv"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--filter",
+                    "compare_variant=guarded",
+                    "--group-by",
+                    "species",
+                    "--require-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
+                    "--require-sum",
+                    "component_path_exact_delete_prune_tier_protected_paths>=1",
+                    "--require-passing-group",
+                    "--out",
+                    str(out),
+                ],
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 4)
+            self.assertIn("false", {row["passes_min_sum"] for row in rows})
+
 
 def row(species: str, scenario: str, variant: str, pruned: str) -> dict[str, str]:
     return {

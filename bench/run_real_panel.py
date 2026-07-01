@@ -500,6 +500,14 @@ def main() -> int:
         metavar="KEY=VALUE",
         help="extra row filter for report-sum group discovery; may be repeated",
     )
+    parser.add_argument(
+        "--variant-delta-report-sum-require-passing-group",
+        action="store_true",
+        help=(
+            "fail report-sum group discovery unless at least one group satisfies "
+            "every --variant-delta-require-new-report-sum requirement"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--simulate-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -1116,6 +1124,8 @@ def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) 
         cmd.extend(["--group-by", key])
     for requirement in args.variant_delta_require_new_report_sum:
         cmd.extend(["--require-sum", requirement])
+    if args.variant_delta_report_sum_require_passing_group:
+        cmd.append("--require-passing-group")
     return cmd
 
 

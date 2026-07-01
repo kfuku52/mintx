@@ -233,6 +233,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "report_sum_groups.tsv"),
                     "--variant-delta-report-sum-group-by",
                     "species",
+                    "--variant-delta-report-sum-require-passing-group",
                     "--dry-run",
                 ],
                 check=True,
@@ -289,6 +290,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                 "--require-sum 'multimin_output_records>=1'",
                 report_sum_commands[0]["command"],
             )
+            self.assertIn("--require-passing-group", report_sum_commands[0]["command"])
 
             delta_commands = [row for row in commands if row["stage"] == "variant_delta"]
             self.assertEqual(len(delta_commands), 1)

@@ -137,7 +137,9 @@ that a non-default report counter actually fired rather than only matching a
 configuration field. Use `bench/summarize_mintx_report_sum_groups.py` on a wide
 `summary.tsv` or `panel_summary.tsv` first to find species/scenario filter groups
 whose candidate report counters are nonzero, or let the panel runner write the
-same discovery TSV with `--variant-delta-report-sum-groups-out PATH`. When adding `--read-remap`, pass `--bowtie2` and
+same discovery TSV with `--variant-delta-report-sum-groups-out PATH`; add
+`--variant-delta-report-sum-require-passing-group` to fail immediately when no
+group satisfies every requested report-sum requirement. When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and
 truth before running comparisons, so a fresh outdir fails early with a clear
@@ -176,7 +178,8 @@ semi-real panel runner: `--variant-delta-out PATH --variant-delta-base BASE
 --variant-delta-new CANDIDATE` validates `real_read_summary.tsv` with default
 keys `sample_id,tool,replicate`, and `--variant-delta-report-sum-groups-out`
 can first find species/sample groups where required candidate report counters
-are nonzero.
+are nonzero; `--variant-delta-report-sum-require-passing-group` makes that
+discovery step fail when the public-read candidate is only a no-op.
 Raw GTEx sequencing reads may require
 controlled-access approval; authorized GTEx FASTQs should be supplied as local
 `left`/`right` files rather than assuming public download. The real-read runner
