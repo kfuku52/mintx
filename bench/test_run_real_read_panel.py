@@ -567,6 +567,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "0",
                     "--read-terminal-applied-replacement-signals-fail-on-missing",
                     "--read-terminal-applied-replacement-signals-require-recommendation",
+                    "--read-terminal-applied-replacement-signals-filter-to-partial-completion-plan-recommendations",
                     "--boundary-join-candidate-sweeps-out",
                     str(outdir / "boundary_join_candidate_sweeps.tsv"),
                     "--boundary-join-candidate-sweeps-per-run-out",
@@ -622,6 +623,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--read-terminal-guard-effects-recommend",
                     "--read-terminal-guard-effects-require-recommendation",
                     "--read-terminal-guard-effects-require-single-recommendation",
+                    "--read-terminal-guard-effects-filter-to-partial-completion-plan-recommendations",
                     "--read-terminal-guard-effects-min-contains-truth-retention",
                     "0.99",
                     "--read-terminal-guard-effects-min-truth-uncontained-reject-rows",
@@ -1106,6 +1108,14 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--tool mintx", replacement_signal_commands[0]["command"])
             self.assertIn("--group-by columns", replacement_signal_commands[0]["command"])
             self.assertIn("--group-column species", replacement_signal_commands[0]["command"])
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                replacement_signal_commands[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                replacement_signal_commands[0]["command"],
+            )
             self.assertIn("--signal low_relation_lt_0_75", replacement_signal_commands[0]["command"])
             self.assertIn("--min-runs 2", replacement_signal_commands[0]["command"])
             self.assertIn("--min-final-step-rows 3", replacement_signal_commands[0]["command"])
@@ -1226,6 +1236,14 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn("--group-by columns", guard_effect_commands[0]["command"])
             self.assertIn("--group-column species", guard_effect_commands[0]["command"])
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                guard_effect_commands[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage read_terminal_candidate_recommendations",
+                guard_effect_commands[0]["command"],
+            )
             self.assertIn("--guard non-internal-variant", guard_effect_commands[0]["command"])
             self.assertIn("--recommend", guard_effect_commands[0]["command"])
             self.assertIn("--require-recommendation", guard_effect_commands[0]["command"])
