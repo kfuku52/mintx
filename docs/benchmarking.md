@@ -194,9 +194,9 @@ add
 `bench/summarize_mintx_run_deltas.py --require-summary-filter-group-candidate-delta-gates`
 or the runner-side
 `--variant-delta-require-partial-completion-candidate-delta-gates` to read each
-passing row's `candidate_delta_gate` and enforce it as an aggregate raw-summary
-delta requirement. This closes the loop from a selected extend/stitch/bridge
-backlog family to a strict validation row, without hand-copying
+passing row's `candidate_delta_gate` and enforce it as a group-specific
+aggregate raw-summary delta requirement. This closes the loop from a selected
+extend/stitch/bridge backlog family to a strict validation row, without hand-copying
 `recall_failure_completion_*<=-1` gates.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
@@ -231,8 +231,9 @@ the recommendation stage fail-fast and forwards its TSV into the following
 strict delta validation. Add
 `--variant-delta-require-partial-completion-candidate-delta-gates` to make that
 same strict delta command consume the recommendation row's `candidate_delta_gate`
-as an aggregate summary-delta requirement, so a replay must reduce the selected
-partial-completion backlog rather than merely pass no-regression filters.
+as a group-specific aggregate summary-delta requirement, so a replay must reduce
+the selected partial-completion backlog for each recommended group rather than
+merely pass no-regression filters or hide a failed group in the aggregate.
 
 Current public quick smoke evidence:
 

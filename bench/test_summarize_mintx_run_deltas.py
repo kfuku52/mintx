@@ -826,9 +826,133 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 for row in rows
                 if row["row_type"] == "aggregate_summary_sum_delta_requirement"
             )
+            self.assertEqual(requirement["seed"], "species=arabidopsis")
             self.assertEqual(requirement["metric"], "recall_failure_completion_extend_transcripts")
             self.assertEqual(requirement["status"], "ok")
             self.assertEqual(requirement["delta"], "-1")
+
+    def test_candidate_delta_gates_are_group_strict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            recommendations = root / "partial-recommendations.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.8",
+                            "2",
+                            "none",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "3"}
+                    ),
+                    (
+                        summary_group_panel_row(
+                            "sample-b",
+                            "1",
+                            "yeast",
+                            "mintx",
+                            "0.7",
+                            "3",
+                            "none",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "4"}
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    (
+                        summary_group_panel_row(
+                            "sample-a",
+                            "1",
+                            "arabidopsis",
+                            "mintx",
+                            "0.82",
+                            "2",
+                            "partial-probe",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "1"}
+                    ),
+                    (
+                        summary_group_panel_row(
+                            "sample-b",
+                            "1",
+                            "yeast",
+                            "mintx",
+                            "0.71",
+                            "3",
+                            "partial-probe",
+                            "0",
+                        )
+                        | {"recall_failure_completion_extend_transcripts": "4"}
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
+                    {
+                        "group": "species=yeast",
+                        "recommended": "true",
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
+                ],
+            )
+
+            out = root / "partial-filtered-delta.tsv"
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(recommendations),
+                    "--require-summary-filter-group-candidate-delta-gates",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(failed.returncode, 1)
+
+            rows = read_tsv(out)
+            requirements = {
+                row["seed"]: row
+                for row in rows
+                if row["row_type"] == "aggregate_summary_sum_delta_requirement"
+            }
+            self.assertEqual(requirements["species=arabidopsis"]["status"], "ok")
+            self.assertEqual(requirements["species=arabidopsis"]["delta"], "-2")
+            self.assertEqual(requirements["species=yeast"]["status"], "failed")
+            self.assertEqual(requirements["species=yeast"]["delta"], "0")
 
 
 def write_run(

@@ -513,10 +513,6 @@ def summarize_summaries(
             summary_metrics,
             filter_group_summary_requirements,
         )
-        required_aggregate_summary_sum_delta = (
-            list(required_aggregate_summary_sum_delta)
-            + filter_group_summary_requirements
-        )
 
     pairs = summary_pairs(
         args.base_summary,
@@ -530,8 +526,14 @@ def summarize_summaries(
     rows: list[dict[str, str]] = []
     rows.extend(summary_filter_group_rows(summary_filter_groups))
     numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
+    group_numeric_values: dict[tuple[str, str, str], dict[str, list[float]]] = {}
+    group_expected: dict[str, int] = {}
     failed = False
     for pair in pairs:
+        pair_filter_groups = matching_summary_filter_groups(pair, summary_filter_groups)
+        for group in pair_filter_groups:
+            group_label = format_summary_filter_group(group.filters)
+            group_expected[group_label] = group_expected.get(group_label, 0) + 1
         for metric in eval_metrics:
             row, values = metric_row(
                 "summary_metric",
@@ -574,6 +576,14 @@ def summarize_summaries(
             )
             rows.append(row)
             add_numeric_values(numeric_values, "summary", metric, values)
+            for group in pair_filter_groups:
+                add_group_numeric_values(
+                    group_numeric_values,
+                    format_summary_filter_group(group.filters),
+                    "summary",
+                    metric,
+                    values,
+                )
 
         new_report = summary_metric_values(pair["new_row"], "report")
         for key, expected in required_new_report.items():
@@ -618,6 +628,13 @@ def summarize_summaries(
         "aggregate_summary_sum_delta_requirement",
         required_aggregate_summary_sum_delta,
         len(pairs),
+        args.tolerance,
+    ) or failed
+    failed = add_summary_filter_group_candidate_delta_gate_requirements(
+        rows,
+        group_numeric_values,
+        group_expected,
+        summary_filter_groups,
         args.tolerance,
     ) or failed
     return rows, failed
@@ -835,6 +852,24 @@ def row_matches_summary_filter_group(
     return all(row.get(key, "") == value for key, value in group_filter.filters.items())
 
 
+def matching_summary_filter_groups(
+    pair: dict[str, object],
+    group_filters: list[SummaryFilterGroup],
+) -> list[SummaryFilterGroup]:
+    if not group_filters:
+        return []
+    base_row = pair["base_row"]
+    new_row = pair["new_row"]
+    assert isinstance(base_row, dict)
+    assert isinstance(new_row, dict)
+    return [
+        group_filter
+        for group_filter in group_filters
+        if row_matches_summary_filter_group(base_row, group_filter)
+        and row_matches_summary_filter_group(new_row, group_filter)
+    ]
+
+
 def format_summary_filter_group(group_filter: dict[str, str]) -> str:
     if not group_filter:
         return "all"
@@ -993,6 +1028,23 @@ def add_numeric_values(
         item["new"].append(new)
 
 
+def add_group_numeric_values(
+    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
+    group: str,
+    source: str,
+    metric: str,
+    values: tuple[float | None, float | None],
+) -> None:
+    base, new = values
+    if base is None and new is None:
+        return
+    item = numeric_values.setdefault((group, source, metric), {"base": [], "new": []})
+    if base is not None:
+        item["base"].append(base)
+    if new is not None:
+        item["new"].append(new)
+
+
 def aggregate_row(
     row_type: str,
     source: str,
@@ -1123,6 +1175,64 @@ def add_aggregate_sum_delta_requirements(
                 ),
             )
         )
+    return failed
+
+
+def add_summary_filter_group_candidate_delta_gate_requirements(
+    rows: list[dict[str, str]],
+    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
+    group_expected: dict[str, int],
+    groups: list[SummaryFilterGroup],
+    tolerance: float,
+) -> bool:
+    failed = False
+    for group in groups:
+        if not group.candidate_delta_gates:
+            continue
+        group_label = format_summary_filter_group(group.filters)
+        expected = group_expected.get(group_label, 0)
+        requirements = parse_delta_requirements(
+            group.candidate_delta_gates,
+            "--require-summary-filter-group-candidate-delta-gates",
+        )
+        for metric, operator, threshold in requirements:
+            values = numeric_values.get(
+                (group_label, "summary", metric),
+                {"base": [], "new": []},
+            )
+            base_values = values["base"]
+            new_values = values["new"]
+            base_sum = sum_values(base_values)
+            new_sum = sum_values(new_values)
+            delta = new_sum - base_sum
+            if not base_values or not new_values:
+                status = "missing"
+            elif len(base_values) != expected or len(new_values) != expected:
+                status = "partial"
+            elif delta_requirement_passes(delta, operator, threshold, tolerance):
+                status = "ok"
+            else:
+                status = "failed"
+            failed = failed or status != "ok"
+            rows.append(
+                make_row(
+                    "aggregate_summary_sum_delta_requirement",
+                    group_label,
+                    "summary",
+                    metric,
+                    status,
+                    base=format_number(base_sum),
+                    new=format_number(new_sum),
+                    delta=format_number(delta),
+                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    note=(
+                        "summary_filter_group_candidate_delta_gate;"
+                        f"require_delta{operator}{format_number(threshold)};"
+                        f"base_seen={len(base_values)};new_seen={len(new_values)};"
+                        f"expected={expected}"
+                    ),
+                )
+            )
     return failed
 
 
