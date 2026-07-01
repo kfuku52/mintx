@@ -451,11 +451,13 @@ compatibility.
 Add `--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations`
 when the strict delta check should use the recommended boundary-join groups as
 additional `--summary-filter-groups`, matching the partial-completion
-recommendation workflow. This strict-filter path also requires
-`--boundary-join-candidate-sweeps-base-compare-arg` so the recommendation rows
-carry the boundary replay arguments and `required_report_sum` activity gate
-needed to prove the replay emitted at least one boundary patch in the selected
-subset. Boundary sweep recommendation and variant-plan rows also preserve
+recommendation workflow. When this strict-filter path consumes an already
+generated boundary rank-1 TSV and `--compare-variant-plan`, the base compare arg
+does not need to be repeated; it is required only while generating new boundary
+variant-plan rows so those rows carry the replay arguments and
+`required_report_sum` activity gate needed to prove the replay emitted at least
+one boundary patch in the selected subset. Boundary sweep recommendation and
+variant-plan rows also preserve
 optional `required_eval_sum_delta`, `candidate_delta_gate`, and
 `required_summary_sum_delta` columns from their source sweep rows; when the
 source has no explicit gates, the boundary replay row defaults
