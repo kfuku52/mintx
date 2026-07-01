@@ -113,11 +113,15 @@ VARIANT_PLAN_FIELDS = RECOMMENDATION_FIELDS + [
     "compare_variant",
     "compare_variant_arg",
     "summary_filter_args",
+    "required_report_sum",
     "compare_arg",
     "panel_arg",
     "replay_status",
     "replay_reason",
 ]
+BOUNDARY_JOIN_RESCUE_REQUIRED_REPORT_SUM = (
+    "component_path_boundary_join_nonconsolidating_rescued_paths>=1"
+)
 REPLAY_ARG_MAP = {
     ("abundance_fraction", ">="): (
         "--mintx-component-boundary-join-rescue-min-local-fit-abundance-fraction"
@@ -758,6 +762,7 @@ def variant_plan_row(row: dict[str, str], args: argparse.Namespace) -> dict[str,
                 "compare_variant": "",
                 "compare_variant_arg": "",
                 "summary_filter_args": "",
+                "required_report_sum": "",
                 "compare_arg": "",
                 "panel_arg": "",
                 "replay_status": "",
@@ -773,6 +778,7 @@ def variant_plan_row(row: dict[str, str], args: argparse.Namespace) -> dict[str,
                 "compare_variant": "",
                 "compare_variant_arg": "",
                 "summary_filter_args": "",
+                "required_report_sum": "",
                 "compare_arg": "",
                 "panel_arg": "",
                 "replay_status": "unsupported",
@@ -792,6 +798,7 @@ def variant_plan_row(row: dict[str, str], args: argparse.Namespace) -> dict[str,
             "compare_variant": compare_variant,
             "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
             "summary_filter_args": "",
+            "required_report_sum": BOUNDARY_JOIN_RESCUE_REQUIRED_REPORT_SUM,
             "compare_arg": compare_arg,
             "panel_arg": compare_arg,
             "replay_status": "ready",

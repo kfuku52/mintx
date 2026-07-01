@@ -1121,6 +1121,106 @@ class RunRealPanelTest(unittest.TestCase):
                 guard_effect_commands[0]["command"],
             )
 
+    def test_compare_variant_plan_required_report_sum_feeds_delta_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            variant_plan = root / "variant_plan.tsv"
+            variant_plan.write_text(
+                "compare_variant\tcompare_arg\trequired_report_sum\n"
+                "bj_rescue\t"
+                "--mintx-component-boundary-join-max-patches 8\t"
+                "component_path_boundary_join_nonconsolidating_rescued_paths>=1;"
+                "component_path_boundary_join_patch_paths>=1\n"
+            )
+            outdir = root / "panel"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--compare-variant",
+                    "high",
+                    "--mintx-min-count 4",
+                    "--compare-variant-plan",
+                    str(variant_plan),
+                    "--variant-delta-out",
+                    str(outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "high",
+                    "--variant-delta-new",
+                    "bj_rescue",
+                    "--variant-delta-tool",
+                    "mintx",
+                    "--variant-delta-report-sum-groups-out",
+                    str(outdir / "report_sum_groups.tsv"),
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            report_sum_command = next(
+                row for row in commands if row["stage"] == "variant_report_sum_groups"
+            )
+            delta_command = next(row for row in commands if row["stage"] == "variant_delta")
+            for requirement in [
+                "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
+                "component_path_boundary_join_patch_paths>=1",
+            ]:
+                self.assertIn(f"--require-sum '{requirement}'", report_sum_command["command"])
+                self.assertIn(
+                    f"--require-new-report-sum '{requirement}'",
+                    delta_command["command"],
+                )
+
     def test_compare_only_requires_existing_simulation_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

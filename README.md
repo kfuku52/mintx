@@ -117,7 +117,10 @@ example, `--tools mintx_multimin --compare-variant high
 directories and labels the rows with `compare_variant`; `--compare-variant-plan PATH`
 can also replay a TSV with `compare_variant` and `compare_arg` columns,
 including guard or read-terminal candidate recommendation plans written by the
-panel post-processing step.
+panel post-processing step. When a plan row also carries `required_report_sum`,
+the semi-real and real-read panel runners add that activity proof to
+`--variant-delta-require-new-report-sum` for the matching
+`--variant-delta-new` label.
 After the panel run,
 `bench/summarize_compare_variants.py --baseline-variant high` aggregates the
 quality deltas and speed/RSS ratios for each variant against the high-recall
@@ -667,6 +670,7 @@ Important options:
 - Boundary-join candidate diagnostics also write `boundary_join_effect` fields for selected accepted/rescued/no-containment candidates, including same-component record counts, maximum exact shared bases, and prefix/suffix support spans against the pre-patch component output.
 - `bench/analyze_boundary_join_candidate_records.py` can join truth labels from another records TSV with `--truth-record` and evaluate upper-bound calibration gates with `--max-gate FIELD=t1,t2,...`; the default gate grid includes boundary-effect overlap and shorter-end support fractions.
 - `bench/analyze_boundary_join_candidate_records.py --variant-plan-out PATH --base-compare-arg "..."` turns replayable record-level recommendations into `compare_variant` / `compare_arg` rows accepted by `--compare-variant-plan`. Supported replay gates map score, abundance, bridge-support, low-min-bridge, and boundary-effect fraction thresholds onto the matching boundary-join rescue knobs, while unsupported recommended gates stay visible with empty replay fields. Add `--require-variant-plan` when a calibration run should fail unless at least one recommendation is replay-ready.
+- Boundary-join variant plans also write `required_report_sum`: record-level rescue plans require `component_path_boundary_join_nonconsolidating_rescued_paths>=1`, while abundance-sweep patch plans require `component_path_boundary_join_patch_paths>=1`. Panel runners consume that column for the matching `--variant-delta-new` replay, so strict validation fails when a boundary bridge/stitch candidate is recommended but the replayed assembler run never exercises the boundary-join path.
 - `bench/rerun_mintx_matrix.py` can chain boundary candidate FASTA summarization, parsed records, gate grids, recommendations, and optional record-level `--compare-variant-plan` rows from rerun roots with `--boundary-candidate-analysis-out`; repeated base and per-record patterns support split seed panels. Add `--boundary-candidate-analysis-variant-plan-out` plus `--boundary-candidate-analysis-base-compare-arg "..."` when the same rerun should leave a replayable bridge/stitch plan, and `--boundary-candidate-analysis-require-variant-plan` when an empty or unsupported plan should fail the rerun helper.
 - `--component-internal-merge-min-overlap-bases`: minimum exact suffix/internal overlap for component internal-merge patches; default `0` derives `k-1`.
 - `--component-internal-merge-max-overlap-bases`: maximum suffix/internal overlap scanned for component internal-merge patches; default `160`.

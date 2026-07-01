@@ -86,6 +86,7 @@ BASE_FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "summary_filter_args",
+    "required_report_sum",
     "compare_arg",
     "panel_arg",
     "runs",
@@ -94,6 +95,7 @@ BASE_FIELDS = [
 ]
 
 OUTPUT_FIELDS = BASE_FIELDS + COUNT_FIELDS + RATE_FIELD_NAMES
+BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM = "component_path_boundary_join_patch_paths>=1"
 
 
 def main() -> int:
@@ -451,6 +453,7 @@ def clear_replay_fields(row: dict[str, str]) -> None:
     row["compare_variant"] = ""
     row["compare_variant_arg"] = ""
     row["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    row["required_report_sum"] = ""
     row["compare_arg"] = ""
     row["panel_arg"] = ""
 
@@ -468,6 +471,7 @@ def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
     row["compare_variant"] = compare_variant
     row["compare_variant_arg"] = compare_variant_arg(compare_variant, compare_arg)
     row["summary_filter_args"] = summary_filter_args(row.get("group", ""))
+    row["required_report_sum"] = BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM
     row["compare_arg"] = compare_arg
     row["panel_arg"] = compare_arg
 

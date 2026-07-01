@@ -364,6 +364,10 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                 plan_row["compare_variant"],
                 "bjrec_smoke_effect_min_end_fraction_le0.6",
             )
+            self.assertEqual(
+                plan_row["required_report_sum"],
+                "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
+            )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
             self.assertIn("--mintx-component-boundary-join-rescue-min-score", compare_tokens)

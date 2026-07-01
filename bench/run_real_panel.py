@@ -1260,7 +1260,8 @@ def main() -> int:
         metavar="KEY>=VALUE",
         help=(
             "candidate numeric report-sum requirement forwarded to the delta gate; "
-            "use this to ensure a non-default gate actually fired"
+            "use this to ensure a non-default gate actually fired; compare-variant "
+            "plans may also provide a required_report_sum column"
         ),
     )
     parser.add_argument(
@@ -1511,10 +1512,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if args.variant_delta_report_sum_groups_out:
         if not args.variant_delta_new:
             parser.error("--variant-delta-report-sum-groups-out requires --variant-delta-new")
-        if not args.variant_delta_require_new_report_sum:
+        if not variant_delta_required_new_report_sums(args):
             parser.error(
                 "--variant-delta-report-sum-groups-out requires at least one "
-                "--variant-delta-require-new-report-sum"
+                "--variant-delta-require-new-report-sum or compare-variant-plan "
+                "required_report_sum"
             )
     if args.variant_delta_filter_to_report_sum_passing_groups:
         if not args.variant_delta_out:
@@ -3233,7 +3235,7 @@ def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) 
         cmd.extend(["--filter", item])
     for key in args.variant_delta_report_sum_group_by or DEFAULT_VARIANT_REPORT_SUM_GROUPS:
         cmd.extend(["--group-by", key])
-    for requirement in args.variant_delta_require_new_report_sum:
+    for requirement in variant_delta_required_new_report_sums(args):
         cmd.extend(["--require-sum", requirement])
     if args.variant_delta_report_sum_require_passing_group:
         cmd.append("--require-passing-group")
@@ -3270,7 +3272,7 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(["--require-eval-nonincreasing", metric])
     for requirement in args.variant_delta_require_new_report:
         cmd.extend(["--require-new-report", requirement])
-    for requirement in args.variant_delta_require_new_report_sum:
+    for requirement in variant_delta_required_new_report_sums(args):
         cmd.extend(["--require-new-report-sum", requirement])
     for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
         cmd.extend(["--require-aggregate-eval-sum-delta", requirement])
@@ -3325,6 +3327,56 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             ]
         )
     return cmd
+
+
+def variant_delta_required_new_report_sums(args: argparse.Namespace) -> list[str]:
+    values = list(args.variant_delta_require_new_report_sum)
+    values.extend(
+        compare_variant_plan_required_report_sums(
+            args.compare_variant_plan,
+            args.variant_delta_new,
+        )
+    )
+    return unique_nonempty(values)
+
+
+def compare_variant_plan_required_report_sums(
+    plan_paths: list[Path],
+    variant_label: str,
+) -> list[str]:
+    if not plan_paths or not variant_label:
+        return []
+    target = safe_label(variant_label)
+    values: list[str] = []
+    for path in plan_paths:
+        with path.open(newline="") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            fieldnames = set(reader.fieldnames or [])
+            if "required_report_sum" not in fieldnames:
+                continue
+            if "compare_variant" not in fieldnames:
+                raise SystemExit(f"{path} is missing required column: compare_variant")
+            for row in reader:
+                if safe_label(row.get("compare_variant", "")) != target:
+                    continue
+                values.extend(split_required_report_sums(row.get("required_report_sum", "")))
+    return unique_nonempty(values)
+
+
+def split_required_report_sums(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
+
+
+def unique_nonempty(values: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        value = value.strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        out.append(value)
+    return out
 
 
 def load_compare_variant_specs(

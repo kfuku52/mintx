@@ -216,6 +216,10 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                     "bjfit_species_arabidopsis_thaliana_scenario_fresh_abund0.1"
                 )
             )
+            self.assertEqual(
+                plan_row["required_report_sum"],
+                "component_path_boundary_join_patch_paths>=1",
+            )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)
             self.assertIn(
