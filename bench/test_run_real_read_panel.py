@@ -431,6 +431,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--variant-delta-filter-to-read-terminal-candidate-recommendations",
                     "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
                     "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
+                    "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations",
                     "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
@@ -512,6 +513,42 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "0",
                     "--read-terminal-mate-union-recommendations-fail-on-missing",
                     "--read-terminal-mate-union-recommendations-require-recommendation",
+                    "--read-terminal-applied-replacement-signals-out",
+                    str(outdir / "readterm_replacement_signals.tsv"),
+                    "--read-terminal-applied-replacement-signals-per-run-out",
+                    str(outdir / "readterm_replacement_signals.per_run.tsv"),
+                    "--read-terminal-applied-replacement-signals-recommendation-out",
+                    str(outdir / "readterm_replacement_signals.rank1.tsv"),
+                    "--read-terminal-applied-replacement-signals-group-by",
+                    "columns",
+                    "--read-terminal-applied-replacement-signals-group-column",
+                    "species",
+                    "--read-terminal-applied-replacement-signals-signal",
+                    "low_relation_lt_0_75",
+                    "--read-terminal-applied-replacement-signals-min-runs",
+                    "2",
+                    "--read-terminal-applied-replacement-signals-min-final-step-rows",
+                    "3",
+                    "--read-terminal-applied-replacement-signals-min-truth-evaluated",
+                    "2",
+                    "--read-terminal-applied-replacement-signals-min-truth-supported",
+                    "1",
+                    "--read-terminal-applied-replacement-signals-min-truth-contained",
+                    "1",
+                    "--read-terminal-applied-replacement-signals-min-contains-truth",
+                    "1",
+                    "--read-terminal-applied-replacement-signals-min-truth-supported-rate",
+                    "0.5",
+                    "--read-terminal-applied-replacement-signals-min-contains-truth-rate",
+                    "0.01",
+                    "--read-terminal-applied-replacement-signals-max-truth-uncontained",
+                    "10",
+                    "--read-terminal-applied-replacement-signals-max-truth-uncontained-rate",
+                    "0.5",
+                    "--read-terminal-applied-replacement-signals-max-truth-uncontained-novel",
+                    "0",
+                    "--read-terminal-applied-replacement-signals-fail-on-missing",
+                    "--read-terminal-applied-replacement-signals-require-recommendation",
                     "--boundary-join-candidate-sweeps-out",
                     str(outdir / "boundary_join_candidate_sweeps.tsv"),
                     "--boundary-join-candidate-sweeps-per-run-out",
@@ -743,6 +780,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--summary-filter-groups "
+                f"{outdir / 'readterm_replacement_signals.rank1.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups "
                 f"{outdir / 'readterm_guard_effects.recommendations.tsv'}",
                 delta_commands[0]["command"],
             )
@@ -919,6 +961,52 @@ class RunRealReadPanelTest(unittest.TestCase):
                 "--require-recommendation",
                 mate_union_recommendation_commands[0]["command"],
             )
+
+            replacement_signal_commands = [
+                row
+                for row in commands
+                if row["stage"] == "read_terminal_applied_replacement_signals"
+            ]
+            self.assertEqual(len(replacement_signal_commands), 1)
+            self.assertEqual(replacement_signal_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(replacement_signal_commands[0]),
+                commands.index(delta_commands[0]),
+            )
+            self.assertIn(
+                "summarize_read_terminal_applied_replacement_signals.py",
+                replacement_signal_commands[0]["command"],
+            )
+            self.assertIn("real_read_summary.tsv", replacement_signal_commands[0]["command"])
+            self.assertIn(
+                f"--out {outdir / 'readterm_replacement_signals.tsv'}",
+                replacement_signal_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--per-run-out {outdir / 'readterm_replacement_signals.per_run.tsv'}",
+                replacement_signal_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'readterm_replacement_signals.rank1.tsv'}",
+                replacement_signal_commands[0]["command"],
+            )
+            self.assertIn("--tool mintx", replacement_signal_commands[0]["command"])
+            self.assertIn("--group-by columns", replacement_signal_commands[0]["command"])
+            self.assertIn("--group-column species", replacement_signal_commands[0]["command"])
+            self.assertIn("--signal low_relation_lt_0_75", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-runs 2", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-final-step-rows 3", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-truth-evaluated 2", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-truth-supported 1", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-truth-contained 1", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-contains-truth 1", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-truth-supported-rate 0.5", replacement_signal_commands[0]["command"])
+            self.assertIn("--min-contains-truth-rate 0.01", replacement_signal_commands[0]["command"])
+            self.assertIn("--max-truth-uncontained 10", replacement_signal_commands[0]["command"])
+            self.assertIn("--max-truth-uncontained-rate 0.5", replacement_signal_commands[0]["command"])
+            self.assertIn("--max-truth-uncontained-novel 0", replacement_signal_commands[0]["command"])
+            self.assertIn("--fail-on-missing", replacement_signal_commands[0]["command"])
+            self.assertIn("--require-recommendation", replacement_signal_commands[0]["command"])
 
             boundary_join_commands = [
                 row for row in commands if row["stage"] == "boundary_join_candidate_sweeps"

@@ -27,6 +27,9 @@ READ_TERMINAL_CANDIDATE_RECOMMENDATIONS_SCRIPT = (
 READ_TERMINAL_MATE_UNION_RECOMMENDATIONS_SCRIPT = (
     SCRIPT_DIR / "summarize_read_terminal_mate_union_recommendations.py"
 )
+READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS_SCRIPT = (
+    SCRIPT_DIR / "summarize_read_terminal_applied_replacement_signals.py"
+)
 BOUNDARY_JOIN_CANDIDATE_SWEEPS_SCRIPT = (
     SCRIPT_DIR / "aggregate_boundary_join_candidate_sweeps.py"
 )
@@ -869,6 +872,107 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--read-terminal-applied-replacement-signals-out",
+        type=Path,
+        help=(
+            "After panel_summary.tsv is written, aggregate read-terminal applied "
+            "replacement/equivalence signal sidecars here."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-per-run-out",
+        type=Path,
+        help="Optional normalized per-run replacement signal rows.",
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-recommendation-out",
+        type=Path,
+        help="Optional one-row-per-group rank-1 replacement signal recommendations.",
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-tool",
+        default="mintx",
+        help=(
+            "tool row filter forwarded to "
+            "summarize_read_terminal_applied_replacement_signals.py."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-group-column",
+        action="append",
+        default=[],
+        help=(
+            "summary column used when "
+            "--read-terminal-applied-replacement-signals-group-by columns."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-signal",
+        action="append",
+        default=[],
+        help="replacement/equivalence signal to keep; may be repeated.",
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-fail-on-missing",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-require-recommendation",
+        action="store_true",
+    )
+    parser.add_argument("--read-terminal-applied-replacement-signals-min-runs", type=float, default=1.0)
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-final-step-rows",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-truth-evaluated",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-truth-contained",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-contains-truth",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-truth-supported-rate",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-min-contains-truth-rate",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-max-truth-uncontained",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-max-truth-uncontained-rate",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-applied-replacement-signals-max-truth-uncontained-novel",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--boundary-join-candidate-sweeps-out",
         type=Path,
         help=(
@@ -1240,6 +1344,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by "
+            "--read-terminal-applied-replacement-signals-recommendation-out"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
         action="store_true",
         help=(
@@ -1340,6 +1452,7 @@ def main() -> int:
         run_partial_completion_plan_summary(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
         run_read_terminal_mate_union_recommendations(outdir, args, command_rows)
+        run_read_terminal_applied_replacement_signals(outdir, args, command_rows)
         run_boundary_join_candidate_sweeps(outdir, args, command_rows)
         run_read_terminal_guard_effects(outdir, args, command_rows)
         run_variant_delta_validation(outdir, args, command_rows)
@@ -1462,6 +1575,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
                 "requires --read-terminal-mate-union-recommendations-group-by all or columns"
             )
+    if args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations "
+                "requires --variant-delta-out"
+            )
+        if not args.read_terminal_applied_replacement_signals_recommendation_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations "
+                "requires --read-terminal-applied-replacement-signals-recommendation-out"
+            )
+        if args.read_terminal_applied_replacement_signals_group_by not in {"all", "columns"}:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations "
+                "requires --read-terminal-applied-replacement-signals-group-by all or columns"
+            )
     if args.variant_delta_filter_to_read_terminal_guard_effects_recommendations:
         if not args.variant_delta_out:
             parser.error(
@@ -1533,6 +1662,30 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--read-terminal-mate-union-recommendations-require-recommendation requires "
             "--read-terminal-mate-union-recommendations-out"
+        )
+    if (
+        args.read_terminal_applied_replacement_signals_per_run_out
+        and not args.read_terminal_applied_replacement_signals_out
+    ):
+        parser.error(
+            "--read-terminal-applied-replacement-signals-per-run-out requires "
+            "--read-terminal-applied-replacement-signals-out"
+        )
+    if (
+        args.read_terminal_applied_replacement_signals_recommendation_out
+        and not args.read_terminal_applied_replacement_signals_out
+    ):
+        parser.error(
+            "--read-terminal-applied-replacement-signals-recommendation-out requires "
+            "--read-terminal-applied-replacement-signals-out"
+        )
+    if (
+        args.read_terminal_applied_replacement_signals_require_recommendation
+        and not args.read_terminal_applied_replacement_signals_out
+    ):
+        parser.error(
+            "--read-terminal-applied-replacement-signals-require-recommendation requires "
+            "--read-terminal-applied-replacement-signals-out"
         )
     if (
         args.boundary_join_candidate_sweeps_per_run_out
@@ -2105,6 +2258,7 @@ def read_terminal_applied_summary_value(args: argparse.Namespace) -> str:
         return args.mintx_component_read_terminal_applied_summary
     if (
         has_read_terminal_applied_summary_delta_requirement(args)
+        or args.read_terminal_applied_replacement_signals_out
         or args.read_terminal_guard_effects_out
     ):
         return "auto"
@@ -2589,6 +2743,120 @@ def build_read_terminal_mate_union_recommendations_cmd(
     return cmd
 
 
+def run_read_terminal_applied_replacement_signals(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.read_terminal_applied_replacement_signals_out:
+        return
+    cmd = build_read_terminal_applied_replacement_signals_cmd(outdir, args)
+    skip = args.prepare_only or args.simulate_only
+    row = {
+        "stage": "read_terminal_applied_replacement_signals",
+        "panel_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scenario": "",
+        "seed": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "read-terminal applied replacement signal aggregation failed: "
+            f"{args.read_terminal_applied_replacement_signals_out}"
+        )
+
+
+def build_read_terminal_applied_replacement_signals_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS_SCRIPT),
+        "--summary",
+        str(outdir / "panel_summary.tsv"),
+        "--out",
+        str(args.read_terminal_applied_replacement_signals_out),
+        "--tool",
+        args.read_terminal_applied_replacement_signals_tool,
+        "--group-by",
+        args.read_terminal_applied_replacement_signals_group_by,
+        "--min-runs",
+        f"{args.read_terminal_applied_replacement_signals_min_runs:.12g}",
+        "--min-final-step-rows",
+        f"{args.read_terminal_applied_replacement_signals_min_final_step_rows:.12g}",
+        "--min-truth-evaluated",
+        f"{args.read_terminal_applied_replacement_signals_min_truth_evaluated:.12g}",
+        "--min-truth-supported",
+        f"{args.read_terminal_applied_replacement_signals_min_truth_supported:.12g}",
+        "--min-truth-contained",
+        f"{args.read_terminal_applied_replacement_signals_min_truth_contained:.12g}",
+        "--min-contains-truth",
+        f"{args.read_terminal_applied_replacement_signals_min_contains_truth:.12g}",
+        "--max-truth-uncontained-novel",
+        f"{args.read_terminal_applied_replacement_signals_max_truth_uncontained_novel:.12g}",
+    ]
+    if args.read_terminal_applied_replacement_signals_per_run_out:
+        cmd.extend(
+            [
+                "--per-run-out",
+                str(args.read_terminal_applied_replacement_signals_per_run_out),
+            ]
+        )
+    if args.read_terminal_applied_replacement_signals_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(args.read_terminal_applied_replacement_signals_recommendation_out),
+            ]
+        )
+    for column in args.read_terminal_applied_replacement_signals_group_column:
+        cmd.extend(["--group-column", column])
+    for signal in args.read_terminal_applied_replacement_signals_signal:
+        cmd.extend(["--signal", signal])
+    optional_thresholds = [
+        (
+            "--min-truth-supported-rate",
+            args.read_terminal_applied_replacement_signals_min_truth_supported_rate,
+        ),
+        (
+            "--min-contains-truth-rate",
+            args.read_terminal_applied_replacement_signals_min_contains_truth_rate,
+        ),
+        (
+            "--max-truth-uncontained",
+            args.read_terminal_applied_replacement_signals_max_truth_uncontained,
+        ),
+        (
+            "--max-truth-uncontained-rate",
+            args.read_terminal_applied_replacement_signals_max_truth_uncontained_rate,
+        ),
+    ]
+    for flag, value in optional_thresholds:
+        if value is not None:
+            cmd.extend([flag, f"{value:.12g}"])
+    if args.read_terminal_applied_replacement_signals_fail_on_missing:
+        cmd.append("--fail-on-missing")
+    if (
+        args.read_terminal_applied_replacement_signals_require_recommendation
+        or args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations
+    ):
+        cmd.append("--require-recommendation")
+    return cmd
+
+
 def run_boundary_join_candidate_sweeps(
     outdir: Path,
     args: argparse.Namespace,
@@ -2982,6 +3250,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             [
                 "--summary-filter-groups",
                 str(args.read_terminal_mate_union_recommendations_recommendation_out),
+            ]
+        )
+    if args.variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations:
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.read_terminal_applied_replacement_signals_recommendation_out),
             ]
         )
     if args.variant_delta_filter_to_read_terminal_guard_effects_recommendations:

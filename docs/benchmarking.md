@@ -355,6 +355,13 @@ at least one full-containing row, and rejects signals that add novel-uncontained
 rows, so replacement-like completion checks can be scoped before a mutating
 bridge/extend/stitch replay.
 
+Both panel runners expose that aggregate through
+`--read-terminal-applied-replacement-signals-*`. Requesting it auto-enables
+per-run applied summary sidecars, and
+`--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations`
+adds the rank-1 recommendation TSV as strict-delta summary-filter groups before
+the delta gate runs.
+
 Current degraded native selection: `--component-preset auto-degraded` now selects `degraded-recall`, not the older `large-degraded`, when its preflight passes the degraded-read thresholds. The `mintx_adaptive` `auto` and `degraded` selector modes forward the same `degraded-recall` component variant for compatibility with wrapper-based comparisons.
 
 `bench/evaluate_sim.py` also splits exact-containment `uncontained_contigs` by k-mer support. `uncontained_truth_kmer_supported_contigs` counts records that are not contained in any one truth transcript but whose canonical k-mers are all present in the truth set; `uncontained_novel_kmer_contigs` counts uncontained records with at least one novel k-mer. The per-record table adds `novel_kmers` and `uncontained_truth_kmer_supported`. For degraded variant acceptance, `bench/summarize_compare_variants.py --uncontained-metric eval_uncontained_novel_kmer_contigs` is often more specific than raw exact-containment uncontained counts.
