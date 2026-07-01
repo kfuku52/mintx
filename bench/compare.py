@@ -147,6 +147,33 @@ def mintx_component_boundary_join_candidate_sweep_path(
     return Path(value)
 
 
+def recall_failure_summary_path(value: str | None, outdir: Path, stem: str) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.recall_failures.tsv"
+    return Path(value)
+
+
+def recall_failure_opportunity_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.partial_completion_opportunities.tsv"
+    return Path(value)
+
+
+def recall_failure_summary_output_value(args: argparse.Namespace) -> str | None:
+    value = getattr(args, "recall_failure_summary", None)
+    if value:
+        return value
+    if getattr(args, "recall_failure_opportunity_out", None):
+        return "auto"
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--left", required=True)
@@ -204,6 +231,27 @@ def main() -> int:
         action="store_true",
         help="write one per-assembly-record truth/k-mer support TSV per evaluated assembler",
     )
+    parser.add_argument(
+        "--recall-failure-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "summarize per-transcript truth failures after evaluation; use auto for "
+            "per-run TOOL.recall_failures.tsv and automatically writes per-transcript details"
+        ),
+    )
+    parser.add_argument(
+        "--recall-failure-opportunity-out",
+        nargs="?",
+        const="auto",
+        help=(
+            "write bridge/extend/stitch partial-completion opportunities from the recall "
+            "failure summary; use auto for per-run TOOL.partial_completion_opportunities.tsv"
+        ),
+    )
+    parser.add_argument("--recall-failure-full-threshold", type=float, default=0.9)
+    parser.add_argument("--recall-failure-near-margin", type=float, default=0.1)
+    parser.add_argument("--recall-failure-min-partial-coverage", type=float, default=0.5)
     parser.add_argument(
         "--read-remap",
         action="store_true",
@@ -982,6 +1030,7 @@ def main() -> int:
                         details_path = (
                             run_dir / f"{name}.per_transcript.tsv"
                             if args.per_transcript_details
+                            or recall_failure_summary_output_value(args)
                             else None
                         )
                         record_details_path = (
@@ -1019,6 +1068,15 @@ def main() -> int:
                         if record_details_path is not None and record_details_path.exists():
                             row["eval_per_record"] = str(record_details_path)
                             component_per_record_path = record_details_path
+                        row.update(
+                            run_recall_failure_summary(
+                                args,
+                                name,
+                                run_dir,
+                                details_path,
+                                record_details_path,
+                            )
+                        )
                 if name == "mintx":
                     row.update(run_read_terminal_candidate_summary(args, run_dir))
                     row.update(
@@ -2575,6 +2633,70 @@ def run_read_terminal_candidate_summary(
     return result
 
 
+def run_recall_failure_summary(
+    args: argparse.Namespace,
+    name: str,
+    run_dir: Path,
+    per_transcript_path: Path | None,
+    per_record_path: Path | None,
+) -> dict[str, str]:
+    summary_path = recall_failure_summary_path(
+        recall_failure_summary_output_value(args), run_dir, name
+    )
+    if summary_path is None:
+        return {}
+
+    opportunities_path = recall_failure_opportunity_path(
+        args.recall_failure_opportunity_out, run_dir, name
+    )
+    log_path = run_dir / f"{name}.recall_failures.log"
+    result = {
+        "recall_failure_summary_status": "",
+        "recall_failure_summary": str(summary_path),
+        "recall_failure_opportunities": str(opportunities_path or ""),
+        "recall_failure_summary_log": str(log_path),
+        "recall_failure_summary_command": "",
+    }
+    if per_transcript_path is None or not per_transcript_path.exists():
+        result["recall_failure_summary_status"] = "missing_per_transcript"
+        log_path.write_text(f"missing per-transcript detail TSV: {per_transcript_path}\n")
+        return result
+
+    case = f"{name}:{per_transcript_path}"
+    if per_record_path is not None and per_record_path.exists():
+        case = f"{case}:{per_record_path}"
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_recall_failures.py")),
+        "--case",
+        case,
+        "--out",
+        str(summary_path),
+        "--full-threshold",
+        f"{args.recall_failure_full_threshold:.12g}",
+        "--near-margin",
+        f"{args.recall_failure_near_margin:.12g}",
+        "--min-partial-coverage",
+        f"{args.recall_failure_min_partial_coverage:.12g}",
+    ]
+    if opportunities_path is not None:
+        cmd.extend(["--opportunity-out", str(opportunities_path)])
+    result["recall_failure_summary_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["recall_failure_summary_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+
+    result["recall_failure_summary_status"] = "ok"
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is not None:
+        result.update(prefix_keys(summary_row, "recall_failure_"))
+    return result
+
+
 def read_terminal_candidate_summary_command(
     args: argparse.Namespace,
     candidates_path: Path,
@@ -3512,6 +3634,27 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "eval_mean_largest_gap_bases",
             "eval_per_transcript",
             "eval_per_record",
+            "recall_failure_summary_status",
+            "recall_failure_summary",
+            "recall_failure_opportunities",
+            "recall_failure_completion_hit_partial_transcripts",
+            "recall_failure_completion_high_coverage_partial_transcripts",
+            "recall_failure_completion_near_full_partial_transcripts",
+            "recall_failure_completion_extend_transcripts",
+            "recall_failure_completion_extend_left_transcripts",
+            "recall_failure_completion_extend_right_transcripts",
+            "recall_failure_completion_extend_both_transcripts",
+            "recall_failure_completion_extend_then_stitch_transcripts",
+            "recall_failure_completion_stitch_bridge_transcripts",
+            "recall_failure_completion_kmer_ordering_transcripts",
+            "recall_failure_completion_missing_sequence_transcripts",
+            "recall_failure_completion_low_coverage_expand_transcripts",
+            "recall_failure_completion_no_hit_full_kmer_transcripts",
+            "recall_failure_completion_mean_residual_gap_bases",
+            "recall_failure_completion_mean_terminal_gap_bases",
+            "recall_failure_completion_mean_internal_gap_bases",
+            "recall_failure_summary_log",
+            "recall_failure_summary_command",
             "remap_log",
             "remap_index_command",
             "remap_command",
@@ -3978,6 +4121,22 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "eval_missing_interval_full_kmer_transcripts",
         "eval_partial_interval_full_kmer_transcripts",
         "eval_mean_largest_gap_bases",
+        "recall_failure_completion_hit_partial_transcripts",
+        "recall_failure_completion_high_coverage_partial_transcripts",
+        "recall_failure_completion_near_full_partial_transcripts",
+        "recall_failure_completion_extend_transcripts",
+        "recall_failure_completion_extend_left_transcripts",
+        "recall_failure_completion_extend_right_transcripts",
+        "recall_failure_completion_extend_both_transcripts",
+        "recall_failure_completion_extend_then_stitch_transcripts",
+        "recall_failure_completion_stitch_bridge_transcripts",
+        "recall_failure_completion_kmer_ordering_transcripts",
+        "recall_failure_completion_missing_sequence_transcripts",
+        "recall_failure_completion_low_coverage_expand_transcripts",
+        "recall_failure_completion_no_hit_full_kmer_transcripts",
+        "recall_failure_completion_mean_residual_gap_bases",
+        "recall_failure_completion_mean_terminal_gap_bases",
+        "recall_failure_completion_mean_internal_gap_bases",
     ]
     ignored_numeric = {"replicate", "returncode"}
     numeric_metrics = {
@@ -4022,6 +4181,9 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "read_terminal_applied_summary_guard_target",
         "read_terminal_applied_summary_guard_mate_relation_counts",
         "read_terminal_applied_summary_guard_fail_relation_counts",
+        "recall_failure_summary_status",
+        "recall_failure_summary",
+        "recall_failure_opportunities",
         "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
         "report_component_path_read_terminal_post_prefix_graft_patch_paths",
         "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",

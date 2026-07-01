@@ -241,6 +241,18 @@ def main() -> int:
     parser.add_argument("--per-transcript-details", action="store_true")
     parser.add_argument("--per-record-details", action="store_true")
     parser.add_argument(
+        "--recall-failure-summary",
+        nargs="?",
+        const="auto",
+        help="Forward recall-failure summary generation to bench/compare.py.",
+    )
+    parser.add_argument(
+        "--recall-failure-opportunity-out",
+        nargs="?",
+        const="auto",
+        help="Forward recall-failure partial-completion opportunity TSV generation.",
+    )
+    parser.add_argument(
         "--mintx-output",
         choices=["unitigs", "component", "paths"],
         default="component",
@@ -1133,6 +1145,15 @@ def build_compare_cmd(
         cmd.append("--per-transcript-details")
     if args.per_record_details:
         cmd.append("--per-record-details")
+    if args.recall_failure_summary:
+        cmd.extend(["--recall-failure-summary", args.recall_failure_summary])
+    if args.recall_failure_opportunity_out:
+        cmd.extend(
+            [
+                "--recall-failure-opportunity-out",
+                args.recall_failure_opportunity_out,
+            ]
+        )
     for extra in args.compare_extra:
         cmd.extend(shlex.split(extra))
     if variant is not None:

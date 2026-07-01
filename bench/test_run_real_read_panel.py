@@ -88,6 +88,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--bowtie2-build",
                     "/opt/mintx-bench/bin/bowtie2-build",
                     "--per-record-details",
+                    "--recall-failure-summary",
+                    "auto",
+                    "--recall-failure-opportunity-out",
+                    "auto",
                     "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
                     "2",
                     "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
@@ -124,6 +128,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("compare.py", commands[2]["command"])
             self.assertIn("--truth", commands[2]["command"])
             self.assertIn("--per-record-details", commands[2]["command"])
+            self.assertIn("--recall-failure-summary auto", commands[2]["command"])
+            self.assertIn(
+                "--recall-failure-opportunity-out auto",
+                commands[2]["command"],
+            )
             self.assertIn(
                 "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources 2",
                 commands[2]["command"],
