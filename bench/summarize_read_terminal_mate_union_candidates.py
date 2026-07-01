@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""Summarize read-terminal mate-union candidates against source labels."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
+TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
+
+RECORD_FIELDS = [
+    "candidate_id",
+    "label",
+    "source",
+    "mate_kind",
+    "alignment_mode",
+    "candidate_status",
+    "union_mode",
+    "applied_id",
+    "record_idx",
+    "component_id",
+    "side",
+    "mate_record_id",
+    "source_bases",
+    "mate_bases",
+    "anchor_bases",
+    "overlap_bases",
+    "added_bases",
+    "candidate_bases",
+    "source_truth_status",
+    "source_truth_class",
+    "source_contains_truth",
+    "source_truth_kmer_precision",
+    "source_best_truth_kmer_coverage",
+    "source_best_truth_record_kmer_fraction",
+    "source_novel_kmers",
+    "candidate_truth_status",
+    "candidate_truth_class",
+    "candidate_contains_truth",
+    "candidate_truth_kmer_precision",
+    "candidate_best_truth_kmer_coverage",
+    "candidate_best_truth_record_kmer_fraction",
+    "candidate_novel_kmers",
+    "candidate_uncontained_truth_kmer_supported",
+    "coverage_delta",
+    "record_fraction_delta",
+    "truth_class_delta",
+    "candidate_sequence_key",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "mate_kind",
+    "alignment_mode",
+    "candidate_status",
+    "rows",
+    "unique_candidate_sequences",
+    "source_truth_evaluated",
+    "candidate_truth_evaluated",
+    "source_truth_supported",
+    "candidate_truth_supported",
+    "source_truth_contained",
+    "candidate_truth_contained",
+    "source_contains_truth",
+    "candidate_contains_truth",
+    "source_truth_uncontained",
+    "candidate_truth_uncontained",
+    "candidate_uncontained_truth_kmer_supported",
+    "candidate_uncontained_novel",
+    "truth_class_improved",
+    "truth_class_worsened",
+    "truth_class_unchanged",
+    "coverage_delta_min",
+    "coverage_delta_median",
+    "coverage_delta_max",
+    "record_fraction_delta_median",
+    "candidate_precision_median",
+    "candidate_coverage_median",
+    "source_coverage_median",
+    "added_bases_median",
+    "anchor_bases_median",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Join read-terminal mate-union candidate TSVs with candidate and "
+            "source applied per-record truth labels, then report candidate-vs-source "
+            "coverage/status deltas."
+        )
+    )
+    parser.add_argument(
+        "candidate_tsvs",
+        nargs="+",
+        help="candidate TSV path, or LABEL=PATH to control output labels",
+    )
+    parser.add_argument(
+        "--candidate-per-record",
+        action="append",
+        required=True,
+        help=(
+            "evaluate_sim.py --per-record-out TSV for candidate FASTA records; "
+            "may be repeated and may use LABEL=PATH"
+        ),
+    )
+    parser.add_argument(
+        "--source-per-record",
+        action="append",
+        required=True,
+        help=(
+            "evaluate_sim.py --per-record-out TSV for the applied source rows; "
+            "may be repeated and may use LABEL=PATH"
+        ),
+    )
+    parser.add_argument("--out", required=True, help="summary TSV output")
+    parser.add_argument("--records-out", help="optional annotated candidate TSV")
+    args = parser.parse_args()
+
+    candidate_truth = read_per_record_truth_specs(args.candidate_per_record)
+    source_truth = read_per_record_truth_specs(args.source_per_record)
+
+    grouped = []
+    all_rows = []
+    for spec in args.candidate_tsvs:
+        label, path = parse_input_spec(spec)
+        rows = read_candidate_tsv(path, label)
+        annotate_rows(rows, candidate_truth, source_truth)
+        grouped.append((label, path, rows))
+        all_rows.extend(rows)
+
+    write_summary(Path(args.out), grouped)
+    if args.records_out:
+        write_records(Path(args.records_out), all_rows)
+    return 0
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def read_candidate_tsv(path: Path, label: str) -> list[dict[str, str]]:
+    rows = []
+    with path.open(newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            row = dict(row)
+            row["label"] = label
+            row["source"] = str(path)
+            rows.append(row)
+    return rows
+
+
+def read_per_record_truth_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("record", "")
+                if not record_id:
+                    continue
+                label_index[(label, record_id)] = row
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return label_index, record_index
+
+
+def lookup_truth(
+    truth_rows: tuple[
+        dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
+    ],
+    label: str,
+    record_id: str,
+) -> dict[str, str] | None:
+    label_index, record_index = truth_rows
+    truth = label_index.get((label, record_id))
+    if truth is not None:
+        return truth
+    return record_index.get(record_id)
+
+
+def annotate_rows(
+    rows: list[dict[str, str]],
+    candidate_truth: tuple[
+        dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
+    ],
+    source_truth: tuple[
+        dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
+    ],
+) -> None:
+    for row in rows:
+        label = row.get("label", "")
+        candidate = lookup_truth(candidate_truth, label, row.get("candidate_id", ""))
+        source = lookup_truth(source_truth, label, row.get("applied_id", ""))
+        apply_truth(row, "candidate", candidate)
+        apply_truth(row, "source", source)
+        row["coverage_delta"] = format_optional_float(
+            optional_delta(
+                row.get("candidate_best_truth_kmer_coverage", ""),
+                row.get("source_best_truth_kmer_coverage", ""),
+            )
+        )
+        row["record_fraction_delta"] = format_optional_float(
+            optional_delta(
+                row.get("candidate_best_truth_record_kmer_fraction", ""),
+                row.get("source_best_truth_record_kmer_fraction", ""),
+            )
+        )
+        row["truth_class_delta"] = truth_class_delta(
+            row.get("source_truth_class", ""),
+            row.get("candidate_truth_class", ""),
+        )
+        row["candidate_sequence_key"] = sequence_key(row.get("candidate_sequence", ""))
+
+
+def apply_truth(row: dict[str, str], prefix: str, truth: dict[str, str] | None) -> None:
+    status = truth.get("status", "") if truth else ""
+    row[f"{prefix}_truth_status"] = status
+    row[f"{prefix}_truth_class"] = truth_class(status) if status else ""
+    row[f"{prefix}_contains_truth"] = truth.get("contains_truth", "") if truth else ""
+    row[f"{prefix}_truth_kmer_precision"] = (
+        truth.get("truth_kmer_precision", "") if truth else ""
+    )
+    row[f"{prefix}_best_truth_kmer_coverage"] = (
+        truth.get("best_truth_kmer_coverage", "") if truth else ""
+    )
+    row[f"{prefix}_best_truth_record_kmer_fraction"] = (
+        truth.get("best_truth_record_kmer_fraction", "") if truth else ""
+    )
+    row[f"{prefix}_novel_kmers"] = truth.get("novel_kmers", "") if truth else ""
+    row[f"{prefix}_uncontained_truth_kmer_supported"] = (
+        truth.get("uncontained_truth_kmer_supported", "") if truth else ""
+    )
+
+
+def truth_class(status: str) -> str:
+    if status in TRUTH_SUPPORTED_STATUSES:
+        return "truth_supported"
+    if status in TRUTH_UNCONTAINED_STATUSES:
+        return "truth_uncontained"
+    return "unknown"
+
+
+def truth_rank(value: str) -> int | None:
+    if value == "truth_uncontained":
+        return 1
+    if value == "truth_supported":
+        return 2
+    if value == "unknown":
+        return 0
+    return None
+
+
+def truth_class_delta(source_class: str, candidate_class: str) -> str:
+    source_rank = truth_rank(source_class)
+    candidate_rank = truth_rank(candidate_class)
+    if source_rank is None or candidate_rank is None:
+        return ""
+    if candidate_rank > source_rank:
+        return "improved"
+    if candidate_rank < source_rank:
+        return "worsened"
+    return "unchanged"
+
+
+def optional_delta(candidate_raw: str, source_raw: str) -> float | None:
+    if candidate_raw == "" or source_raw == "":
+        return None
+    return float(candidate_raw) - float(source_raw)
+
+
+def sequence_key(sequence: str) -> str:
+    if not sequence:
+        return ""
+    digest = hashlib.sha1(sequence.encode("ascii")).hexdigest()[:16]
+    return f"{len(sequence)}:{digest}"
+
+
+def write_summary(
+    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            for key, key_rows in summary_groups(rows):
+                writer.writerow(summarize_group(label, source, key, key_rows))
+
+
+def summary_groups(
+    rows: list[dict[str, str]]
+) -> list[tuple[tuple[str, str, str], list[dict[str, str]]]]:
+    groups: dict[tuple[str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        groups[
+            (
+                row.get("mate_kind", ""),
+                row.get("alignment_mode", ""),
+                row.get("candidate_status", ""),
+            )
+        ].append(row)
+    return sorted(groups.items())
+
+
+def summarize_group(
+    label: str,
+    source: Path,
+    key: tuple[str, str, str],
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    mate_kind, alignment_mode, candidate_status = key
+    source_counts = Counter(row.get("source_truth_class", "") for row in rows)
+    candidate_counts = Counter(row.get("candidate_truth_class", "") for row in rows)
+    candidate_status_counts = Counter(
+        row.get("candidate_truth_status", "") for row in rows
+    )
+    delta_counts = Counter(row.get("truth_class_delta", "") for row in rows)
+    sequences = {row.get("candidate_sequence_key", "") for row in rows}
+    sequences.discard("")
+    return {
+        "label": label,
+        "source": str(source),
+        "mate_kind": mate_kind,
+        "alignment_mode": alignment_mode,
+        "candidate_status": candidate_status,
+        "rows": str(len(rows)),
+        "unique_candidate_sequences": str(len(sequences)),
+        "source_truth_evaluated": str(
+            sum(1 for row in rows if row.get("source_truth_status"))
+        ),
+        "candidate_truth_evaluated": str(
+            sum(1 for row in rows if row.get("candidate_truth_status"))
+        ),
+        "source_truth_supported": str(source_counts.get("truth_supported", 0)),
+        "candidate_truth_supported": str(candidate_counts.get("truth_supported", 0)),
+        "source_truth_contained": str(
+            sum(row.get("source_truth_status") == "truth_contained" for row in rows)
+        ),
+        "candidate_truth_contained": str(
+            candidate_status_counts.get("truth_contained", 0)
+        ),
+        "source_contains_truth": str(
+            sum(row.get("source_contains_truth") == "1" for row in rows)
+        ),
+        "candidate_contains_truth": str(
+            sum(row.get("candidate_contains_truth") == "1" for row in rows)
+        ),
+        "source_truth_uncontained": str(source_counts.get("truth_uncontained", 0)),
+        "candidate_truth_uncontained": str(
+            candidate_counts.get("truth_uncontained", 0)
+        ),
+        "candidate_uncontained_truth_kmer_supported": str(
+            sum_bool(rows, "candidate_uncontained_truth_kmer_supported")
+        ),
+        "candidate_uncontained_novel": str(
+            sum(
+                row.get("candidate_truth_class") == "truth_uncontained"
+                and parse_int(row.get("candidate_novel_kmers", "0")) > 0
+                for row in rows
+            )
+        ),
+        "truth_class_improved": str(delta_counts.get("improved", 0)),
+        "truth_class_worsened": str(delta_counts.get("worsened", 0)),
+        "truth_class_unchanged": str(delta_counts.get("unchanged", 0)),
+        "coverage_delta_min": format_optional_float(min_float(rows, "coverage_delta")),
+        "coverage_delta_median": format_optional_float(
+            median_float(rows, "coverage_delta")
+        ),
+        "coverage_delta_max": format_optional_float(max_float(rows, "coverage_delta")),
+        "record_fraction_delta_median": format_optional_float(
+            median_float(rows, "record_fraction_delta")
+        ),
+        "candidate_precision_median": format_optional_float(
+            median_float(rows, "candidate_truth_kmer_precision")
+        ),
+        "candidate_coverage_median": format_optional_float(
+            median_float(rows, "candidate_best_truth_kmer_coverage")
+        ),
+        "source_coverage_median": format_optional_float(
+            median_float(rows, "source_best_truth_kmer_coverage")
+        ),
+        "added_bases_median": format_optional_float(median_float(rows, "added_bases")),
+        "anchor_bases_median": format_optional_float(median_float(rows, "anchor_bases")),
+    }
+
+
+def write_records(path: Path, rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=RECORD_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in RECORD_FIELDS})
+
+
+def sum_bool(rows: list[dict[str, str]], field: str) -> int:
+    return sum(row.get(field, "") in {"1", "true", "True", "yes", "Y"} for row in rows)
+
+
+def float_values(rows: list[dict[str, str]], field: str) -> list[float]:
+    values = []
+    for row in rows:
+        text = row.get(field, "")
+        if text == "":
+            continue
+        values.append(float(text))
+    return values
+
+
+def min_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return min(values) if values else None
+
+
+def median_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return statistics.median(values) if values else None
+
+
+def max_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return max(values) if values else None
+
+
+def parse_int(text: str) -> int:
+    if text == "":
+        return 0
+    return int(float(text))
+
+
+def format_optional_float(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.6f}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
