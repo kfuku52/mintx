@@ -119,7 +119,8 @@ can also replay a TSV with `compare_variant` and `compare_arg` columns,
 including guard or read-terminal candidate recommendation plans written by the
 panel post-processing step. When a plan row also carries `required_report_sum`,
 the semi-real and real-read panel runners add that activity proof to
-`--variant-delta-require-new-report-sum` for the matching
+the variant summary as a variant-specific `--variant-require-report-sum`
+gate and to `--variant-delta-require-new-report-sum` for the matching
 `--variant-delta-new` label.
 After the panel run,
 `bench/summarize_compare_variants.py --baseline-variant high` aggregates the
@@ -131,9 +132,15 @@ before it can pass. Add `--require-report-sum KEY>=VALUE` when a recommended
 candidate must prove that a numeric MinTx report counter fired, for example
 `component_path_read_terminal_extended_paths>=1` for read-terminal rescue or
 `component_path_exact_delete_pruned_paths>=1` for exact-delete cleanup. The
+variant summarizer also accepts
+`--variant-require-report-sum VARIANT:KEY>=VALUE` when bridge, extend, and
+stitch candidates need different activity counters in the same comparison
+table. The
 panel runner can invoke the same summary step directly with
 `--variant-summary-out PATH`, plus `--variant-summary-require-report-sum` for
-these exercised-candidate checks. Add `--selection-metric
+global exercised-candidate checks or
+`--variant-summary-variant-require-report-sum` for manual variant-specific
+checks. Add `--selection-metric
 interval_covered_75_recall` when passing rescue variants should be ranked by
 partial-coverage gain before wall time, and add `--min-selection-delta` (or
 runner-side `--variant-summary-min-selection-delta`) when an opt-in rescue must

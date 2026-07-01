@@ -211,6 +211,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-require-report-sum",
+        action="append",
+        default=[],
+        metavar="VARIANT:KEY>=VALUE",
+        help=(
+            "require a report metric sum only for the named compare_variant; "
+            "unprefixed names resolve to report_KEY"
+        ),
+    )
+    parser.add_argument(
         "--include-all-numeric",
         action="store_true",
         help="summarize every numeric column, not only preferred metrics plus --metric",
@@ -231,6 +241,11 @@ def main() -> int:
     args.required_report_sums = resolve_report_sum_requirements(
         rows,
         parse_minimum_sum_requirements(args.require_report_sum),
+        option_name="--require-report-sum",
+    )
+    args.variant_required_report_sums = resolve_variant_report_sum_requirements(
+        rows,
+        parse_variant_minimum_sum_requirements(args.variant_require_report_sum),
     )
     args.selection_metric = resolve_metric_argument(
         rows,
@@ -244,6 +259,11 @@ def main() -> int:
         [
             *args.metric,
             *[metric for metric, _ in args.required_report_sums],
+            *[
+                metric
+                for requirements in args.variant_required_report_sums.values()
+                for metric, _ in requirements
+            ],
             *([args.selection_metric] if args.selection_metric else []),
         ],
         args.include_all_numeric,
@@ -298,27 +318,55 @@ def select_quality_metric(metrics: list[str], requested: str) -> str:
     return ""
 
 
-def parse_minimum_sum_requirements(items: list[str]) -> list[tuple[str, float]]:
+def parse_minimum_sum_requirements(
+    items: list[str],
+    *,
+    option_name: str = "--require-report-sum",
+) -> list[tuple[str, float]]:
     parsed: list[tuple[str, float]] = []
     for item in items:
         if ">=" not in item:
-            raise SystemExit(f"expected KEY>=VALUE for --require-report-sum, got {item!r}")
+            raise SystemExit(f"expected KEY>=VALUE for {option_name}, got {item!r}")
         key, value_text = item.split(">=", 1)
         if not key:
-            raise SystemExit(f"empty key in --require-report-sum {item!r}")
+            raise SystemExit(f"empty key in {option_name} {item!r}")
         try:
             value = float(value_text)
         except ValueError as exc:
-            raise SystemExit(f"invalid numeric value in --require-report-sum {item!r}") from exc
+            raise SystemExit(f"invalid numeric value in {option_name} {item!r}") from exc
         if not math.isfinite(value):
-            raise SystemExit(f"non-finite value in --require-report-sum {item!r}")
+            raise SystemExit(f"non-finite value in {option_name} {item!r}")
         parsed.append((key, value))
+    return parsed
+
+
+def parse_variant_minimum_sum_requirements(
+    items: list[str],
+) -> dict[str, list[tuple[str, float]]]:
+    parsed: dict[str, list[tuple[str, float]]] = {}
+    for item in items:
+        if ":" not in item:
+            raise SystemExit(
+                f"expected VARIANT:KEY>=VALUE for --variant-require-report-sum, got {item!r}"
+            )
+        variant, requirement = item.split(":", 1)
+        variant = variant.strip()
+        if not variant:
+            raise SystemExit(f"empty variant in --variant-require-report-sum {item!r}")
+        parsed.setdefault(variant, []).extend(
+            parse_minimum_sum_requirements(
+                [requirement],
+                option_name="--variant-require-report-sum",
+            )
+        )
     return parsed
 
 
 def resolve_report_sum_requirements(
     rows: list[dict[str, str]],
     requirements: list[tuple[str, float]],
+    *,
+    option_name: str,
 ) -> list[tuple[str, float]]:
     headers = {key for row in rows for key in row}
     resolved: list[tuple[str, float]] = []
@@ -332,10 +380,24 @@ def resolve_report_sum_requirements(
                 break
         else:
             raise SystemExit(
-                f"report metric column not found for --require-report-sum {key!r}; "
+                f"report metric column not found for {option_name} {key!r}; "
                 f"tried {', '.join(candidates)}"
             )
     return resolved
+
+
+def resolve_variant_report_sum_requirements(
+    rows: list[dict[str, str]],
+    requirements: dict[str, list[tuple[str, float]]],
+) -> dict[str, list[tuple[str, float]]]:
+    return {
+        variant: resolve_report_sum_requirements(
+            rows,
+            variant_requirements,
+            option_name="--variant-require-report-sum",
+        )
+        for variant, variant_requirements in requirements.items()
+    }
 
 
 def resolve_metric_argument(rows: list[dict[str, str]], key: str, option_name: str) -> str:
@@ -472,11 +534,30 @@ def summarize_tool_variant(
     add_required_report_sums(
         row,
         ok_groups,
-        args.required_report_sums,
+        report_sum_requirements_for_variant(args, variant),
         is_baseline=variant == args.baseline_variant,
     )
     row["passes_thresholds"] = str(passes_thresholds(row, quality_metric, args)).lower()
     return row
+
+
+def report_sum_requirements_for_variant(
+    args: argparse.Namespace,
+    variant: str,
+) -> list[tuple[str, float]]:
+    requirements = [
+        *args.required_report_sums,
+        *args.variant_required_report_sums.get(variant, []),
+    ]
+    out: list[tuple[str, float]] = []
+    seen: set[tuple[str, float]] = set()
+    for metric, minimum in requirements:
+        key = (metric, minimum)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+    return out
 
 
 def add_metric_summary(

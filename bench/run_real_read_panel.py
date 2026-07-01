@@ -621,6 +621,16 @@ def main() -> int:
         metavar="KEY>=VALUE",
         help="candidate report-sum requirement forwarded to summarize_compare_variants.py",
     )
+    parser.add_argument(
+        "--variant-summary-variant-require-report-sum",
+        action="append",
+        default=[],
+        metavar="VARIANT:KEY>=VALUE",
+        help=(
+            "variant-specific report-sum requirement forwarded to "
+            "summarize_compare_variants.py"
+        ),
+    )
     parser.add_argument("--variant-summary-include-all-numeric", action="store_true")
     parser.add_argument("--variant-summary-allow-incomplete-variants", action="store_true")
     parser.add_argument(
@@ -2404,6 +2414,10 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
         cmd.extend(["--metric", metric])
     for requirement in args.variant_summary_require_report_sum:
         cmd.extend(["--require-report-sum", requirement])
+    for requirement in args.variant_summary_variant_require_report_sum:
+        cmd.extend(["--variant-require-report-sum", requirement])
+    for requirement in compare_variant_plan_variant_required_report_sums(args.compare_variant_plan):
+        cmd.extend(["--variant-require-report-sum", requirement])
     if args.variant_summary_selection_metric:
         cmd.extend(["--selection-metric", args.variant_summary_selection_metric])
         cmd.extend(
@@ -3292,6 +3306,26 @@ def compare_variant_plan_required_report_sums(
                 if safe_label(row.get("compare_variant", "")) != target:
                     continue
                 values.extend(split_required_report_sums(row.get("required_report_sum", "")))
+    return unique_nonempty(values)
+
+
+def compare_variant_plan_variant_required_report_sums(plan_paths: list[Path]) -> list[str]:
+    values: list[str] = []
+    for path in plan_paths:
+        with path.open(newline="") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            fieldnames = set(reader.fieldnames or [])
+            if "required_report_sum" not in fieldnames:
+                continue
+            if "compare_variant" not in fieldnames:
+                raise SystemExit(f"{path} is missing required column: compare_variant")
+            for row in reader:
+                requirements = split_required_report_sums(row.get("required_report_sum", ""))
+                if not requirements:
+                    continue
+                variant = safe_label(row.get("compare_variant", ""))
+                for requirement in requirements:
+                    values.append(f"{variant}:{requirement}")
     return unique_nonempty(values)
 
 

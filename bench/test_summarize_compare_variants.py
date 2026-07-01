@@ -217,6 +217,66 @@ class SummarizeCompareVariantsTest(unittest.TestCase):
                 "report_component_path_read_terminal_extended_paths>=1",
             )
 
+    def test_variant_report_sum_requirement_applies_only_to_named_variant(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    row("7", "base", "0.90", "10.0", "1000", "0"),
+                    row("7", "bridge", "0.90", "9.0", "900", "0", boundary_patch_paths="2"),
+                    row("7", "extend", "0.90", "8.0", "800", "0", read_terminal_paths="3"),
+                    row("7", "bridge_noop", "0.90", "7.0", "700", "0"),
+                ],
+            )
+            out = root / "variant_summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--baseline-variant",
+                    "base",
+                    "--variant-require-report-sum",
+                    "bridge:component_path_boundary_join_patch_paths>=1",
+                    "--variant-require-report-sum",
+                    "extend:component_path_read_terminal_extended_paths>=1",
+                    "--variant-require-report-sum",
+                    "bridge_noop:component_path_boundary_join_patch_paths>=1",
+                ],
+                check=True,
+            )
+
+            rows = {(item["tool"], item["compare_variant"]): item for item in read_tsv(out)}
+            bridge = rows[("mintx_multimin", "bridge")]
+            self.assertEqual(bridge["passes_thresholds"], "true")
+            self.assertEqual(
+                bridge["required_report_sums"],
+                "report_component_path_boundary_join_patch_paths=2>=1",
+            )
+            self.assertEqual(bridge["failed_report_sum_requirements"], "")
+
+            extend = rows[("mintx_multimin", "extend")]
+            self.assertEqual(extend["passes_thresholds"], "true")
+            self.assertEqual(
+                extend["required_report_sums"],
+                "report_component_path_read_terminal_extended_paths=3>=1",
+            )
+            self.assertEqual(extend["failed_report_sum_requirements"], "")
+
+            bridge_noop = rows[("mintx_multimin", "bridge_noop")]
+            self.assertEqual(bridge_noop["passes_thresholds"], "false")
+            self.assertEqual(bridge_noop["recommended"], "false")
+            self.assertIn("report_sum_requirement", bridge_noop["selection_reason"])
+            self.assertEqual(
+                bridge_noop["failed_report_sum_requirements"],
+                "report_component_path_boundary_join_patch_paths>=1",
+            )
+
     def test_selection_metric_ranks_passing_variants_by_partial_recovery_delta(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -357,6 +417,8 @@ def row(
     uncontained: str,
     *,
     read_terminal_paths: str = "",
+    boundary_patch_paths: str = "",
+    boundary_rescued_paths: str = "",
     interval75: str = "",
 ) -> dict[str, str]:
     item = {
@@ -375,6 +437,8 @@ def row(
         "eval_kmer_precision": "1.0",
         "eval_uncontained_contigs": uncontained,
         "report_component_path_read_terminal_extended_paths": read_terminal_paths,
+        "report_component_path_boundary_join_patch_paths": boundary_patch_paths,
+        "report_component_path_boundary_join_nonconsolidating_rescued_paths": boundary_rescued_paths,
     }
     if interval75:
         item["eval_interval_covered_75_recall"] = interval75

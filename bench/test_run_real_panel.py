@@ -1191,6 +1191,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "--mintx-min-count 4",
                     "--compare-variant-plan",
                     str(variant_plan),
+                    "--variant-summary-out",
+                    str(outdir / "variant_summary.tsv"),
                     "--variant-delta-out",
                     str(outdir / "strict_delta.tsv"),
                     "--variant-delta-base",
@@ -1210,12 +1212,19 @@ class RunRealPanelTest(unittest.TestCase):
             report_sum_command = next(
                 row for row in commands if row["stage"] == "variant_report_sum_groups"
             )
+            variant_summary_command = next(
+                row for row in commands if row["stage"] == "variant_summary"
+            )
             delta_command = next(row for row in commands if row["stage"] == "variant_delta")
             for requirement in [
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
                 "component_path_boundary_join_patch_paths>=1",
             ]:
                 self.assertIn(f"--require-sum '{requirement}'", report_sum_command["command"])
+                self.assertIn(
+                    f"--variant-require-report-sum 'bj_rescue:{requirement}'",
+                    variant_summary_command["command"],
+                )
                 self.assertIn(
                     f"--require-new-report-sum '{requirement}'",
                     delta_command["command"],
