@@ -480,8 +480,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--read-terminal-extend-calibration-out-prefix "
                 f"{recommendations.with_suffix('')}.terminal_extend_calibration "
                 "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
-                "terminal-extension-or-overlap "
-                "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+                "terminal-extension-or-overlap",
             )
             self.assertEqual(
                 arabidopsis_recommendation[
@@ -513,6 +512,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "next_terminal_extend_calibration_strict_delta_filter_args"
                 ],
                 terminal_extend_calibration_strict_delta_filter_args(recommendations),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_terminal_extend_calibration_replay_panel_args"
+                ],
+                terminal_extend_calibration_replay_panel_args(recommendations),
             )
             self.assertEqual(
                 arabidopsis_recommendation[
@@ -862,8 +867,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--read-terminal-extend-calibration-out-prefix "
                 f"{rejected.with_suffix('')}.terminal_extend_calibration "
                 "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
-                "terminal-extension-or-overlap "
-                "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+                "terminal-extension-or-overlap",
             )
             self.assertEqual(
                 rejected_rows[0]["next_terminal_extend_calibration_out_prefix"],
@@ -891,6 +895,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "next_terminal_extend_calibration_strict_delta_filter_args"
                 ],
                 terminal_extend_calibration_strict_delta_filter_args(rejected),
+            )
+            self.assertEqual(
+                rejected_rows[0][
+                    "next_terminal_extend_calibration_replay_panel_args"
+                ],
+                terminal_extend_calibration_replay_panel_args(rejected),
             )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:
@@ -1224,6 +1234,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "",
             )
             self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_calibration_replay_panel_args"
+                ],
+                "",
+            )
+            self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
             )
@@ -1372,6 +1388,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_terminal_extend_calibration_strict_delta_filter_args"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_calibration_replay_panel_args"
                 ],
                 "",
             )
@@ -1867,6 +1889,34 @@ def terminal_extend_calibration_strict_delta_filter_args(
             f"{prefix}.guard.recommendations.tsv",
             "--summary-filter-group-next-stage",
             "read_terminal_candidate_recommendations",
+        ]
+    )
+
+
+def terminal_extend_calibration_replay_panel_args(
+    recommendations: Path,
+) -> str:
+    prefix = terminal_extend_calibration_prefix(recommendations)
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            f"{prefix}.candidate.variant_plan.tsv",
+            "--compare-variant-plan",
+            f"{prefix}.replacement.variant_plan.tsv",
+            "--compare-variant-plan",
+            f"{prefix}.guard.variant_plan.tsv",
+            "--read-terminal-candidate-recommendations-recommendation-out",
+            f"{prefix}.candidate.rank1.tsv",
+            "--read-terminal-applied-replacement-signals-recommendation-out",
+            f"{prefix}.replacement.rank1.tsv",
+            "--read-terminal-guard-effects-recommendation-out",
+            f"{prefix}.guard.recommendations.tsv",
+            "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+            "--variant-delta-out",
+            f"{prefix}.strict_delta.tsv",
         ]
     )
 

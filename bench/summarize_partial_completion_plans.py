@@ -99,6 +99,7 @@ RECOMMENDATION_FIELDS = [
     "next_terminal_extend_calibration_compare_variant_plan_args",
     "next_terminal_extend_calibration_strict_delta_out",
     "next_terminal_extend_calibration_strict_delta_filter_args",
+    "next_terminal_extend_calibration_replay_panel_args",
     "next_post_prefix_graft_compare_variant",
     "next_post_prefix_graft_variant_plan_out",
     "next_post_prefix_graft_strict_delta_out",
@@ -1442,7 +1443,6 @@ def terminal_extend_calibration_panel_args(
                 {"completion_family": family},
                 read_terminal_candidate_relation_guard,
             ),
-            "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
         ]
     )
 
@@ -1482,6 +1482,9 @@ def add_terminal_extend_calibration_output_fields(
     )
     output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
         terminal_extend_calibration_strict_delta_filter_args(groups_path, family)
+    )
+    output["next_terminal_extend_calibration_replay_panel_args"] = (
+        terminal_extend_calibration_replay_panel_args(groups_path, family)
     )
 
 
@@ -1541,6 +1544,37 @@ def terminal_extend_calibration_strict_delta_filter_args(
             f"{prefix}.guard.recommendations.tsv",
             "--summary-filter-group-next-stage",
             "read_terminal_candidate_recommendations",
+        ]
+    )
+
+
+def terminal_extend_calibration_replay_panel_args(
+    groups_path: Path | None,
+    family: str,
+) -> str:
+    prefix = terminal_extend_calibration_output_prefix_value(groups_path, family)
+    if not prefix:
+        return ""
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            f"{prefix}.candidate.variant_plan.tsv",
+            "--compare-variant-plan",
+            f"{prefix}.replacement.variant_plan.tsv",
+            "--compare-variant-plan",
+            f"{prefix}.guard.variant_plan.tsv",
+            "--read-terminal-candidate-recommendations-recommendation-out",
+            f"{prefix}.candidate.rank1.tsv",
+            "--read-terminal-applied-replacement-signals-recommendation-out",
+            f"{prefix}.replacement.rank1.tsv",
+            "--read-terminal-guard-effects-recommendation-out",
+            f"{prefix}.guard.recommendations.tsv",
+            "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+            "--variant-delta-out",
+            f"{prefix}.strict_delta.tsv",
         ]
     )
 
