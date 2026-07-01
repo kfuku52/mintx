@@ -1243,6 +1243,90 @@ class RunRealReadPanelTest(unittest.TestCase):
                     delta_command["command"],
                 )
 
+    def test_boundary_recommendation_filter_requires_base_compare_arg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            left = root / "reads_1.fq.gz"
+            right = root / "reads_2.fq.gz"
+            left.write_bytes(b"not used")
+            right.write_bytes(b"not used")
+            samples = root / "samples.tsv"
+            samples.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "scientific_name",
+                        "transcript_fasta",
+                        "left",
+                        "right",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-real",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        "Local species",
+                        str(fasta),
+                        str(left),
+                        str(right),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(outdir),
+                    "--variant-delta-out",
+                    str(outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "bjfit",
+                    "--boundary-join-candidate-sweeps-out",
+                    str(outdir / "boundary_join_candidate_sweeps.tsv"),
+                    "--boundary-join-candidate-sweeps-recommendation-out",
+                    str(outdir / "boundary_join_candidate_sweeps.rank1.tsv"),
+                    "--boundary-join-candidate-sweeps-group-by",
+                    "all",
+                    "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "requires --boundary-join-candidate-sweeps-base-compare-arg",
+                result.stderr,
+            )
+
     def test_compare_only_requires_existing_reads_and_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

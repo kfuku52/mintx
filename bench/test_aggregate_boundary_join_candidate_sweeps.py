@@ -203,6 +203,10 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(row["recommendation_status"], "recommended")
             self.assertEqual(row["threshold"], "0.1")
             self.assertEqual(
+                row["required_report_sum"],
+                "component_path_boundary_join_patch_paths>=1",
+            )
+            self.assertEqual(
                 row["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis_thaliana "
                 "--variant-delta-summary-filter scenario=fresh",
