@@ -159,7 +159,10 @@ group-strict for repeated `--require-sum`, so partial report-sum passes cannot
 hide a failed metric before the delta gate consumes the TSV. The panel runners
 add that `--passing-only` filter automatically when
 `--variant-delta-filter-to-report-sum-passing-groups` is set; the delta TSV
-records each applied passing group as `row_type=summary_filter_group`. For read-terminal
+records each applied passing group as `row_type=summary_filter_group`. Add
+`--variant-delta-require-aggregate-eval-sum-delta KEY<=VALUE` (or `KEY>=VALUE`)
+when the strict gate should prove an aggregate eval-count change, such as
+`uncontained_contigs<=-1`, in addition to per-row no-regression checks. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant

@@ -260,6 +260,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "multimin_counts_preset=low-resource",
                     "--variant-delta-require-new-report-sum",
                     "multimin_output_records>=1",
+                    "--variant-delta-require-aggregate-eval-sum-delta",
+                    "uncontained_contigs<=-1",
                     "--variant-delta-report-sum-groups-out",
                     str(outdir / "report_sum_groups.tsv"),
                     "--variant-delta-report-sum-group-by",
@@ -382,6 +384,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--require-new-report-sum 'multimin_output_records>=1'",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-aggregate-eval-sum-delta 'uncontained_contigs<=-1'",
                 delta_commands[0]["command"],
             )
             self.assertIn(

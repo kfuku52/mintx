@@ -173,6 +173,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     "full_transcript_recall",
                     "--require-eval-nonincreasing",
                     "uncontained_contigs",
+                    "--require-aggregate-eval-sum-delta",
+                    "uncontained_contigs<=-1",
                     "--require-new-report",
                     "component_prune_exact_delete_preset=guarded-isolated",
                     "--out",
@@ -344,6 +346,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     "full_transcript_recall",
                     "--require-eval-nonincreasing",
                     "uncontained_contigs",
+                    "--require-aggregate-eval-sum-delta",
+                    "uncontained_contigs<=-1",
                     "--require-new-report",
                     "component_prune_exact_delete_preset=guarded-isolated",
                     "--out",
@@ -370,6 +374,51 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(mean_recall["base"], "0.75")
             self.assertEqual(mean_recall["new"], "0.755")
             self.assertEqual(mean_recall["delta"], "0.005")
+            aggregate_drop = next(
+                row
+                for row in rows
+                if row["row_type"] == "aggregate_eval_sum_delta_requirement"
+                and row["metric"] == "uncontained_contigs"
+            )
+            self.assertEqual(aggregate_drop["status"], "ok")
+            self.assertEqual(aggregate_drop["base"], "5")
+            self.assertEqual(aggregate_drop["new"], "4")
+            self.assertEqual(aggregate_drop["delta"], "-1")
+            self.assertEqual(aggregate_drop["note"], "require_delta<=-1;base_seen=2;new_seen=2;expected=2")
+
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "uncontained_contigs",
+                    "--require-aggregate-eval-sum-delta",
+                    "uncontained_contigs<=-2",
+                    "--out",
+                    str(root / "panel-delta-failed.tsv"),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+            )
+            self.assertEqual(failed.returncode, 1)
+            failed_rows = read_tsv(root / "panel-delta-failed.tsv")
+            failed_requirement = next(
+                row
+                for row in failed_rows
+                if row["row_type"] == "aggregate_eval_sum_delta_requirement"
+            )
+            self.assertEqual(failed_requirement["status"], "failed")
+            self.assertEqual(failed_requirement["delta"], "-1")
 
     def test_filters_summary_pairs_to_passing_report_sum_groups(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

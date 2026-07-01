@@ -620,6 +620,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-require-aggregate-eval-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help=(
+            "aggregate eval sum-delta requirement forwarded to the delta gate; "
+            "for example uncontained_contigs<=-1 requires an artifact-count drop"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-report-sum-groups-out",
         type=Path,
         help=(
@@ -1446,6 +1456,8 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(["--require-new-report", requirement])
     for requirement in args.variant_delta_require_new_report_sum:
         cmd.extend(["--require-new-report-sum", requirement])
+    for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
+        cmd.extend(["--require-aggregate-eval-sum-delta", requirement])
     if args.variant_delta_filter_to_report_sum_passing_groups:
         cmd.extend(
             ["--summary-filter-groups", str(args.variant_delta_report_sum_groups_out)]

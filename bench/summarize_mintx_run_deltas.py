@@ -11,6 +11,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+DeltaRequirement = tuple[str, str, float]
+
+
 DEFAULT_EVAL_METRICS = [
     "full_transcript_recall",
     "interval_covered_recall",
@@ -177,11 +180,29 @@ def main() -> int:
             "useful to ensure a non-default gate actually fired"
         ),
     )
+    parser.add_argument(
+        "--require-aggregate-eval-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY<=VALUE",
+        help=(
+            "fail unless the aggregate sum of candidate-baseline eval deltas "
+            "satisfies KEY<=VALUE or KEY>=VALUE; useful to require an "
+            "artifact-count drop after a non-default cleanup fires"
+        ),
+    )
     parser.add_argument("--tolerance", type=float, default=1e-12)
     parser.add_argument("--out", "-o", type=Path, help="write TSV here; stdout when omitted")
     args = parser.parse_args()
 
-    eval_metrics = args.eval_metric or DEFAULT_EVAL_METRICS
+    required_aggregate_eval_sum_delta = parse_delta_requirements(
+        args.require_aggregate_eval_sum_delta,
+        "--require-aggregate-eval-sum-delta",
+    )
+    eval_metrics = with_required_eval_metrics(
+        args.eval_metric or DEFAULT_EVAL_METRICS,
+        required_aggregate_eval_sum_delta,
+    )
     report_metrics = args.report_metric or DEFAULT_REPORT_METRICS
     required_new_report = parse_key_values(args.require_new_report)
     required_new_report_sum = parse_minimum_sum_requirements(args.require_new_report_sum)
@@ -199,6 +220,7 @@ def main() -> int:
             report_metrics,
             required_new_report,
             required_new_report_sum,
+            required_aggregate_eval_sum_delta,
         )
     else:
         if not args.base_pattern or not args.new_pattern:
@@ -213,6 +235,7 @@ def main() -> int:
             report_metrics,
             required_new_report,
             required_new_report_sum,
+            required_aggregate_eval_sum_delta,
         )
     write_tsv(args.out, rows)
     return 1 if failed else 0
@@ -263,6 +286,42 @@ def parse_minimum_sum_requirements(items: list[str]) -> dict[str, float]:
     return parsed
 
 
+def parse_delta_requirements(items: list[str], option_name: str) -> list[DeltaRequirement]:
+    parsed: list[DeltaRequirement] = []
+    for item in items:
+        operator = ""
+        if "<=" in item:
+            operator = "<="
+        elif ">=" in item:
+            operator = ">="
+        if not operator:
+            raise SystemExit(f"expected KEY<=VALUE or KEY>=VALUE for {option_name}, got {item!r}")
+        key, value_text = item.split(operator, 1)
+        if not key:
+            raise SystemExit(f"empty key in {option_name} {item!r}")
+        try:
+            value = float(value_text)
+        except ValueError as exc:
+            raise SystemExit(f"invalid numeric value in {option_name} {item!r}") from exc
+        if not math.isfinite(value):
+            raise SystemExit(f"non-finite value in {option_name} {item!r}")
+        parsed.append((key, operator, value))
+    return parsed
+
+
+def with_required_eval_metrics(
+    eval_metrics: list[str],
+    required_aggregate_eval_sum_delta: list[DeltaRequirement],
+) -> list[str]:
+    result = list(eval_metrics)
+    seen = set(result)
+    for metric, _, _ in required_aggregate_eval_sum_delta:
+        if metric not in seen:
+            result.append(metric)
+            seen.add(metric)
+    return result
+
+
 def with_required_report_metrics(
     report_metrics: list[str],
     required_new_report_sum: dict[str, float],
@@ -283,6 +342,7 @@ def summarize_runs(
     report_metrics: list[str],
     required_new_report: dict[str, str],
     required_new_report_sum: dict[str, float],
+    required_aggregate_eval_sum_delta: list[DeltaRequirement],
 ) -> tuple[list[dict[str, str]], bool]:
     rows: list[dict[str, str]] = []
     numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
@@ -352,6 +412,13 @@ def summarize_runs(
         len(seeds),
         args.tolerance,
     ) or failed
+    failed = add_aggregate_eval_sum_delta_requirements(
+        rows,
+        numeric_values,
+        required_aggregate_eval_sum_delta,
+        len(seeds),
+        args.tolerance,
+    ) or failed
     return rows, failed
 
 
@@ -361,6 +428,7 @@ def summarize_summaries(
     report_metrics: list[str],
     required_new_report: dict[str, str],
     required_new_report_sum: dict[str, float],
+    required_aggregate_eval_sum_delta: list[DeltaRequirement],
 ) -> tuple[list[dict[str, str]], bool]:
     if not args.base_summary or not args.new_summary:
         raise SystemExit("--base-summary and --new-summary are both required in summary mode")
@@ -443,6 +511,13 @@ def summarize_summaries(
         rows,
         numeric_values,
         required_new_report_sum,
+        len(pairs),
+        args.tolerance,
+    ) or failed
+    failed = add_aggregate_eval_sum_delta_requirements(
+        rows,
+        numeric_values,
+        required_aggregate_eval_sum_delta,
         len(pairs),
         args.tolerance,
     ) or failed
@@ -845,6 +920,64 @@ def add_new_report_sum_requirements(
             )
         )
     return failed
+
+
+def add_aggregate_eval_sum_delta_requirements(
+    rows: list[dict[str, str]],
+    numeric_values: dict[tuple[str, str], dict[str, list[float]]],
+    requirements: list[DeltaRequirement],
+    expected: int,
+    tolerance: float,
+) -> bool:
+    failed = False
+    for metric, operator, threshold in requirements:
+        values = numeric_values.get(("eval", metric), {"base": [], "new": []})
+        base_values = values["base"]
+        new_values = values["new"]
+        base_sum = sum_values(base_values)
+        new_sum = sum_values(new_values)
+        delta = new_sum - base_sum
+        if not base_values or not new_values:
+            status = "missing"
+        elif len(base_values) != expected or len(new_values) != expected:
+            status = "partial"
+        elif delta_requirement_passes(delta, operator, threshold, tolerance):
+            status = "ok"
+        else:
+            status = "failed"
+        failed = failed or status != "ok"
+        rows.append(
+            make_row(
+                "aggregate_eval_sum_delta_requirement",
+                "",
+                "eval",
+                metric,
+                status,
+                base=format_number(base_sum),
+                new=format_number(new_sum),
+                delta=format_number(delta),
+                ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                note=(
+                    f"require_delta{operator}{format_number(threshold)};"
+                    f"base_seen={len(base_values)};new_seen={len(new_values)};"
+                    f"expected={expected}"
+                ),
+            )
+        )
+    return failed
+
+
+def delta_requirement_passes(
+    delta: float,
+    operator: str,
+    threshold: float,
+    tolerance: float,
+) -> bool:
+    if operator == "<=":
+        return delta <= threshold + tolerance
+    if operator == ">=":
+        return delta + tolerance >= threshold
+    raise ValueError(f"unknown delta operator: {operator}")
 
 
 def mean(values: list[float]) -> float:
