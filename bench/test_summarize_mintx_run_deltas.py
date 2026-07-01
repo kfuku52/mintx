@@ -853,6 +853,90 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(requirement["delta"], "-1")
             self.assertEqual(requirement["base_path"], str(recommendations))
 
+    def test_summary_filter_group_audits_sort_by_replay_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            recommendations = root / "partial-recommendations.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "alpha", "mintx", "0.8", "2", "none", "0"
+                    ),
+                    summary_group_panel_row(
+                        "sample-b", "2", "zeta", "mintx", "0.7", "3", "none", "0"
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "alpha", "mintx", "0.82", "2", "probe", "0"
+                    ),
+                    summary_group_panel_row(
+                        "sample-b", "2", "zeta", "mintx", "0.72", "3", "probe", "0"
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=alpha",
+                        "recommended": "true",
+                        "next_replay_phase": "boundary_join_bridge",
+                        "next_replay_order": "3",
+                    },
+                    {
+                        "group": "species=zeta",
+                        "recommended": "true",
+                        "next_replay_phase": "guarded_terminal_extend",
+                        "next_replay_order": "1",
+                    },
+                ],
+            )
+
+            out = root / "replay-order-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(recommendations),
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            audits = [
+                row for row in read_tsv(out) if row["row_type"] == "summary_filter_group"
+            ]
+            self.assertEqual(
+                [row["seed"] for row in audits],
+                ["species=zeta", "species=alpha"],
+            )
+            self.assertEqual(
+                [row["summary_filter_group_replay_order"] for row in audits],
+                ["1", "3"],
+            )
+
     def test_summary_filter_groups_filter_by_compare_variant_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

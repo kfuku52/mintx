@@ -549,7 +549,9 @@ Strict delta now also preserves replay-order provenance on its
 branch rank-1 TSVs, then writes the same `summary_filter_group_replay_phase`
 and `summary_filter_group_replay_order` columns in the delta output. This keeps
 the final strict replay report sortable by the original extend, stitch, bridge
-plan instead of only by summary-filter group label.
+plan instead of only by summary-filter group label. Summary-filter audit rows
+now use that order directly when replay-order metadata is present, while older
+TSVs without the columns retain the previous group-label order.
 
 The post-read-terminal prefix-graft replay helper is now wired into both panel runners as its own post-processing stage. `--post-prefix-graft-variant-plan-out PATH` runs after partial-completion recommendation generation, `--post-prefix-graft-base-compare-arg "..."` supplies the guarded read-terminal base replay arguments, and `--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations` feeds the generated or supplied partial recommendation TSV into `bench/write_post_prefix_graft_variant_plan.py`. The stage forwards the min-anchor, min-added, max-patches, min-replaced-sources, and min-contained-records knobs plus any explicit strict-delta gate columns, so a terminal-extend subset can be replayed immediately as a contained-record post-prefix graft probe without hand-copying partial-backlog gates.
 

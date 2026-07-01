@@ -919,7 +919,7 @@ def read_summary_filter_groups(
     ]
     if not passing:
         raise SystemExit("summary filter groups contain no passing groups")
-    return [
+    groups_out = [
         SummaryFilterGroup(
             dict(key),
             sorted(source_paths[key], key=str),
@@ -932,6 +932,28 @@ def read_summary_filter_groups(
         )
         for key in sorted(passing)
     ]
+    groups_out.sort(key=summary_filter_group_sort_key)
+    return groups_out
+
+
+def summary_filter_group_sort_key(
+    group: SummaryFilterGroup,
+) -> tuple[float, str, tuple[tuple[str, str], ...]]:
+    return (
+        min_numeric_metadata_value(group.replay_orders),
+        ";".join(group.replay_phases),
+        tuple(sorted(group.filters.items())),
+    )
+
+
+def min_numeric_metadata_value(values: list[str]) -> float:
+    best = math.inf
+    for value in values:
+        try:
+            best = min(best, float(value))
+        except ValueError:
+            continue
+    return best
 
 
 def summary_filter_group_candidate_delta_requirements(
