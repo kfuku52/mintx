@@ -218,6 +218,10 @@ bridge/stitch replay plan. The variant plan also requires
 `--boundary-join-candidate-sweeps-base-compare-arg "..."` so the calibrated
 abundance threshold is replayed with the boundary-join patch/rescue settings
 that produced the sweep.
+Add `--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations`
+when the strict delta check should use the recommended boundary-join groups as
+additional `--summary-filter-groups`, matching the partial-completion
+recommendation workflow.
 When adding `--read-remap`, pass `--bowtie2` and
 `--bowtie2-build` if Bowtie2 lives in a benchmark environment that is not
 currently activated. `--compare-only` checks for existing simulated reads and

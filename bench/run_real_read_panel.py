@@ -891,6 +891,14 @@ def main() -> int:
             "--partial-completion-plan-summary-recommendation-out"
         ),
     )
+    parser.add_argument(
+        "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by "
+            "--boundary-join-candidate-sweeps-recommendation-out"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--reads-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -1037,6 +1045,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error(
                 "--variant-delta-filter-to-partial-completion-plan-recommendations "
                 "requires --partial-completion-plan-summary-recommendation-out"
+            )
+    if args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
+                "requires --variant-delta-out"
+            )
+        if not args.boundary_join_candidate_sweeps_recommendation_out:
+            parser.error(
+                "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
+                "requires --boundary-join-candidate-sweeps-recommendation-out"
+            )
+        if args.boundary_join_candidate_sweeps_group_by not in {"all", "columns"}:
+            parser.error(
+                "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
+                "requires --boundary-join-candidate-sweeps-group-by all or columns"
             )
     if (
         args.read_terminal_candidate_recommendations_per_run_out
@@ -1842,7 +1866,10 @@ def build_boundary_join_candidate_sweeps_cmd(
         cmd.append("--recommend")
     if args.boundary_join_candidate_sweeps_fail_on_missing:
         cmd.append("--fail-on-missing")
-    if args.boundary_join_candidate_sweeps_require_recommendation:
+    if (
+        args.boundary_join_candidate_sweeps_require_recommendation
+        or args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations
+    ):
         cmd.append("--require-recommendation")
     return cmd
 
@@ -2104,6 +2131,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             [
                 "--summary-filter-groups",
                 str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
+    if args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations:
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(args.boundary_join_candidate_sweeps_recommendation_out),
             ]
         )
     return cmd

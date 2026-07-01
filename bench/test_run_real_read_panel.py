@@ -312,6 +312,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--variant-delta-report-sum-require-passing-group",
                     "--variant-delta-filter-to-report-sum-passing-groups",
                     "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
                     "--partial-completion-plan-summary-per-run-out",
@@ -365,7 +366,6 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "0,0.1",
                     "--boundary-join-candidate-sweeps-recommend",
                     "--boundary-join-candidate-sweeps-fail-on-missing",
-                    "--boundary-join-candidate-sweeps-require-recommendation",
                     "--read-terminal-guard-effects-out",
                     str(outdir / "readterm_guard_effects.tsv"),
                     "--read-terminal-guard-effects-per-run-out",
@@ -513,6 +513,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 f"--summary-filter-groups "
                 f"{outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{outdir / 'boundary_join_candidate_sweeps.rank1.tsv'}",
                 delta_commands[0]["command"],
             )
 
