@@ -247,6 +247,50 @@ MATE_RELATION_SUMMARY_FIELDS = [
     "sequence_after_bases_median",
 ]
 
+TRUTH_SUBSET_FIELDS = [
+    "truth_evaluated",
+    "truth_supported",
+    "truth_contained",
+    "contains_truth",
+    "truth_uncontained",
+    "truth_uncontained_truth_kmer_supported",
+    "truth_uncontained_novel",
+    "missing_truth_left",
+    "missing_truth_right",
+    "missing_truth_both",
+    "missing_truth_none",
+    "terminal_truth_gap_median",
+]
+
+MATE_RELATION_GUARDS = [
+    "any",
+    "non-internal-variant",
+    "terminal-extension",
+    "terminal-overlap",
+    "terminal-extension-or-overlap",
+]
+
+MATE_RELATION_GUARD_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "mate_kind",
+    "guard",
+    "final_step_rows",
+    "mate_evaluated_rows",
+    "no_mate_rows",
+    "guard_pass_rows",
+    "guard_fail_rows",
+    "effective_pass_rows",
+    "effective_reject_rows",
+    "mate_relation_counts",
+    "guard_pass_relation_counts",
+    "guard_fail_relation_counts",
+] + [
+    f"{prefix}{field}"
+    for prefix in ("", "guard_pass_", "guard_fail_", "effective_pass_", "no_mate_")
+    for field in TRUTH_SUBSET_FIELDS
+]
+
 MATE_SPECS = [
     (
         "source_max_shared",
@@ -378,6 +422,13 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mate-relation-guard-summary-out",
+        help=(
+            "optional TSV that models the read-terminal max-shared path-relation "
+            "guard choices over final applied rows"
+        ),
+    )
+    parser.add_argument(
         "--component-per-record",
         action="append",
         default=[],
@@ -420,6 +471,10 @@ def main() -> int:
         )
     if args.mate_relation_summary_out:
         write_mate_relation_summary(Path(args.mate_relation_summary_out), grouped)
+    if args.mate_relation_guard_summary_out:
+        write_mate_relation_guard_summary(
+            Path(args.mate_relation_guard_summary_out), grouped
+        )
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
     if args.applied_fasta_out:
@@ -1179,6 +1234,31 @@ def write_mate_relation_summary(
                 writer.writerow(summarize_mate_relation(label, source, key, key_rows))
 
 
+def write_mate_relation_guard_summary(
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=MATE_RELATION_GUARD_SUMMARY_FIELDS,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            final_steps = [
+                row
+                for row in rows
+                if parse_bool(row.get("applied_is_final_step", ""))
+            ]
+            for guard in MATE_RELATION_GUARDS:
+                writer.writerow(
+                    summarize_mate_relation_guard(label, source, guard, final_steps)
+                )
+
+
 def mate_summary_groups(
     rows: list[dict[str, str]]
 ) -> list[tuple[tuple[str, str, str, str], list[dict[str, str]]]]:
@@ -1330,6 +1410,121 @@ def summarize_mate_relation(
         ),
         "sequence_after_bases_median": format_optional_float(
             median_float(rows, "sequence_after_bases")
+        ),
+    }
+
+
+def summarize_mate_relation_guard(
+    label: str,
+    source: Path,
+    guard: str,
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    mate_rows = []
+    no_mate_rows = []
+    pass_rows = []
+    fail_rows = []
+    pass_relations: Counter[str] = Counter()
+    fail_relations: Counter[str] = Counter()
+    relation_counts: Counter[str] = Counter()
+    for row in rows:
+        mate_idx = row.get("sequence_after_max_same_component_shared_record_idx", "")
+        mate_path = row.get("sequence_after_max_same_component_shared_record_path", "")
+        if not mate_idx and not mate_path:
+            no_mate_rows.append(row)
+            continue
+        relation = mate_path_relation(row.get("record_path", ""), mate_path).relation
+        relation_counts[relation] += 1
+        mate_rows.append(row)
+        if path_relation_guard_allows(relation, guard):
+            pass_rows.append(row)
+            pass_relations[relation] += 1
+        else:
+            fail_rows.append(row)
+            fail_relations[relation] += 1
+
+    effective_pass_rows = pass_rows + no_mate_rows
+    result = {
+        "label": label,
+        "source": str(source),
+        "mate_kind": "sequence_after_max_shared",
+        "guard": guard,
+        "final_step_rows": str(len(rows)),
+        "mate_evaluated_rows": str(len(mate_rows)),
+        "no_mate_rows": str(len(no_mate_rows)),
+        "guard_pass_rows": str(len(pass_rows)),
+        "guard_fail_rows": str(len(fail_rows)),
+        "effective_pass_rows": str(len(effective_pass_rows)),
+        "effective_reject_rows": str(len(fail_rows)),
+        "mate_relation_counts": format_counter(relation_counts),
+        "guard_pass_relation_counts": format_counter(pass_relations),
+        "guard_fail_relation_counts": format_counter(fail_relations),
+    }
+    result.update(truth_subset_stats(rows))
+    result.update(truth_subset_stats(pass_rows, "guard_pass_"))
+    result.update(truth_subset_stats(fail_rows, "guard_fail_"))
+    result.update(truth_subset_stats(effective_pass_rows, "effective_pass_"))
+    result.update(truth_subset_stats(no_mate_rows, "no_mate_"))
+    return result
+
+
+def path_relation_guard_allows(relation: str, guard: str) -> bool:
+    if guard == "any":
+        return True
+    if guard == "non-internal-variant":
+        return relation != "internal_variant_same_ends"
+    if guard == "terminal-extension":
+        return relation.startswith("mate_extends_source") or relation.startswith(
+            "source_extends_mate"
+        )
+    if guard == "terminal-overlap":
+        return relation in {
+            "source_then_mate_path_overlap",
+            "mate_then_source_path_overlap",
+        }
+    if guard == "terminal-extension-or-overlap":
+        return path_relation_guard_allows(
+            relation, "terminal-extension"
+        ) or path_relation_guard_allows(relation, "terminal-overlap")
+    raise ValueError(f"unknown mate relation guard: {guard}")
+
+
+def truth_subset_stats(
+    rows: list[dict[str, str]],
+    prefix: str = "",
+) -> dict[str, str]:
+    truth_rows = [row for row in rows if row.get("truth_status")]
+    truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
+    truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
+    missing_side_counts = Counter(row.get("missing_truth_side", "") for row in rows)
+    return {
+        f"{prefix}truth_evaluated": str(len(truth_rows)),
+        f"{prefix}truth_supported": str(
+            truth_class_counts.get("truth_supported", 0)
+        ),
+        f"{prefix}truth_contained": str(
+            truth_status_counts.get("truth_contained", 0)
+        ),
+        f"{prefix}contains_truth": str(truth_status_counts.get("contains_truth", 0)),
+        f"{prefix}truth_uncontained": str(
+            truth_class_counts.get("truth_uncontained", 0)
+        ),
+        f"{prefix}truth_uncontained_truth_kmer_supported": str(
+            sum_bool(truth_rows, "truth_uncontained_truth_kmer_supported")
+        ),
+        f"{prefix}truth_uncontained_novel": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                and parse_int(row.get("truth_novel_kmers", "0")) > 0
+                for row in truth_rows
+            )
+        ),
+        f"{prefix}missing_truth_left": str(missing_side_counts.get("left", 0)),
+        f"{prefix}missing_truth_right": str(missing_side_counts.get("right", 0)),
+        f"{prefix}missing_truth_both": str(missing_side_counts.get("both", 0)),
+        f"{prefix}missing_truth_none": str(missing_side_counts.get("none", 0)),
+        f"{prefix}terminal_truth_gap_median": format_optional_float(
+            median_float(rows, "terminal_truth_gap_bases")
         ),
     }
 

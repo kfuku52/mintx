@@ -510,6 +510,163 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(aggregate["mate_rows"], "2")
             self.assertEqual(aggregate["truth_uncontained_truth_kmer_supported"], "1")
 
+    def test_mate_relation_guard_summary_models_apply_time_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "applied.tsv"
+            fields = [
+                "record_idx",
+                "record_path",
+                "component_id",
+                "step",
+                "side",
+                "extension_bases",
+                "source_bridge_support_sum",
+                "source_mean_cov",
+                "sequence_after_max_same_component_shared_record_idx",
+                "sequence_after_max_same_component_shared_record_path",
+                "sequence_after_max_same_component_shared_bases",
+                "sequence_after_max_same_component_shared_fraction",
+                "sequence_after",
+            ]
+            rows = [
+                {
+                    "record_idx": "1",
+                    "record_path": "u1,u2",
+                    "component_id": "7",
+                    "step": "1",
+                    "side": "suffix",
+                    "extension_bases": "5",
+                    "source_bridge_support_sum": "40",
+                    "source_mean_cov": "20.0",
+                    "sequence_after_max_same_component_shared_record_idx": "10",
+                    "sequence_after_max_same_component_shared_record_path": "u1,u2,u3",
+                    "sequence_after_max_same_component_shared_bases": "12",
+                    "sequence_after_max_same_component_shared_fraction": "0.70",
+                    "sequence_after": "AAAAAA",
+                },
+                {
+                    "record_idx": "2",
+                    "record_path": "u1,uX,u3",
+                    "component_id": "7",
+                    "step": "1",
+                    "side": "prefix",
+                    "extension_bases": "4",
+                    "source_bridge_support_sum": "30",
+                    "source_mean_cov": "18.0",
+                    "sequence_after_max_same_component_shared_record_idx": "11",
+                    "sequence_after_max_same_component_shared_record_path": "u1,uY,u3",
+                    "sequence_after_max_same_component_shared_bases": "8",
+                    "sequence_after_max_same_component_shared_fraction": "0.60",
+                    "sequence_after": "CCCCCC",
+                },
+                {
+                    "record_idx": "3",
+                    "record_path": "u9,u10",
+                    "component_id": "8",
+                    "step": "1",
+                    "side": "suffix",
+                    "extension_bases": "3",
+                    "source_bridge_support_sum": "20",
+                    "source_mean_cov": "15.0",
+                    "sequence_after": "GGGGGG",
+                },
+            ]
+            with applied.open("w", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle, fieldnames=fields, delimiter="\t", lineterminator="\n"
+                )
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow({field: row.get(field, "") for field in fields})
+
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\thits\n"
+                "sample_rta1\t6\ttruth_contained\t1.0\t0\t0\ttruthExt\t1.0\t1.0\t"
+                "truthExt:0-100:+\n"
+                "sample_rta2\t6\tuncontained\t0.8\t2\t1\ttruthVar\t0.5\t0.8\t"
+                "truthVar:5-80:+\n"
+                "sample_rta3\t6\tcontains_truth\t1.0\t0\t0\ttruthNoMate\t1.0\t1.0\t"
+                "truthNoMate:0-100:+\n"
+            )
+            truth = root / "truth.fa"
+            truth.write_text(
+                f">truthExt\n{'A' * 100}\n"
+                f">truthVar\n{'C' * 100}\n"
+                f">truthNoMate\n{'G' * 100}\n"
+            )
+            summary = root / "summary.tsv"
+            guard_summary = root / "guard.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={applied}",
+                    "--out",
+                    str(summary),
+                    "--mate-relation-guard-summary-out",
+                    str(guard_summary),
+                    "--per-record",
+                    f"sample={per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                ],
+                check=True,
+            )
+
+            rows_by_guard = {row["guard"]: row for row in read_tsv(guard_summary)}
+            any_guard = rows_by_guard["any"]
+            self.assertEqual(any_guard["mate_kind"], "sequence_after_max_shared")
+            self.assertEqual(any_guard["final_step_rows"], "3")
+            self.assertEqual(any_guard["mate_evaluated_rows"], "2")
+            self.assertEqual(any_guard["no_mate_rows"], "1")
+            self.assertEqual(any_guard["guard_pass_rows"], "2")
+            self.assertEqual(any_guard["guard_fail_rows"], "0")
+            self.assertEqual(any_guard["effective_pass_rows"], "3")
+            self.assertEqual(any_guard["effective_reject_rows"], "0")
+            self.assertEqual(
+                any_guard["mate_relation_counts"],
+                "internal_variant_same_ends:1;mate_extends_source_right:1",
+            )
+            self.assertEqual(any_guard["truth_supported"], "2")
+            self.assertEqual(any_guard["truth_uncontained"], "1")
+            self.assertEqual(any_guard["effective_pass_truth_evaluated"], "3")
+
+            non_internal = rows_by_guard["non-internal-variant"]
+            self.assertEqual(non_internal["guard_pass_rows"], "1")
+            self.assertEqual(non_internal["guard_fail_rows"], "1")
+            self.assertEqual(non_internal["effective_pass_rows"], "2")
+            self.assertEqual(non_internal["effective_reject_rows"], "1")
+            self.assertEqual(
+                non_internal["guard_pass_relation_counts"],
+                "mate_extends_source_right:1",
+            )
+            self.assertEqual(
+                non_internal["guard_fail_relation_counts"],
+                "internal_variant_same_ends:1",
+            )
+            self.assertEqual(non_internal["guard_fail_truth_uncontained"], "1")
+            self.assertEqual(non_internal["effective_pass_truth_supported"], "2")
+            self.assertEqual(non_internal["effective_pass_truth_uncontained"], "0")
+            self.assertEqual(non_internal["no_mate_truth_supported"], "1")
+
+            extension_or_overlap = rows_by_guard["terminal-extension-or-overlap"]
+            self.assertEqual(extension_or_overlap["guard_pass_rows"], "1")
+            self.assertEqual(extension_or_overlap["guard_fail_rows"], "1")
+            self.assertEqual(extension_or_overlap["effective_pass_rows"], "2")
+            self.assertEqual(extension_or_overlap["guard_fail_truth_uncontained"], "1")
+
+            overlap = rows_by_guard["terminal-overlap"]
+            self.assertEqual(overlap["guard_pass_rows"], "0")
+            self.assertEqual(overlap["guard_fail_rows"], "2")
+            self.assertEqual(overlap["effective_pass_rows"], "1")
+            self.assertEqual(overlap["guard_fail_truth_supported"], "1")
+            self.assertEqual(overlap["guard_fail_truth_uncontained"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
