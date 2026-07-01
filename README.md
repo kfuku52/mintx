@@ -267,7 +267,11 @@ compare run's candidate recommendation sidecar, plus
 `--read-terminal-candidate-recommendations-variant-plan-out PATH` to emit the
 rank-1 guarded extend replay rows accepted by `--compare-variant-plan`. Requesting
 that aggregate auto-enables per-run
-`--mintx-component-read-terminal-candidate-summary auto`.
+`--mintx-component-read-terminal-candidate-summary auto`. Per-run `summary.tsv`
+also lifts the rank-1 candidate recommendation's native `mintx_arg`, compare
+`compare_arg`, panel-runner `panel_arg`, and `compare_variant_arg` fields, so a
+contained-record or source-support terminal-extend gate can be replayed without
+opening the recommendation sidecar.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require

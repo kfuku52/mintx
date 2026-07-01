@@ -167,7 +167,15 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "1",
             )
             self.assertIn(
+                "--component-read-terminal-extend-min-source-mean-cov 4.5",
+                result["read_terminal_candidate_summary_recommended_mintx_arg"],
+            )
+            self.assertIn(
                 "--mintx-component-read-terminal-extend-min-source-mean-cov 4.5",
+                result["read_terminal_candidate_summary_recommended_compare_arg"],
+            )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_recommended_panel_arg"],
                 result["read_terminal_candidate_summary_recommended_compare_arg"],
             )
             self.assertTrue(
@@ -196,6 +204,104 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "rtgate_mintx_source_mean_cov_4.500000",
             )
             self.assertIn("--compare-variant", rows[0]["compare_variant_arg"])
+
+    def test_run_read_terminal_candidate_summary_surfaces_contained_gate_args(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "mintx.component_read_terminal_candidates.tsv"
+            fields = [
+                "record_idx",
+                "record_path",
+                "component_id",
+                "side",
+                "extension_bases",
+                "trimmed_extension_bases",
+                "raw_status",
+                "novel_kmer_fraction",
+                "introduced_novel_kmer_fraction",
+                "novelty_status",
+                "status",
+                "candidate_contains_same_component_records",
+                "candidate_sequence",
+            ]
+            with candidates.open("w", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle, fieldnames=fields, delimiter="\t", lineterminator="\n"
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "record_idx": "1",
+                        "record_path": "u1,u2",
+                        "component_id": "7",
+                        "side": "prefix",
+                        "extension_bases": "6",
+                        "trimmed_extension_bases": "6",
+                        "raw_status": "guaranteed",
+                        "novel_kmer_fraction": "0.0",
+                        "introduced_novel_kmer_fraction": "0.0",
+                        "novelty_status": "source_local_pass",
+                        "status": "accepted",
+                        "candidate_contains_same_component_records": "1",
+                        "candidate_sequence": "AAAAAA",
+                    }
+                )
+                writer.writerow(
+                    {
+                        "record_idx": "2",
+                        "record_path": "u3,u4",
+                        "component_id": "7",
+                        "side": "prefix",
+                        "extension_bases": "6",
+                        "trimmed_extension_bases": "6",
+                        "raw_status": "guaranteed",
+                        "novel_kmer_fraction": "0.0",
+                        "introduced_novel_kmer_fraction": "0.0",
+                        "novelty_status": "rejected",
+                        "status": "novelty_rejected",
+                        "candidate_contains_same_component_records": "0",
+                        "candidate_sequence": "CCCCCC",
+                    }
+                )
+            truth = root / "truth.fa"
+            truth.write_text(">truthA\nAAAAAA\n")
+            args = argparse.Namespace(
+                mintx_component_read_terminal_candidates=None,
+                mintx_component_read_terminal_candidate_summary="auto",
+                mintx_component_read_terminal_candidate_summary_gate_field=[
+                    "candidate_contains_same_component_records"
+                ],
+                mintx_component_read_terminal_candidate_summary_compound_gate=[],
+                truth=str(truth),
+                eval_k=3,
+                k=3,
+            )
+
+            result = compare.run_read_terminal_candidate_summary(args, root)
+
+            self.assertEqual(result["read_terminal_candidate_summary_status"], "ok")
+            self.assertEqual(
+                result["read_terminal_candidate_summary_recommended_gate"],
+                "candidate_contains_same_component_records>=1.000000",
+            )
+            self.assertIn(
+                "--component-read-terminal-extend-prefix-min-contained-records 1",
+                result["read_terminal_candidate_summary_recommended_mintx_arg"],
+            )
+            self.assertIn(
+                "--component-read-terminal-extend-suffix-min-contained-records 1",
+                result["read_terminal_candidate_summary_recommended_mintx_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-prefix-min-contained-records 1",
+                result["read_terminal_candidate_summary_recommended_compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-suffix-min-contained-records 1",
+                result["read_terminal_candidate_summary_recommended_panel_arg"],
+            )
 
 
 if __name__ == "__main__":

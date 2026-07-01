@@ -561,6 +561,18 @@ the accepted read-terminal extension to absorb at least one same-component
 partial record, rather than only relying on source coverage or shared-fraction
 ambiguity guards.
 
+`bench/compare.py` now copies that rank-1 candidate recommendation into
+`summary.tsv` as `read_terminal_candidate_summary_recommended_mintx_arg`,
+`read_terminal_candidate_summary_recommended_compare_arg`,
+`read_terminal_candidate_summary_recommended_panel_arg`, and
+`read_terminal_candidate_summary_recommended_compare_variant_arg`. The partial
+recovery plan should therefore stage already recovered partials in three
+passes: first replay guarded terminal extension for partials with contained
+same-component evidence; then run mate-union stitch only for the remaining
+extend-then-stitch subset with terminal-gap improvement evidence; finally run
+boundary-join bridge sweeps only for the internal stitch-bridge subset, carrying
+the same stage-scoped partial group gates into strict delta.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
