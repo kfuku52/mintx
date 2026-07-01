@@ -1705,6 +1705,41 @@ class RunRealPanelTest(unittest.TestCase):
                 read_terminal_reuse[0]["command"],
             )
 
+            missing_recommendations = root / "missing_partial_recommendations.tsv"
+            missing = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(root / "panel_missing_partial_recommendations"),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(missing_recommendations),
+                    "--read-terminal-candidate-recommendations-out",
+                    str(root / "missing_read_terminal_candidate_recommendations.tsv"),
+                    "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(
+                "--partial-completion-plan-summary-recommendation-in does not exist",
+                missing.stderr,
+            )
+
             ambiguous_outdir = root / "panel_ambiguous_stage"
             ambiguous = subprocess.run(
                 [

@@ -1699,6 +1699,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--partial-completion-plan-summary-recommendation-out requires "
             "--partial-completion-plan-summary-out"
         )
+    if (
+        args.partial_completion_plan_summary_recommendation_in
+        and not args.partial_completion_plan_summary_recommendation_in.exists()
+    ):
+        parser.error(
+            "--partial-completion-plan-summary-recommendation-in does not exist: "
+            f"{args.partial_completion_plan_summary_recommendation_in}"
+        )
     if args.variant_delta_filter_to_partial_completion_plan_recommendations:
         if not args.variant_delta_out:
             parser.error(

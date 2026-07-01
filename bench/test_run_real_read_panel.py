@@ -1726,6 +1726,41 @@ class RunRealReadPanelTest(unittest.TestCase):
                 delta_reuse[0]["command"],
             )
 
+            missing_recommendations = root / "missing_partial_recommendations.tsv"
+            missing = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(root / "panel_missing_partial_recommendations"),
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(root / "missing_strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--variant-delta-summary-filter-group-next-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(missing_recommendations),
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(
+                "--partial-completion-plan-summary-recommendation-in does not exist",
+                missing.stderr,
+            )
+
             ambiguous_outdir = root / "panel_ambiguous_stage"
             ambiguous = subprocess.run(
                 [
