@@ -357,6 +357,18 @@ def main() -> int:
         help="Forward the read-terminal same-component max-shared path-relation guard.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-extend-prefix-min-contained-records",
+        type=int,
+        default=0,
+        help="Forward the prefix read-terminal same-component containment replacement guard.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-extend-suffix-min-contained-records",
+        type=int,
+        default=0,
+        help="Forward the suffix read-terminal same-component containment replacement guard.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-applied-summary",
         nargs="?",
         const="auto",
@@ -2689,6 +2701,10 @@ def build_compare_cmd(
         f"{args.mintx_component_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction:.12g}",
         "--mintx-component-read-terminal-extend-require-max-shared-path-relation",
         args.mintx_component_read_terminal_extend_require_max_shared_path_relation,
+        "--mintx-component-read-terminal-extend-prefix-min-contained-records",
+        str(args.mintx_component_read_terminal_extend_prefix_min_contained_records),
+        "--mintx-component-read-terminal-extend-suffix-min-contained-records",
+        str(args.mintx_component_read_terminal_extend_suffix_min_contained_records),
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         str(args.mintx_component_read_terminal_post_prefix_graft_min_anchor_bases),
         "--mintx-component-read-terminal-post-prefix-graft-min-added-bases",

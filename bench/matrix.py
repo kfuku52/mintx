@@ -166,6 +166,18 @@ def main() -> int:
         help="reject read-terminal extensions whose best max-shared mate path relation is not allowed",
     )
     parser.add_argument(
+        "--component-read-terminal-extend-prefix-min-contained-records",
+        type=int,
+        default=0,
+        help="reject prefix read-terminal extensions unless sequence-after contains this many other same-component records",
+    )
+    parser.add_argument(
+        "--component-read-terminal-extend-suffix-min-contained-records",
+        type=int,
+        default=0,
+        help="reject suffix read-terminal extensions unless sequence-after contains this many other same-component records",
+    )
+    parser.add_argument(
         "--component-read-terminal-post-prefix-graft-min-anchor-bases",
         type=int,
         default=0,
@@ -935,6 +947,10 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             ),
             "--component-read-terminal-extend-require-max-shared-path-relation",
             args.component_read_terminal_extend_require_max_shared_path_relation,
+            "--component-read-terminal-extend-prefix-min-contained-records",
+            str(args.component_read_terminal_extend_prefix_min_contained_records),
+            "--component-read-terminal-extend-suffix-min-contained-records",
+            str(args.component_read_terminal_extend_suffix_min_contained_records),
             "--component-read-terminal-post-prefix-graft-min-anchor-bases",
             str(args.component_read_terminal_post_prefix_graft_min_anchor_bases),
             "--component-read-terminal-post-prefix-graft-min-added-bases",
@@ -1447,6 +1463,8 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_read_terminal_extend_suffix_max_same_component_shared_fraction_increase",
         "report_component_path_read_terminal_extend_suffix_max_terminal_same_component_shared_fraction",
         "report_component_path_read_terminal_extend_require_max_shared_path_relation",
+        "report_component_path_read_terminal_extend_prefix_min_contained_records",
+        "report_component_path_read_terminal_extend_suffix_min_contained_records",
         "report_component_path_read_terminal_prefix_terminal_same_component_shared_rejected_extensions",
         "report_component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions",
         "report_component_path_read_terminal_suffix_terminal_same_component_shared_rejected_extensions",

@@ -537,6 +537,20 @@ Partial-completion recommendations now include the matching post-prefix strict r
 
 Read-terminal applied replacement-signal and guard-effect aggregators now mirror any optional `candidate_delta_gate` into `required_summary_sum_delta` when the source rows do not already provide a stricter raw-summary requirement. Together with the compare-group `required_summary_sum_delta` column and the concrete rescue defaults above, every current rescue/recommendation handoff that carries a raw-summary backlog gate also exposes it through the strict delta column consumed by `--summary-filter-groups`.
 
+Read-terminal extension now has disabled-by-default same-component containment
+guards, `--component-read-terminal-extend-prefix-min-contained-records` and
+`--component-read-terminal-extend-suffix-min-contained-records`, forwarded by
+`bench/compare.py`, `bench/matrix.py`, and both real-panel runners. These use
+the same `sequence_after` exact-containment context already present in the
+candidate/applied TSVs, but move it into the mutating path so a terminal-extend
+replay can require evidence that an accepted extension actually absorbs one or
+more already recovered same-component partial records. The next replay should
+pair this with the existing partial-completion gate
+`recall_failure_completion_extend_transcripts<=-1` and the usual
+`interval_covered_75_recall>=0`/uncontained no-regression checks; broad preset
+promotion still needs panel evidence because the guard is intentionally stricter
+than the current suffix-source rescue.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

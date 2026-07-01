@@ -98,6 +98,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "0.2",
                     "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction",
                     "0.3",
+                    "--mintx-component-read-terminal-extend-prefix-min-contained-records",
+                    "1",
+                    "--mintx-component-read-terminal-extend-suffix-min-contained-records",
+                    "2",
                     "--mintx-component-read-terminal-applied-summary",
                     "auto",
                     "--mintx-component-read-terminal-applied-summary-guard",
@@ -191,6 +195,14 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-extend-suffix-max-terminal-same-component-shared-fraction 0.3",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-prefix-min-contained-records 1",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-suffix-min-contained-records 2",
                 commands[-1]["command"],
             )
             self.assertIn(
