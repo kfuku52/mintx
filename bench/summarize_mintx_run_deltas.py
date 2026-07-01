@@ -71,6 +71,7 @@ class SummaryFilterGroup:
     filters: dict[str, str]
     source_paths: list[Path]
     candidate_delta_gates: list[str]
+    required_report_sums: list[str]
 
 
 def main() -> int:
@@ -306,22 +307,25 @@ def parse_key_values(items: list[str]) -> dict[str, str]:
     return parsed
 
 
-def parse_minimum_sum_requirements(items: list[str]) -> dict[str, float]:
+def parse_minimum_sum_requirements(
+    items: list[str],
+    option_name: str = "--require-new-report-sum",
+) -> dict[str, float]:
     parsed: dict[str, float] = {}
     for item in items:
         if ">=" not in item:
-            raise SystemExit(f"expected KEY>=VALUE for --require-new-report-sum, got {item!r}")
+            raise SystemExit(f"expected KEY>=VALUE for {option_name}, got {item!r}")
         key, value_text = item.split(">=", 1)
         if not key:
-            raise SystemExit(f"empty key in --require-new-report-sum {item!r}")
+            raise SystemExit(f"empty key in {option_name} {item!r}")
         try:
             value = float(value_text)
         except ValueError as exc:
             raise SystemExit(
-                f"invalid numeric value in --require-new-report-sum {item!r}"
+                f"invalid numeric value in {option_name} {item!r}"
             ) from exc
         if not math.isfinite(value):
-            raise SystemExit(f"non-finite value in --require-new-report-sum {item!r}")
+            raise SystemExit(f"non-finite value in {option_name} {item!r}")
         parsed[key] = value
     return parsed
 
@@ -499,6 +503,10 @@ def summarize_summaries(
         args.summary_filter_groups,
         args.require_summary_filter_group_candidate_delta_gates,
     )
+    filter_group_report_sum_requirements = summary_filter_group_required_report_sums(
+        summary_filter_groups,
+        "--summary-filter-groups required_report_sum",
+    )
     filter_group_summary_requirements = summary_filter_group_candidate_delta_requirements(
         summary_filter_groups,
         "--require-summary-filter-group-candidate-delta-gates",
@@ -512,6 +520,11 @@ def summarize_summaries(
         summary_metrics = with_required_metric_list(
             summary_metrics,
             filter_group_summary_requirements,
+        )
+    if filter_group_report_sum_requirements:
+        report_metrics = with_required_report_metrics(
+            report_metrics,
+            filter_group_report_sum_requirements,
         )
 
     pairs = summary_pairs(
@@ -562,6 +575,14 @@ def summarize_summaries(
             )
             rows.append(row)
             add_numeric_values(numeric_values, "report", metric, values)
+            for group in pair_filter_groups:
+                add_group_numeric_values(
+                    group_numeric_values,
+                    format_summary_filter_group(group.filters),
+                    "report",
+                    metric,
+                    values,
+                )
 
         for metric in summary_metrics:
             row, values = metric_row(
@@ -631,6 +652,13 @@ def summarize_summaries(
         args.tolerance,
     ) or failed
     failed = add_summary_filter_group_candidate_delta_gate_requirements(
+        rows,
+        group_numeric_values,
+        group_expected,
+        summary_filter_groups,
+        args.tolerance,
+    ) or failed
+    failed = add_summary_filter_group_report_sum_requirements(
         rows,
         group_numeric_values,
         group_expected,
@@ -759,6 +787,7 @@ def read_summary_filter_groups(
     groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
     source_paths: dict[tuple[tuple[str, str], ...], set[Path]] = {}
     candidate_delta_gates: dict[tuple[tuple[str, str], ...], set[str]] = {}
+    required_report_sums: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
             group = parse_summary_filter_group(row.get("group", ""), path)
@@ -769,6 +798,11 @@ def read_summary_filter_groups(
                 gate = row.get("candidate_delta_gate", "").strip()
                 if gate:
                     candidate_delta_gates.setdefault(key, set()).add(gate)
+            if summary_filter_group_row_passes(row):
+                for requirement in split_required_report_sum_field(
+                    row.get("required_report_sum", "")
+                ):
+                    required_report_sums.setdefault(key, set()).add(requirement)
     passing = [
         key
         for key, rows in groups.items()
@@ -781,6 +815,7 @@ def read_summary_filter_groups(
             dict(key),
             sorted(source_paths[key], key=str),
             sorted(candidate_delta_gates.get(key, set())),
+            sorted(required_report_sums.get(key, set())),
         )
         for key in sorted(passing)
     ]
@@ -798,6 +833,24 @@ def summary_filter_group_candidate_delta_requirements(
                 seen.add(gate)
                 gates.append(gate)
     return parse_delta_requirements(gates, option_name)
+
+
+def summary_filter_group_required_report_sums(
+    groups: list[SummaryFilterGroup],
+    option_name: str,
+) -> dict[str, float]:
+    requirements: list[str] = []
+    seen = set()
+    for group in groups:
+        for requirement in group.required_report_sums:
+            if requirement not in seen:
+                seen.add(requirement)
+                requirements.append(requirement)
+    return parse_minimum_sum_requirements(requirements, option_name)
+
+
+def split_required_report_sum_field(value: str) -> list[str]:
+    return [part.strip() for part in value.split(";") if part.strip()]
 
 
 def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str, str]]:
@@ -1228,6 +1281,62 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
                     note=(
                         "summary_filter_group_candidate_delta_gate;"
                         f"require_delta{operator}{format_number(threshold)};"
+                        f"base_seen={len(base_values)};new_seen={len(new_values)};"
+                        f"expected={expected}"
+                    ),
+                )
+            )
+    return failed
+
+
+def add_summary_filter_group_report_sum_requirements(
+    rows: list[dict[str, str]],
+    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
+    group_expected: dict[str, int],
+    groups: list[SummaryFilterGroup],
+    tolerance: float,
+) -> bool:
+    failed = False
+    for group in groups:
+        if not group.required_report_sums:
+            continue
+        group_label = format_summary_filter_group(group.filters)
+        expected = group_expected.get(group_label, 0)
+        requirements = parse_minimum_sum_requirements(
+            group.required_report_sums,
+            "--summary-filter-groups required_report_sum",
+        )
+        for metric, minimum in requirements.items():
+            values = numeric_values.get(
+                (group_label, "report", metric),
+                {"base": [], "new": []},
+            )
+            base_values = values["base"]
+            new_values = values["new"]
+            base_sum = sum_values(base_values)
+            new_sum = sum_values(new_values)
+            if not new_values:
+                status = "missing"
+            elif len(new_values) != expected:
+                status = "partial"
+            elif new_sum + tolerance < minimum:
+                status = "failed"
+            else:
+                status = "ok"
+            failed = failed or status != "ok"
+            rows.append(
+                make_row(
+                    "summary_filter_group_report_sum_requirement",
+                    group_label,
+                    "report",
+                    metric,
+                    status,
+                    base=format_number(base_sum),
+                    new=format_number(new_sum),
+                    delta=format_number(new_sum - base_sum),
+                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    note=(
+                        f"min_new_sum={format_number(minimum)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
                         f"expected={expected}"
                     ),

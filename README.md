@@ -163,7 +163,12 @@ group-strict for repeated `--require-sum`, so partial report-sum passes cannot
 hide a failed metric before the delta gate consumes the TSV. The panel runners
 add that `--passing-only` filter automatically when
 `--variant-delta-filter-to-report-sum-passing-groups` is set; the delta TSV
-records each applied passing group as `row_type=summary_filter_group`. Add
+records each applied passing group as `row_type=summary_filter_group`. Passing
+or recommended `--summary-filter-groups` rows may also carry
+`required_report_sum`; the delta summarizer enforces those report-sum gates
+inside the selected group, so recommendation TSVs can prove the replay actually
+emitted the expected diagnostic counter without adding a global requirement by
+hand. Add
 `--variant-delta-require-aggregate-eval-sum-delta KEY<=VALUE` (or `KEY>=VALUE`)
 when the strict gate should prove an aggregate eval-count change, such as
 `uncontained_contigs<=-1`, in addition to per-row no-regression checks.
