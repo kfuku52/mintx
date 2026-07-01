@@ -444,8 +444,11 @@ panel runners expose the same post-processing step as
 completion family/bucket filters. Add
 `--partial-completion-plan-summary-recommendation-out` to keep the top passing
 plan per group together with a `--variant-delta-summary-filter ...` hint and the
-candidate backlog gate for the follow-up strict sweep. For concrete
-bridge/extend/stitch families, recommendation rows also default
+candidate backlog gate for the follow-up strict sweep. Opportunity plans and
+recommendation rows also write that backlog movement as
+`required_summary_sum_delta`, so strict delta rechecks the selected group's raw
+`recall_failure_completion_*` shrinkage without needing an extra candidate-gate
+flag. For concrete bridge/extend/stitch families, recommendation rows also default
 `required_eval_sum_delta` to `interval_covered_75_recall>=0` unless the source
 plan already supplies a stricter eval-delta gate, so the replay cannot pass by
 shrinking a partial backlog while losing 75%-covered transcript recovery. Use the
@@ -459,10 +462,11 @@ replay uses exactly the selected species/scenario/sample subset.
 Panel runners can wire that automatically with
 `--variant-delta-filter-to-partial-completion-plan-recommendations`, which runs
 the recommendation summary before the strict delta gate and reuses the selected
-groups as additional `--summary-filter-groups` input. Add
-`--variant-delta-require-partial-completion-candidate-delta-gates` when that
-strict gate should also enforce each selected plan's `candidate_delta_gate`
-backlog movement within the selected group, for example
+groups as additional `--summary-filter-groups` input. The legacy
+`--variant-delta-require-partial-completion-candidate-delta-gates` switch remains
+available for older recommendation TSVs that only carry `candidate_delta_gate`;
+new recommendation rows use `required_summary_sum_delta` for the same
+group-local backlog proof, for example
 `recall_failure_completion_extend_transcripts<=-1`. For the concrete guarded
 extend replay, `bench/summarize_read_terminal_candidate_recommendations.py
 --summary panel_summary.tsv --variant-plan-out PATH` aggregates the candidate

@@ -47,6 +47,7 @@ BASE_FIELDS = [
     "backlog_metric",
     "required_eval_sum_delta",
     "candidate_delta_gate",
+    "required_summary_sum_delta",
     "suggested_next_step",
 ]
 
@@ -64,6 +65,7 @@ RECOMMENDATION_FIELDS = [
     "backlog_metric",
     "required_eval_sum_delta",
     "candidate_delta_gate",
+    "required_summary_sum_delta",
     "suggested_next_step",
     "runs",
     "input_rows",
@@ -389,7 +391,14 @@ def summarize_group(
         joined_required_values(rows, "required_eval_sum_delta")
         or default_required_eval_sum_delta(family)
     )
-    result["candidate_delta_gate"] = first_nonempty(rows, "candidate_delta_gate")
+    result["candidate_delta_gate"] = (
+        joined_required_values(rows, "candidate_delta_gate")
+        or default_summary_sum_delta(result["backlog_metric"])
+    )
+    result["required_summary_sum_delta"] = (
+        joined_required_values(rows, "required_summary_sum_delta")
+        or result["candidate_delta_gate"]
+    )
     result["suggested_next_step"] = first_nonempty(rows, "suggested_next_step")
     return result
 
@@ -560,6 +569,12 @@ def default_required_eval_sum_delta(family: str) -> str:
     return ""
 
 
+def default_summary_sum_delta(backlog_metric: str) -> str:
+    if backlog_metric:
+        return f"{backlog_metric}<=-1"
+    return ""
+
+
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
     values: list[str] = []
     seen: set[str] = set()
@@ -611,7 +626,9 @@ def per_run_fieldnames(rows: list[dict[str, str]]) -> list[str]:
         "missing_side",
     ] + SUM_FIELDS + MEAN_FIELDS + [
         "backlog_metric",
+        "required_eval_sum_delta",
         "candidate_delta_gate",
+        "required_summary_sum_delta",
         "suggested_next_step",
     ]
     return preferred + sorted({key for row in rows for key in row if key not in preferred})

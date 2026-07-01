@@ -151,6 +151,7 @@ OPPORTUNITY_PLAN_FIELDS = [
     "mean_internal_gap_bases",
     "backlog_metric",
     "candidate_delta_gate",
+    "required_summary_sum_delta",
     "suggested_next_step",
 ]
 
@@ -603,6 +604,7 @@ def format_opportunity_plan_row(group: dict[str, float | str]) -> dict[str, str]
     family = COMPLETION_FAMILIES.get(bucket, bucket or "unknown")
     transcripts = float(group["transcripts"])
     backlog_metric = BACKLOG_METRICS.get(bucket, "")
+    backlog_gate = f"{backlog_metric}<=-1" if backlog_metric else ""
     return {
         "label": str(group["label"]),
         "completion_family": family,
@@ -644,7 +646,8 @@ def format_opportunity_plan_row(group: dict[str, float | str]) -> dict[str, str]
             float(group["total_internal_gap_bases"]) / transcripts if transcripts else 0
         ),
         "backlog_metric": backlog_metric,
-        "candidate_delta_gate": f"{backlog_metric}<=-1" if backlog_metric else "",
+        "candidate_delta_gate": backlog_gate,
+        "required_summary_sum_delta": backlog_gate,
         "suggested_next_step": SUGGESTED_NEXT_STEPS.get(bucket, ""),
     }
 

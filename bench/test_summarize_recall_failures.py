@@ -322,6 +322,10 @@ class SummarizeRecallFailuresTest(unittest.TestCase):
                 terminal["candidate_delta_gate"],
                 "recall_failure_completion_extend_transcripts<=-1",
             )
+            self.assertEqual(
+                terminal["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
             self.assertEqual(terminal["suggested_next_step"], "source_terminal_extend")
             mixed = plan_rows[1]
             self.assertEqual(mixed["completion_family"], "extend_then_stitch")

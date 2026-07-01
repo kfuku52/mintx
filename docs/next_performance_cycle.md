@@ -488,6 +488,8 @@ The paired compare-group discovery can now also gate raw summary-column movement
 
 Compare-variant plans can now carry the same strict-gate intent beside replay arguments. In addition to `required_report_sum`, plan rows matching `--variant-delta-new` may provide `required_eval_sum_delta` and `candidate_delta_gate` or `required_summary_sum_delta`; both panel runners forward those values to strict delta and paired compare-group discovery, and summary-delta plan gates auto-enable the required recall-failure/read-terminal sidecars before compare runs. Concrete read-terminal, mate-union, and boundary rescue plan emitters now default missing eval gates to `interval_covered_75_recall>=0`, so a self-contained replay says which assembler knob to exercise and which activity, partial-interval, and partial-backlog movements must be observed.
 
+Partial-completion opportunity plans now write the same backlog gate as `required_summary_sum_delta`, and `bench/summarize_partial_completion_plans.py` preserves or backfills that column when aggregating older plan TSVs. Recommendation rows therefore feed strict delta a group-local raw-summary requirement directly through `--summary-filter-groups`, while still retaining the legacy `candidate_delta_gate` column for runners or audits that request candidate-gate enforcement explicitly. This closes the gap between the bridge/extend/stitch backlog queue and the stricter group-delta consumer: a partial-completion replay recommendation now carries the subset filter, the activity/backlog shrinkage requirement, and the nonnegative 75%-interval recall guard in one TSV row.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
