@@ -782,6 +782,11 @@ def main() -> int:
         help="Optional one-row-per-group rank-1 mate-union recommendations.",
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-out",
+        type=Path,
+        help="Optional replay-ready compare-variant plan for recommended mate-union diagnostics.",
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-tool",
         default="mintx",
         help=(
@@ -1658,6 +1663,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     ):
         parser.error(
             "--read-terminal-mate-union-recommendations-recommendation-out requires "
+            "--read-terminal-mate-union-recommendations-out"
+        )
+    if (
+        args.read_terminal_mate_union_recommendations_variant_plan_out
+        and not args.read_terminal_mate_union_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-mate-union-recommendations-variant-plan-out requires "
             "--read-terminal-mate-union-recommendations-out"
         )
     if (
@@ -2725,6 +2738,13 @@ def build_read_terminal_mate_union_recommendations_cmd(
             [
                 "--recommendation-out",
                 str(args.read_terminal_mate_union_recommendations_recommendation_out),
+            ]
+        )
+    if args.read_terminal_mate_union_recommendations_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(args.read_terminal_mate_union_recommendations_variant_plan_out),
             ]
         )
     for column in args.read_terminal_mate_union_recommendations_group_column:

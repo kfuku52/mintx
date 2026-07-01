@@ -72,6 +72,7 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             out = root / "aggregate.tsv"
             per_run = root / "per_run.tsv"
             recommendations = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
 
             subprocess.run(
                 [
@@ -85,6 +86,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     str(per_run),
                     "--recommendation-out",
                     str(recommendations),
+                    "--variant-plan-out",
+                    str(variant_plan),
                     "--require-recommendation",
                     "--group-by",
                     "columns",
@@ -129,6 +132,20 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                 "--variant-delta-summary-filter species=arabidopsis "
                 "--variant-delta-summary-filter scenario=degraded",
             )
+            self.assertIn("rtmate_species_arabidopsis_scenario_degraded", row["compare_variant"])
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary auto",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-mate-kind "
+                "sequence_after_max_shared",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-alignment-mode anchor",
+                row["compare_arg"],
+            )
 
             per_run_rows = read_tsv(per_run)
             self.assertEqual(len(per_run_rows), 2)
@@ -138,6 +155,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(len(rank1), 1)
             self.assertEqual(rank1[0]["recommended"], "true")
             self.assertEqual(rank1[0]["mate_kind"], "sequence_after_max_shared")
+
+            plan = read_tsv(variant_plan)
+            self.assertEqual(len(plan), 1)
+            self.assertEqual(plan[0]["compare_arg"], rank1[0]["compare_arg"])
+            self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
+            self.assertIn("rtmate_species_arabidopsis_scenario_degraded", plan[0]["compare_variant"])
 
     def test_fail_on_missing_reports_missing_sidecar(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

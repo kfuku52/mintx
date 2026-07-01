@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import re
 import shlex
 import sys
 from collections import defaultdict
@@ -82,7 +83,11 @@ BASE_FIELDS = [
     "mate_kind",
     "alignment_mode",
     "candidate_status",
+    "compare_variant",
+    "compare_variant_arg",
     "summary_filter_args",
+    "compare_arg",
+    "panel_arg",
     "runs",
     "recommended_runs",
     "rejected_runs",
@@ -125,6 +130,11 @@ def main() -> int:
         "--recommendation-out",
         type=Path,
         help="optional one-row-per-group rank-1 aggregate mate-union recommendation TSV",
+    )
+    parser.add_argument(
+        "--variant-plan-out",
+        type=Path,
+        help="optional runner-ready compare-variant plan from rank-1 mate-union recommendations",
     )
     parser.add_argument(
         "--tool",
@@ -183,6 +193,8 @@ def main() -> int:
     recommendation_rows = rank_one_recommendations(aggregate_rows, rows, args)
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
+    if args.variant_plan_out:
+        write_tsv(args.variant_plan_out, variant_plan_rows(recommendation_rows), OUTPUT_FIELDS)
 
     missing = [row for row in recommendation_rows if row.get("recommended") != "true"]
     for message in skipped:
@@ -323,6 +335,13 @@ def summarize_group(
     }
     recommended_run_keys.discard("")
     rejected_run_keys = run_keys - recommended_run_keys
+    compare_arg = mate_union_compare_arg(mate_kind, alignment_mode)
+    compare_variant = mate_union_variant_label(
+        group,
+        mate_kind,
+        alignment_mode,
+        candidate_status,
+    )
     result = {
         "group": group,
         "recommended": "false",
@@ -333,7 +352,11 @@ def summarize_group(
         "mate_kind": mate_kind,
         "alignment_mode": alignment_mode,
         "candidate_status": candidate_status,
+        "compare_variant": compare_variant,
+        "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "summary_filter_args": summary_filter_args(group),
+        "compare_arg": compare_arg,
+        "panel_arg": compare_arg,
         "runs": str(len(run_keys)),
         "recommended_runs": str(len(recommended_run_keys)),
         "rejected_runs": str(len(rejected_run_keys)),
@@ -514,6 +537,19 @@ def rank_one_recommendations(
     return output
 
 
+def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        copied = {field: row.get(field, "") for field in OUTPUT_FIELDS}
+        if copied.get("recommended") != "true":
+            copied["compare_variant"] = ""
+            copied["compare_variant_arg"] = ""
+            copied["compare_arg"] = ""
+            copied["panel_arg"] = ""
+        out.append(copied)
+    return out
+
+
 def empty_recommendation_row(
     group: str,
     rows: list[dict[str, str]],
@@ -617,6 +653,49 @@ def summary_filter_args(group: str) -> str:
             return ""
         tokens.extend(["--variant-delta-summary-filter", item])
     return shlex.join(tokens)
+
+
+def mate_union_compare_arg(mate_kind: str, alignment_mode: str) -> str:
+    tokens = ["--mintx-component-read-terminal-mate-union-summary", "auto"]
+    if mate_kind:
+        tokens.extend(["--mintx-component-read-terminal-mate-union-mate-kind", mate_kind])
+    if alignment_mode:
+        tokens.extend(
+            [
+                "--mintx-component-read-terminal-mate-union-alignment-mode",
+                alignment_mode,
+            ]
+        )
+    return shlex.join(tokens)
+
+
+def mate_union_variant_label(
+    group: str,
+    mate_kind: str,
+    alignment_mode: str,
+    candidate_status: str,
+) -> str:
+    parts = ["rtmate"]
+    if group and group != "all":
+        parts.append(safe_label(group))
+    for value in (mate_kind, alignment_mode, candidate_status):
+        if value:
+            parts.append(safe_label(value))
+    return "_".join(parts)
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
+
+
+def safe_label(value: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
+    return safe or "all"
 
 
 def split_group_items(group: str) -> list[str]:

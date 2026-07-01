@@ -481,6 +481,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "readterm_mate_union_recommendations.per_run.tsv"),
                     "--read-terminal-mate-union-recommendations-recommendation-out",
                     str(outdir / "readterm_mate_union_recommendations.rank1.tsv"),
+                    "--read-terminal-mate-union-recommendations-variant-plan-out",
+                    str(outdir / "readterm_mate_union_recommendations.variant_plan.tsv"),
                     "--read-terminal-mate-union-recommendations-group-by",
                     "columns",
                     "--read-terminal-mate-union-recommendations-group-column",
@@ -907,6 +909,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--recommendation-out {outdir / 'readterm_mate_union_recommendations.rank1.tsv'}",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'readterm_mate_union_recommendations.variant_plan.tsv'}",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn("--tool mintx", mate_union_recommendation_commands[0]["command"])
