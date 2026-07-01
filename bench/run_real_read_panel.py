@@ -235,6 +235,41 @@ def main() -> int:
         default="default",
     )
     parser.add_argument(
+        "--mintx-component-prune-exact-delete-preset",
+        choices=["none", "guarded-isolated"],
+        default="none",
+        help="Forward the native MinTx exact-delete prune preset through bench/compare.py.",
+    )
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-min-deleted-bases",
+        type=int,
+        default=0,
+        help="Forward the exact-delete prune minimum deleted segment length.",
+    )
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-max-source-targets",
+        type=int,
+        default=0,
+        help="Forward the exact-delete prune maximum targets sharing a source.",
+    )
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-max-abundance-fraction-ratio",
+        type=float,
+        default=0.0,
+        help="Forward the exact-delete prune target/source abundance-fraction ratio cap.",
+    )
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-max-target-unique-kmers",
+        type=int,
+        default=0,
+        help="Forward the exact-delete prune target-unique k-mer protection threshold.",
+    )
+    parser.add_argument(
+        "--mintx-component-prune-exact-delete-soft-normal-only",
+        action="store_true",
+        help="Forward the exact-delete prune hard-tier protection guard.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-extend-preset",
         choices=[
             "manual",
@@ -759,6 +794,16 @@ def build_compare_cmd(
         str(args.min_len),
         "--mintx-component-preset",
         args.mintx_component_preset,
+        "--mintx-component-prune-exact-delete-preset",
+        args.mintx_component_prune_exact_delete_preset,
+        "--mintx-component-prune-exact-delete-min-deleted-bases",
+        str(args.mintx_component_prune_exact_delete_min_deleted_bases),
+        "--mintx-component-prune-exact-delete-max-source-targets",
+        str(args.mintx_component_prune_exact_delete_max_source_targets),
+        "--mintx-component-prune-exact-delete-max-abundance-fraction-ratio",
+        f"{args.mintx_component_prune_exact_delete_max_abundance_fraction_ratio:.12g}",
+        "--mintx-component-prune-exact-delete-max-target-unique-kmers",
+        str(args.mintx_component_prune_exact_delete_max_target_unique_kmers),
         "--mintx-component-read-terminal-extend-preset",
         args.mintx_component_read_terminal_extend_preset,
         "--mintx-component-read-terminal-extend-prefix-max-same-component-shared-fraction-increase",
@@ -776,6 +821,8 @@ def build_compare_cmd(
         "--mintx-component-read-terminal-post-prefix-graft-min-replaced-sources",
         str(args.mintx_component_read_terminal_post_prefix_graft_min_replaced_sources),
     ]
+    if args.mintx_component_prune_exact_delete_soft_normal_only:
+        cmd.append("--mintx-component-prune-exact-delete-soft-normal-only")
     if args.mintx_output == "component":
         cmd.append("--mintx-component-paths")
     elif args.mintx_output == "paths":
