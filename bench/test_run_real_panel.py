@@ -1708,6 +1708,119 @@ class RunRealPanelTest(unittest.TestCase):
                 delta_command["command"],
             )
 
+    def test_variant_delta_new_infers_from_summary_filter_group_variant(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            variant_plan = root / "variant_plan.tsv"
+            variant_plan.write_text(
+                "compare_variant\tcompare_arg\trequired_report_sum\t"
+                "candidate_delta_gate\n"
+                "extend rescue\t"
+                "--mintx-component-read-terminal-extend\t"
+                "component_path_read_terminal_extended_paths>=1\t"
+                "recall_failure_completion_extend_transcripts<=-1\n"
+                "mate rescue\t"
+                "--mintx-component-read-terminal-mate-union-enable\t"
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1\t"
+                "recall_failure_completion_stitch_transcripts<=-1\n"
+            )
+            recommendations = root / "candidate.rank1.tsv"
+            recommendations.write_text(
+                "group\trecommended\trecommendation_status\tcompare_variant\t"
+                "next_recommendation_stage\trequired_report_sum\n"
+                "all\ttrue\trecommended\textend rescue\t"
+                "read_terminal_candidate_recommendations\t"
+                "component_path_read_terminal_extended_paths>=1\n"
+            )
+            outdir = root / "panel"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--compare-variant",
+                    "default",
+                    "",
+                    "--compare-variant-plan",
+                    str(variant_plan),
+                    "--read-terminal-candidate-recommendations-recommendation-out",
+                    str(recommendations),
+                    "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+                    "--variant-delta-out",
+                    str(outdir / "strict_delta.tsv"),
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            delta_command = next(row for row in commands if row["stage"] == "variant_delta")
+            self.assertIn(
+                "--new-summary-filter compare_variant=extend-rescue",
+                delta_command["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-compare-variant extend-rescue",
+                delta_command["command"],
+            )
+            self.assertIn(
+                "--require-new-report-sum "
+                "'component_path_read_terminal_extended_paths>=1'",
+                delta_command["command"],
+            )
+            self.assertNotIn(
+                "read_terminal_mate_union_summary_terminal_gap_improved",
+                delta_command["command"],
+            )
+
     def test_boundary_recommendation_filter_requires_base_compare_arg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

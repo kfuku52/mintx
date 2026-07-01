@@ -4732,6 +4732,19 @@ def load_compare_variant_specs(
 def infer_variant_delta_new_from_compare_variants(args: argparse.Namespace) -> None:
     if not args.variant_delta_out or args.variant_delta_new:
         return
+    labels = variant_delta_candidate_labels(args)
+    if len(labels) == 1:
+        args.variant_delta_new = labels[0]
+        return
+    group_labels = variant_delta_summary_filter_group_candidate_labels(
+        args,
+        set(labels),
+    )
+    if len(group_labels) == 1:
+        args.variant_delta_new = group_labels[0]
+
+
+def variant_delta_candidate_labels(args: argparse.Namespace) -> list[str]:
     labels: list[str] = []
     seen: set[str] = set()
     base_label = safe_label(args.variant_delta_base) if args.variant_delta_base else ""
@@ -4746,8 +4759,125 @@ def infer_variant_delta_new_from_compare_variants(args: argparse.Namespace) -> N
             continue
         seen.add(safe)
         labels.append(safe)
-    if len(labels) == 1:
-        args.variant_delta_new = labels[0]
+    return labels
+
+
+def variant_delta_summary_filter_group_candidate_labels(
+    args: argparse.Namespace,
+    allowed_labels: set[str],
+) -> list[str]:
+    if not allowed_labels:
+        return []
+    explicit_label = args.variant_delta_summary_filter_group_compare_variant
+    if explicit_label:
+        label = safe_label(explicit_label)
+        return [label] if label in allowed_labels else []
+    labels: list[str] = []
+    seen: set[str] = set()
+    next_stage = variant_delta_summary_filter_group_next_stage_for_inference(args)
+    for path in variant_delta_summary_filter_group_paths(args):
+        if not path.exists():
+            continue
+        for row in read_tsv_dicts(path):
+            if not summary_filter_group_row_passes(row):
+                continue
+            if not summary_filter_group_row_matches_next_stage(row, next_stage):
+                continue
+            label_raw = row.get("compare_variant", "").strip()
+            if not label_raw:
+                continue
+            label = safe_label(label_raw)
+            if label not in allowed_labels or label in seen:
+                continue
+            seen.add(label)
+            labels.append(label)
+    return labels
+
+
+def variant_delta_summary_filter_group_next_stage_for_inference(
+    args: argparse.Namespace,
+) -> str:
+    if args.variant_delta_summary_filter_group_next_stage:
+        return args.variant_delta_summary_filter_group_next_stage
+    if args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        partial_stages = partial_completion_summary_filter_next_stages(args)
+        if len(partial_stages) == 1:
+            return next(iter(partial_stages))
+        if partial_stages:
+            return ""
+    downstream_stages = variant_delta_recommendation_filter_next_stages(args)
+    if len(downstream_stages) == 1:
+        return next(iter(downstream_stages))
+    return ""
+
+
+def variant_delta_summary_filter_group_paths(args: argparse.Namespace) -> list[Path]:
+    paths = list(args.variant_delta_summary_filter_groups)
+    if args.variant_delta_filter_to_partial_completion_plan_recommendations:
+        path = partial_completion_plan_summary_recommendation_groups_path(args)
+        if path is not None:
+            paths.append(path)
+    if variant_delta_filter_to_read_terminal_candidate_recommendations(args):
+        path = args.read_terminal_candidate_recommendations_recommendation_out
+        if path is not None:
+            paths.append(path)
+    if args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations:
+        path = args.boundary_join_candidate_sweeps_recommendation_out
+        if path is not None:
+            paths.append(path)
+    if args.variant_delta_filter_to_read_terminal_mate_union_recommendations:
+        path = args.read_terminal_mate_union_recommendations_recommendation_out
+        if path is not None:
+            paths.append(path)
+    if variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(
+        args
+    ):
+        path = args.read_terminal_applied_replacement_signals_recommendation_out
+        if path is not None:
+            paths.append(path)
+    if variant_delta_filter_to_read_terminal_guard_effects_recommendations(args):
+        path = args.read_terminal_guard_effects_recommendation_out
+        if path is not None:
+            paths.append(path)
+    return unique_paths(paths)
+
+
+def unique_paths(paths: list[Path]) -> list[Path]:
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for path in paths:
+        if path in seen:
+            continue
+        seen.add(path)
+        out.append(path)
+    return out
+
+
+def summary_filter_group_row_passes(row: dict[str, str]) -> bool:
+    recommended = row.get("recommended", "").strip().lower()
+    if recommended:
+        return recommended == "true"
+    status = row.get("status", "").strip().lower()
+    if status:
+        return status in {"ok", "passed", "pass"}
+    recommendation_status = row.get("recommendation_status", "").strip().lower()
+    if recommendation_status:
+        return recommendation_status in {"recommended", "candidate", "ok", "passed"}
+    return True
+
+
+def summary_filter_group_row_matches_next_stage(
+    row: dict[str, str],
+    next_stage: str,
+) -> bool:
+    if not next_stage:
+        return True
+    row_stages = {
+        row.get(field, "").strip()
+        for field in ("next_recommendation_stage", "summary_filter_group_next_stage")
+    }
+    row_stages.discard("")
+    return not row_stages or next_stage in row_stages
 
 
 def compare_variant_specs_from_plan(path: Path) -> list[list[str]]:
