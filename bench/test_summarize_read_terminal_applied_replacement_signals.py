@@ -81,6 +81,14 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(recommendation_rows[0]["signal"], "contains_same_component")
             self.assertEqual(recommendation_rows[0]["recommended"], "true")
             self.assertEqual(
+                recommendation_rows[0]["compare_variant"],
+                "rtreplace_contains_same_component",
+            )
+            self.assertIn(
+                "--compare-variant rtreplace_contains_same_component",
+                recommendation_rows[0]["compare_variant_arg"],
+            )
+            self.assertEqual(
                 recommendation_rows[0]["required_report_sum"],
                 "read_terminal_applied_summary_replacement_final_step_rows>=1",
             )
@@ -97,7 +105,11 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(len(variant_plan_rows), 1)
             self.assertEqual(
                 variant_plan_rows[0]["compare_variant"],
-                "rtreplace_contains_same_component",
+                recommendation_rows[0]["compare_variant"],
+            )
+            self.assertEqual(
+                variant_plan_rows[0]["compare_variant_arg"],
+                recommendation_rows[0]["compare_variant_arg"],
             )
             self.assertEqual(
                 variant_plan_rows[0]["compare_arg"],
@@ -180,6 +192,10 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(recommendation_row["group"], "species=arabidopsis")
             self.assertEqual(recommendation_row["signal"], "contains_same_component")
             self.assertEqual(
+                recommendation_row["compare_variant"],
+                "rtreplace_species_arabidopsis_contains_same_component",
+            )
+            self.assertEqual(
                 recommendation_row["summary_filter_group_paths"],
                 str(filters),
             )
@@ -215,7 +231,7 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             variant_plan_row = read_tsv(variant_plan)[0]
             self.assertEqual(
                 variant_plan_row["compare_variant"],
-                "rtreplace_species_arabidopsis_contains_same_component",
+                recommendation_row["compare_variant"],
             )
             self.assertEqual(
                 variant_plan_row["summary_filter_args"],

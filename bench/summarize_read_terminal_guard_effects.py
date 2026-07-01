@@ -109,6 +109,8 @@ RECOMMENDATION_FIELDS = [
     "recommendation_status",
     "recommendation_reason",
     "recommendation_score",
+    "compare_variant",
+    "compare_variant_arg",
     "summary_filter_args",
     "summary_filter_group_paths",
     "summary_filter_group_next_stage",
@@ -665,6 +667,8 @@ def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 "recommendation_status": "no_recommendation",
                 "recommendation_reason": format_recommendation_statuses(group_rows),
                 "recommendation_score": "",
+                "compare_variant": "",
+                "compare_variant_arg": "",
                 "summary_filter_args": summary_filter_args(group),
                 "mintx_arg": "",
                 "compare_arg": "",
@@ -682,6 +686,8 @@ def recommendation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
 
 def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
     guard = row.get("guard", "")
+    compare_arg = compare_guard_arg(guard)
+    compare_variant = guard_variant_label(row.get("group", ""), guard)
     return {
         "group": row.get("group", ""),
         "recommended": "true",
@@ -690,6 +696,8 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
         "recommendation_score": row.get("recommendation_score", ""),
+        "compare_variant": compare_variant,
+        "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "summary_filter_args": row.get("summary_filter_args", ""),
         "summary_filter_group_paths": row.get("summary_filter_group_paths", ""),
         "summary_filter_group_next_stage": row.get(
@@ -697,8 +705,8 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
             "",
         ),
         "mintx_arg": mintx_guard_arg(guard),
-        "compare_arg": compare_guard_arg(guard),
-        "panel_arg": compare_guard_arg(guard),
+        "compare_arg": compare_arg,
+        "panel_arg": compare_arg,
         "required_report_sum": combine_required_values(
             row.get("required_report_sum", ""),
             guard_required_report_sum(guard),

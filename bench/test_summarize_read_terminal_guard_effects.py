@@ -135,6 +135,14 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(recommendations[0]["guard"], "non-internal-variant")
             self.assertEqual(recommendations[0]["contains_truth_retention"], "")
             self.assertEqual(
+                recommendations[0]["compare_variant"],
+                "guard_non-internal-variant",
+            )
+            self.assertEqual(
+                recommendations[0]["compare_variant_arg"],
+                "--compare-variant guard_non-internal-variant '--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant'",
+            )
+            self.assertEqual(
                 recommendations[0]["compare_arg"],
                 "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
             )
@@ -162,7 +170,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(variant_plan[0]["contains_truth_retention"], "")
             self.assertEqual(
                 variant_plan[0]["compare_variant"],
-                "guard_non-internal-variant",
+                recommendations[0]["compare_variant"],
             )
             self.assertEqual(
                 variant_plan[0]["compare_arg"],
@@ -170,7 +178,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             )
             self.assertEqual(
                 variant_plan[0]["compare_variant_arg"],
-                "--compare-variant guard_non-internal-variant '--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant'",
+                recommendations[0]["compare_variant_arg"],
             )
             self.assertEqual(
                 variant_plan[0]["required_report_sum"],

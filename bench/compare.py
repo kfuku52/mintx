@@ -3154,8 +3154,10 @@ def read_terminal_candidate_summary_command(
         cmd.extend(["--compound-gate-summary-out", str(compound_gates_path)])
         for gate in compound_gates:
             cmd.extend(["--compound-gate", gate])
-    relation_guard = (
-        args.mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation
+    relation_guard = getattr(
+        args,
+        "mintx_component_read_terminal_candidate_summary_recommendation_require_max_shared_path_relation",
+        "any",
     )
     if relation_guard != "any":
         cmd.extend(

@@ -74,6 +74,8 @@ BASE_FIELDS = [
     "recommendation_status",
     "recommendation_reason",
     "recommendation_score",
+    "compare_variant",
+    "compare_variant_arg",
     "compare_arg",
     "panel_arg",
     "required_report_sum",
@@ -586,7 +588,24 @@ def rank_one_recommendations(
         if row is None:
             output.append(empty_recommendation_row(group, aggregate_rows))
         else:
-            output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
+            output.append(recommendation_output_row(row))
+    return output
+
+
+def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
+    output = {field: row.get(field, "") for field in OUTPUT_FIELDS}
+    recommended = row.get("recommended") == "true" and bool(row.get("signal", ""))
+    if recommended:
+        compare_variant = replacement_variant_label(
+            row.get("group", ""),
+            row.get("signal", ""),
+        )
+        compare_arg_value = row.get("compare_arg", "")
+        output["compare_variant"] = compare_variant
+        output["compare_variant_arg"] = compare_variant_arg(
+            compare_variant,
+            compare_arg_value,
+        )
     return output
 
 
