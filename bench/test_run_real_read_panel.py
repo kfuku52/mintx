@@ -1317,6 +1317,37 @@ class RunRealReadPanelTest(unittest.TestCase):
                 )
                 + "\n"
             )
+            missing_plan = root / "missing_variant_plan.tsv"
+            missing = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(root / "missing_plan_panel"),
+                    "--tools",
+                    "mintx",
+                    "--compare-variant",
+                    "default",
+                    "",
+                    "--compare-variant-plan",
+                    str(missing_plan),
+                    "--variant-delta-out",
+                    str(root / "missing_plan_strict_delta.tsv"),
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn(
+                "--compare-variant-plan does not exist",
+                missing.stderr,
+            )
+
             variant_plan = root / "variant_plan.tsv"
             variant_plan.write_text(
                 "compare_variant\tcompare_arg\trequired_report_sum\t"

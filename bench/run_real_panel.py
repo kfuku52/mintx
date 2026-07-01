@@ -1562,6 +1562,7 @@ def main() -> int:
     args = parser.parse_args()
 
     apply_read_terminal_extend_calibration_out_prefix(args)
+    validate_compare_variant_plan_inputs(parser, args)
     infer_variant_delta_new_from_compare_variants(args)
     validate_args(parser, args)
     outdir = args.outdir
@@ -2182,6 +2183,21 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--read-terminal-guard-effects-require-single-recommendation requires "
             "--read-terminal-guard-effects-out"
         )
+
+
+def validate_compare_variant_plan_inputs(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+) -> None:
+    for path in args.compare_variant_plan:
+        if not path.exists():
+            parser.error(f"--compare-variant-plan does not exist: {path}")
+        try:
+            specs = compare_variant_specs_from_plan(path)
+        except SystemExit as exc:
+            parser.error(str(exc))
+        if not specs:
+            parser.error(f"{path}: no replay-ready compare variants")
 
 
 def validate_reused_recommendation_input(
