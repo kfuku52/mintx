@@ -903,6 +903,15 @@ class RunRealReadPanelTest(unittest.TestCase):
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(
+                "--boundary-join-candidate-sweeps-base-compare-arg",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-boundary-join-max-patches 8 "
+                "--mintx-component-boundary-join-min-local-fit-abundance-fraction 0",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
                 "--next-recommendation-stage read_terminal_candidate_recommendations",
                 plan_summary_commands[0]["command"],
             )

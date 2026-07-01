@@ -3056,6 +3056,13 @@ def build_partial_completion_plan_summary_cmd(
         )
     if args.partial_completion_plan_summary_recommendation_split_by_next_stage:
         cmd.append("--recommendation-split-by-next-stage")
+    if args.boundary_join_candidate_sweeps_base_compare_arg:
+        cmd.extend(
+            [
+                "--boundary-join-candidate-sweeps-base-compare-arg",
+                args.boundary_join_candidate_sweeps_base_compare_arg,
+            ]
+        )
     for column in args.partial_completion_plan_summary_group_column:
         cmd.extend(["--group-column", column])
     for family in args.partial_completion_plan_summary_family:
