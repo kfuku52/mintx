@@ -241,8 +241,10 @@ partial recommendation columns or from a branch rank-1 TSV, and sorts those
 audit rows by replay order when the metadata is present.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
-`--post-prefix-graft-variant-plan-out PATH` and
-`--post-prefix-graft-base-compare-arg "..."`. Add
+`--post-prefix-graft-variant-plan-out PATH`; the read-terminal base replay
+defaults to
+`--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-contained-source`
+and can be overridden with `--post-prefix-graft-base-compare-arg "..."`. Add
 `--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations`
 or `--post-prefix-graft-variant-plan-recommendation-in PATH` to feed the selected
 partial groups into `bench/write_post_prefix_graft_variant_plan.py`; the plan
@@ -250,8 +252,7 @@ keeps the partial recommendation's activity, partial-recovery, and
 `recall_failure_completion_*` backlog gates while adding the configured
 post-prefix graft min-contained/min-replaced activity gate. The runner forwards
 `--recommendation-next-stage read_terminal_candidate_recommendations` to that
-helper. When called with `--post-prefix-graft-base-compare-arg "..."`,
-`bench/summarize_partial_completion_plans.py` emits
+helper. `bench/summarize_partial_completion_plans.py` now emits
 `next_post_prefix_graft_variant_plan_out` plus
 `next_post_prefix_graft_variant_plan_panel_args` on terminal-extend
 recommendations, so mixed-stage recommendation TSVs remain safe to reuse. It

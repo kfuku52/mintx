@@ -29,6 +29,11 @@ FIELDS = [
     "post_prefix_graft_min_contained_records",
 ]
 
+DEFAULT_BASE_COMPARE_ARG = (
+    "--mintx-component-read-terminal-extend-preset "
+    "degraded-prefix1-longest-contained-source"
+)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -57,7 +62,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--base-compare-arg",
-        required=True,
+        default=DEFAULT_BASE_COMPARE_ARG,
         help=(
             "bench/compare.py arguments for the read-terminal variant that the "
             "post-prefix graft probe should build on"

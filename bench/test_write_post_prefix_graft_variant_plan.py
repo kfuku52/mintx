@@ -26,8 +26,6 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                     str(SCRIPT),
                     "--out",
                     str(out),
-                    "--base-compare-arg=--mintx-component-read-terminal-extend-preset "
-                    "degraded-prefix1-longest-source",
                     "--min-anchor-bases",
                     "80",
                     "--min-added-bases",
@@ -52,7 +50,7 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
             self.assertEqual(row["compare_variant"], "postprefix_a80_add80_max8_r2_c3")
             self.assertIn(
                 "--mintx-component-read-terminal-extend-preset "
-                "degraded-prefix1-longest-source",
+                "degraded-prefix1-longest-contained-source",
                 row["compare_arg"],
             )
             self.assertIn(

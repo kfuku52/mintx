@@ -171,6 +171,10 @@ POST_PREFIX_GRAFT_FILTER_OPTION = (
 POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION = (
     "--post-prefix-graft-variant-plan-require-recommendation"
 )
+DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
+    "--mintx-component-read-terminal-extend-preset "
+    "degraded-prefix1-longest-contained-source"
+)
 
 FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {
     "extend": (
@@ -279,10 +283,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--post-prefix-graft-base-compare-arg",
-        default="",
+        default=DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG,
         help=(
             "optional base bench/compare.py argument string used when emitting "
-            "post-prefix graft variant-plan handoff columns for terminal-extend rows"
+            "post-prefix graft variant-plan handoff columns for terminal-extend "
+            "rows; pass an empty string to suppress that handoff"
         ),
     )
     parser.add_argument(

@@ -55,6 +55,10 @@ PARTIAL_COMPLETION_NEXT_STAGES = [
     "read_terminal_candidate_recommendations",
     "read_terminal_mate_union_recommendations",
 ]
+DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
+    "--mintx-component-read-terminal-extend-preset "
+    "degraded-prefix1-longest-contained-source"
+)
 
 
 @dataclass
@@ -833,7 +837,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--post-prefix-graft-base-compare-arg",
-        default="",
+        default=DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG,
         help=(
             "base bench/compare.py argument string for the read-terminal variant "
             "that the post-prefix graft replay should build on"
@@ -3397,44 +3401,43 @@ def build_partial_completion_plan_summary_cmd(
                 args.boundary_join_candidate_sweeps_base_compare_arg,
             ]
         )
-    if args.post_prefix_graft_base_compare_arg:
+    cmd.extend(
+        [
+            "--post-prefix-graft-base-compare-arg",
+            args.post_prefix_graft_base_compare_arg,
+        ]
+    )
+    if args.post_prefix_graft_compare_variant:
         cmd.extend(
             [
-                "--post-prefix-graft-base-compare-arg",
-                args.post_prefix_graft_base_compare_arg,
+                "--post-prefix-graft-compare-variant",
+                args.post_prefix_graft_compare_variant,
             ]
         )
-        if args.post_prefix_graft_compare_variant:
-            cmd.extend(
-                [
-                    "--post-prefix-graft-compare-variant",
-                    args.post_prefix_graft_compare_variant,
-                ]
-            )
-        cmd.extend(
-            [
-                "--post-prefix-graft-min-anchor-bases",
-                str(args.post_prefix_graft_min_anchor_bases),
-                "--post-prefix-graft-min-added-bases",
-                str(args.post_prefix_graft_min_added_bases),
-                "--post-prefix-graft-max-patches",
-                str(args.post_prefix_graft_max_patches),
-                "--post-prefix-graft-min-replaced-sources",
-                str(args.post_prefix_graft_min_replaced_sources),
-                "--post-prefix-graft-min-contained-records",
-                str(args.post_prefix_graft_min_contained_records),
-            ]
-        )
-        if args.post_prefix_graft_no_default_required_report_sum:
-            cmd.append("--post-prefix-graft-no-default-required-report-sum")
-        for value in args.post_prefix_graft_required_report_sum:
-            cmd.extend(["--post-prefix-graft-required-report-sum", value])
-        for value in args.post_prefix_graft_required_eval_sum_delta:
-            cmd.extend(["--post-prefix-graft-required-eval-sum-delta", value])
-        for value in args.post_prefix_graft_candidate_delta_gate:
-            cmd.extend(["--post-prefix-graft-candidate-delta-gate", value])
-        for value in args.post_prefix_graft_required_summary_sum_delta:
-            cmd.extend(["--post-prefix-graft-required-summary-sum-delta", value])
+    cmd.extend(
+        [
+            "--post-prefix-graft-min-anchor-bases",
+            str(args.post_prefix_graft_min_anchor_bases),
+            "--post-prefix-graft-min-added-bases",
+            str(args.post_prefix_graft_min_added_bases),
+            "--post-prefix-graft-max-patches",
+            str(args.post_prefix_graft_max_patches),
+            "--post-prefix-graft-min-replaced-sources",
+            str(args.post_prefix_graft_min_replaced_sources),
+            "--post-prefix-graft-min-contained-records",
+            str(args.post_prefix_graft_min_contained_records),
+        ]
+    )
+    if args.post_prefix_graft_no_default_required_report_sum:
+        cmd.append("--post-prefix-graft-no-default-required-report-sum")
+    for value in args.post_prefix_graft_required_report_sum:
+        cmd.extend(["--post-prefix-graft-required-report-sum", value])
+    for value in args.post_prefix_graft_required_eval_sum_delta:
+        cmd.extend(["--post-prefix-graft-required-eval-sum-delta", value])
+    for value in args.post_prefix_graft_candidate_delta_gate:
+        cmd.extend(["--post-prefix-graft-candidate-delta-gate", value])
+    for value in args.post_prefix_graft_required_summary_sum_delta:
+        cmd.extend(["--post-prefix-graft-required-summary-sum-delta", value])
     cmd.extend(
         [
             "--next-branch-min-runs",

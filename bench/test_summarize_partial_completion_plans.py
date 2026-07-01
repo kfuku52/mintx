@@ -13,6 +13,10 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("summarize_partial_completion_plans.py")
+DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
+    "--mintx-component-read-terminal-extend-preset "
+    "degraded-prefix1-longest-contained-source"
+)
 
 
 class SummarizePartialCompletionPlansTest(unittest.TestCase):
@@ -897,6 +901,27 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "read_terminal_candidate_recommendations",
             )
             self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
+                    "next_post_prefix_graft_variant_plan_out"
+                ],
+                post_prefix_graft_variant_plan_path(recommendations),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
+                    "next_post_prefix_graft_variant_plan_panel_args"
+                ],
+                post_prefix_graft_variant_plan_args(
+                    recommendations,
+                    DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG,
+                ),
+            )
+            self.assertIn(
+                "degraded-prefix1-longest-contained-source",
+                by_stage["read_terminal_candidate_recommendations"][
+                    "next_post_prefix_graft_variant_plan_panel_args"
+                ],
+            )
+            self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
                     "completion_family"
                 ],
@@ -1200,6 +1225,47 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+
+    def test_empty_post_prefix_base_compare_arg_suppresses_handoff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="2",
+                    )
+                ],
+            )
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--post-prefix-graft-base-compare-arg",
+                    "",
+                    "--require-recommendation",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(recommendations)[0]
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["next_post_prefix_graft_variant_plan_out"], "")
+            self.assertEqual(row["next_post_prefix_graft_variant_plan_panel_args"], "")
+            self.assertEqual(row["next_post_prefix_graft_replay_panel_args"], "")
 
     def test_can_filter_by_next_recommendation_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
