@@ -235,7 +235,9 @@ reverse-mapping `next_recommendation_stage`. When that TSV is consumed as
 `--summary-filter-groups`, the read-terminal candidate, mate-union, and
 boundary-join branch aggregators copy the same values into
 `summary_filter_group_replay_phase` and `summary_filter_group_replay_order` on
-their aggregate and rank-1 outputs.
+their aggregate and rank-1 outputs. Strict delta preserves those same values on
+its `summary_filter_group` audit rows, whether they arrive from the original
+partial recommendation columns or from a branch rank-1 TSV.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
 the replay plan directly after this recommendation step with
 `--post-prefix-graft-variant-plan-out PATH` and

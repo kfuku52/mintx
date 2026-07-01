@@ -779,6 +779,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         "group": "species=arabidopsis",
                         "recommended": "true",
                         "completion_family": "extend",
+                        "next_replay_phase": "guarded_terminal_extend",
+                        "next_replay_order": "1",
                         "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
                     },
                     {
@@ -827,6 +829,11 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             audit = next(row for row in rows if row["row_type"] == "summary_filter_group")
             self.assertEqual(audit["seed"], "species=arabidopsis")
             self.assertEqual(audit["base_path"], str(recommendations))
+            self.assertEqual(
+                audit["summary_filter_group_replay_phase"],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(audit["summary_filter_group_replay_order"], "1")
             self.assertEqual(
                 audit["note"],
                 "--summary-filter species=arabidopsis;"
@@ -1158,6 +1165,10 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         "summary_filter_group_next_stage": (
                             "read_terminal_candidate_recommendations"
                         ),
+                        "summary_filter_group_replay_phase": (
+                            "guarded_terminal_extend"
+                        ),
+                        "summary_filter_group_replay_order": "1",
                     },
                     {
                         "group": "species=yeast",
@@ -1207,6 +1218,11 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(labels, {"panel_id=sample-a;seed=1"})
             audits = [row for row in rows if row["row_type"] == "summary_filter_group"]
             self.assertEqual([row["seed"] for row in audits], ["species=arabidopsis"])
+            self.assertEqual(
+                audits[0]["summary_filter_group_replay_phase"],
+                "guarded_terminal_extend",
+            )
+            self.assertEqual(audits[0]["summary_filter_group_replay_order"], "1")
 
     def test_summary_filter_group_rejects_conflicting_stage_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

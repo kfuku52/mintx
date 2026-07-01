@@ -63,6 +63,8 @@ FIELDNAMES = [
     "base_path",
     "new_path",
     "note",
+    "summary_filter_group_replay_phase",
+    "summary_filter_group_replay_order",
 ]
 
 
@@ -74,6 +76,8 @@ class SummaryFilterGroup:
     required_eval_sum_deltas: list[str]
     required_report_sums: list[str]
     required_summary_sum_deltas: list[str]
+    replay_phases: list[str]
+    replay_orders: list[str]
 
 
 def main() -> int:
@@ -855,6 +859,8 @@ def read_summary_filter_groups(
     required_eval_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_report_sums: dict[tuple[tuple[str, str], ...], set[str]] = {}
     required_summary_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
+    replay_phases: dict[tuple[tuple[str, str], ...], set[str]] = {}
+    replay_orders: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
             row_stages = summary_filter_group_row_stages(row)
@@ -894,6 +900,18 @@ def read_summary_filter_groups(
                     row.get("required_summary_sum_delta", "")
                 ):
                     required_summary_sum_deltas.setdefault(key, set()).add(requirement)
+                for value in summary_filter_group_row_metadata_values(
+                    row,
+                    "next_replay_phase",
+                    "summary_filter_group_replay_phase",
+                ):
+                    replay_phases.setdefault(key, set()).add(value)
+                for value in summary_filter_group_row_metadata_values(
+                    row,
+                    "next_replay_order",
+                    "summary_filter_group_replay_order",
+                ):
+                    replay_orders.setdefault(key, set()).add(value)
     passing = [
         key
         for key, rows in groups.items()
@@ -909,6 +927,8 @@ def read_summary_filter_groups(
             sorted(required_eval_sum_deltas.get(key, set())),
             sorted(required_report_sums.get(key, set())),
             sorted(required_summary_sum_deltas.get(key, set())),
+            sorted(replay_phases.get(key, set())),
+            sorted(replay_orders.get(key, set())),
         )
         for key in sorted(passing)
     ]
@@ -978,6 +998,16 @@ def split_required_report_sum_field(value: str) -> list[str]:
     return [part.strip() for part in value.split(";") if part.strip()]
 
 
+def summary_filter_group_row_metadata_values(
+    row: dict[str, str],
+    *fields: str,
+) -> list[str]:
+    values: list[str] = []
+    for field in fields:
+        values.extend(split_required_delta_field(row.get(field, "")))
+    return values
+
+
 def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
     return {
         row.get(field, "").strip()
@@ -987,8 +1017,9 @@ def summary_filter_group_row_stages(row: dict[str, str]) -> set[str]:
 
 
 def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str, str]]:
-    return [
-        make_row(
+    rows: list[dict[str, str]] = []
+    for group in groups:
+        row = make_row(
             "summary_filter_group",
             format_summary_filter_group(group.filters),
             "summary",
@@ -997,8 +1028,10 @@ def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str
             base_path=",".join(str(path) for path in group.source_paths),
             note=summary_filter_group_note(group),
         )
-        for group in groups
-    ]
+        row["summary_filter_group_replay_phase"] = ";".join(group.replay_phases)
+        row["summary_filter_group_replay_order"] = ";".join(group.replay_orders)
+        rows.append(row)
+    return rows
 
 
 def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
