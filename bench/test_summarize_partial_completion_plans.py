@@ -459,6 +459,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation[
+                    "next_terminal_extend_calibration_strict_delta_out"
+                ],
+                terminal_extend_calibration_strict_delta_path(recommendations),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_terminal_extend_calibration_strict_delta_filter_args"
+                ],
+                terminal_extend_calibration_strict_delta_filter_args(recommendations),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
                     "next_post_prefix_graft_compare_variant"
                 ],
                 post_prefix_graft_compare_variant(
@@ -808,6 +820,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "terminal-extension-or-overlap "
                 "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
             )
+            self.assertEqual(
+                rejected_rows[0][
+                    "next_terminal_extend_calibration_strict_delta_out"
+                ],
+                terminal_extend_calibration_strict_delta_path(rejected),
+            )
+            self.assertEqual(
+                rejected_rows[0][
+                    "next_terminal_extend_calibration_strict_delta_filter_args"
+                ],
+                terminal_extend_calibration_strict_delta_filter_args(rejected),
+            )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1111,6 +1135,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "",
             )
             self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_calibration_strict_delta_out"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
+                    "next_terminal_extend_calibration_strict_delta_filter_args"
+                ],
+                "",
+            )
+            self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
             )
@@ -1230,6 +1266,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"][
                     "next_terminal_extend_calibration_panel_args"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_calibration_strict_delta_out"
+                ],
+                "",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_terminal_extend_calibration_strict_delta_filter_args"
                 ],
                 "",
             )
@@ -1681,6 +1729,32 @@ def branch_strict_delta_path(
 ) -> str:
     output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
     return f"{output_prefix}.strict_delta.tsv"
+
+
+def terminal_extend_calibration_prefix(recommendations: Path) -> str:
+    return f"{recommendations.with_suffix('')}.terminal_extend_calibration"
+
+
+def terminal_extend_calibration_strict_delta_path(recommendations: Path) -> str:
+    return f"{terminal_extend_calibration_prefix(recommendations)}.strict_delta.tsv"
+
+
+def terminal_extend_calibration_strict_delta_filter_args(
+    recommendations: Path,
+) -> str:
+    prefix = terminal_extend_calibration_prefix(recommendations)
+    return shlex.join(
+        [
+            "--summary-filter-groups",
+            f"{prefix}.candidate.rank1.tsv",
+            "--summary-filter-groups",
+            f"{prefix}.replacement.rank1.tsv",
+            "--summary-filter-groups",
+            f"{prefix}.guard.recommendations.tsv",
+            "--summary-filter-group-next-stage",
+            "read_terminal_candidate_recommendations",
+        ]
+    )
 
 
 def post_prefix_graft_variant_plan_path(recommendations: Path) -> str:

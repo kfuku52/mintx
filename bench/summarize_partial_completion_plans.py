@@ -89,6 +89,8 @@ RECOMMENDATION_FIELDS = [
     "next_guard_effect_panel_filter_args",
     "next_terminal_extend_panel_filter_args",
     "next_terminal_extend_calibration_panel_args",
+    "next_terminal_extend_calibration_strict_delta_out",
+    "next_terminal_extend_calibration_strict_delta_filter_args",
     "next_post_prefix_graft_compare_variant",
     "next_post_prefix_graft_variant_plan_out",
     "next_post_prefix_graft_strict_delta_out",
@@ -838,6 +840,18 @@ def recommendation_row(
             args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
+    output["next_terminal_extend_calibration_strict_delta_out"] = (
+        terminal_extend_calibration_strict_delta_output(
+            args.recommendation_out,
+            row.get("completion_family", ""),
+        )
+    )
+    output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
+        terminal_extend_calibration_strict_delta_filter_args(
+            args.recommendation_out,
+            row.get("completion_family", ""),
+        )
+    )
     output["next_post_prefix_graft_compare_variant"] = (
         post_prefix_graft_compare_variant(args.recommendation_out, row, args)
     )
@@ -937,6 +951,18 @@ def rejected_recommendation_row(
             args.recommendation_out,
             row.get("completion_family", ""),
             args.next_branch_read_terminal_candidate_relation_guard,
+        )
+    )
+    output["next_terminal_extend_calibration_strict_delta_out"] = (
+        terminal_extend_calibration_strict_delta_output(
+            args.recommendation_out,
+            row.get("completion_family", ""),
+        )
+    )
+    output["next_terminal_extend_calibration_strict_delta_filter_args"] = (
+        terminal_extend_calibration_strict_delta_filter_args(
+            args.recommendation_out,
+            row.get("completion_family", ""),
         )
     )
     output["next_post_prefix_graft_compare_variant"] = (
@@ -1409,6 +1435,36 @@ def terminal_extend_calibration_panel_args(
 
 def terminal_extend_calibration_output_prefix(groups_path: Path) -> str:
     return f"{groups_path.with_suffix('')}.terminal_extend_calibration"
+
+
+def terminal_extend_calibration_strict_delta_output(
+    groups_path: Path | None,
+    family: str,
+) -> str:
+    if not groups_path or family != "extend":
+        return ""
+    return f"{terminal_extend_calibration_output_prefix(groups_path)}.strict_delta.tsv"
+
+
+def terminal_extend_calibration_strict_delta_filter_args(
+    groups_path: Path | None,
+    family: str,
+) -> str:
+    if not groups_path or family != "extend":
+        return ""
+    prefix = terminal_extend_calibration_output_prefix(groups_path)
+    return shlex.join(
+        [
+            "--summary-filter-groups",
+            f"{prefix}.candidate.rank1.tsv",
+            "--summary-filter-groups",
+            f"{prefix}.replacement.rank1.tsv",
+            "--summary-filter-groups",
+            f"{prefix}.guard.recommendations.tsv",
+            "--summary-filter-group-next-stage",
+            "read_terminal_candidate_recommendations",
+        ]
+    )
 
 
 def post_prefix_graft_variant_plan_output(
