@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import shlex
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -119,6 +120,26 @@ SINGLE_RECOMMENDATION_FIELDS = [
     "panel_arg",
 ]
 
+VARIANT_PLAN_FIELDS = [
+    "group",
+    "recommended",
+    "guard",
+    "compare_variant",
+    "compare_variant_arg",
+    "mintx_arg",
+    "compare_arg",
+    "panel_arg",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "runs",
+    "effective_reject_rows",
+    "truth_supported_retention",
+    "truth_contained_retention",
+    "truth_uncontained_reject_fraction",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -154,6 +175,14 @@ def main() -> int:
         help=(
             "optional one-row TSV for a single guard recommended by every group; "
             "implies --recommend"
+        ),
+    )
+    parser.add_argument(
+        "--variant-plan-out",
+        type=Path,
+        help=(
+            "optional per-group TSV with replay-ready --compare-variant strings "
+            "for recommended guards; implies --recommend"
         ),
     )
     parser.add_argument(
@@ -249,6 +278,7 @@ def main() -> int:
         or args.require_single_recommendation
         or args.recommendation_out
         or args.single_recommendation_out
+        or args.variant_plan_out
     ):
         args.recommend = True
 
@@ -262,11 +292,20 @@ def main() -> int:
     write_tsv(args.out, aggregate_rows, aggregate_fieldnames(aggregate_rows))
     if args.per_run_out:
         write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+    recommendations: list[dict[str, str]] = []
+    if args.recommendation_out or args.variant_plan_out:
+        recommendations = recommendation_rows(aggregate_rows)
     if args.recommendation_out:
         write_tsv(
             args.recommendation_out,
-            recommendation_rows(aggregate_rows),
+            recommendations,
             RECOMMENDATION_FIELDS,
+        )
+    if args.variant_plan_out:
+        write_tsv(
+            args.variant_plan_out,
+            variant_plan_rows(recommendations),
+            VARIANT_PLAN_FIELDS,
         )
     single_recommendation = None
     single_recommendation_failures = []
@@ -530,23 +569,9 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "recommendation_status": row.get("recommendation_status", ""),
         "recommendation_reason": row.get("recommendation_reason", ""),
         "recommendation_score": row.get("recommendation_score", ""),
-        "mintx_arg": (
-            f"--component-read-terminal-extend-require-max-shared-path-relation {guard}"
-            if guard
-            else ""
-        ),
-        "compare_arg": (
-            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
-            f"{guard}"
-            if guard
-            else ""
-        ),
-        "panel_arg": (
-            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
-            f"{guard}"
-            if guard
-            else ""
-        ),
+        "mintx_arg": mintx_guard_arg(guard),
+        "compare_arg": compare_guard_arg(guard),
+        "panel_arg": compare_guard_arg(guard),
         "runs": row.get("runs", ""),
         "effective_reject_rows": row.get("effective_reject_rows", ""),
         "truth_supported_retention": row.get("truth_supported_retention", ""),
@@ -556,6 +581,81 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
             "",
         ),
     }
+
+
+def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [variant_plan_output_row(row) for row in rows]
+
+
+def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
+    recommended = row.get("recommended") == "true" and bool(row.get("guard", ""))
+    compare_variant = (
+        guard_variant_label(row.get("group", ""), row.get("guard", ""))
+        if recommended
+        else ""
+    )
+    compare_arg = row.get("compare_arg", "") if recommended else ""
+    return {
+        "group": row.get("group", ""),
+        "recommended": row.get("recommended", ""),
+        "guard": row.get("guard", ""),
+        "compare_variant": compare_variant,
+        "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
+        "mintx_arg": row.get("mintx_arg", "") if recommended else "",
+        "compare_arg": compare_arg,
+        "panel_arg": row.get("panel_arg", "") if recommended else "",
+        "recommendation_rank": row.get("recommendation_rank", ""),
+        "recommendation_status": row.get("recommendation_status", ""),
+        "recommendation_reason": row.get("recommendation_reason", ""),
+        "recommendation_score": row.get("recommendation_score", ""),
+        "runs": row.get("runs", ""),
+        "effective_reject_rows": row.get("effective_reject_rows", ""),
+        "truth_supported_retention": row.get("truth_supported_retention", ""),
+        "truth_contained_retention": row.get("truth_contained_retention", ""),
+        "truth_uncontained_reject_fraction": row.get(
+            "truth_uncontained_reject_fraction",
+            "",
+        ),
+    }
+
+
+def mintx_guard_arg(guard: str) -> str:
+    if not guard:
+        return ""
+    return f"--component-read-terminal-extend-require-max-shared-path-relation {guard}"
+
+
+def compare_guard_arg(guard: str) -> str:
+    if not guard:
+        return ""
+    return (
+        "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
+        f"{guard}"
+    )
+
+
+def guard_variant_label(group: str, guard: str) -> str:
+    label = f"guard_{safe_label(guard)}"
+    if group and group != "all":
+        label = f"{label}__{safe_label(group)}"
+    return label
+
+
+def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
+    if not compare_variant or not compare_arg:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg)}"
+    )
+
+
+def safe_label(text: str) -> str:
+    label = "".join(ch if ch.isalnum() or ch in "._-" else "-" for ch in text.strip())
+    label = label.strip(".-_")
+    if not label:
+        return "ungrouped"
+    return label
 
 
 def single_recommendation_row(
@@ -642,23 +742,9 @@ def base_single_recommendation_row(
         "recommendation_reason": reason,
         "group_count": str(len(groups)),
         "groups": ";".join(groups),
-        "mintx_arg": (
-            f"--component-read-terminal-extend-require-max-shared-path-relation {guard}"
-            if guard
-            else ""
-        ),
-        "compare_arg": (
-            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
-            f"{guard}"
-            if guard
-            else ""
-        ),
-        "panel_arg": (
-            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
-            f"{guard}"
-            if guard
-            else ""
-        ),
+        "mintx_arg": mintx_guard_arg(guard),
+        "compare_arg": compare_guard_arg(guard),
+        "panel_arg": compare_guard_arg(guard),
     }
 
 

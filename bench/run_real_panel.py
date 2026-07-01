@@ -448,6 +448,11 @@ def main() -> int:
         help="Optional one-row TSV when every group recommends the same guard.",
     )
     parser.add_argument(
+        "--read-terminal-guard-effects-variant-plan-out",
+        type=Path,
+        help="Optional replay-ready compare-variant plan for recommended guards.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_read_terminal_guard_effects.py.",
@@ -1243,6 +1248,13 @@ def build_read_terminal_guard_effects_cmd(
             [
                 "--single-recommendation-out",
                 str(args.read_terminal_guard_effects_single_recommendation_out),
+            ]
+        )
+    if args.read_terminal_guard_effects_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(args.read_terminal_guard_effects_variant_plan_out),
             ]
         )
     for column in args.read_terminal_guard_effects_group_column:

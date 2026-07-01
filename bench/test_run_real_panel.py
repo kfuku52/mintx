@@ -241,6 +241,8 @@ class RunRealPanelTest(unittest.TestCase):
                     str(outdir / "readterm_guard_effects.recommendations.tsv"),
                     "--read-terminal-guard-effects-single-recommendation-out",
                     str(outdir / "readterm_guard_effects.single_recommendation.tsv"),
+                    "--read-terminal-guard-effects-variant-plan-out",
+                    str(outdir / "readterm_guard_effects.variant_plan.tsv"),
                     "--read-terminal-guard-effects-group-by",
                     "columns",
                     "--read-terminal-guard-effects-group-column",
@@ -352,6 +354,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--single-recommendation-out {outdir / 'readterm_guard_effects.single_recommendation.tsv'}",
+                guard_effect_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'readterm_guard_effects.variant_plan.tsv'}",
                 guard_effect_commands[0]["command"],
             )
             self.assertIn("--group-by columns", guard_effect_commands[0]["command"])

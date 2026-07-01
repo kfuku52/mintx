@@ -67,6 +67,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             per_run = root / "guard_effects.per_run.tsv"
             recommendation_out = root / "guard_effects.recommendations.tsv"
             single_recommendation_out = root / "guard_effects.single_recommendation.tsv"
+            variant_plan_out = root / "guard_effects.variant_plan.tsv"
 
             subprocess.run(
                 [
@@ -83,6 +84,8 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                     str(recommendation_out),
                     "--single-recommendation-out",
                     str(single_recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
                 ],
                 check=True,
             )
@@ -138,6 +141,22 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(
                 single_recommendations[0]["mintx_arg"],
                 "--component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
+            )
+            variant_plan = read_tsv(variant_plan_out)
+            self.assertEqual(len(variant_plan), 1)
+            self.assertEqual(variant_plan[0]["recommended"], "true")
+            self.assertEqual(variant_plan[0]["guard"], "non-internal-variant")
+            self.assertEqual(
+                variant_plan[0]["compare_variant"],
+                "guard_non-internal-variant",
+            )
+            self.assertEqual(
+                variant_plan[0]["compare_arg"],
+                "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
+            )
+            self.assertEqual(
+                variant_plan[0]["compare_variant_arg"],
+                "--compare-variant guard_non-internal-variant '--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant'",
             )
 
     def test_can_group_by_summary_columns(self) -> None:
