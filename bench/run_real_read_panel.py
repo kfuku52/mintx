@@ -384,6 +384,107 @@ def main() -> int:
         help="Forward a read-terminal candidate summary compound gate.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary",
+        nargs="?",
+        const="auto",
+        help=(
+            "Forward read-terminal mate-union summary generation to bench/compare.py; "
+            "use auto for per-run mintx.component_read_terminal_mate_union.summary.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-min-overlap",
+        type=int,
+        default=25,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-alignment-mode",
+        choices=["terminal", "offset", "anchor"],
+        default="terminal",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-mate-kind",
+        action="append",
+        default=[],
+        choices=[
+            "all",
+            "source_max_shared",
+            "sequence_after_max_shared",
+            "sequence_after_terminal_shared",
+            "extension_shared",
+        ],
+        help="Forward a mate kind to the read-terminal mate-union probe.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-require-path-relation",
+        choices=[
+            "any",
+            "mate_extends_source",
+            "source_extends_mate",
+            "terminal_extension",
+            "terminal_overlap",
+            "terminal_extension_or_overlap",
+            "non_internal_variant",
+        ],
+        default="terminal_extension_or_overlap",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-fasta-include-contained",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-require-recommendation",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-coverage-delta-median",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-boundary-join-candidate-sweep",
         nargs="?",
         const="auto",
@@ -1487,6 +1588,69 @@ def build_compare_cmd(
                     gate,
                 ]
             )
+    mate_union_summary = read_terminal_mate_union_summary_value(args)
+    if mate_union_summary:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-mate-union-summary",
+                mate_union_summary,
+                "--mintx-component-read-terminal-mate-union-min-overlap",
+                str(args.mintx_component_read_terminal_mate_union_min_overlap),
+                "--mintx-component-read-terminal-mate-union-alignment-mode",
+                args.mintx_component_read_terminal_mate_union_alignment_mode,
+                "--mintx-component-read-terminal-mate-union-require-path-relation",
+                args.mintx_component_read_terminal_mate_union_require_path_relation,
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_truth_evaluated:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-supported",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_truth_supported:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_contains_truth:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_truth_class_improved:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_terminal_gap_improved:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_terminal_gap_worsened:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_candidate_uncontained_novel:.12g}",
+            ]
+        )
+        for mate_kind in args.mintx_component_read_terminal_mate_union_mate_kind:
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-mate-kind",
+                    mate_kind,
+                ]
+            )
+        if args.mintx_component_read_terminal_mate_union_fasta_include_contained:
+            cmd.append("--mintx-component-read-terminal-mate-union-fasta-include-contained")
+        if args.mintx_component_read_terminal_mate_union_summary_require_recommendation:
+            cmd.append(
+                "--mintx-component-read-terminal-mate-union-summary-require-recommendation"
+            )
+        if (
+            args.mintx_component_read_terminal_mate_union_summary_min_coverage_delta_median
+            is not None
+        ):
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-summary-min-coverage-delta-median",
+                    f"{args.mintx_component_read_terminal_mate_union_summary_min_coverage_delta_median:.12g}",
+                ]
+            )
+        if (
+            args.mintx_component_read_terminal_mate_union_summary_max_candidate_truth_uncontained
+            is not None
+        ):
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained",
+                    f"{args.mintx_component_read_terminal_mate_union_summary_max_candidate_truth_uncontained:.12g}",
+                ]
+            )
     boundary_sweep = boundary_join_candidate_sweep_value(args)
     if boundary_sweep:
         cmd.extend(["--mintx-component-boundary-join-candidate-sweep", boundary_sweep])
@@ -1573,6 +1737,23 @@ def recall_failure_opportunity_plan_value(args: argparse.Namespace) -> str:
 def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bool:
     return any(
         delta_requirement_key(requirement).startswith("recall_failure_")
+        for requirement in args.variant_delta_require_aggregate_summary_sum_delta
+    )
+
+
+def read_terminal_mate_union_summary_value(args: argparse.Namespace) -> str:
+    if args.mintx_component_read_terminal_mate_union_summary:
+        return args.mintx_component_read_terminal_mate_union_summary
+    if has_read_terminal_mate_union_summary_delta_requirement(args):
+        return "auto"
+    return ""
+
+
+def has_read_terminal_mate_union_summary_delta_requirement(
+    args: argparse.Namespace,
+) -> bool:
+    return any(
+        delta_requirement_key(requirement).startswith("read_terminal_mate_union_")
         for requirement in args.variant_delta_require_aggregate_summary_sum_delta
     )
 

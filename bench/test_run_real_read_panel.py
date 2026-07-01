@@ -112,6 +112,40 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "source_mean_cov",
                     "--mintx-component-read-terminal-candidate-summary-compound-gate",
                     "source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2",
+                    "--mintx-component-read-terminal-mate-union-summary",
+                    "auto",
+                    "--mintx-component-read-terminal-mate-union-min-overlap",
+                    "12",
+                    "--mintx-component-read-terminal-mate-union-alignment-mode",
+                    "anchor",
+                    "--mintx-component-read-terminal-mate-union-mate-kind",
+                    "sequence_after_max_shared",
+                    "--mintx-component-read-terminal-mate-union-mate-kind",
+                    "extension_shared",
+                    "--mintx-component-read-terminal-mate-union-require-path-relation",
+                    "terminal_extension_or_overlap",
+                    "--mintx-component-read-terminal-mate-union-fasta-include-contained",
+                    "--mintx-component-read-terminal-mate-union-summary-require-recommendation",
+                    "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
+                    "2",
+                    "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-supported",
+                    "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth",
+                    "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
+                    "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
+                    "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-coverage-delta-median",
+                    "0.01",
+                    "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
+                    "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
+                    "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained",
+                    "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel",
+                    "0",
                     "--mintx-component-prune-exact-delete-preset",
                     "guarded-isolated",
                     "--mintx-component-prune-exact-delete-soft-normal-only",
@@ -178,6 +212,78 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--mintx-component-read-terminal-candidate-summary-compound-gate "
                 "'source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2'",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary auto",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-min-overlap 12",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-alignment-mode anchor",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-mate-kind sequence_after_max_shared",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-mate-kind extension_shared",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-require-path-relation terminal_extension_or_overlap",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-fasta-include-contained",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-require-recommendation",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated 2",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-supported 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-coverage-delta-median 0.01",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel 0",
                 commands[2]["command"],
             )
             self.assertIn(
@@ -305,6 +411,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "uncontained_contigs<=-1",
                     "--variant-delta-require-aggregate-summary-sum-delta",
                     "recall_failure_completion_extend_transcripts<=-1",
+                    "--variant-delta-require-aggregate-summary-sum-delta",
+                    "read_terminal_mate_union_summary_terminal_gap_improved>=1",
                     "--variant-delta-report-sum-groups-out",
                     str(outdir / "report_sum_groups.tsv"),
                     "--variant-delta-report-sum-group-by",
@@ -458,6 +566,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--mintx-component-boundary-join-candidate-sweep-thresholds 0,0.1",
                     row["command"],
                 )
+                self.assertIn(
+                    "--mintx-component-read-terminal-mate-union-summary auto",
+                    row["command"],
+                )
 
             variant_summary_commands = [
                 row for row in commands if row["stage"] == "variant_summary"
@@ -536,6 +648,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--require-aggregate-summary-sum-delta "
                 "'recall_failure_completion_extend_transcripts<=-1'",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-aggregate-summary-sum-delta "
+                "'read_terminal_mate_union_summary_terminal_gap_improved>=1'",
                 delta_commands[0]["command"],
             )
             self.assertIn(
