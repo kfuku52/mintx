@@ -4625,7 +4625,28 @@ def variant_delta_summary_filter_group_compare_variant(args: argparse.Namespace)
         return args.variant_delta_summary_filter_group_compare_variant
     if args.variant_delta_new and variant_delta_recommendation_filter_next_stages(args):
         return variant_delta_new_label(args)
+    if args.variant_delta_new and variant_delta_summary_filter_groups_have_compare_variant(
+        args
+    ):
+        return variant_delta_new_label(args)
     return ""
+
+
+def variant_delta_summary_filter_groups_have_compare_variant(
+    args: argparse.Namespace,
+) -> bool:
+    next_stage = variant_delta_summary_filter_group_next_stage(args)
+    for path in args.variant_delta_summary_filter_groups:
+        if not path.exists():
+            continue
+        for row in read_tsv_dicts(path):
+            if not summary_filter_group_row_passes(row):
+                continue
+            if not summary_filter_group_row_matches_next_stage(row, next_stage):
+                continue
+            if row.get("compare_variant", "").strip():
+                return True
+    return False
 
 
 def variant_delta_base_label(args: argparse.Namespace) -> str:
