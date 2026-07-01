@@ -1740,6 +1740,51 @@ class RunRealPanelTest(unittest.TestCase):
                 missing.stderr,
             )
 
+            mixed_recommendations = root / "mixed_partial_recommendations.tsv"
+            mixed_recommendations.write_text(
+                "group\trecommended\tnext_recommendation_stage\n"
+                "all\ttrue\tread_terminal_candidate_recommendations\n"
+                "all\ttrue\tboundary_join_candidate_sweeps\n"
+            )
+            mixed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(root / "panel_mixed_partial_recommendations"),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(root / "mixed_strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--variant-delta-filter-to-partial-completion-plan-recommendations",
+                    "--partial-completion-plan-summary-recommendation-in",
+                    str(mixed_recommendations),
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(mixed.returncode, 0)
+            self.assertIn(
+                "mixed --partial-completion-plan-summary-recommendation-in "
+                "requires explicit --variant-delta-summary-filter-group-next-stage",
+                mixed.stderr,
+            )
+
             ambiguous_outdir = root / "panel_ambiguous_stage"
             ambiguous = subprocess.run(
                 [

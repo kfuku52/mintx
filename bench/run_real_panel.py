@@ -1729,6 +1729,15 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "requires a single partial follow-up stage or explicit "
                 "--variant-delta-summary-filter-group-next-stage"
             )
+        if (
+            len(partial_completion_recommendation_input_next_stages(args)) > 1
+            and not variant_delta_summary_filter_group_next_stage(args)
+        ):
+            parser.error(
+                "--variant-delta-filter-to-partial-completion-plan-recommendations "
+                "with mixed --partial-completion-plan-summary-recommendation-in "
+                "requires explicit --variant-delta-summary-filter-group-next-stage"
+            )
     if (
         args.variant_delta_require_partial_completion_candidate_delta_gates
         and not args.variant_delta_filter_to_partial_completion_plan_recommendations
@@ -3835,6 +3844,9 @@ def variant_delta_summary_filter_group_next_stage(args: argparse.Namespace) -> s
     downstream_stages = variant_delta_recommendation_filter_next_stages(args)
     if len(downstream_stages) == 1:
         return next(iter(downstream_stages))
+    input_stages = partial_completion_recommendation_input_next_stages(args)
+    if len(input_stages) == 1:
+        return next(iter(input_stages))
     return ""
 
 
@@ -3864,6 +3876,20 @@ def partial_completion_summary_filter_next_stages(args: argparse.Namespace) -> s
     if family_stages and bucket_stages:
         return family_stages.intersection(bucket_stages)
     return family_stages or bucket_stages
+
+
+def partial_completion_recommendation_input_next_stages(
+    args: argparse.Namespace,
+) -> set[str]:
+    path = args.partial_completion_plan_summary_recommendation_in
+    if not path:
+        return set()
+    stages = {
+        row.get("next_recommendation_stage", "").strip()
+        for row in read_tsv_dicts(path)
+    }
+    stages.discard("")
+    return stages
 
 
 def variant_delta_recommendation_filter_next_stages(args: argparse.Namespace) -> set[str]:
