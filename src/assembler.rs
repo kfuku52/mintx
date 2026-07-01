@@ -1788,6 +1788,9 @@ struct ComponentPathStats {
     read_terminal_post_prefix_graft_contained_filtered_paths: usize,
     read_terminal_post_prefix_graft_terminal_overhang_filtered_paths: usize,
     read_terminal_post_prefix_graft_replacement_filtered_candidates: usize,
+    read_terminal_post_prefix_graft_replaced_source_records: usize,
+    read_terminal_post_prefix_graft_one_source_patch_paths: usize,
+    read_terminal_post_prefix_graft_two_source_patch_paths: usize,
     read_terminal_post_prefix_graft_min_anchor_bases: usize,
     read_terminal_post_prefix_graft_min_added_bases: usize,
     read_terminal_post_prefix_graft_max_patches: usize,
@@ -6434,6 +6437,21 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_post_prefix_graft_replacement_filtered_candidates\t{}",
             paths.read_terminal_post_prefix_graft_replacement_filtered_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_replaced_source_records\t{}",
+            paths.read_terminal_post_prefix_graft_replaced_source_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_one_source_patch_paths\t{}",
+            paths.read_terminal_post_prefix_graft_one_source_patch_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_post_prefix_graft_two_source_patch_paths\t{}",
+            paths.read_terminal_post_prefix_graft_two_source_patch_paths
         )?;
         writeln!(
             writer,
@@ -13563,6 +13581,9 @@ struct PathSequencePrefixGraftPatchStats {
     candidates: usize,
     patch_paths: usize,
     replacement_filtered_candidates: usize,
+    replaced_source_records: usize,
+    one_source_patch_paths: usize,
+    two_source_patch_paths: usize,
     min_anchor_bases: usize,
     min_added_bases: usize,
     max_patches: usize,
@@ -22079,6 +22100,9 @@ where
         candidates: 0,
         patch_paths: 0,
         replacement_filtered_candidates: 0,
+        replaced_source_records: 0,
+        one_source_patch_paths: 0,
+        two_source_patch_paths: 0,
         min_anchor_bases: config.min_anchor_bases,
         min_added_bases: config.min_added_bases,
         max_patches: config.max_patches,
@@ -22232,6 +22256,18 @@ where
                 stats.replacement_filtered_candidates += 1;
                 continue;
             }
+        }
+        let newly_replaced_sources = replaceable_sources
+            .iter()
+            .filter(|idx| !replaced_source_indices.contains(idx))
+            .count();
+        stats.replaced_source_records = stats
+            .replaced_source_records
+            .saturating_add(newly_replaced_sources);
+        if newly_replaced_sources == 1 {
+            stats.one_source_patch_paths = stats.one_source_patch_paths.saturating_add(1);
+        } else if newly_replaced_sources >= 2 {
+            stats.two_source_patch_paths = stats.two_source_patch_paths.saturating_add(1);
         }
         replaced_source_indices.extend(replaceable_sources);
         patches.push(candidate.record);
@@ -26295,6 +26331,9 @@ fn write_component_paths(
         candidates: 0,
         patch_paths: 0,
         replacement_filtered_candidates: 0,
+        replaced_source_records: 0,
+        one_source_patch_paths: 0,
+        two_source_patch_paths: 0,
         min_anchor_bases: config.prefix_graft_min_anchor_bases,
         min_added_bases: config.prefix_graft_min_added_bases,
         max_patches: config.prefix_graft_max_patches,
@@ -26424,6 +26463,9 @@ fn write_component_paths(
         candidates: 0,
         patch_paths: 0,
         replacement_filtered_candidates: 0,
+        replaced_source_records: 0,
+        one_source_patch_paths: 0,
+        two_source_patch_paths: 0,
         min_anchor_bases: config.read_terminal_post_prefix_graft_min_anchor_bases,
         min_added_bases: config.read_terminal_post_prefix_graft_min_added_bases,
         max_patches: config.read_terminal_post_prefix_graft_max_patches,
@@ -27316,6 +27358,12 @@ fn write_component_paths(
             read_terminal_post_prefix_graft_containment_stats.terminal_overhang_paths,
         read_terminal_post_prefix_graft_replacement_filtered_candidates:
             read_terminal_post_prefix_graft_patch_stats.replacement_filtered_candidates,
+        read_terminal_post_prefix_graft_replaced_source_records:
+            read_terminal_post_prefix_graft_patch_stats.replaced_source_records,
+        read_terminal_post_prefix_graft_one_source_patch_paths:
+            read_terminal_post_prefix_graft_patch_stats.one_source_patch_paths,
+        read_terminal_post_prefix_graft_two_source_patch_paths:
+            read_terminal_post_prefix_graft_patch_stats.two_source_patch_paths,
         read_terminal_post_prefix_graft_min_anchor_bases:
             read_terminal_post_prefix_graft_patch_stats.min_anchor_bases,
         read_terminal_post_prefix_graft_min_added_bases:
@@ -37351,6 +37399,9 @@ mod tests {
 
         assert_eq!(patch_stats.candidates, 1);
         assert_eq!(patch_stats.patch_paths, 1);
+        assert_eq!(patch_stats.replaced_source_records, 2);
+        assert_eq!(patch_stats.one_source_patch_paths, 0);
+        assert_eq!(patch_stats.two_source_patch_paths, 1);
         assert_eq!(containment_stats.contained_paths, 2);
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].seq, b"AAAACCCCGGGGTTTT");
@@ -37403,6 +37454,9 @@ mod tests {
         assert_eq!(patch_stats.candidates, 2);
         assert_eq!(patch_stats.patch_paths, 1);
         assert_eq!(patch_stats.replacement_filtered_candidates, 1);
+        assert_eq!(patch_stats.replaced_source_records, 2);
+        assert_eq!(patch_stats.one_source_patch_paths, 0);
+        assert_eq!(patch_stats.two_source_patch_paths, 1);
         assert_eq!(containment_stats.contained_paths, 2);
         assert_eq!(records.len(), 2);
         assert!(records
@@ -37432,6 +37486,9 @@ mod tests {
         assert_eq!(patch_stats.candidates, 1);
         assert_eq!(patch_stats.patch_paths, 0);
         assert_eq!(patch_stats.replacement_filtered_candidates, 1);
+        assert_eq!(patch_stats.replaced_source_records, 0);
+        assert_eq!(patch_stats.one_source_patch_paths, 0);
+        assert_eq!(patch_stats.two_source_patch_paths, 0);
         assert_eq!(containment_stats.filtered_paths(), 0);
         assert_eq!(records.len(), 2);
     }
