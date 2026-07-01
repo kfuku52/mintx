@@ -128,6 +128,7 @@ VARIANT_PLAN_FIELDS = [
 @dataclass(frozen=True)
 class SummaryFilterGroup:
     filters: dict[str, str]
+    summary_filter_group_paths: list[str]
     required_report_sums: list[str]
     required_eval_sum_deltas: list[str]
     candidate_delta_gates: list[str]
@@ -438,8 +439,10 @@ def summarize_group(
             )
         ),
         "summary_filter_args": summary_filter_args(group),
-        "summary_filter_group_paths": summary_filter_group_paths(
-            args.summary_filter_groups
+        "summary_filter_group_paths": summary_filter_group_required_values(
+            args._summary_filter_groups,
+            group,
+            "summary_filter_group_paths",
         ),
         "summary_filter_group_next_stage": summary_filter_group_next_stage(
             args.summary_filter_groups,
@@ -620,6 +623,13 @@ def empty_recommendation_row(
             if row.get("group") == group and row.get("source_paths", "")
         }
     )
+    summary_filter_paths = combine_required_values(
+        *(
+            row.get("summary_filter_group_paths", "")
+            for row in rows
+            if row.get("group") == group
+        )
+    )
     row = {field: "" for field in OUTPUT_FIELDS}
     row.update(
         {
@@ -628,6 +638,7 @@ def empty_recommendation_row(
             "recommendation_status": "no_recommendation",
             "recommendation_reason": "no_passing_replacement_signal",
             "summary_filter_args": summary_filter_args(group),
+            "summary_filter_group_paths": summary_filter_paths,
             "source_paths": ";".join(source_paths),
         }
     )
@@ -802,11 +813,14 @@ def read_summary_filter_groups(
             if next_stage and row_stages and next_stage not in row_stages:
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
+            row = dict(row)
+            row["_summary_filter_group_path"] = str(path)
             key = tuple(sorted(group.items()))
             groups.setdefault(key, []).append(row)
     passing = [
         SummaryFilterGroup(
             dict(key),
+            summary_filter_group_path_values(rows),
             required_values(rows, "required_report_sum"),
             required_values(rows, "required_eval_sum_delta"),
             required_values(rows, "candidate_delta_gate"),
@@ -883,6 +897,7 @@ def summary_filter_group_attribute(field: str) -> str:
         "required_eval_sum_delta": "required_eval_sum_deltas",
         "candidate_delta_gate": "candidate_delta_gates",
         "required_summary_sum_delta": "required_summary_sum_deltas",
+        "summary_filter_group_paths": "summary_filter_group_paths",
     }[field]
 
 
@@ -929,6 +944,21 @@ def joined_required_values(rows: list[dict[str, str]], field: str) -> str:
 
 def required_values(rows: list[dict[str, str]], field: str) -> list[str]:
     return split_required_values(joined_required_values(rows, field))
+
+
+def summary_filter_group_path_values(rows: list[dict[str, str]]) -> list[str]:
+    values: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        row_values = split_required_values(row.get("summary_filter_group_paths", ""))
+        if not row_values:
+            row_values = split_required_values(row.get("_summary_filter_group_path", ""))
+        for value in row_values:
+            if value in seen:
+                continue
+            seen.add(value)
+            values.append(value)
+    return values
 
 
 def combine_required_values(*values: str) -> str:

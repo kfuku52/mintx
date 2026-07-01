@@ -187,6 +187,7 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                         ),
                         "next_replay_phase": "boundary_join_bridge",
                         "next_replay_order": "3",
+                        "summary_filter_group_paths": "partial.tsv;boundary.tsv",
                         "required_report_sum": (
                             "component_path_boundary_join_patch_paths>=1"
                         ),
@@ -243,7 +244,10 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 [row["group"] for row in rows],
                 ["species=arabidopsis_thaliana|scenario=fresh"],
             )
-            self.assertEqual(rows[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                rows[0]["summary_filter_group_paths"],
+                "partial.tsv;boundary.tsv",
+            )
             self.assertEqual(
                 rows[0]["summary_filter_group_next_stage"],
                 "boundary_join_candidate_sweeps",

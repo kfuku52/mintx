@@ -305,6 +305,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                         "next_recommendation_stage": (
                             "read_terminal_candidate_recommendations"
                         ),
+                        "summary_filter_group_paths": "partial.tsv;guard.tsv",
                         "required_report_sum": (
                             "component_path_read_terminal_extended_paths>=1"
                         ),
@@ -348,7 +349,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             )
             self.assertEqual(
                 rows["species=arabidopsis"]["summary_filter_group_paths"],
-                str(filters),
+                "partial.tsv;guard.tsv",
             )
             self.assertEqual(
                 rows["species=arabidopsis"]["summary_filter_group_next_stage"],

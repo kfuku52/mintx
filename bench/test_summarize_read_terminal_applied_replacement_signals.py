@@ -147,9 +147,11 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             filters = root / "partial_completion_plan_summary.recommendations.tsv"
             filters.write_text(
                 "group\trecommended\tnext_recommendation_stage\t"
+                "summary_filter_group_paths\t"
                 "required_report_sum\trequired_eval_sum_delta\tcandidate_delta_gate\t"
                 "required_summary_sum_delta\n"
                 "species=arabidopsis\ttrue\tread_terminal_candidate_recommendations\t"
+                "partial.tsv;replacement.tsv\t"
                 "component_path_read_terminal_extended_paths>=1\t"
                 "interval_covered_50_recall>=0\t"
                 "recall_failure_completion_hit_partial_transcripts<=0\t"
@@ -197,7 +199,7 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             )
             self.assertEqual(
                 recommendation_row["summary_filter_group_paths"],
-                str(filters),
+                "partial.tsv;replacement.tsv",
             )
             self.assertEqual(
                 recommendation_row["summary_filter_group_next_stage"],

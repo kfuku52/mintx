@@ -216,6 +216,7 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                         ),
                         "next_replay_phase": "guarded_terminal_extend",
                         "next_replay_order": "1",
+                        "summary_filter_group_paths": "partial.tsv;candidate.tsv",
                         "required_report_sum": (
                             "component_path_read_terminal_extended_paths>=1"
                         ),
@@ -273,7 +274,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
                 [row["group"] for row in aggregate],
                 ["species=arabidopsis,scenario=degraded"],
             )
-            self.assertEqual(aggregate[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                aggregate[0]["summary_filter_group_paths"],
+                "partial.tsv;candidate.tsv",
+            )
             self.assertEqual(
                 aggregate[0]["summary_filter_group_next_stage"],
                 "read_terminal_candidate_recommendations",
@@ -306,7 +310,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             rank1 = read_tsv(recommendations)
             self.assertEqual(len(rank1), 1)
             self.assertEqual(rank1[0]["group"], "species=arabidopsis,scenario=degraded")
-            self.assertEqual(rank1[0]["summary_filter_group_paths"], str(filters))
+            self.assertEqual(
+                rank1[0]["summary_filter_group_paths"],
+                "partial.tsv;candidate.tsv",
+            )
             self.assertEqual(
                 rank1[0]["summary_filter_group_next_stage"],
                 "read_terminal_candidate_recommendations",
