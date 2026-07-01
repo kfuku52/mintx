@@ -71,7 +71,7 @@ def main() -> int:
     parser.add_argument(
         "--passing-only",
         action="store_true",
-        help="emit only groups whose metric sum reaches --min-sum",
+        help="emit only groups satisfying every requested metric minimum",
     )
     parser.add_argument(
         "--require-passing-group",
@@ -99,12 +99,12 @@ def main() -> int:
         requirements=resolved_requirements,
         group_by=args.group_by,
     )
-    passing_groups = count_groups_passing_all_requirements(out_rows)
+    passing_groups = groups_passing_all_requirements(out_rows)
     if args.passing_only:
-        out_rows = [row for row in out_rows if row["passes_min_sum"] == "true"]
+        out_rows = [row for row in out_rows if row["group"] in passing_groups]
     write_tsv(args.out, out_rows)
     print(args.out)
-    return 1 if args.require_passing_group and passing_groups == 0 else 0
+    return 1 if args.require_passing_group and not passing_groups else 0
 
 
 def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, list[str]]]:
@@ -254,15 +254,15 @@ def rank_key(row: dict[str, str]) -> tuple[int, float, str, str]:
     return (passes_rank, -(total if total is not None else float("-inf")), row["metric"], row["group"])
 
 
-def count_groups_passing_all_requirements(rows: list[dict[str, str]]) -> int:
+def groups_passing_all_requirements(rows: list[dict[str, str]]) -> set[str]:
     by_group: dict[str, list[dict[str, str]]] = {}
     for row in rows:
         by_group.setdefault(row["group"], []).append(row)
-    return sum(
-        1
-        for group_rows in by_group.values()
+    return {
+        group
+        for group, group_rows in by_group.items()
         if group_rows and all(row["passes_min_sum"] == "true" for row in group_rows)
-    )
+    }
 
 
 def parse_float(value: str | None) -> float | None:

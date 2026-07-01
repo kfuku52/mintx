@@ -121,6 +121,58 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             self.assertEqual(rows[0]["group"], "species=yeast")
             self.assertEqual(rows[0]["sum"], "3")
 
+    def test_passing_only_requires_all_metrics_for_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        **row("arabidopsis", "degraded", "guarded", "2"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "0",
+                    },
+                    {
+                        **row("yeast", "degraded", "guarded", "2"),
+                        "report_component_path_exact_delete_prune_tier_protected_paths": "3",
+                    },
+                ],
+            )
+
+            out = root / "passing_requirements.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--filter",
+                    "compare_variant=guarded",
+                    "--group-by",
+                    "species",
+                    "--require-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
+                    "--require-sum",
+                    "component_path_exact_delete_prune_tier_protected_paths>=1",
+                    "--passing-only",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(
+                {(item["group"], item["metric"]) for item in rows},
+                {
+                    ("species=yeast", "component_path_exact_delete_pruned_paths"),
+                    (
+                        "species=yeast",
+                        "component_path_exact_delete_prune_tier_protected_paths",
+                    ),
+                },
+            )
+
     def test_require_sum_accepts_multiple_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

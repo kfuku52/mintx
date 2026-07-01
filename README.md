@@ -144,8 +144,11 @@ same discovery TSV with `--variant-delta-report-sum-groups-out PATH`; add
 `--variant-delta-report-sum-require-passing-group` to fail immediately when no
 group satisfies every requested report-sum requirement, and
 `--variant-delta-filter-to-report-sum-passing-groups` to restrict the strict
-delta gate to those exercised groups automatically; the delta TSV records each
-applied passing group as `row_type=summary_filter_group`. For read-terminal
+delta gate to those exercised groups automatically. Direct
+`bench/summarize_mintx_report_sum_groups.py --passing-only` output is also
+group-strict for repeated `--require-sum`, so partial report-sum passes cannot
+hide a failed metric before the delta gate consumes the TSV; the delta TSV
+records each applied passing group as `row_type=summary_filter_group`. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant
