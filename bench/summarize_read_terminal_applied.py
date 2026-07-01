@@ -214,6 +214,39 @@ MATE_SUMMARY_FIELDS = [
     "sequence_after_bases_median",
 ]
 
+MATE_RELATION_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "mate_kind",
+    "mate_path_relation",
+    "mate_rows",
+    "final_step_rows",
+    "source_records",
+    "source_record_idxs",
+    "source_record_paths",
+    "truth_evaluated",
+    "truth_supported",
+    "truth_contained",
+    "contains_truth",
+    "truth_uncontained",
+    "truth_uncontained_truth_kmer_supported",
+    "truth_uncontained_novel",
+    "missing_truth_left",
+    "missing_truth_right",
+    "missing_truth_both",
+    "missing_truth_none",
+    "terminal_truth_gap_median",
+    "mate_path_shared_units_median",
+    "mate_path_source_unique_units_median",
+    "mate_path_mate_unique_units_median",
+    "shared_bases_median",
+    "shared_fraction_median",
+    "source_bridge_support_sum_median",
+    "source_mean_cov_median",
+    "extension_bases_median",
+    "sequence_after_bases_median",
+]
+
 MATE_SPECS = [
     (
         "source_max_shared",
@@ -338,6 +371,13 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mate-relation-summary-out",
+        help=(
+            "optional TSV that bins final applied rows by same-component mate "
+            "path relation for truth-free gate calibration"
+        ),
+    )
+    parser.add_argument(
         "--component-per-record",
         action="append",
         default=[],
@@ -378,6 +418,8 @@ def main() -> int:
             component_truth_rows,
             truth_specs,
         )
+    if args.mate_relation_summary_out:
+        write_mate_relation_summary(Path(args.mate_relation_summary_out), grouped)
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
     if args.applied_fasta_out:
@@ -1119,6 +1161,24 @@ def write_mate_summary(
                 )
 
 
+def write_mate_relation_summary(
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=MATE_RELATION_SUMMARY_FIELDS,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            for key, key_rows in mate_relation_summary_groups(rows):
+                writer.writerow(summarize_mate_relation(label, source, key, key_rows))
+
+
 def mate_summary_groups(
     rows: list[dict[str, str]]
 ) -> list[tuple[tuple[str, str, str, str], list[dict[str, str]]]]:
@@ -1142,6 +1202,45 @@ def mate_summary_groups(
     return sorted(groups.items(), key=mate_group_sort_key)
 
 
+def mate_relation_summary_groups(
+    rows: list[dict[str, str]]
+) -> list[tuple[tuple[str, str], list[dict[str, str]]]]:
+    groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in mate_relation_rows(rows):
+        relation = row["_mate_path_relation"]
+        groups[(row["_mate_kind"], relation)].append(row)
+        groups[("all_mates", relation)].append(row)
+    return sorted(groups.items())
+
+
+def mate_relation_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    relation_rows: list[dict[str, str]] = []
+    final_steps = [
+        row for row in rows if parse_bool(row.get("applied_is_final_step", ""))
+    ]
+    for row in final_steps:
+        for kind, idx_field, path_field, bases_field, fraction_field in MATE_SPECS:
+            mate_idx = row.get(idx_field, "")
+            mate_path = row.get(path_field, "")
+            if not mate_idx and not mate_path:
+                continue
+            relation = mate_path_relation(row.get("record_path", ""), mate_path)
+            item = dict(row)
+            item["_mate_kind"] = kind
+            item["_mate_record_idx"] = mate_idx
+            item["_mate_record_path"] = mate_path
+            item["_mate_path_relation"] = relation.relation
+            item["_mate_path_shared_units"] = str(relation.shared_units)
+            item["_mate_path_source_unique_units"] = str(relation.source_unique_units)
+            item["_mate_path_mate_unique_units"] = str(relation.mate_unique_units)
+            item["_mate_shared_bases"] = row.get(bases_field, "")
+            item["_mate_shared_fraction"] = (
+                row.get(fraction_field, "") if fraction_field else ""
+            )
+            relation_rows.append(item)
+    return relation_rows
+
+
 def mate_group_sort_key(
     item: tuple[tuple[str, str, str, str], list[dict[str, str]]]
 ) -> tuple[str, int, str, int, str, str]:
@@ -1154,6 +1253,85 @@ def mate_group_sort_key(
         mate_idx,
         mate_path,
     )
+
+
+def summarize_mate_relation(
+    label: str,
+    source: Path,
+    key: tuple[str, str],
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    mate_kind, relation = key
+    truth_rows = [row for row in rows if row.get("truth_status")]
+    truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
+    truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
+    missing_side_counts = Counter(row.get("missing_truth_side", "") for row in rows)
+    source_record_keys = {
+        (row.get("record_idx", ""), row.get("record_path", "")) for row in rows
+    }
+    final_step_ids = {
+        row.get("applied_id", "") for row in rows if row.get("applied_id", "")
+    }
+    return {
+        "label": label,
+        "source": str(source),
+        "mate_kind": mate_kind,
+        "mate_path_relation": relation,
+        "mate_rows": str(len(rows)),
+        "final_step_rows": str(len(final_step_ids)),
+        "source_records": str(len(source_record_keys)),
+        "source_record_idxs": join_unique_field(rows, "record_idx"),
+        "source_record_paths": join_unique_field(rows, "record_path"),
+        "truth_evaluated": str(len(truth_rows)),
+        "truth_supported": str(truth_class_counts.get("truth_supported", 0)),
+        "truth_contained": str(truth_status_counts.get("truth_contained", 0)),
+        "contains_truth": str(truth_status_counts.get("contains_truth", 0)),
+        "truth_uncontained": str(truth_class_counts.get("truth_uncontained", 0)),
+        "truth_uncontained_truth_kmer_supported": str(
+            sum_bool(truth_rows, "truth_uncontained_truth_kmer_supported")
+        ),
+        "truth_uncontained_novel": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                and parse_int(row.get("truth_novel_kmers", "0")) > 0
+                for row in truth_rows
+            )
+        ),
+        "missing_truth_left": str(missing_side_counts.get("left", 0)),
+        "missing_truth_right": str(missing_side_counts.get("right", 0)),
+        "missing_truth_both": str(missing_side_counts.get("both", 0)),
+        "missing_truth_none": str(missing_side_counts.get("none", 0)),
+        "terminal_truth_gap_median": format_optional_float(
+            median_float(rows, "terminal_truth_gap_bases")
+        ),
+        "mate_path_shared_units_median": format_optional_float(
+            median_float(rows, "_mate_path_shared_units")
+        ),
+        "mate_path_source_unique_units_median": format_optional_float(
+            median_float(rows, "_mate_path_source_unique_units")
+        ),
+        "mate_path_mate_unique_units_median": format_optional_float(
+            median_float(rows, "_mate_path_mate_unique_units")
+        ),
+        "shared_bases_median": format_optional_float(
+            median_float(rows, "_mate_shared_bases")
+        ),
+        "shared_fraction_median": format_optional_float(
+            median_float(rows, "_mate_shared_fraction")
+        ),
+        "source_bridge_support_sum_median": format_optional_float(
+            median_float(rows, "source_bridge_support_sum")
+        ),
+        "source_mean_cov_median": format_optional_float(
+            median_float(rows, "source_mean_cov")
+        ),
+        "extension_bases_median": format_optional_float(
+            median_float(rows, "extension_bases")
+        ),
+        "sequence_after_bases_median": format_optional_float(
+            median_float(rows, "sequence_after_bases")
+        ),
+    }
 
 
 def summarize_mate_group(

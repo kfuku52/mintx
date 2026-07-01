@@ -411,6 +411,7 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             )
             summary = root / "summary.tsv"
             mate = root / "mate.tsv"
+            mate_relation = root / "mate_relation.tsv"
 
             subprocess.run(
                 [
@@ -421,6 +422,8 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
                     str(summary),
                     "--mate-summary-out",
                     str(mate),
+                    "--mate-relation-summary-out",
+                    str(mate_relation),
                     "--per-record",
                     f"sample={per_record}",
                     "--component-per-record",
@@ -486,6 +489,26 @@ class SummarizeReadTerminalAppliedTest(unittest.TestCase):
             self.assertEqual(row["source_mean_cov_median"], "16.000000")
             self.assertEqual(row["extension_bases_median"], "6.000000")
             self.assertEqual(row["sequence_after_bases_median"], "8.000000")
+
+            relation_rows = {
+                (row["mate_kind"], row["mate_path_relation"]): row
+                for row in read_tsv(mate_relation)
+            }
+            specific = relation_rows[
+                ("sequence_after_max_shared", "mate_extends_source_right")
+            ]
+            self.assertEqual(specific["mate_rows"], "2")
+            self.assertEqual(specific["final_step_rows"], "2")
+            self.assertEqual(specific["source_records"], "2")
+            self.assertEqual(specific["truth_evaluated"], "2")
+            self.assertEqual(specific["truth_supported"], "1")
+            self.assertEqual(specific["truth_uncontained"], "1")
+            self.assertEqual(specific["mate_path_shared_units_median"], "2.000000")
+            self.assertEqual(specific["mate_path_mate_unique_units_median"], "1.000000")
+            self.assertEqual(specific["shared_fraction_median"], "0.600000")
+            aggregate = relation_rows[("all_mates", "mate_extends_source_right")]
+            self.assertEqual(aggregate["mate_rows"], "2")
+            self.assertEqual(aggregate["truth_uncontained_truth_kmer_supported"], "1")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
