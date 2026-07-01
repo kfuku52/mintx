@@ -151,6 +151,25 @@ MATE_SUMMARY_FIELDS = [
     "mate_best_truth_kmer_transcript",
     "mate_best_truth_kmer_coverage",
     "mate_best_truth_record_kmer_fraction",
+    "mate_truth_hit_transcript",
+    "mate_left_truth_gap",
+    "mate_right_truth_gap",
+    "mate_terminal_truth_gap",
+    "mate_missing_truth_side",
+    "mate_gap_delta_evaluated",
+    "mate_gap_improved_source_rows",
+    "mate_gap_worsened_source_rows",
+    "mate_gap_unchanged_source_rows",
+    "mate_terminal_gap_delta_min",
+    "mate_terminal_gap_delta_median",
+    "mate_terminal_gap_delta_max",
+    "mate_same_transcript_gap_delta_evaluated",
+    "mate_same_transcript_gap_improved_source_rows",
+    "mate_same_transcript_gap_worsened_source_rows",
+    "mate_same_transcript_gap_unchanged_source_rows",
+    "mate_same_transcript_terminal_gap_delta_min",
+    "mate_same_transcript_terminal_gap_delta_median",
+    "mate_same_transcript_terminal_gap_delta_max",
     "final_step_rows",
     "source_records",
     "source_record_idxs",
@@ -332,8 +351,9 @@ def main() -> int:
 
     if args.per_record:
         annotate_truth_records(all_rows, read_per_record_truth_specs(args.per_record))
+    truth_specs = read_truth_specs(args.truth) if args.truth else None
     if args.truth:
-        annotate_truth_gaps(all_rows, read_truth_specs(args.truth))
+        annotate_truth_gaps(all_rows, truth_specs)
 
     component_truth_rows = None
     if args.component_per_record:
@@ -343,7 +363,12 @@ def main() -> int:
     if args.replacement_summary_out:
         write_replacement_summary(Path(args.replacement_summary_out), grouped)
     if args.mate_summary_out:
-        write_mate_summary(Path(args.mate_summary_out), grouped, component_truth_rows)
+        write_mate_summary(
+            Path(args.mate_summary_out),
+            grouped,
+            component_truth_rows,
+            truth_specs,
+        )
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
     if args.applied_fasta_out:
@@ -480,13 +505,20 @@ def read_truth_specs(
     return label_truth, fallback_truth
 
 
+def truth_for_label(
+    label: str,
+    truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None],
+) -> dict[str, str] | None:
+    label_truth, fallback_truth = truth_specs
+    return label_truth.get(label, fallback_truth)
+
+
 def annotate_truth_gaps(
     rows: list[dict[str, str]],
     truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None],
 ) -> None:
-    label_truth, fallback_truth = truth_specs
     for row in rows:
-        truth = label_truth.get(row["label"], fallback_truth)
+        truth = truth_for_label(row["label"], truth_specs)
         if not truth:
             continue
         hit = pick_truth_hit(row, truth)
@@ -522,6 +554,40 @@ def pick_truth_hit(row: dict[str, str], truth: dict[str, str]) -> TruthHit | Non
         if hit.transcript in truth:
             return hit
     return fallback_exact_truth_hit(row, truth, preferred)
+
+
+def pick_per_record_truth_hit(
+    truth_row: dict[str, str], truth: dict[str, str]
+) -> TruthHit | None:
+    hits = parse_truth_hits(truth_row.get("hits", ""))
+    preferred = truth_row.get("best_truth_kmer_transcript", "")
+    for hit in hits:
+        if hit.transcript == preferred and hit.transcript in truth:
+            return hit
+    for hit in hits:
+        if hit.transcript in truth:
+            return hit
+    return None
+
+
+def truth_gap_fields(
+    truth_row: dict[str, str] | None, truth: dict[str, str] | None
+) -> dict[str, str]:
+    if truth_row is None or not truth:
+        return {}
+    hit = pick_per_record_truth_hit(truth_row, truth)
+    if hit is None:
+        return {}
+    truth_len = len(truth[hit.transcript])
+    left_gap = hit.start
+    right_gap = max(0, truth_len - hit.end)
+    return {
+        "truth_hit_transcript": hit.transcript,
+        "left_truth_gap": str(left_gap),
+        "right_truth_gap": str(right_gap),
+        "terminal_truth_gap": str(left_gap + right_gap),
+        "missing_truth_side": missing_truth_side(left_gap, right_gap),
+    }
 
 
 def parse_truth_hits(raw: str) -> list[TruthHit]:
@@ -1019,6 +1085,7 @@ def write_mate_summary(
         dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
     ]
     | None = None,
+    truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -1038,6 +1105,7 @@ def write_mate_summary(
                         key,
                         key_rows,
                         component_truth_rows,
+                        truth_specs,
                     )
                 )
 
@@ -1088,6 +1156,7 @@ def summarize_mate_group(
         dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]
     ]
     | None = None,
+    truth_specs: tuple[dict[str, dict[str, str]], dict[str, str] | None] | None = None,
 ) -> dict[str, str]:
     mate_kind, component_id, mate_idx, mate_path = key
     mate_id = component_record_id(mate_idx)
@@ -1095,6 +1164,21 @@ def summarize_mate_group(
     if mate_id and component_truth_rows is not None:
         mate_truth = lookup_per_record_truth(component_truth_rows, label, mate_id)
     mate_truth_status = mate_truth.get("status", "") if mate_truth else ""
+    mate_gap = {}
+    if truth_specs is not None:
+        mate_gap = truth_gap_fields(mate_truth, truth_for_label(label, truth_specs))
+    mate_terminal_gap = mate_gap.get("terminal_truth_gap", "")
+    mate_transcript = mate_gap.get("truth_hit_transcript", "")
+    mate_gap_deltas = mate_terminal_gap_deltas(rows, mate_terminal_gap)
+    same_transcript_gap_deltas = mate_terminal_gap_deltas(
+        rows,
+        mate_terminal_gap,
+        mate_transcript,
+    )
+    mate_gap_delta_counts = Counter(gap_delta_class(delta) for delta in mate_gap_deltas)
+    same_transcript_gap_delta_counts = Counter(
+        gap_delta_class(delta) for delta in same_transcript_gap_deltas
+    )
     truth_rows = [row for row in rows if row.get("truth_status")]
     truth_status_counts = Counter(row.get("truth_status", "") for row in truth_rows)
     truth_class_counts = Counter(row.get("truth_class", "") for row in truth_rows)
@@ -1129,6 +1213,51 @@ def summarize_mate_group(
         ),
         "mate_best_truth_record_kmer_fraction": (
             mate_truth.get("best_truth_record_kmer_fraction", "") if mate_truth else ""
+        ),
+        "mate_truth_hit_transcript": mate_transcript,
+        "mate_left_truth_gap": mate_gap.get("left_truth_gap", ""),
+        "mate_right_truth_gap": mate_gap.get("right_truth_gap", ""),
+        "mate_terminal_truth_gap": mate_terminal_gap,
+        "mate_missing_truth_side": mate_gap.get("missing_truth_side", ""),
+        "mate_gap_delta_evaluated": str(len(mate_gap_deltas)),
+        "mate_gap_improved_source_rows": str(
+            mate_gap_delta_counts.get("improved", 0)
+        ),
+        "mate_gap_worsened_source_rows": str(
+            mate_gap_delta_counts.get("worsened", 0)
+        ),
+        "mate_gap_unchanged_source_rows": str(
+            mate_gap_delta_counts.get("unchanged", 0)
+        ),
+        "mate_terminal_gap_delta_min": format_optional_float(
+            min_optional(mate_gap_deltas)
+        ),
+        "mate_terminal_gap_delta_median": format_optional_float(
+            median_optional(mate_gap_deltas)
+        ),
+        "mate_terminal_gap_delta_max": format_optional_float(
+            max_optional(mate_gap_deltas)
+        ),
+        "mate_same_transcript_gap_delta_evaluated": str(
+            len(same_transcript_gap_deltas)
+        ),
+        "mate_same_transcript_gap_improved_source_rows": str(
+            same_transcript_gap_delta_counts.get("improved", 0)
+        ),
+        "mate_same_transcript_gap_worsened_source_rows": str(
+            same_transcript_gap_delta_counts.get("worsened", 0)
+        ),
+        "mate_same_transcript_gap_unchanged_source_rows": str(
+            same_transcript_gap_delta_counts.get("unchanged", 0)
+        ),
+        "mate_same_transcript_terminal_gap_delta_min": format_optional_float(
+            min_optional(same_transcript_gap_deltas)
+        ),
+        "mate_same_transcript_terminal_gap_delta_median": format_optional_float(
+            median_optional(same_transcript_gap_deltas)
+        ),
+        "mate_same_transcript_terminal_gap_delta_max": format_optional_float(
+            max_optional(same_transcript_gap_deltas)
         ),
         "final_step_rows": str(len(rows)),
         "source_records": str(len(source_record_keys)),
@@ -1216,6 +1345,33 @@ def component_record_id(record_idx: str) -> str:
     if record_idx == "":
         return ""
     return f"MinTx_cp{parse_int(record_idx) + 1}"
+
+
+def mate_terminal_gap_deltas(
+    rows: list[dict[str, str]],
+    mate_terminal_gap: str,
+    mate_transcript: str = "",
+) -> list[float]:
+    if mate_terminal_gap == "":
+        return []
+    mate_gap = float(mate_terminal_gap)
+    deltas = []
+    for row in rows:
+        source_gap = row.get("terminal_truth_gap_bases", "")
+        if source_gap == "":
+            continue
+        if mate_transcript and row.get("truth_hit_transcript", "") != mate_transcript:
+            continue
+        deltas.append(mate_gap - float(source_gap))
+    return deltas
+
+
+def gap_delta_class(value: float) -> str:
+    if value < 0:
+        return "improved"
+    if value > 0:
+        return "worsened"
+    return "unchanged"
 
 
 def record_coverage_deltas(rows: list[dict[str, str]]) -> list[float]:
