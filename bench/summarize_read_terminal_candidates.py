@@ -136,6 +136,28 @@ GATE_SUMMARY_FIELDS = [
     "source_local_pass_kept",
 ]
 
+COMPOUND_GATE_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "gate",
+    "term_count",
+    "numeric_records",
+    "truth_evaluated_records",
+    "truth_supported_total",
+    "truth_supported_kept",
+    "truth_supported_dropped",
+    "truth_supported_recall",
+    "truth_uncontained_total",
+    "truth_uncontained_kept",
+    "truth_uncontained_dropped",
+    "truth_uncontained_drop_rate",
+    "unknown_truth_kept",
+    "accepted_kept",
+    "novelty_rejected_kept",
+    "local_pass_kept",
+    "source_local_pass_kept",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -185,6 +207,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--compound-gate-summary-out",
+        help=(
+            "optional TSV evaluating explicit ANDed numeric gates against joined "
+            "truth labels"
+        ),
+    )
+    parser.add_argument(
+        "--compound-gate",
+        action="append",
+        default=[],
+        help=(
+            "compound numeric gate such as FIELD>=VALUE+OTHER_FIELD<=VALUE; may "
+            "be repeated and is evaluated by --compound-gate-summary-out"
+        ),
+    )
+    parser.add_argument(
         "--candidate-fasta-out",
         help="optional FASTA containing each row's candidate_sequence",
     )
@@ -224,6 +262,20 @@ def main() -> int:
             Path(args.gate_summary_out),
             grouped,
             args.gate_field or DEFAULT_GATE_FIELDS,
+        )
+    if args.compound_gate_summary_out:
+        if not args.compound_gate:
+            parser.error("--compound-gate-summary-out requires at least one --compound-gate")
+        try:
+            compound_gates = [
+                parse_compound_gate_spec(spec) for spec in args.compound_gate
+            ]
+        except ValueError as err:
+            parser.error(str(err))
+        write_compound_gate_summary(
+            Path(args.compound_gate_summary_out),
+            grouped,
+            compound_gates,
         )
     if args.candidate_fasta_out:
         write_candidate_fasta(Path(args.candidate_fasta_out), all_rows)
@@ -405,6 +457,36 @@ def write_gate_summary(
             writer.writerow(row)
 
 
+def write_compound_gate_summary(
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    gates: list[list[tuple[str, str, float]]],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, str]] = []
+    for label, source, candidates in grouped:
+        for gate in gates:
+            rows.append(summarize_compound_gate(label, source, candidates, gate))
+    rows.sort(
+        key=lambda row: (
+            row["label"],
+            int(row["truth_supported_dropped"]),
+            -int(row["truth_uncontained_dropped"]),
+            row["gate"],
+        )
+    )
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=COMPOUND_GATE_SUMMARY_FIELDS,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+
 def gate_summary_rows(
     label: str,
     source: Path,
@@ -434,15 +516,67 @@ def summarize_gate(
     threshold: float,
     valued: list[tuple[dict[str, str], float]],
 ) -> dict[str, str]:
-    kept: list[dict[str, str]] = []
+    evaluated = [
+        (row, value >= threshold if direction == "min" else value <= threshold)
+        for row, value in valued
+    ]
+    return {
+        "label": label,
+        "source": str(source),
+        "field": field,
+        "direction": direction,
+        "threshold": format_optional_float(threshold),
+        **summarize_gate_metrics(evaluated),
+    }
+
+
+def summarize_compound_gate(
+    label: str,
+    source: Path,
+    rows: list[dict[str, str]],
+    gate: list[tuple[str, str, float]],
+) -> dict[str, str]:
+    evaluated: list[tuple[dict[str, str], bool]] = []
+    for row in rows:
+        passes = evaluate_compound_gate(row, gate)
+        if passes is not None:
+            evaluated.append((row, passes))
+    return {
+        "label": label,
+        "source": str(source),
+        "gate": format_compound_gate(gate),
+        "term_count": str(len(gate)),
+        **summarize_gate_metrics(evaluated),
+    }
+
+
+def evaluate_compound_gate(
+    row: dict[str, str],
+    gate: list[tuple[str, str, float]],
+) -> bool | None:
+    values: list[tuple[float, str, float]] = []
+    for field, direction, threshold in gate:
+        value = parse_optional_float(row.get(field, ""))
+        if value is None:
+            return None
+        values.append((value, direction, threshold))
+    for value, direction, threshold in values:
+        if direction == "min" and value < threshold:
+            return False
+        if direction == "max" and value > threshold:
+            return False
+    return True
+
+
+def summarize_gate_metrics(
+    evaluated: list[tuple[dict[str, str], bool]],
+) -> dict[str, str]:
+    kept = [row for row, passes in evaluated if passes]
     truth_supported_total = 0
     truth_supported_kept = 0
     truth_uncontained_total = 0
     truth_uncontained_kept = 0
-    for row, value in valued:
-        passes = value >= threshold if direction == "min" else value <= threshold
-        if passes:
-            kept.append(row)
+    for row, passes in evaluated:
         truth = row.get("truth_class", "")
         if truth == "truth_supported":
             truth_supported_total += 1
@@ -457,12 +591,7 @@ def summarize_gate(
     truth_uncontained_dropped = truth_uncontained_total - truth_uncontained_kept
     local_rescue_statuses = {"local_pass", "source_local_pass"}
     return {
-        "label": label,
-        "source": str(source),
-        "field": field,
-        "direction": direction,
-        "threshold": format_optional_float(threshold),
-        "numeric_records": str(len(valued)),
+        "numeric_records": str(len(evaluated)),
         "truth_evaluated_records": str(
             truth_supported_total + truth_uncontained_total
         ),
@@ -495,6 +624,45 @@ def summarize_gate(
             sum(row.get("novelty_status") == "source_local_pass" for row in kept)
         ),
     }
+
+
+def parse_compound_gate_spec(spec: str) -> list[tuple[str, str, float]]:
+    terms: list[tuple[str, str, float]] = []
+    for raw_term in spec.split("+"):
+        term = raw_term.strip()
+        if not term:
+            raise ValueError(f"empty compound gate term in {spec!r}")
+        field, direction, threshold = parse_compound_gate_term(term, spec)
+        terms.append((field, direction, threshold))
+    if not terms:
+        raise ValueError(f"empty compound gate {spec!r}")
+    return terms
+
+
+def parse_compound_gate_term(term: str, spec: str) -> tuple[str, str, float]:
+    for operator, direction in [(">=", "min"), ("<=", "max"), ("=", "min")]:
+        if operator not in term:
+            continue
+        field, raw_threshold = term.split(operator, 1)
+        field = field.strip()
+        raw_threshold = raw_threshold.strip()
+        if not field or not raw_threshold:
+            raise ValueError(f"invalid compound gate term {term!r} in {spec!r}")
+        threshold = parse_optional_float(raw_threshold)
+        if threshold is None:
+            raise ValueError(f"invalid numeric threshold in compound gate term {term!r}")
+        return field, direction, threshold
+    raise ValueError(
+        f"compound gate term {term!r} must use >=, <=, or = in {spec!r}"
+    )
+
+
+def format_compound_gate(gate: list[tuple[str, str, float]]) -> str:
+    parts = []
+    for field, direction, threshold in gate:
+        operator = ">=" if direction == "min" else "<="
+        parts.append(f"{field}{operator}{format_optional_float(threshold)}")
+    return "+".join(parts)
 
 
 def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:

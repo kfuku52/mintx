@@ -56,6 +56,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             records = root / "records.tsv"
             strata = root / "strata.tsv"
             gates = root / "gates.tsv"
+            compound_gates = root / "compound_gates.tsv"
             fasta = root / "candidates.fa"
 
             subprocess.run(
@@ -73,6 +74,13 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                     str(gates),
                     "--gate-field",
                     "source_mean_cov",
+                    "--compound-gate-summary-out",
+                    str(compound_gates),
+                    "--compound-gate",
+                    (
+                        "source_mean_cov>=4.5+"
+                        "candidate_terminal_same_component_shared_fraction<=0.5"
+                    ),
                     "--candidate-fasta-out",
                     str(fasta),
                     "--per-record",
@@ -202,6 +210,20 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(source_gate["truth_uncontained_drop_rate"], "1.000000")
             self.assertEqual(source_gate["accepted_kept"], "1")
             self.assertEqual(source_gate["novelty_rejected_kept"], "0")
+
+            compound_rows = {row["gate"]: row for row in read_tsv(compound_gates)}
+            compound_gate = compound_rows[
+                "source_mean_cov>=4.500000+"
+                "candidate_terminal_same_component_shared_fraction<=0.500000"
+            ]
+            self.assertEqual(compound_gate["term_count"], "2")
+            self.assertEqual(compound_gate["numeric_records"], "2")
+            self.assertEqual(compound_gate["truth_supported_total"], "1")
+            self.assertEqual(compound_gate["truth_supported_kept"], "1")
+            self.assertEqual(compound_gate["truth_uncontained_total"], "1")
+            self.assertEqual(compound_gate["truth_uncontained_dropped"], "1")
+            self.assertEqual(compound_gate["accepted_kept"], "1")
+            self.assertEqual(compound_gate["novelty_rejected_kept"], "0")
 
             text = fasta.read_text()
             self.assertIn(">sample_rt1 ", text)
