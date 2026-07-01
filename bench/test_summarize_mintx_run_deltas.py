@@ -697,6 +697,104 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("summary filter groups contain no passing groups", result.stderr)
 
+    def test_summary_filter_groups_accept_recommended_partial_completion_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            recommendations = root / "partial-recommendations.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "arabidopsis", "mintx", "0.8", "2", "none", "0"
+                    ),
+                    summary_group_panel_row(
+                        "sample-b", "2", "yeast", "mintx", "0.7", "3", "none", "0"
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_group_panel_row(
+                        "sample-a",
+                        "1",
+                        "arabidopsis",
+                        "mintx",
+                        "0.82",
+                        "2",
+                        "partial-probe",
+                        "0",
+                    ),
+                    summary_group_panel_row(
+                        "sample-b",
+                        "2",
+                        "yeast",
+                        "mintx",
+                        "0.68",
+                        "3",
+                        "partial-probe",
+                        "0",
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "completion_family": "extend",
+                        "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
+                    },
+                    {
+                        "group": "species=yeast",
+                        "recommended": "false",
+                        "completion_family": "stitch_bridge",
+                    },
+                ],
+            )
+
+            out = root / "partial-filtered-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(recommendations),
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            labels = {
+                row["seed"]
+                for row in rows
+                if row["row_type"] == "summary_metric"
+                and row["metric"] == "full_transcript_recall"
+            }
+            self.assertEqual(labels, {"panel_id=sample-a;seed=1"})
+            audit = next(row for row in rows if row["row_type"] == "summary_filter_group")
+            self.assertEqual(audit["seed"], "species=arabidopsis")
+            self.assertEqual(audit["base_path"], str(recommendations))
+            self.assertEqual(audit["note"], "--summary-filter species=arabidopsis")
+
 
 def write_run(
     run_dir: Path,

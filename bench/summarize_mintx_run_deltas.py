@@ -135,7 +135,7 @@ def main() -> int:
         default=[],
         metavar="TSV",
         help=(
-            "report-sum group TSV whose passing groups are used as OR filters "
+            "group TSV whose passing or recommended groups are used as OR filters "
             "on both summary sides; may be repeated"
         ),
     )
@@ -717,7 +717,7 @@ def read_summary_filter_groups(paths: list[Path]) -> list[SummaryFilterGroup]:
     passing = [
         key
         for key, rows in groups.items()
-        if rows and all(row.get("passes_min_sum", "").lower() == "true" for row in rows)
+        if rows and all(summary_filter_group_row_passes(row) for row in rows)
     ]
     if not passing:
         raise SystemExit("summary filter groups contain no passing groups")
@@ -748,7 +748,7 @@ def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
     if group_text == "all":
         return {}
     group: dict[str, str] = {}
-    for item in group_text.split(","):
+    for item in split_summary_filter_group_items(group_text):
         if "=" not in item:
             raise SystemExit(f"{path} summary filter group is not KEY=VALUE: {group_text!r}")
         key, value = item.split("=", 1)
@@ -756,6 +756,20 @@ def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
             raise SystemExit(f"{path} summary filter group has an empty key: {group_text!r}")
         group[key] = value
     return group
+
+
+def split_summary_filter_group_items(group_text: str) -> list[str]:
+    if "," in group_text:
+        return [item for item in group_text.split(",") if item]
+    return [item for item in group_text.split("|") if item]
+
+
+def summary_filter_group_row_passes(row: dict[str, str]) -> bool:
+    for field in ("passes_min_sum", "passes_requirement", "recommended"):
+        value = row.get(field, "")
+        if value:
+            return value.lower() == "true"
+    return False
 
 
 def row_matches_summary_filter_group(

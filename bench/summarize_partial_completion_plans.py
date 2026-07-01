@@ -352,7 +352,7 @@ def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:
     if group_by == "columns":
         if not columns:
             return "all"
-        return "|".join(
+        return ",".join(
             f"{column}={row.get(f'_summary_{column}', '')}" for column in columns
         )
     raise ValueError(f"unknown group_by: {group_by}")
@@ -394,11 +394,17 @@ def summary_filter_args(group: str) -> str:
     if not group or group == "all":
         return ""
     tokens = []
-    for item in group.split("|"):
+    for item in split_group_items(group):
         if not item or "=" not in item:
             return ""
         tokens.extend(["--variant-delta-summary-filter", item])
     return shlex.join(tokens)
+
+
+def split_group_items(group: str) -> list[str]:
+    if "," in group:
+        return [item for item in group.split(",") if item]
+    return [item for item in group.split("|") if item]
 
 
 def parse_input_spec(spec: str) -> tuple[str, Path]:

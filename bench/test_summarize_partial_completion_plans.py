@@ -123,6 +123,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "columns",
                     "--group-column",
                     "species",
+                    "--group-column",
+                    "scenario",
                 ],
                 check=True,
             )
@@ -132,7 +134,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 (row["group"], row["completion_bucket"], row["missing_side"]): row
                 for row in rows
             }
-            arabidopsis = by_key[("species=arabidopsis", "terminal_extend", "left")]
+            arabidopsis = by_key[
+                ("species=arabidopsis,scenario=degraded", "terminal_extend", "left")
+            ]
             self.assertEqual(arabidopsis["priority_rank"], "1")
             self.assertEqual(arabidopsis["runs"], "2")
             self.assertEqual(arabidopsis["input_rows"], "2")
@@ -148,10 +152,18 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(arabidopsis["suggested_next_step"], "source_terminal_extend")
             self.assertEqual(
-                by_key[("species=arabidopsis", "kmer_ordering", "internal")]["priority_rank"],
+                by_key[
+                    (
+                        "species=arabidopsis,scenario=degraded",
+                        "kmer_ordering",
+                        "internal",
+                    )
+                ]["priority_rank"],
                 "2",
             )
-            yeast = by_key[("species=yeast", "terminal_extend_then_stitch", "mixed")]
+            yeast = by_key[
+                ("species=yeast,scenario=degraded", "terminal_extend_then_stitch", "mixed")
+            ]
             self.assertEqual(yeast["priority_rank"], "1")
             self.assertEqual(yeast["completion_family"], "extend_then_stitch")
             self.assertEqual(yeast["mean_internal_gap_bases"], "80")
@@ -163,7 +175,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             recommendation_rows = read_tsv(recommendations)
             self.assertEqual(len(recommendation_rows), 2)
             recommendation_by_group = {row["group"]: row for row in recommendation_rows}
-            arabidopsis_recommendation = recommendation_by_group["species=arabidopsis"]
+            arabidopsis_recommendation = recommendation_by_group[
+                "species=arabidopsis,scenario=degraded"
+            ]
             self.assertEqual(arabidopsis_recommendation["recommended"], "true")
             self.assertEqual(
                 arabidopsis_recommendation["recommendation_status"], "recommended"
@@ -175,7 +189,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(arabidopsis_recommendation["completion_bucket"], "terminal_extend")
             self.assertEqual(
                 arabidopsis_recommendation["summary_filter_args"],
-                "--variant-delta-summary-filter species=arabidopsis",
+                "--variant-delta-summary-filter species=arabidopsis "
+                "--variant-delta-summary-filter scenario=degraded",
             )
             self.assertEqual(
                 arabidopsis_recommendation["candidate_delta_gate"],
