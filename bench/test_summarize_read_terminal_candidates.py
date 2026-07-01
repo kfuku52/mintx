@@ -54,6 +54,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             )
             summary = root / "summary.tsv"
             records = root / "records.tsv"
+            strata = root / "strata.tsv"
             fasta = root / "candidates.fa"
 
             subprocess.run(
@@ -65,6 +66,8 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                     str(summary),
                     "--records-out",
                     str(records),
+                    "--strata-out",
+                    str(strata),
                     "--candidate-fasta-out",
                     str(fasta),
                     "--per-record",
@@ -154,6 +157,31 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(parsed["sample_rt2"]["truth_status"], "uncontained")
             self.assertEqual(parsed["sample_rt2"]["truth_class"], "truth_uncontained")
             self.assertEqual(parsed["sample_rt2"]["truth_novel_kmers"], "3")
+
+            strata_rows = {row["strata_key"]: row for row in read_tsv(strata)}
+            self.assertEqual(
+                set(strata_rows),
+                {
+                    "side=prefix,status=accepted,novelty_status=source_local_pass,"
+                    "truth_class=truth_supported",
+                    "side=suffix,status=novelty_rejected,novelty_status=rejected,"
+                    "truth_class=truth_uncontained",
+                },
+            )
+            prefix = strata_rows[
+                "side=prefix,status=accepted,novelty_status=source_local_pass,"
+                "truth_class=truth_supported"
+            ]
+            self.assertEqual(prefix["rows"], "1")
+            self.assertEqual(prefix["accepted"], "1")
+            self.assertEqual(prefix["truth_supported_records"], "1")
+            suffix = strata_rows[
+                "side=suffix,status=novelty_rejected,novelty_status=rejected,"
+                "truth_class=truth_uncontained"
+            ]
+            self.assertEqual(suffix["rows"], "1")
+            self.assertEqual(suffix["truth_uncontained_records"], "1")
+            self.assertEqual(suffix["truth_uncontained_novel_records"], "1")
 
             text = fasta.read_text()
             self.assertIn(">sample_rt1 ", text)

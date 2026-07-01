@@ -13,6 +13,7 @@ from pathlib import Path
 
 TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
 TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
+DEFAULT_STRATA_BY = ["side", "status", "novelty_status", "truth_class"]
 
 SUMMARY_FIELDS = [
     "label",
@@ -117,6 +118,22 @@ def main() -> int:
     parser.add_argument("--out", required=True, help="summary TSV output path")
     parser.add_argument("--records-out", help="optional annotated per-candidate TSV")
     parser.add_argument(
+        "--strata-out",
+        help=(
+            "optional TSV summarizing candidate strata; defaults to grouping by "
+            "side,status,novelty_status,truth_class"
+        ),
+    )
+    parser.add_argument(
+        "--strata-by",
+        action="append",
+        default=[],
+        help=(
+            "candidate column used by --strata-out; may be repeated. Defaults to "
+            "side,status,novelty_status,truth_class"
+        ),
+    )
+    parser.add_argument(
         "--candidate-fasta-out",
         help="optional FASTA containing each row's candidate_sequence",
     )
@@ -145,6 +162,12 @@ def main() -> int:
     write_summary(Path(args.out), grouped)
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
+    if args.strata_out:
+        write_strata_summary(
+            Path(args.strata_out),
+            grouped,
+            args.strata_by or DEFAULT_STRATA_BY,
+        )
     if args.candidate_fasta_out:
         write_candidate_fasta(Path(args.candidate_fasta_out), all_rows)
     return 0
@@ -245,6 +268,55 @@ def write_summary(
         writer.writeheader()
         for label, source, rows in grouped:
             writer.writerow(summarize_rows(label, source, rows))
+
+
+def write_strata_summary(
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    strata_by: list[str],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    metric_fields = [field for field in SUMMARY_FIELDS if field not in {"label", "source"}]
+    fieldnames = [
+        "strata_by",
+        "strata_key",
+        "label",
+        "source",
+        *strata_by,
+        *metric_fields,
+    ]
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for label, source, rows in grouped:
+            for key, strata_rows in grouped_strata(rows, strata_by):
+                summary = summarize_rows(label, source, strata_rows)
+                out_row = {
+                    "strata_by": ",".join(strata_by),
+                    "strata_key": format_strata_key(strata_by, key),
+                    "label": summary["label"],
+                    "source": summary["source"],
+                }
+                out_row.update(dict(zip(strata_by, key)))
+                out_row.update({field: summary[field] for field in metric_fields})
+                writer.writerow(out_row)
+
+
+def grouped_strata(
+    rows: list[dict[str, str]],
+    strata_by: list[str],
+) -> list[tuple[tuple[str, ...], list[dict[str, str]]]]:
+    groups: dict[tuple[str, ...], list[dict[str, str]]] = {}
+    for row in rows:
+        key = tuple(row.get(field, "") for field in strata_by)
+        groups.setdefault(key, []).append(row)
+    return sorted(groups.items(), key=lambda item: item[0])
+
+
+def format_strata_key(strata_by: list[str], key: tuple[str, ...]) -> str:
+    return ",".join(f"{field}={value}" for field, value in zip(strata_by, key))
 
 
 def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:
