@@ -26,6 +26,7 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             write_replacement_summary(rep2, "run2")
             aggregate = root / "aggregate.tsv"
             recommendation = root / "recommendation.tsv"
+            variant_plan = root / "variant_plan.tsv"
 
             subprocess.run(
                 [
@@ -39,6 +40,8 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
                     str(aggregate),
                     "--recommendation-out",
                     str(recommendation),
+                    "--variant-plan-out",
+                    str(variant_plan),
                     "--require-recommendation",
                     "--min-runs",
                     "2",
@@ -78,6 +81,22 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(recommendation_rows[0]["signal"], "contains_same_component")
             self.assertEqual(recommendation_rows[0]["recommended"], "true")
 
+            variant_plan_rows = read_tsv(variant_plan)
+            self.assertEqual(len(variant_plan_rows), 1)
+            self.assertEqual(
+                variant_plan_rows[0]["compare_variant"],
+                "rtreplace_contains_same_component",
+            )
+            self.assertEqual(
+                variant_plan_rows[0]["compare_arg"],
+                "--mintx-component-read-terminal-applied-summary-replacement-signal "
+                "contains_same_component",
+            )
+            self.assertIn(
+                "--compare-variant rtreplace_contains_same_component",
+                variant_plan_rows[0]["compare_variant_arg"],
+            )
+
     def test_reads_replacement_summary_paths_from_compare_summary_groups(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -92,6 +111,7 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             )
             aggregate = root / "aggregate.tsv"
             recommendation = root / "recommendation.tsv"
+            variant_plan = root / "variant_plan.tsv"
 
             subprocess.run(
                 [
@@ -103,6 +123,8 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
                     str(aggregate),
                     "--recommendation-out",
                     str(recommendation),
+                    "--variant-plan-out",
+                    str(variant_plan),
                     "--group-by",
                     "columns",
                     "--group-column",
@@ -119,6 +141,15 @@ class SummarizeReadTerminalAppliedReplacementSignalsTest(unittest.TestCase):
             self.assertEqual(recommendation_row["signal"], "contains_same_component")
             self.assertEqual(
                 recommendation_row["summary_filter_args"],
+                "--variant-delta-summary-filter species=arabidopsis",
+            )
+            variant_plan_row = read_tsv(variant_plan)[0]
+            self.assertEqual(
+                variant_plan_row["compare_variant"],
+                "rtreplace_species_arabidopsis_contains_same_component",
+            )
+            self.assertEqual(
+                variant_plan_row["summary_filter_args"],
                 "--variant-delta-summary-filter species=arabidopsis",
             )
 

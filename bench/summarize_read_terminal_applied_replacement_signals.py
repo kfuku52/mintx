@@ -88,6 +88,27 @@ OUTPUT_FIELDS = (
     + [target for _source, target in MEAN_FIELDS]
 )
 
+VARIANT_PLAN_FIELDS = [
+    "group",
+    "recommended",
+    "signal",
+    "compare_variant",
+    "compare_variant_arg",
+    "summary_filter_args",
+    "compare_arg",
+    "panel_arg",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "runs",
+    "contains_truth",
+    "truth_supported",
+    "truth_contained",
+    "truth_uncontained",
+    "truth_uncontained_novel",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -113,6 +134,11 @@ def main() -> int:
         "--recommendation-out",
         type=Path,
         help="optional one-row-per-group rank-1 replacement signal recommendation TSV",
+    )
+    parser.add_argument(
+        "--variant-plan-out",
+        type=Path,
+        help="optional runner-ready compare-variant plan from rank-1 replacement signal recommendations",
     )
     parser.add_argument(
         "--tool",
@@ -177,6 +203,12 @@ def main() -> int:
     recommendation_rows = rank_one_recommendations(aggregate_rows, rows, args)
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
+    if args.variant_plan_out:
+        write_tsv(
+            args.variant_plan_out,
+            variant_plan_rows(recommendation_rows),
+            VARIANT_PLAN_FIELDS,
+        )
 
     missing = [row for row in recommendation_rows if row.get("recommended") != "true"]
     for message in skipped:
@@ -483,6 +515,40 @@ def empty_recommendation_row(
     return row
 
 
+def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [variant_plan_output_row(row) for row in rows]
+
+
+def variant_plan_output_row(row: dict[str, str]) -> dict[str, str]:
+    recommended = row.get("recommended") == "true" and bool(row.get("signal", ""))
+    compare_arg_value = row.get("compare_arg", "") if recommended else ""
+    compare_variant = (
+        replacement_variant_label(row.get("group", ""), row.get("signal", ""))
+        if recommended
+        else ""
+    )
+    return {
+        "group": row.get("group", ""),
+        "recommended": row.get("recommended", ""),
+        "signal": row.get("signal", ""),
+        "compare_variant": compare_variant,
+        "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg_value),
+        "summary_filter_args": row.get("summary_filter_args", ""),
+        "compare_arg": compare_arg_value,
+        "panel_arg": row.get("panel_arg", "") if recommended else "",
+        "recommendation_rank": row.get("recommendation_rank", ""),
+        "recommendation_status": row.get("recommendation_status", ""),
+        "recommendation_reason": row.get("recommendation_reason", ""),
+        "recommendation_score": row.get("recommendation_score", ""),
+        "runs": row.get("runs", ""),
+        "contains_truth": row.get("contains_truth", ""),
+        "truth_supported": row.get("truth_supported", ""),
+        "truth_contained": row.get("truth_contained", ""),
+        "truth_uncontained": row.get("truth_uncontained", ""),
+        "truth_uncontained_novel": row.get("truth_uncontained_novel", ""),
+    }
+
+
 def aggregate_sort_key(row: dict[str, str]) -> tuple[str, str]:
     return (row.get("group", ""), row.get("signal", ""))
 
@@ -518,6 +584,30 @@ def compare_arg(signal: str) -> str:
             signal,
         ]
     )
+
+
+def replacement_variant_label(group: str, signal: str) -> str:
+    parts = ["rtreplace"]
+    if group and group != "all":
+        parts.append(safe_label(group))
+    if signal:
+        parts.append(safe_label(signal))
+    return "_".join(parts)
+
+
+def compare_variant_arg(compare_variant: str, compare_arg_value: str) -> str:
+    if not compare_variant or not compare_arg_value:
+        return ""
+    return (
+        f"--compare-variant {shlex.quote(compare_variant)} "
+        f"{shlex.quote(compare_arg_value)}"
+    )
+
+
+def safe_label(text: str) -> str:
+    label = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in text.strip())
+    label = label.strip("._-")
+    return label or "all"
 
 
 def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:

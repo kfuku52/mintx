@@ -350,14 +350,18 @@ separate compare flag bookkeeping.
 replacement/equivalence sidecars named by compare or panel summaries and can
 write a rank-1 recommended signal with replay-ready
 `--mintx-component-read-terminal-applied-summary-replacement-signal SIGNAL`
-arguments. The default recommendation keeps `all_final` as a baseline, requires
-at least one full-containing row, and rejects signals that add novel-uncontained
-rows, so replacement-like completion checks can be scoped before a mutating
-bridge/extend/stitch replay.
+arguments. Add `--variant-plan-out PATH` to emit the same rank-1 rows with
+`compare_variant`/`compare_arg` columns accepted by panel-runner
+`--compare-variant-plan`. The default recommendation keeps `all_final` as a
+baseline, requires at least one full-containing row, and rejects signals that
+add novel-uncontained rows, so replacement-like completion checks can be scoped
+before a mutating bridge/extend/stitch replay.
 
 Both panel runners expose that aggregate through
 `--read-terminal-applied-replacement-signals-*`. Requesting it auto-enables
-per-run applied summary sidecars, and
+per-run applied summary sidecars; use
+`--read-terminal-applied-replacement-signals-variant-plan-out PATH` to leave a
+runner-ready replay plan next to the aggregate. The
 `--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations`
 adds the rank-1 recommendation TSV as strict-delta summary-filter groups before
 the delta gate runs.

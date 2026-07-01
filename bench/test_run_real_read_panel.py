@@ -519,6 +519,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "readterm_replacement_signals.per_run.tsv"),
                     "--read-terminal-applied-replacement-signals-recommendation-out",
                     str(outdir / "readterm_replacement_signals.rank1.tsv"),
+                    "--read-terminal-applied-replacement-signals-variant-plan-out",
+                    str(outdir / "readterm_replacement_signals.variant_plan.tsv"),
                     "--read-terminal-applied-replacement-signals-group-by",
                     "columns",
                     "--read-terminal-applied-replacement-signals-group-column",
@@ -988,6 +990,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--recommendation-out {outdir / 'readterm_replacement_signals.rank1.tsv'}",
+                replacement_signal_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'readterm_replacement_signals.variant_plan.tsv'}",
                 replacement_signal_commands[0]["command"],
             )
             self.assertIn("--tool mintx", replacement_signal_commands[0]["command"])

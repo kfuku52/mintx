@@ -869,6 +869,11 @@ def main() -> int:
         help="Optional one-row-per-group rank-1 replacement signal recommendations.",
     )
     parser.add_argument(
+        "--read-terminal-applied-replacement-signals-variant-plan-out",
+        type=Path,
+        help="Optional replay-ready compare-variant plan for recommended replacement signals.",
+    )
+    parser.add_argument(
         "--read-terminal-applied-replacement-signals-tool",
         default="mintx",
         help=(
@@ -1637,6 +1642,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     ):
         parser.error(
             "--read-terminal-applied-replacement-signals-recommendation-out requires "
+            "--read-terminal-applied-replacement-signals-out"
+        )
+    if (
+        args.read_terminal_applied_replacement_signals_variant_plan_out
+        and not args.read_terminal_applied_replacement_signals_out
+    ):
+        parser.error(
+            "--read-terminal-applied-replacement-signals-variant-plan-out requires "
             "--read-terminal-applied-replacement-signals-out"
         )
     if (
@@ -2748,6 +2761,13 @@ def build_read_terminal_applied_replacement_signals_cmd(
             [
                 "--recommendation-out",
                 str(args.read_terminal_applied_replacement_signals_recommendation_out),
+            ]
+        )
+    if args.read_terminal_applied_replacement_signals_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(args.read_terminal_applied_replacement_signals_variant_plan_out),
             ]
         )
     for column in args.read_terminal_applied_replacement_signals_group_column:
