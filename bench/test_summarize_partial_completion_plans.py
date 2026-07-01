@@ -1412,6 +1412,9 @@ def branch_replay_args(
 ) -> str:
     _aggregate_out, rank1_out = branch_output_paths(recommendations, output_stem)
     tokens = [
+        "--compare-variant",
+        "default",
+        "",
         "--compare-variant-plan",
         branch_variant_plan_path(recommendations, output_stem),
         recommendation_out_option,

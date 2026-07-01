@@ -974,6 +974,9 @@ def branch_replay_panel_tokens(
     if not variant_plan_out or not strict_delta_out or not rank1_out or not filter_option:
         return []
     tokens = [
+        "--compare-variant",
+        "default",
+        "",
         "--compare-variant-plan",
         variant_plan_out,
         recommendation_out_option,

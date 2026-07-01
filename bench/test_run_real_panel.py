@@ -1324,16 +1324,14 @@ class RunRealPanelTest(unittest.TestCase):
                     "--tools",
                     "mintx",
                     "--compare-variant",
-                    "high",
-                    "--mintx-min-count 4",
+                    "default",
+                    "",
                     "--compare-variant-plan",
                     str(variant_plan),
                     "--variant-summary-out",
                     str(outdir / "variant_summary.tsv"),
                     "--variant-delta-out",
                     str(outdir / "strict_delta.tsv"),
-                    "--variant-delta-base",
-                    "high",
                     "--variant-delta-tool",
                     "mintx",
                     "--variant-delta-report-sum-groups-out",
@@ -1346,6 +1344,12 @@ class RunRealPanelTest(unittest.TestCase):
             )
 
             commands = read_tsv(outdir / "panel_commands.tsv")
+            baseline_compare_commands = [
+                row
+                for row in commands
+                if row["stage"] == "compare" and row["compare_variant"] == "default"
+            ]
+            self.assertEqual(len(baseline_compare_commands), 1)
             compare_command = next(
                 row
                 for row in commands
