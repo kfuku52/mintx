@@ -184,8 +184,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "recall_failure_completion_extend_transcripts<=-1"
             )
             recommendation_required_eval = (
-                "full_interval_or_truth_contained_coverage_gap<=-0.05"
+                "full_transcript_kmer_coverage_gap<=-0.03"
             )
+            coverage_gap_gate = "full_interval_or_truth_contained_coverage_gap<=-0.05"
 
             subprocess.run(
                 [
@@ -203,6 +204,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "next",
                     "--recommendation-required-eval-sum-delta",
                     recommendation_required_eval,
+                    "--recommendation-min-full-recovery-coverage-gap-improvement",
+                    "0.05",
                     "--require-recommendation",
                     "--group-by",
                     "columns",
@@ -637,7 +640,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_eval_sum_delta"],
-                f"interval_covered_75_recall>=0;{recommendation_required_eval}",
+                (
+                    "interval_covered_75_recall>=0;"
+                    f"{recommendation_required_eval};{coverage_gap_gate}"
+                ),
             )
             self.assertEqual(
                 arabidopsis_recommendation["next_recommendation_stage"],

@@ -479,7 +479,9 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--partial-completion-plan-summary-recommendation-required-report-sum",
                     "next",
                     "--partial-completion-plan-summary-recommendation-required-eval-sum-delta",
-                    "full_interval_or_truth_contained_coverage_gap<=-0.05",
+                    "full_transcript_kmer_coverage_gap<=-0.03",
+                    "--partial-completion-plan-summary-recommendation-min-full-recovery-coverage-gap-improvement",
+                    "0.05",
                     "--partial-completion-plan-summary-recommendation-split-by-next-stage",
                     "--partial-completion-plan-summary-next-recommendation-stage",
                     "read_terminal_candidate_recommendations",
@@ -995,7 +997,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--recommendation-required-eval-sum-delta "
-                "'full_interval_or_truth_contained_coverage_gap<=-0.05'",
+                "'full_transcript_kmer_coverage_gap<=-0.03'",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--recommendation-min-full-recovery-coverage-gap-improvement 0.05",
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(

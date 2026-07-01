@@ -218,10 +218,11 @@ forwarding, and completion family/bucket filters. Add
 fail fast unless every group has a passing completion family; the recommendation
 rows include the group-specific `--variant-delta-summary-filter` arguments plus
 the candidate backlog gate. Add
-`--partial-completion-plan-summary-recommendation-required-eval-sum-delta
-full_interval_or_truth_contained_coverage_gap<=-0.05` when those recommendation
-rows should also carry a strict-delta proof that covered partial sequence is
-moving toward full/contained recovery. The recommendation step can require
+`--partial-completion-plan-summary-recommendation-min-full-recovery-coverage-gap-improvement
+0.05` when those recommendation rows should also carry a strict-delta proof that
+covered partial sequence is moving toward full/contained recovery; repeated
+`--partial-completion-plan-summary-recommendation-required-eval-sum-delta`
+still adds arbitrary extra eval-delta gates. The recommendation step can require
 minimum runs, input rows, unresolved transcripts, high-coverage partials,
 near-full partials, or full-kmer misses before a group can pass, and the panel
 runners forward those floors with the `--partial-completion-plan-summary-min-*`

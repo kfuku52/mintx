@@ -140,6 +140,7 @@ FAMILY_PRIORITY = {
 
 PARTIAL_RESCUE_FAMILIES = {"extend", "extend_then_stitch", "stitch_bridge"}
 DEFAULT_PARTIAL_RESCUE_EVAL_SUM_DELTA = "interval_covered_75_recall>=0"
+FULL_RECOVERY_COVERAGE_GAP_METRIC = "full_interval_or_truth_contained_coverage_gap"
 READ_TERMINAL_PATH_RELATION_GUARDS = [
     "any",
     "non-internal-variant",
@@ -347,6 +348,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--recommendation-min-full-recovery-coverage-gap-improvement",
+        type=float,
+        help=(
+            "when writing recommendations, append "
+            "full_interval_or_truth_contained_coverage_gap<=-VALUE to "
+            "required_eval_sum_delta"
+        ),
+    )
+    parser.add_argument(
         "--recommendation-split-by-next-stage",
         action="store_true",
         help=(
@@ -531,6 +541,11 @@ def main() -> int:
         help="minimum full-kmer-but-not-full transcript count required for recommendation",
     )
     args = parser.parse_args()
+    if (
+        args.recommendation_min_full_recovery_coverage_gap_improvement is not None
+        and args.recommendation_min_full_recovery_coverage_gap_improvement < 0.0
+    ):
+        raise SystemExit("--recommendation-min-full-recovery-coverage-gap-improvement must be >= 0")
 
     rows, skipped = collect_rows(args)
     if args.completion_family:
@@ -932,7 +947,7 @@ def recommendation_row(
     )
     output["required_eval_sum_delta"] = append_required_values(
         output.get("required_eval_sum_delta", ""),
-        args.recommendation_required_eval_sum_delta,
+        recommendation_required_eval_sum_deltas(args),
     )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
@@ -1043,7 +1058,7 @@ def rejected_recommendation_row(
     )
     output["required_eval_sum_delta"] = append_required_values(
         output.get("required_eval_sum_delta", ""),
-        args.recommendation_required_eval_sum_delta,
+        recommendation_required_eval_sum_deltas(args),
     )
     return output
 
@@ -1907,6 +1922,14 @@ def append_required_values(existing: str, additions: list[str]) -> str:
             seen.add(value)
             values.append(value)
     return ";".join(values)
+
+
+def recommendation_required_eval_sum_deltas(args: argparse.Namespace) -> list[str]:
+    values = list(args.recommendation_required_eval_sum_delta)
+    improvement = args.recommendation_min_full_recovery_coverage_gap_improvement
+    if improvement is not None:
+        values.append(f"{FULL_RECOVERY_COVERAGE_GAP_METRIC}<={format_number(-improvement)}")
+    return values
 
 
 def split_required_values(value: str) -> list[str]:

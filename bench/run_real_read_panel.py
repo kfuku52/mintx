@@ -736,6 +736,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--partial-completion-plan-summary-recommendation-min-full-recovery-coverage-gap-improvement",
+        type=float,
+        help=(
+            "forwarded to summarize_partial_completion_plans.py; append a "
+            "full_interval_or_truth_contained_coverage_gap improvement gate to "
+            "emitted recommendation rows"
+        ),
+    )
+    parser.add_argument(
         "--partial-completion-plan-summary-recommendation-split-by-next-stage",
         action="store_true",
         help=(
@@ -1909,6 +1918,15 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--variant-summary-min-selection-delta requires "
             "--variant-summary-selection-metric"
+        )
+    if (
+        args.partial_completion_plan_summary_recommendation_min_full_recovery_coverage_gap_improvement
+        is not None
+        and args.partial_completion_plan_summary_recommendation_min_full_recovery_coverage_gap_improvement < 0.0
+    ):
+        parser.error(
+            "--partial-completion-plan-summary-recommendation-min-full-recovery-"
+            "coverage-gap-improvement must be >= 0"
         )
     if args.variant_delta_report_sum_groups_out:
         if not args.variant_delta_new:
@@ -3383,6 +3401,16 @@ def build_partial_completion_plan_summary_cmd(
         )
     for value in args.partial_completion_plan_summary_recommendation_required_eval_sum_delta:
         cmd.extend(["--recommendation-required-eval-sum-delta", value])
+    gap_improvement = (
+        args.partial_completion_plan_summary_recommendation_min_full_recovery_coverage_gap_improvement
+    )
+    if gap_improvement is not None:
+        cmd.extend(
+            [
+                "--recommendation-min-full-recovery-coverage-gap-improvement",
+                f"{gap_improvement:.12g}",
+            ]
+        )
     if args.partial_completion_plan_summary_recommendation_split_by_next_stage:
         cmd.append("--recommendation-split-by-next-stage")
     if args.boundary_join_candidate_sweeps_base_compare_arg:

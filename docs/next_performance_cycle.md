@@ -585,13 +585,17 @@ delta `-0.093552916383` and mean conversion gain `+0.070895104925`, confirming
 that the candidate's partial-inclusive recall lift is visible to the strict
 gate even though the row is still rejected by the uncontained-contig policy.
 Partial-completion recommendations can now attach that gate directly with
-`--recommendation-required-eval-sum-delta`, forwarded by both panel runners as
-`--partial-completion-plan-summary-recommendation-required-eval-sum-delta`. The
-smoke in `work/partial-completion-gap-gate-smoke/recommendations.tsv` keeps the
-default `interval_covered_75_recall>=0` gate and appends
-`full_interval_or_truth_contained_coverage_gap<=-0.05`, while preserving the
-family activity counter and `recall_failure_completion_extend_transcripts<=-1`
-backlog gate for strict replay.
+`--recommendation-min-full-recovery-coverage-gap-improvement`, forwarded by both
+panel runners as
+`--partial-completion-plan-summary-recommendation-min-full-recovery-coverage-gap-improvement`.
+The generic `--recommendation-required-eval-sum-delta` remains available for
+additional custom eval movement such as k-mer coverage gaps. The smoke in
+`work/partial-completion-gap-gate-smoke/recommendations.convenience.tsv` keeps
+the default `interval_covered_75_recall>=0` gate, appends
+`full_transcript_kmer_coverage_gap<=-0.03` and
+`full_interval_or_truth_contained_coverage_gap<=-0.05`, and preserves the family
+activity counter plus `recall_failure_completion_extend_transcripts<=-1` backlog
+gate for strict replay.
 
 Read-terminal extension now has disabled-by-default same-component containment
 guards, `--component-read-terminal-extend-prefix-min-contained-records` and
