@@ -220,6 +220,7 @@ class RunRealPanelTest(unittest.TestCase):
                     "--variant-delta-report-sum-group-by",
                     "species",
                     "--variant-delta-report-sum-require-passing-group",
+                    "--variant-delta-filter-to-report-sum-passing-groups",
                     "--dry-run",
                 ],
                 check=True,
@@ -291,6 +292,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--require-new-report-sum 'multimin_output_records>=1'",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'report_sum_groups.tsv'}",
                 delta_commands[0]["command"],
             )
 

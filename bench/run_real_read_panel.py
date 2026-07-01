@@ -487,6 +487,14 @@ def main() -> int:
             "every --variant-delta-require-new-report-sum requirement"
         ),
     )
+    parser.add_argument(
+        "--variant-delta-filter-to-report-sum-passing-groups",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups passing "
+            "--variant-delta-report-sum-groups-out"
+        ),
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--reads-only", action="store_true")
     parser.add_argument("--compare-only", action="store_true")
@@ -585,6 +593,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error(
                 "--variant-delta-report-sum-groups-out requires at least one "
                 "--variant-delta-require-new-report-sum"
+            )
+    if args.variant_delta_filter_to_report_sum_passing_groups:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-report-sum-passing-groups requires --variant-delta-out"
+            )
+        if not args.variant_delta_report_sum_groups_out:
+            parser.error(
+                "--variant-delta-filter-to-report-sum-passing-groups requires "
+                "--variant-delta-report-sum-groups-out"
             )
 
 
@@ -1091,6 +1109,10 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(["--require-new-report", requirement])
     for requirement in args.variant_delta_require_new_report_sum:
         cmd.extend(["--require-new-report-sum", requirement])
+    if args.variant_delta_filter_to_report_sum_passing_groups:
+        cmd.extend(
+            ["--summary-filter-groups", str(args.variant_delta_report_sum_groups_out)]
+        )
     return cmd
 
 

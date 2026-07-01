@@ -320,6 +320,177 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(mean_recall["new"], "0.755")
             self.assertEqual(mean_recall["delta"], "0.005")
 
+    def test_filters_summary_pairs_to_passing_report_sum_groups(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            groups = root / "report-sum-groups.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "arabidopsis", "mintx", "0.8", "2", "none", "0"
+                    ),
+                    summary_group_panel_row(
+                        "sample-b", "2", "yeast", "mintx", "0.7", "3", "none", "0"
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_group_panel_row(
+                        "sample-a",
+                        "1",
+                        "arabidopsis",
+                        "mintx",
+                        "0.81",
+                        "1",
+                        "guarded-isolated",
+                        "1",
+                    ),
+                    summary_group_panel_row(
+                        "sample-b",
+                        "2",
+                        "yeast",
+                        "mintx",
+                        "0.7",
+                        "3",
+                        "guarded-isolated",
+                        "0",
+                    ),
+                ],
+            )
+            write_summary_tsv(
+                groups,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "metric": "component_path_exact_delete_pruned_paths",
+                        "passes_min_sum": "true",
+                    },
+                    {
+                        "group": "species=yeast",
+                        "metric": "component_path_exact_delete_pruned_paths",
+                        "passes_min_sum": "false",
+                    },
+                ],
+            )
+
+            out = root / "panel-delta.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter",
+                    "tool=mintx",
+                    "--summary-filter-groups",
+                    str(groups),
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--report-metric",
+                    "component_path_exact_delete_pruned_paths",
+                    "--require-eval-nonnegative",
+                    "full_transcript_recall",
+                    "--require-new-report-sum",
+                    "component_path_exact_delete_pruned_paths>=1",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+
+            rows = read_tsv(out)
+            labels = {
+                row["seed"]
+                for row in rows
+                if row["row_type"] == "summary_metric"
+                and row["metric"] == "full_transcript_recall"
+            }
+            self.assertEqual(labels, {"panel_id=sample-a;seed=1"})
+            sum_requirement = next(
+                row for row in rows if row["row_type"] == "new_report_sum_requirement"
+            )
+            self.assertEqual(sum_requirement["status"], "ok")
+            self.assertEqual(sum_requirement["new"], "1")
+
+    def test_fails_when_summary_filter_groups_have_no_passing_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base-panel.tsv"
+            new = root / "new-panel.tsv"
+            groups = root / "report-sum-groups.tsv"
+            write_summary_tsv(
+                base,
+                [
+                    summary_group_panel_row(
+                        "sample-a", "1", "arabidopsis", "mintx", "0.8", "2", "none", "0"
+                    )
+                ],
+            )
+            write_summary_tsv(
+                new,
+                [
+                    summary_group_panel_row(
+                        "sample-a",
+                        "1",
+                        "arabidopsis",
+                        "mintx",
+                        "0.8",
+                        "2",
+                        "guarded-isolated",
+                        "0",
+                    )
+                ],
+            )
+            write_summary_tsv(
+                groups,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "metric": "component_path_exact_delete_pruned_paths",
+                        "passes_min_sum": "false",
+                    }
+                ],
+            )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--base-summary",
+                    str(base),
+                    "--new-summary",
+                    str(new),
+                    "--summary-filter-groups",
+                    str(groups),
+                    "--summary-key",
+                    "panel_id",
+                    "--summary-key",
+                    "seed",
+                    "--eval-metric",
+                    "full_transcript_recall",
+                    "--out",
+                    str(root / "panel-delta.tsv"),
+                ],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("summary filter groups contain no passing groups", result.stderr)
+
 
 def write_run(
     run_dir: Path,
@@ -383,6 +554,22 @@ def summary_panel_row(
         "eval_uncontained_contigs": uncontained,
         "report_component_prune_exact_delete_preset": preset,
     }
+
+
+def summary_group_panel_row(
+    panel_id: str,
+    seed: str,
+    species: str,
+    tool: str,
+    recall: str,
+    uncontained: str,
+    preset: str,
+    pruned: str,
+) -> dict[str, str]:
+    row = summary_panel_row(panel_id, seed, tool, recall, uncontained, preset)
+    row["species"] = species
+    row["report_component_path_exact_delete_pruned_paths"] = pruned
+    return row
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

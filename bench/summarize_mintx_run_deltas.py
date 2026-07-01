@@ -109,6 +109,17 @@ def main() -> int:
         help="keep only candidate summary rows with this value; may be repeated",
     )
     parser.add_argument(
+        "--summary-filter-groups",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="TSV",
+        help=(
+            "report-sum group TSV whose passing groups are used as OR filters "
+            "on both summary sides; may be repeated"
+        ),
+    )
+    parser.add_argument(
         "--eval-metric",
         action="append",
         default=[],
@@ -162,6 +173,8 @@ def main() -> int:
     pattern_mode = bool(args.base_pattern or args.new_pattern)
     if summary_mode and pattern_mode:
         raise SystemExit("use either --base-summary/--new-summary or --base-pattern/--new-pattern")
+    if args.summary_filter_groups and not summary_mode:
+        raise SystemExit("--summary-filter-groups requires --base-summary/--new-summary")
     if summary_mode:
         rows, failed = summarize_summaries(
             args,
@@ -342,6 +355,7 @@ def summarize_summaries(
     shared_filters = parse_key_values(args.summary_filter)
     base_filters = {**shared_filters, **parse_key_values(args.base_summary_filter)}
     new_filters = {**shared_filters, **parse_key_values(args.new_summary_filter)}
+    summary_filter_groups = read_summary_filter_groups(args.summary_filter_groups)
 
     pairs = summary_pairs(
         args.base_summary,
@@ -350,6 +364,7 @@ def summarize_summaries(
         args.summary_label,
         base_filters,
         new_filters,
+        summary_filter_groups,
     )
     rows: list[dict[str, str]] = []
     numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
@@ -423,15 +438,20 @@ def summary_pairs(
     labels: list[str],
     base_filters: dict[str, str],
     new_filters: dict[str, str],
+    group_filters: list[dict[str, str]],
 ) -> list[dict[str, object]]:
     pairs: list[dict[str, object]] = []
     if keys:
         base_index: dict[tuple[str, ...], tuple[Path, dict[str, str]]] = {}
         new_index: dict[tuple[str, ...], tuple[Path, dict[str, str]]] = {}
         for path in base_paths:
-            add_summary_rows_to_index(base_index, path, keys, base_filters, "baseline")
+            add_summary_rows_to_index(
+                base_index, path, keys, base_filters, group_filters, "baseline"
+            )
         for path in new_paths:
-            add_summary_rows_to_index(new_index, path, keys, new_filters, "candidate")
+            add_summary_rows_to_index(
+                new_index, path, keys, new_filters, group_filters, "candidate"
+            )
         base_keys = set(base_index)
         new_keys = set(new_index)
         if base_keys != new_keys:
@@ -459,8 +479,8 @@ def summary_pairs(
         return pairs
 
     for index, (base_path, new_path) in enumerate(zip(base_paths, new_paths), start=1):
-        base_rows = filtered_summary_rows(base_path, base_filters)
-        new_rows = filtered_summary_rows(new_path, new_filters)
+        base_rows = filtered_summary_rows(base_path, base_filters, group_filters)
+        new_rows = filtered_summary_rows(new_path, new_filters, group_filters)
         if len(base_rows) != 1 or len(new_rows) != 1:
             raise SystemExit(
                 "summary mode without --summary-key requires exactly one row per filtered file: "
@@ -484,9 +504,10 @@ def add_summary_rows_to_index(
     path: Path,
     keys: list[str],
     filters: dict[str, str],
+    group_filters: list[dict[str, str]],
     side: str,
 ) -> None:
-    for row in filtered_summary_rows(path, filters):
+    for row in filtered_summary_rows(path, filters, group_filters):
         key = tuple(row.get(column, "") for column in keys)
         if any(value == "" for value in key):
             missing = [column for column, value in zip(keys, key) if value == ""]
@@ -496,11 +517,70 @@ def add_summary_rows_to_index(
         rows_by_key[key] = (path, row)
 
 
-def filtered_summary_rows(path: Path, filters: dict[str, str]) -> list[dict[str, str]]:
+def filtered_summary_rows(
+    path: Path,
+    filters: dict[str, str],
+    group_filters: list[dict[str, str]],
+) -> list[dict[str, str]]:
     rows = read_tsv_dicts(path)
-    if not filters:
-        return rows
-    return [row for row in rows if all(row.get(key, "") == value for key, value in filters.items())]
+    if filters:
+        rows = [
+            row
+            for row in rows
+            if all(row.get(key, "") == value for key, value in filters.items())
+        ]
+    if group_filters:
+        rows = [
+            row
+            for row in rows
+            if any(
+                row_matches_summary_filter_group(row, group_filter)
+                for group_filter in group_filters
+            )
+        ]
+    return rows
+
+
+def read_summary_filter_groups(paths: list[Path]) -> list[dict[str, str]]:
+    if not paths:
+        return []
+    groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
+    for path in paths:
+        for row in read_tsv_dicts(path):
+            group = parse_summary_filter_group(row.get("group", ""), path)
+            key = tuple(sorted(group.items()))
+            groups.setdefault(key, []).append(row)
+    passing = [
+        key
+        for key, rows in groups.items()
+        if rows and all(row.get("passes_min_sum", "").lower() == "true" for row in rows)
+    ]
+    if not passing:
+        raise SystemExit("summary filter groups contain no passing groups")
+    return [dict(key) for key in sorted(passing)]
+
+
+def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
+    if not group_text:
+        raise SystemExit(f"{path} summary filter group row is missing group")
+    if group_text == "all":
+        return {}
+    group: dict[str, str] = {}
+    for item in group_text.split(","):
+        if "=" not in item:
+            raise SystemExit(f"{path} summary filter group is not KEY=VALUE: {group_text!r}")
+        key, value = item.split("=", 1)
+        if not key:
+            raise SystemExit(f"{path} summary filter group has an empty key: {group_text!r}")
+        group[key] = value
+    return group
+
+
+def row_matches_summary_filter_group(
+    row: dict[str, str],
+    group_filter: dict[str, str],
+) -> bool:
+    return all(row.get(key, "") == value for key, value in group_filter.items())
 
 
 def read_tsv_dicts(path: Path) -> list[dict[str, str]]:
