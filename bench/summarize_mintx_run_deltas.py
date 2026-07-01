@@ -144,6 +144,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--summary-filter-group-next-stage",
+        default="",
+        help=(
+            "when reading --summary-filter-groups, keep only rows whose "
+            "next_recommendation_stage is empty or matches this value"
+        ),
+    )
+    parser.add_argument(
         "--require-summary-filter-group-candidate-delta-gates",
         action="store_true",
         help=(
@@ -504,6 +512,7 @@ def summarize_summaries(
     summary_filter_groups = read_summary_filter_groups(
         args.summary_filter_groups,
         args.require_summary_filter_group_candidate_delta_gates,
+        args.summary_filter_group_next_stage,
     )
     filter_group_report_sum_requirements = summary_filter_group_required_report_sums(
         summary_filter_groups,
@@ -825,6 +834,7 @@ def filtered_summary_rows(
 def read_summary_filter_groups(
     paths: list[Path],
     collect_candidate_delta_gates: bool = False,
+    next_stage: str = "",
 ) -> list[SummaryFilterGroup]:
     if not paths:
         return []
@@ -836,6 +846,9 @@ def read_summary_filter_groups(
     required_summary_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
         for row in read_tsv_dicts(path):
+            row_stage = row.get("next_recommendation_stage", "").strip()
+            if next_stage and row_stage and row_stage != next_stage:
+                continue
             group = parse_summary_filter_group(row.get("group", ""), path)
             key = tuple(sorted(group.items()))
             groups.setdefault(key, []).append(row)

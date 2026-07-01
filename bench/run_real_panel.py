@@ -1333,6 +1333,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-summary-filter-group-next-stage",
+        default="",
+        help=(
+            "forwarded to summarize_mintx_run_deltas.py "
+            "--summary-filter-group-next-stage for mixed partial-recommendation TSVs"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-report-sum-groups-out",
         type=Path,
         help=(
@@ -3670,6 +3678,13 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
             [
                 "--summary-filter-groups",
                 str(args.partial_completion_plan_summary_recommendation_out),
+            ]
+        )
+    if args.variant_delta_summary_filter_group_next_stage:
+        cmd.extend(
+            [
+                "--summary-filter-group-next-stage",
+                args.variant_delta_summary_filter_group_next_stage,
             ]
         )
     if (
