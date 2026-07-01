@@ -217,7 +217,12 @@ Boundary-join candidate abundance sweeps have the same runner handoff:
 bridge/stitch replay plan. The variant plan also requires
 `--boundary-join-candidate-sweeps-base-compare-arg "..."` so the calibrated
 abundance threshold is replayed with the boundary-join patch/rescue settings
-that produced the sweep.
+that produced the sweep. Requesting the aggregate also auto-enables per-run
+`bench/compare.py --mintx-component-boundary-join-candidate-sweep auto`; add
+`--mintx-component-boundary-join-candidate-sweep-thresholds CSV` when the
+per-run sweep grid should differ from the default, or rely on
+`--boundary-join-candidate-sweeps-thresholds CSV` to drive both generation and
+aggregation.
 Add `--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations`
 when the strict delta check should use the recommended boundary-join groups as
 additional `--summary-filter-groups`, matching the partial-completion

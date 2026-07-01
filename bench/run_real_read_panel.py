@@ -384,6 +384,28 @@ def main() -> int:
         help="Forward a read-terminal candidate summary compound gate.",
     )
     parser.add_argument(
+        "--mintx-component-boundary-join-candidate-sweep",
+        nargs="?",
+        const="auto",
+        help=(
+            "Forward boundary-join candidate abundance sweep generation to "
+            "bench/compare.py; use auto for per-run "
+            "mintx.component_boundary_join_candidate_sweep.tsv"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-boundary-join-candidate-sweep-thresholds",
+        help=(
+            "comma-separated abundance_fraction thresholds forwarded to "
+            "bench/compare.py for boundary-join candidate sweeps"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-boundary-join-candidate-sweep-observed",
+        action="store_true",
+        help="include observed abundance thresholds in per-run boundary-join sweeps.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-post-prefix-graft-min-anchor-bases",
         type=int,
         default=0,
@@ -1411,6 +1433,19 @@ def build_compare_cmd(
                     gate,
                 ]
             )
+    boundary_sweep = boundary_join_candidate_sweep_value(args)
+    if boundary_sweep:
+        cmd.extend(["--mintx-component-boundary-join-candidate-sweep", boundary_sweep])
+        boundary_thresholds = boundary_join_candidate_sweep_thresholds_value(args)
+        if boundary_thresholds:
+            cmd.extend(
+                [
+                    "--mintx-component-boundary-join-candidate-sweep-thresholds",
+                    boundary_thresholds,
+                ]
+            )
+        if args.mintx_component_boundary_join_candidate_sweep_observed:
+            cmd.append("--mintx-component-boundary-join-candidate-sweep-observed")
     if args.mintx_component_prune_exact_delete_soft_normal_only:
         cmd.append("--mintx-component-prune-exact-delete-soft-normal-only")
     if args.mintx_output == "component":
@@ -1486,6 +1521,24 @@ def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bo
         delta_requirement_key(requirement).startswith("recall_failure_")
         for requirement in args.variant_delta_require_aggregate_summary_sum_delta
     )
+
+
+def boundary_join_candidate_sweep_value(args: argparse.Namespace) -> str:
+    if args.mintx_component_boundary_join_candidate_sweep:
+        return args.mintx_component_boundary_join_candidate_sweep
+    if (
+        args.boundary_join_candidate_sweeps_out
+        or args.mintx_component_boundary_join_candidate_sweep_thresholds
+        or args.mintx_component_boundary_join_candidate_sweep_observed
+    ):
+        return "auto"
+    return ""
+
+
+def boundary_join_candidate_sweep_thresholds_value(args: argparse.Namespace) -> str:
+    if args.mintx_component_boundary_join_candidate_sweep_thresholds:
+        return args.mintx_component_boundary_join_candidate_sweep_thresholds
+    return args.boundary_join_candidate_sweeps_thresholds or ""
 
 
 def delta_requirement_key(requirement: str) -> str:

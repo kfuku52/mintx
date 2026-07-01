@@ -412,6 +412,14 @@ class RunRealPanelTest(unittest.TestCase):
                     "--recall-failure-opportunity-plan-out auto",
                     row["command"],
                 )
+                self.assertIn(
+                    "--mintx-component-boundary-join-candidate-sweep auto",
+                    row["command"],
+                )
+                self.assertIn(
+                    "--mintx-component-boundary-join-candidate-sweep-thresholds 0,0.1",
+                    row["command"],
+                )
 
             variant_summary_commands = [
                 row for row in commands if row["stage"] == "variant_summary"
