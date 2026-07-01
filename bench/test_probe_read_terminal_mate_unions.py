@@ -96,6 +96,71 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
                 "1",
             )
 
+    def test_writes_anchor_extension_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "applied.tsv"
+            applied.write_text(
+                "record_idx\trecord_path\tcomponent_id\tstep\tside\t"
+                "sequence_after_max_same_component_shared_record_idx\t"
+                "sequence_after_max_same_component_shared_record_path\t"
+                "sequence_after_max_same_component_shared_bases\t"
+                "sequence_after_max_same_component_shared_fraction\t"
+                "sequence_after\n"
+                "1\tpathA\t7\t1\tprefix\t9\tmatePath\t8\t0.7\tGGGAAAACCCC\n"
+            )
+            component_fasta = root / "components.fa"
+            component_fasta.write_text(">MinTx_cp10\nTTTAAAACCCCTTTT\n")
+            candidates = root / "candidates.tsv"
+            fasta = root / "candidates.fa"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={applied}",
+                    "--component-fasta",
+                    f"sample={component_fasta}",
+                    "--out",
+                    str(candidates),
+                    "--fasta-out",
+                    str(fasta),
+                    "--summary-out",
+                    str(summary),
+                    "--min-overlap",
+                    "8",
+                    "--mate-kind",
+                    "sequence_after_max_shared",
+                    "--alignment-mode",
+                    "anchor",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(candidates)
+            self.assertEqual(len(rows), 2)
+            extension = next(
+                row for row in rows if row["candidate_status"] == "anchor_union_candidate"
+            )
+            self.assertEqual(extension["alignment_mode"], "anchor")
+            self.assertEqual(extension["union_mode"], "source_left_mate_right")
+            self.assertEqual(extension["source_anchor_start"], "3")
+            self.assertEqual(extension["mate_anchor_start"], "3")
+            self.assertEqual(extension["anchor_bases"], "8")
+            self.assertEqual(extension["added_bases"], "4")
+            self.assertEqual(extension["candidate_sequence"], "GGGAAAACCCCTTTT")
+
+            nonextension = next(
+                row for row in rows if row["candidate_status"] == "anchor_nonextension"
+            )
+            self.assertEqual(nonextension["union_mode"], "mate_left_source_right")
+
+            fasta_text = fasta.read_text()
+            self.assertIn("candidate_status=anchor_union_candidate", fasta_text)
+            self.assertIn("GGGAAAACCCCTTTT\n", fasta_text)
+            self.assertNotIn("TTTAAAACCCC\n", fasta_text)
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

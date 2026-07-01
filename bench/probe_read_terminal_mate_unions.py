@@ -45,6 +45,7 @@ CANDIDATE_FIELDS = [
     "source",
     "component_fasta",
     "mate_kind",
+    "alignment_mode",
     "candidate_status",
     "union_mode",
     "applied_id",
@@ -60,6 +61,10 @@ CANDIDATE_FIELDS = [
     "mate_bases",
     "mate_shared_bases",
     "mate_shared_fraction",
+    "offset_bases",
+    "source_anchor_start",
+    "mate_anchor_start",
+    "anchor_bases",
     "overlap_bases",
     "added_bases",
     "candidate_bases",
@@ -71,12 +76,14 @@ SUMMARY_FIELDS = [
     "source",
     "component_fasta",
     "mate_kind",
+    "alignment_mode",
     "candidate_status",
     "rows",
     "fasta_records",
     "overlap_bases_min",
     "overlap_bases_median",
     "overlap_bases_max",
+    "anchor_bases_median",
     "added_bases_median",
     "candidate_bases_median",
 ]
@@ -85,7 +92,7 @@ SUMMARY_FIELDS = [
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Construct exact terminal-overlap superstring candidates between final "
+            "Construct exact superstring candidates between final "
             "read-terminal applied sequence_after rows and their concrete "
             "same-component mate records."
         )
@@ -108,6 +115,16 @@ def main() -> int:
     parser.add_argument("--fasta-out", help="optional FASTA for union candidates")
     parser.add_argument("--summary-out", help="optional candidate-status summary TSV")
     parser.add_argument("--min-overlap", type=int, default=25)
+    parser.add_argument(
+        "--alignment-mode",
+        choices=["terminal", "offset", "anchor"],
+        default="terminal",
+        help=(
+            "terminal requires suffix/prefix overlap; offset allows any exact "
+            "ungapped source/mate offset whose overlap is fully compatible; "
+            "anchor splices source and mate around their best exact shared anchor"
+        ),
+    )
     parser.add_argument(
         "--mate-kind",
         action="append",
@@ -147,6 +164,7 @@ def main() -> int:
             component_records,
             selected_kinds,
             args.min_overlap,
+            args.alignment_mode,
         )
         grouped.append((label, path, component_path, candidates))
         all_rows.extend(candidates)
@@ -250,6 +268,7 @@ def probe_rows(
     component_records: dict[str, str],
     mate_kinds: list[str],
     min_overlap: int,
+    alignment_mode: str,
 ) -> list[dict[str, str]]:
     candidates = []
     seen_ids: Counter[str] = Counter()
@@ -267,8 +286,10 @@ def probe_rows(
                         source,
                         component_path,
                         mate_kind,
+                        alignment_mode,
                         "missing_mate",
                         "",
+                        0,
                         mate_idx,
                         mate_path,
                         "",
@@ -276,6 +297,9 @@ def probe_rows(
                         "",
                         row.get(bases_field, ""),
                         row.get(fraction_field, ""),
+                        "",
+                        "",
+                        "",
                         0,
                         0,
                         "",
@@ -292,8 +316,10 @@ def probe_rows(
                         source,
                         component_path,
                         mate_kind,
+                        alignment_mode,
                         "mate_record_missing",
                         "",
+                        0,
                         mate_idx,
                         mate_path,
                         mate_id,
@@ -301,6 +327,9 @@ def probe_rows(
                         "",
                         row.get(bases_field, ""),
                         row.get(fraction_field, ""),
+                        "",
+                        "",
+                        "",
                         0,
                         0,
                         "",
@@ -308,11 +337,17 @@ def probe_rows(
                     )
                 )
                 continue
-            unions = exact_superstrings(source_seq, mate_seq, min_overlap)
+            unions = exact_superstrings(
+                source_seq,
+                mate_seq,
+                min_overlap,
+                alignment_mode,
+            )
             if not unions:
-                best_overlap = max(
-                    suffix_prefix_overlap(source_seq, mate_seq),
-                    suffix_prefix_overlap(mate_seq, source_seq),
+                best_overlap = best_exact_overlap(
+                    source_seq,
+                    mate_seq,
+                    alignment_mode,
                 )
                 candidates.append(
                     candidate_row(
@@ -320,8 +355,10 @@ def probe_rows(
                         source,
                         component_path,
                         mate_kind,
-                        "no_terminal_overlap",
+                        alignment_mode,
+                        f"no_{alignment_mode}_overlap",
                         "",
+                        0,
                         mate_idx,
                         mate_path,
                         mate_id,
@@ -329,6 +366,9 @@ def probe_rows(
                         mate_seq,
                         row.get(bases_field, ""),
                         row.get(fraction_field, ""),
+                        "",
+                        "",
+                        "",
                         best_overlap,
                         0,
                         "",
@@ -343,8 +383,10 @@ def probe_rows(
                         source,
                         component_path,
                         mate_kind,
+                        alignment_mode,
                         union.status,
                         union.mode,
+                        union.offset,
                         mate_idx,
                         mate_path,
                         mate_id,
@@ -352,6 +394,9 @@ def probe_rows(
                         mate_seq,
                         row.get(bases_field, ""),
                         row.get(fraction_field, ""),
+                        union.source_anchor_start,
+                        union.mate_anchor_start,
+                        union.anchor_bases,
                         union.overlap,
                         len(union.sequence) - len(source_seq),
                         union.sequence,
@@ -362,20 +407,58 @@ def probe_rows(
 
 
 class Union:
-    def __init__(self, status: str, mode: str, overlap: int, sequence: str):
+    def __init__(
+        self,
+        status: str,
+        mode: str,
+        offset: int,
+        overlap: int,
+        sequence: str,
+        source_anchor_start: str = "",
+        mate_anchor_start: str = "",
+        anchor_bases: str = "",
+    ):
         self.status = status
         self.mode = mode
+        self.offset = offset
         self.overlap = overlap
         self.sequence = sequence
+        self.source_anchor_start = source_anchor_start
+        self.mate_anchor_start = mate_anchor_start
+        self.anchor_bases = anchor_bases
 
 
-def exact_superstrings(source_seq: str, mate_seq: str, min_overlap: int) -> list[Union]:
+def exact_superstrings(
+    source_seq: str, mate_seq: str, min_overlap: int, alignment_mode: str
+) -> list[Union]:
     if not source_seq or not mate_seq:
         return []
     if mate_seq in source_seq:
-        return [Union("source_contains_mate", "source_contains_mate", len(mate_seq), source_seq)]
+        offset = source_seq.find(mate_seq)
+        return [
+            Union(
+                "source_contains_mate",
+                "source_contains_mate",
+                offset,
+                len(mate_seq),
+                source_seq,
+            )
+        ]
     if source_seq in mate_seq:
-        return [Union("mate_contains_source", "mate_contains_source", len(source_seq), mate_seq)]
+        return [
+            Union(
+                "mate_contains_source",
+                "mate_contains_source",
+                -mate_seq.find(source_seq),
+                len(source_seq),
+                mate_seq,
+            )
+        ]
+    if alignment_mode == "offset":
+        union = best_exact_offset_superstring(source_seq, mate_seq, min_overlap)
+        return [union] if union is not None else []
+    if alignment_mode == "anchor":
+        return exact_anchor_splices(source_seq, mate_seq, min_overlap)
 
     unions = []
     source_mate_overlap = suffix_prefix_overlap(source_seq, mate_seq)
@@ -384,6 +467,7 @@ def exact_superstrings(source_seq: str, mate_seq: str, min_overlap: int) -> list
             Union(
                 "union_candidate",
                 "source_then_mate",
+                len(source_seq) - source_mate_overlap,
                 source_mate_overlap,
                 source_seq + mate_seq[source_mate_overlap:],
             )
@@ -396,11 +480,187 @@ def exact_superstrings(source_seq: str, mate_seq: str, min_overlap: int) -> list
                 Union(
                     "union_candidate",
                     "mate_then_source",
+                    -len(mate_seq) + mate_source_overlap,
                     mate_source_overlap,
                     union_seq,
                 )
             )
     return unions
+
+
+class Anchor:
+    def __init__(self, source_start: int, mate_start: int, length: int):
+        self.source_start = source_start
+        self.mate_start = mate_start
+        self.length = length
+
+
+def exact_anchor_splices(
+    source_seq: str, mate_seq: str, min_anchor: int
+) -> list[Union]:
+    anchor = best_exact_anchor(source_seq, mate_seq, min_anchor)
+    if anchor is None:
+        return []
+    anchor_seq = source_seq[anchor.source_start : anchor.source_start + anchor.length]
+    raw_candidates = [
+        (
+            "source_left_mate_right",
+            source_seq[: anchor.source_start]
+            + anchor_seq
+            + mate_seq[anchor.mate_start + anchor.length :],
+        ),
+        (
+            "mate_left_source_right",
+            mate_seq[: anchor.mate_start]
+            + anchor_seq
+            + source_seq[anchor.source_start + anchor.length :],
+        ),
+    ]
+    unions = []
+    seen_sequences = set()
+    for mode, sequence in raw_candidates:
+        if sequence in seen_sequences:
+            continue
+        seen_sequences.add(sequence)
+        status = (
+            "anchor_union_candidate"
+            if len(sequence) > len(source_seq)
+            else "anchor_nonextension"
+        )
+        unions.append(
+            Union(
+                status,
+                mode,
+                anchor.source_start - anchor.mate_start,
+                anchor.length,
+                sequence,
+                str(anchor.source_start),
+                str(anchor.mate_start),
+                str(anchor.length),
+            )
+        )
+    return unions
+
+
+def best_exact_anchor(
+    source_seq: str, mate_seq: str, min_anchor: int
+) -> Anchor | None:
+    if min_anchor <= 0:
+        min_anchor = 1
+    if len(source_seq) < min_anchor or len(mate_seq) < min_anchor:
+        return None
+    source_index: dict[str, list[int]] = defaultdict(list)
+    for source_start in range(0, len(source_seq) - min_anchor + 1):
+        source_index[source_seq[source_start : source_start + min_anchor]].append(
+            source_start
+        )
+    best: Anchor | None = None
+    for mate_start in range(0, len(mate_seq) - min_anchor + 1):
+        seed = mate_seq[mate_start : mate_start + min_anchor]
+        for source_start in source_index.get(seed, []):
+            anchor = extended_anchor(source_seq, mate_seq, source_start, mate_start)
+            if best is None or anchor_rank(anchor) > anchor_rank(best):
+                best = anchor
+    return best
+
+
+def extended_anchor(
+    source_seq: str, mate_seq: str, source_seed_start: int, mate_seed_start: int
+) -> Anchor:
+    left = 0
+    while (
+        source_seed_start - left - 1 >= 0
+        and mate_seed_start - left - 1 >= 0
+        and source_seq[source_seed_start - left - 1]
+        == mate_seq[mate_seed_start - left - 1]
+    ):
+        left += 1
+    right = 0
+    while (
+        source_seed_start + right < len(source_seq)
+        and mate_seed_start + right < len(mate_seq)
+        and source_seq[source_seed_start + right] == mate_seq[mate_seed_start + right]
+    ):
+        right += 1
+    return Anchor(
+        source_seed_start - left,
+        mate_seed_start - left,
+        left + right,
+    )
+
+
+def anchor_rank(anchor: Anchor) -> tuple[int, int, int]:
+    return (anchor.length, -abs(anchor.source_start - anchor.mate_start), -anchor.source_start)
+
+
+def best_exact_offset_superstring(
+    source_seq: str, mate_seq: str, min_overlap: int
+) -> Union | None:
+    best: Union | None = None
+    min_offset = -len(mate_seq) + min_overlap
+    max_offset = len(source_seq) - min_overlap
+    for offset in range(min_offset, max_offset + 1):
+        overlap = compatible_offset_overlap(source_seq, mate_seq, offset)
+        if overlap < min_overlap:
+            continue
+        sequence = offset_union_sequence(source_seq, mate_seq, offset)
+        mode = "offset_mate_starts_at_source"
+        candidate = Union(
+            "union_candidate",
+            mode,
+            offset,
+            overlap,
+            sequence,
+        )
+        if best is None or union_rank(candidate) > union_rank(best):
+            best = candidate
+    return best
+
+
+def union_rank(union: Union) -> tuple[int, int, int]:
+    return (union.overlap, -len(union.sequence), -abs(union.offset))
+
+
+def compatible_offset_overlap(source_seq: str, mate_seq: str, offset: int) -> int:
+    source_start = max(0, offset)
+    source_end = min(len(source_seq), offset + len(mate_seq))
+    overlap = source_end - source_start
+    if overlap <= 0:
+        return 0
+    mate_start = source_start - offset
+    mate_end = mate_start + overlap
+    if source_seq[source_start:source_end] != mate_seq[mate_start:mate_end]:
+        return 0
+    return overlap
+
+
+def offset_union_sequence(source_seq: str, mate_seq: str, offset: int) -> str:
+    start = min(0, offset)
+    end = max(len(source_seq), offset + len(mate_seq))
+    parts = []
+    for pos in range(start, end):
+        if 0 <= pos < len(source_seq):
+            parts.append(source_seq[pos])
+        else:
+            parts.append(mate_seq[pos - offset])
+    return "".join(parts)
+
+
+def best_exact_overlap(source_seq: str, mate_seq: str, alignment_mode: str) -> int:
+    if alignment_mode == "terminal":
+        return max(
+            suffix_prefix_overlap(source_seq, mate_seq),
+            suffix_prefix_overlap(mate_seq, source_seq),
+        )
+    min_offset = -len(mate_seq) + 1
+    max_offset = len(source_seq) - 1
+    return max(
+        (
+            compatible_offset_overlap(source_seq, mate_seq, offset)
+            for offset in range(min_offset, max_offset + 1)
+        ),
+        default=0,
+    )
 
 
 def suffix_prefix_overlap(left: str, right: str) -> int:
@@ -416,8 +676,10 @@ def candidate_row(
     source: Path,
     component_path: Path,
     mate_kind: str,
+    alignment_mode: str,
     status: str,
     mode: str,
+    offset_bases: int,
     mate_idx: str,
     mate_path: str,
     mate_id: str,
@@ -425,6 +687,9 @@ def candidate_row(
     mate_seq: str,
     mate_shared_bases: str,
     mate_shared_fraction: str,
+    source_anchor_start: str,
+    mate_anchor_start: str,
+    anchor_bases: str,
     overlap_bases: int,
     added_bases: int,
     candidate_sequence: str,
@@ -448,6 +713,7 @@ def candidate_row(
         "source": str(source),
         "component_fasta": str(component_path),
         "mate_kind": mate_kind,
+        "alignment_mode": alignment_mode,
         "candidate_status": status,
         "union_mode": mode,
         "applied_id": row.get("applied_id", ""),
@@ -463,6 +729,10 @@ def candidate_row(
         "mate_bases": str(len(mate_seq)),
         "mate_shared_bases": mate_shared_bases,
         "mate_shared_fraction": mate_shared_fraction,
+        "offset_bases": str(offset_bases),
+        "source_anchor_start": source_anchor_start,
+        "mate_anchor_start": mate_anchor_start,
+        "anchor_bases": anchor_bases,
         "overlap_bases": str(overlap_bases),
         "added_bases": str(added_bases),
         "candidate_bases": str(len(candidate_sequence)) if candidate_sequence else "",
@@ -490,24 +760,36 @@ def write_candidate_fasta(
             sequence = row.get("candidate_sequence", "")
             if not sequence:
                 continue
-            if not include_contained and row.get("candidate_status") != "union_candidate":
+            if not include_contained and not fasta_candidate(row):
                 continue
             header = [
                 row["candidate_id"],
                 f"label={row['label']}",
                 f"mate_kind={row['mate_kind']}",
+                f"alignment_mode={row['alignment_mode']}",
                 f"candidate_status={row['candidate_status']}",
                 f"union_mode={row['union_mode']}",
                 f"applied_id={row['applied_id']}",
                 f"record_idx={row['record_idx']}",
                 f"component_id={row['component_id']}",
                 f"mate_record_id={row['mate_record_id']}",
+                f"offset_bases={row['offset_bases']}",
+                f"source_anchor_start={row['source_anchor_start']}",
+                f"mate_anchor_start={row['mate_anchor_start']}",
+                f"anchor_bases={row['anchor_bases']}",
                 f"overlap_bases={row['overlap_bases']}",
                 f"added_bases={row['added_bases']}",
             ]
             handle.write(">" + " ".join(header) + "\n")
             for start in range(0, len(sequence), 80):
                 handle.write(sequence[start : start + 80] + "\n")
+
+
+def fasta_candidate(row: dict[str, str]) -> bool:
+    return row.get("candidate_status") in {
+        "union_candidate",
+        "anchor_union_candidate",
+    }
 
 
 def write_summary(
@@ -522,12 +804,13 @@ def write_summary(
         )
         writer.writeheader()
         for label, source, component_path, rows in grouped:
-            for (mate_kind, status), status_rows in status_groups(rows):
+            for (alignment_mode, mate_kind, status), status_rows in status_groups(rows):
                 writer.writerow(
                     summarize_status_rows(
                         label,
                         source,
                         component_path,
+                        alignment_mode,
                         mate_kind,
                         status,
                         status_rows,
@@ -538,10 +821,16 @@ def write_summary(
 
 def status_groups(
     rows: list[dict[str, str]]
-) -> list[tuple[tuple[str, str], list[dict[str, str]]]]:
-    groups: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+) -> list[tuple[tuple[str, str, str], list[dict[str, str]]]]:
+    groups: dict[tuple[str, str, str], list[dict[str, str]]] = defaultdict(list)
     for row in rows:
-        groups[(row.get("mate_kind", ""), row.get("candidate_status", ""))].append(row)
+        groups[
+            (
+                row.get("alignment_mode", ""),
+                row.get("mate_kind", ""),
+                row.get("candidate_status", ""),
+            )
+        ].append(row)
     return sorted(groups.items())
 
 
@@ -549,6 +838,7 @@ def summarize_status_rows(
     label: str,
     source: Path,
     component_path: Path,
+    alignment_mode: str,
     mate_kind: str,
     status: str,
     rows: list[dict[str, str]],
@@ -560,13 +850,14 @@ def summarize_status_rows(
         if row.get("candidate_sequence")
         and (
             include_contained
-            or row.get("candidate_status") == "union_candidate"
+            or fasta_candidate(row)
         )
     ]
     return {
         "label": label,
         "source": str(source),
         "component_fasta": str(component_path),
+        "alignment_mode": alignment_mode,
         "mate_kind": mate_kind,
         "candidate_status": status,
         "rows": str(len(rows)),
@@ -576,6 +867,7 @@ def summarize_status_rows(
             median_float(rows, "overlap_bases")
         ),
         "overlap_bases_max": format_optional_float(max_float(rows, "overlap_bases")),
+        "anchor_bases_median": format_optional_float(median_float(rows, "anchor_bases")),
         "added_bases_median": format_optional_float(median_float(rows, "added_bases")),
         "candidate_bases_median": format_optional_float(
             median_float(fasta_rows, "candidate_bases")
