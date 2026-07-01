@@ -107,6 +107,18 @@ RECOMMENDATION_FIELDS = [
     "truth_uncontained_reject_fraction",
 ]
 
+SINGLE_RECOMMENDATION_FIELDS = [
+    "recommended",
+    "guard",
+    "recommendation_status",
+    "recommendation_reason",
+    "group_count",
+    "groups",
+    "mintx_arg",
+    "compare_arg",
+    "panel_arg",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -134,6 +146,14 @@ def main() -> int:
         help=(
             "optional compact per-group recommended guard TSV with ready-to-use "
             "MinTx/compare flags; implies --recommend"
+        ),
+    )
+    parser.add_argument(
+        "--single-recommendation-out",
+        type=Path,
+        help=(
+            "optional one-row TSV for a single guard recommended by every group; "
+            "implies --recommend"
         ),
     )
     parser.add_argument(
@@ -183,6 +203,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--require-single-recommendation",
+        action="store_true",
+        help=(
+            "return non-zero unless every aggregate group recommends the same "
+            "non-any guard; implies --recommend"
+        ),
+    )
+    parser.add_argument(
         "--min-truth-supported-retention",
         type=float,
         default=1.0,
@@ -216,7 +244,12 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
-    if args.require_recommendation or args.recommendation_out:
+    if (
+        args.require_recommendation
+        or args.require_single_recommendation
+        or args.recommendation_out
+        or args.single_recommendation_out
+    ):
         args.recommend = True
 
     rows, skipped = collect_rows(args)
@@ -235,14 +268,33 @@ def main() -> int:
             recommendation_rows(aggregate_rows),
             RECOMMENDATION_FIELDS,
         )
+    single_recommendation = None
+    single_recommendation_failures = []
+    if args.single_recommendation_out or args.require_single_recommendation:
+        single_recommendation, single_recommendation_failures = single_recommendation_row(
+            aggregate_rows
+        )
+    if args.single_recommendation_out and single_recommendation is not None:
+        write_tsv(
+            args.single_recommendation_out,
+            [single_recommendation],
+            SINGLE_RECOMMENDATION_FIELDS,
+        )
     recommendation_failures = []
     if args.require_recommendation:
         recommendation_failures = missing_recommendations(aggregate_rows)
+    if args.require_single_recommendation:
+        for message in single_recommendation_failures:
+            print(message, file=sys.stderr)
     for message in recommendation_failures:
         print(message, file=sys.stderr)
     for message in skipped:
         print(message, file=sys.stderr)
-    if recommendation_failures or (skipped and args.fail_on_missing):
+    if (
+        (args.require_single_recommendation and single_recommendation_failures)
+        or recommendation_failures
+        or (skipped and args.fail_on_missing)
+    ):
         return 1
     print(args.out)
     return 0
@@ -502,6 +554,110 @@ def recommendation_output_row(row: dict[str, str]) -> dict[str, str]:
         "truth_uncontained_reject_fraction": row.get(
             "truth_uncontained_reject_fraction",
             "",
+        ),
+    }
+
+
+def single_recommendation_row(
+    rows: list[dict[str, str]],
+) -> tuple[dict[str, str], list[str]]:
+    if not rows:
+        row = base_single_recommendation_row(
+            recommended="false",
+            guard="",
+            status="no_recommendation",
+            reason="no_guard_effect_rows",
+            groups=[],
+        )
+        return row, ["no guard-effect aggregate rows available for recommendation"]
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_group[row.get("group", "")].append(row)
+
+    recommended_rows = []
+    missing = []
+    for group, group_rows in sorted(by_group.items()):
+        recommended = next(
+            (row for row in group_rows if row.get("recommended") == "true"),
+            None,
+        )
+        if recommended is None:
+            missing.append(
+                f"{group or '<empty>'}: {format_recommendation_statuses(group_rows)}"
+            )
+            continue
+        recommended_rows.append(recommended)
+
+    if missing:
+        reason = "missing_group_recommendation: " + "; ".join(missing)
+        row = base_single_recommendation_row(
+            recommended="false",
+            guard="",
+            status="no_recommendation",
+            reason=reason,
+            groups=sorted(by_group),
+        )
+        return row, [reason]
+
+    guards: dict[str, list[str]] = defaultdict(list)
+    for row in recommended_rows:
+        guards[row.get("guard", "")].append(row.get("group", ""))
+    if len(guards) != 1:
+        reason = "multiple_recommended_guards: " + "; ".join(
+            f"{guard or '<empty>'}={','.join(sorted(groups))}"
+            for guard, groups in sorted(guards.items(), key=lambda item: guard_sort_key(item[0]))
+        )
+        row = base_single_recommendation_row(
+            recommended="false",
+            guard="",
+            status="multiple_recommended_guards",
+            reason=reason,
+            groups=sorted(by_group),
+        )
+        return row, [reason]
+
+    guard = next(iter(guards))
+    row = base_single_recommendation_row(
+        recommended="true",
+        guard=guard,
+        status="recommended",
+        reason="all_groups_recommend_same_guard",
+        groups=sorted(by_group),
+    )
+    return row, []
+
+
+def base_single_recommendation_row(
+    *,
+    recommended: str,
+    guard: str,
+    status: str,
+    reason: str,
+    groups: list[str],
+) -> dict[str, str]:
+    return {
+        "recommended": recommended,
+        "guard": guard,
+        "recommendation_status": status,
+        "recommendation_reason": reason,
+        "group_count": str(len(groups)),
+        "groups": ";".join(groups),
+        "mintx_arg": (
+            f"--component-read-terminal-extend-require-max-shared-path-relation {guard}"
+            if guard
+            else ""
+        ),
+        "compare_arg": (
+            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
+            f"{guard}"
+            if guard
+            else ""
+        ),
+        "panel_arg": (
+            "--mintx-component-read-terminal-extend-require-max-shared-path-relation "
+            f"{guard}"
+            if guard
+            else ""
         ),
     }
 

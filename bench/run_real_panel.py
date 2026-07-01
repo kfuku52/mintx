@@ -443,6 +443,11 @@ def main() -> int:
         help="Optional per-group recommended read-terminal guard rows.",
     )
     parser.add_argument(
+        "--read-terminal-guard-effects-single-recommendation-out",
+        type=Path,
+        help="Optional one-row TSV when every group recommends the same guard.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_read_terminal_guard_effects.py.",
@@ -478,6 +483,14 @@ def main() -> int:
         help=(
             "fail the guard-effects post-processing stage unless every aggregate "
             "group has a recommended guard."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-guard-effects-require-single-recommendation",
+        action="store_true",
+        help=(
+            "fail the guard-effects post-processing stage unless every aggregate "
+            "group recommends the same guard."
         ),
     )
     parser.add_argument(
@@ -1225,6 +1238,13 @@ def build_read_terminal_guard_effects_cmd(
                 str(args.read_terminal_guard_effects_recommendation_out),
             ]
         )
+    if args.read_terminal_guard_effects_single_recommendation_out:
+        cmd.extend(
+            [
+                "--single-recommendation-out",
+                str(args.read_terminal_guard_effects_single_recommendation_out),
+            ]
+        )
     for column in args.read_terminal_guard_effects_group_column:
         cmd.extend(["--group-column", column])
     for guard in args.read_terminal_guard_effects_guard:
@@ -1233,6 +1253,8 @@ def build_read_terminal_guard_effects_cmd(
         cmd.append("--recommend")
     if args.read_terminal_guard_effects_require_recommendation:
         cmd.append("--require-recommendation")
+    if args.read_terminal_guard_effects_require_single_recommendation:
+        cmd.append("--require-single-recommendation")
     threshold_args = [
         (
             "--min-truth-supported-retention",

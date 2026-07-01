@@ -66,6 +66,7 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             out = root / "guard_effects.tsv"
             per_run = root / "guard_effects.per_run.tsv"
             recommendation_out = root / "guard_effects.recommendations.tsv"
+            single_recommendation_out = root / "guard_effects.single_recommendation.tsv"
 
             subprocess.run(
                 [
@@ -80,6 +81,8 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                     str(per_run),
                     "--recommendation-out",
                     str(recommendation_out),
+                    "--single-recommendation-out",
+                    str(single_recommendation_out),
                 ],
                 check=True,
             )
@@ -126,6 +129,15 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertEqual(
                 recommendations[0]["compare_arg"],
                 "--mintx-component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
+            )
+            single_recommendations = read_tsv(single_recommendation_out)
+            self.assertEqual(len(single_recommendations), 1)
+            self.assertEqual(single_recommendations[0]["recommended"], "true")
+            self.assertEqual(single_recommendations[0]["guard"], "non-internal-variant")
+            self.assertEqual(single_recommendations[0]["group_count"], "1")
+            self.assertEqual(
+                single_recommendations[0]["mintx_arg"],
+                "--component-read-terminal-extend-require-max-shared-path-relation non-internal-variant",
             )
 
     def test_can_group_by_summary_columns(self) -> None:
@@ -377,6 +389,62 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
                 "terminal-overlap=rejected:below_min_effective_reject_rows",
                 recommendations[0]["recommendation_reason"],
             )
+
+    def test_require_single_recommendation_fails_when_group_guards_differ(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard_a = root / "a.guard.tsv"
+            guard_b = root / "b.guard.tsv"
+            write_guard_summary(
+                guard_a,
+                [
+                    guard_row("any", 2, 2, 0, 2, 0, 2, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, "internal_variant_same_ends:1;shared_prefix:1", ""),
+                    guard_row("non-internal-variant", 2, 2, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, "internal_variant_same_ends:1;shared_prefix:1", "internal_variant_same_ends:1"),
+                    guard_row("terminal-overlap", 2, 2, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, "internal_variant_same_ends:1;shared_prefix:1", "shared_prefix:1"),
+                ],
+            )
+            write_guard_summary(
+                guard_b,
+                [
+                    guard_row("any", 2, 2, 0, 2, 0, 2, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, "internal_variant_same_ends:1;shared_prefix:1", ""),
+                    guard_row("non-internal-variant", 2, 2, 0, 2, 0, 2, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, "internal_variant_same_ends:1;shared_prefix:1", ""),
+                    guard_row("terminal-overlap", 2, 2, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, "internal_variant_same_ends:1;shared_prefix:1", "shared_prefix:1"),
+                ],
+            )
+            out = root / "guard_effects.tsv"
+            single_recommendation_out = root / "guard_effects.single.tsv"
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--guard-summary",
+                    f"a={guard_a}",
+                    "--guard-summary",
+                    f"b={guard_b}",
+                    "--group-by",
+                    "summary_label",
+                    "--require-single-recommendation",
+                    "--out",
+                    str(out),
+                    "--single-recommendation-out",
+                    str(single_recommendation_out),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("multiple_recommended_guards", result.stderr)
+            single_rows = read_tsv(single_recommendation_out)
+            self.assertEqual(single_rows[0]["recommended"], "false")
+            self.assertEqual(
+                single_rows[0]["recommendation_status"],
+                "multiple_recommended_guards",
+            )
+            self.assertIn("non-internal-variant=a", single_rows[0]["recommendation_reason"])
+            self.assertIn("terminal-overlap=b", single_rows[0]["recommendation_reason"])
 
 
 def guard_row(

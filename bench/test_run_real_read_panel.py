@@ -253,6 +253,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "readterm_guard_effects.per_run.tsv"),
                     "--read-terminal-guard-effects-recommendation-out",
                     str(outdir / "readterm_guard_effects.recommendations.tsv"),
+                    "--read-terminal-guard-effects-single-recommendation-out",
+                    str(outdir / "readterm_guard_effects.single_recommendation.tsv"),
                     "--read-terminal-guard-effects-group-by",
                     "columns",
                     "--read-terminal-guard-effects-group-column",
@@ -261,6 +263,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "non-internal-variant",
                     "--read-terminal-guard-effects-recommend",
                     "--read-terminal-guard-effects-require-recommendation",
+                    "--read-terminal-guard-effects-require-single-recommendation",
                     "--read-terminal-guard-effects-min-truth-uncontained-reject-rows",
                     "1",
                     "--read-terminal-guard-effects-min-truth-uncontained-reject-fraction",
@@ -365,11 +368,16 @@ class RunRealReadPanelTest(unittest.TestCase):
                 f"--recommendation-out {outdir / 'readterm_guard_effects.recommendations.tsv'}",
                 guard_effect_commands[0]["command"],
             )
+            self.assertIn(
+                f"--single-recommendation-out {outdir / 'readterm_guard_effects.single_recommendation.tsv'}",
+                guard_effect_commands[0]["command"],
+            )
             self.assertIn("--group-by columns", guard_effect_commands[0]["command"])
             self.assertIn("--group-column species", guard_effect_commands[0]["command"])
             self.assertIn("--guard non-internal-variant", guard_effect_commands[0]["command"])
             self.assertIn("--recommend", guard_effect_commands[0]["command"])
             self.assertIn("--require-recommendation", guard_effect_commands[0]["command"])
+            self.assertIn("--require-single-recommendation", guard_effect_commands[0]["command"])
             self.assertIn(
                 "--min-truth-uncontained-reject-rows 1.0",
                 guard_effect_commands[0]["command"],
