@@ -301,6 +301,11 @@ def main() -> int:
         default=1.0,
     )
     parser.add_argument(
+        "--min-input-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--min-contains-truth-retention",
         type=float,
         default=1.0,
@@ -931,6 +936,8 @@ def recommendation_rejection_reason(
     row: dict[str, str],
     args: argparse.Namespace,
 ) -> str:
+    if parse_float(row.get("input_rows", "")) < args.min_input_rows:
+        return "input_rows_below_min"
     effective_reject = parse_float(row.get("effective_reject_rows", ""))
     if effective_reject < args.min_effective_reject_rows:
         return "below_min_effective_reject_rows"

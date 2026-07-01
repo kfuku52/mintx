@@ -411,6 +411,8 @@ Panel-runner guard-effect aggregation now follows the same strict-delta handoff
 shape as the partial-completion, candidate, boundary-join, and mate-union
 recommendation paths. Requesting `--read-terminal-guard-effects-out` auto-enables
 per-run `bench/compare.py --mintx-component-read-terminal-applied-summary auto`;
+`--read-terminal-guard-effects-min-input-rows` can require repeated guard sidecar
+evidence before a non-default guard replay is emitted;
 `--variant-delta-filter-to-read-terminal-guard-effects-recommendations` then runs
 the guard-effects stage before strict delta, requires a passing recommendation,
 and forwards the recommendation TSV as another `--summary-filter-groups` source.

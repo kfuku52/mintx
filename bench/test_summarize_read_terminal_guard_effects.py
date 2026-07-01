@@ -613,6 +613,99 @@ class SummarizeReadTerminalGuardEffectsTest(unittest.TestCase):
             self.assertIn("non-internal-variant=a", single_rows[0]["recommendation_reason"])
             self.assertIn("terminal-overlap=b", single_rows[0]["recommendation_reason"])
 
+    def test_min_input_rows_floor_rejects_one_off_guard_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            guard_summary = root / "guard.tsv"
+            write_guard_summary(
+                guard_summary,
+                [
+                    guard_row(
+                        "any",
+                        3,
+                        2,
+                        1,
+                        2,
+                        0,
+                        3,
+                        0,
+                        2,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        2,
+                        1,
+                        1,
+                        "internal_variant_same_ends:1;mate_extends_source_right:1",
+                        "",
+                    ),
+                    guard_row(
+                        "non-internal-variant",
+                        3,
+                        2,
+                        1,
+                        1,
+                        1,
+                        2,
+                        1,
+                        2,
+                        1,
+                        1,
+                        0,
+                        0,
+                        1,
+                        2,
+                        1,
+                        0,
+                        "internal_variant_same_ends:1;mate_extends_source_right:1",
+                        "internal_variant_same_ends:1",
+                    ),
+                ],
+            )
+            out = root / "guard_effects.tsv"
+            recommendation_out = root / "guard_effects.recommendations.tsv"
+            variant_plan_out = root / "guard_effects.variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--guard-summary",
+                    str(guard_summary),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
+                    "--min-input-rows",
+                    "2",
+                ],
+                check=True,
+            )
+
+            rows = {row["guard"]: row for row in read_tsv(out)}
+            self.assertEqual(
+                rows["non-internal-variant"]["recommendation_status"],
+                "rejected",
+            )
+            self.assertEqual(
+                rows["non-internal-variant"]["recommendation_reason"],
+                "input_rows_below_min",
+            )
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(recommendations[0]["recommended"], "false")
+            self.assertEqual(
+                recommendations[0]["recommendation_status"],
+                "no_recommendation",
+            )
+            plan_rows = read_tsv(variant_plan_out)
+            self.assertEqual(plan_rows[0]["compare_arg"], "")
+            self.assertEqual(plan_rows[0]["required_report_sum"], "")
+            self.assertEqual(plan_rows[0]["required_summary_sum_delta"], "")
+
 
 def guard_row(
     guard: str,

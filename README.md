@@ -257,7 +257,9 @@ rows carry
 so a replay cannot pass the activity gate unless the applied-row mate relation
 guard was actually evaluated. Optional `candidate_delta_gate` values are copied
 into `required_summary_sum_delta` when the source rows do not provide a stricter
-raw-summary gate.
+raw-summary gate. Use `--read-terminal-guard-effects-min-input-rows` when a
+guard replay should require repeated sidecar evidence before recommendation and
+variant-plan rows become runnable.
 Read-terminal candidate gate recommendations have the same panel-level handoff:
 add `--read-terminal-candidate-recommendations-out PATH` to aggregate each
 compare run's candidate recommendation sidecar, plus

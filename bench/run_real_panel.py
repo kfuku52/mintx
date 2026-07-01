@@ -1328,6 +1328,11 @@ def main() -> int:
         help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
     )
     parser.add_argument(
+        "--read-terminal-guard-effects-min-input-rows",
+        type=float,
+        help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-min-contains-truth-retention",
         type=float,
         help="recommendation threshold forwarded to summarize_read_terminal_guard_effects.py.",
@@ -3823,6 +3828,10 @@ def build_read_terminal_guard_effects_cmd(
     if args.read_terminal_guard_effects_require_single_recommendation:
         cmd.append("--require-single-recommendation")
     threshold_args = [
+        (
+            "--min-input-rows",
+            args.read_terminal_guard_effects_min_input_rows,
+        ),
         (
             "--min-truth-supported-retention",
             args.read_terminal_guard_effects_min_truth_supported_retention,
