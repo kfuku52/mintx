@@ -287,7 +287,8 @@ def summarize_group(
             rows,
             "required_eval_sum_delta",
         ),
-        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate")
+        or read_terminal_candidate_delta_gate(compare_arg),
         "required_summary_sum_delta": joined_required_values(
             rows,
             "required_summary_sum_delta",
@@ -482,6 +483,12 @@ def read_terminal_required_report_sum(compare_arg: str) -> str:
     if not compare_arg:
         return ""
     return "component_path_read_terminal_extended_paths>=1"
+
+
+def read_terminal_candidate_delta_gate(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return "recall_failure_completion_extend_transcripts<=-1"
 
 
 def joined_required_values(rows: list[dict[str, str]], field: str) -> str:

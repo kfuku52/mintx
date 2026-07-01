@@ -245,7 +245,8 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
 
             plan_rows = read_tsv(variant_plan_out)
             self.assertEqual(len(plan_rows), 2)
-            plan_row = {row["group"]: row for row in plan_rows}[arabidopsis_group]
+            plan_by_group = {row["group"]: row for row in plan_rows}
+            plan_row = plan_by_group[arabidopsis_group]
             self.assertTrue(
                 plan_row["compare_variant"].startswith(
                     "bjfit_species_arabidopsis_thaliana_scenario_fresh_abund0.1"
@@ -266,6 +267,12 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertEqual(
                 plan_row["required_summary_sum_delta"],
                 "recall_failure_completion_extend_transcripts<=0",
+            )
+            self.assertEqual(
+                plan_by_group[
+                    "species=saccharomyces_cerevisiae|scenario=fresh"
+                ]["candidate_delta_gate"],
+                "recall_failure_completion_stitch_bridge_transcripts<=-1",
             )
             compare_tokens = shlex.split(plan_row["compare_arg"])
             self.assertIn("--mintx-component-boundary-join-max-patches", compare_tokens)

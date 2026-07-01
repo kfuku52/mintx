@@ -103,6 +103,9 @@ BASE_FIELDS = [
 
 OUTPUT_FIELDS = BASE_FIELDS + COUNT_FIELDS + RATE_FIELD_NAMES
 BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM = "component_path_boundary_join_patch_paths>=1"
+BOUNDARY_JOIN_CANDIDATE_DELTA_GATE = (
+    "recall_failure_completion_stitch_bridge_transcripts<=-1"
+)
 
 
 def main() -> int:
@@ -497,6 +500,8 @@ def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
     row["compare_variant_arg"] = compare_variant_arg(compare_variant, compare_arg)
     row["summary_filter_args"] = summary_filter_args(row.get("group", ""))
     row["required_report_sum"] = BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM
+    if not row.get("candidate_delta_gate", ""):
+        row["candidate_delta_gate"] = BOUNDARY_JOIN_CANDIDATE_DELTA_GATE
     row["compare_arg"] = compare_arg
     row["panel_arg"] = compare_arg
 

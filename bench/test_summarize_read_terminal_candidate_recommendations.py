@@ -160,6 +160,7 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(plan[0]["compare_arg"], rank1[0]["compare_arg"])
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertIn("rtcandidate_species_", plan[0]["compare_variant"])
+            plan_by_group = {row["group"]: row for row in plan}
             self.assertEqual(
                 plan[0]["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
@@ -175,6 +176,10 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 plan[0]["required_summary_sum_delta"],
                 "recall_failure_completion_hit_partial_transcripts<=0",
+            )
+            self.assertEqual(
+                plan_by_group["species=yeast,scenario=degraded"]["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
             )
 
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:

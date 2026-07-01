@@ -371,7 +371,8 @@ def summarize_group(
             rows,
             "required_eval_sum_delta",
         ),
-        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate"),
+        "candidate_delta_gate": joined_required_values(rows, "candidate_delta_gate")
+        or mate_union_candidate_delta_gate(compare_arg),
         "required_summary_sum_delta": joined_required_values(
             rows,
             "required_summary_sum_delta",
@@ -695,6 +696,12 @@ def mate_union_required_report_sum(compare_arg: str) -> str:
     if not compare_arg:
         return ""
     return "read_terminal_mate_union_summary_terminal_gap_improved>=1"
+
+
+def mate_union_candidate_delta_gate(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return "recall_failure_completion_extend_then_stitch_transcripts<=-1"
 
 
 def first_nonempty(rows: list[dict[str, str]], field: str) -> str:

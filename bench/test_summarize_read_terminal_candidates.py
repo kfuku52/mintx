@@ -358,12 +358,17 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 row["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
             )
+            self.assertEqual(
+                row["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
 
             plan = read_tsv(variant_plan)
             self.assertEqual(plan[0]["compare_variant"], row["compare_variant"])
             self.assertIn("--compare-variant", plan[0]["compare_variant_arg"])
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
             self.assertEqual(plan[0]["required_report_sum"], row["required_report_sum"])
+            self.assertEqual(plan[0]["candidate_delta_gate"], row["candidate_delta_gate"])
 
     def test_recommends_novelty_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -433,6 +438,10 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(
                 plan[0]["required_report_sum"],
                 "component_path_read_terminal_extended_paths>=1",
+            )
+            self.assertEqual(
+                plan[0]["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
             )
 
 

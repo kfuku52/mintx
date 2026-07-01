@@ -882,8 +882,12 @@ def recommendation_base_row(row: dict[str, str]) -> dict[str, str]:
     out["compare_variant"] = ""
     out["compare_variant_arg"] = ""
     out["required_report_sum"] = read_terminal_required_report_sum(compare_arg)
-    for field in PLAN_GATE_FIELDS:
-        out[field] = row.get(field, "")
+    out["required_eval_sum_delta"] = row.get("required_eval_sum_delta", "")
+    out["candidate_delta_gate"] = row.get(
+        "candidate_delta_gate",
+        "",
+    ) or read_terminal_candidate_delta_gate(compare_arg)
+    out["required_summary_sum_delta"] = row.get("required_summary_sum_delta", "")
     out["_unsupported_replay_terms"] = ",".join(unsupported)
     return out
 
@@ -1101,6 +1105,12 @@ def read_terminal_required_report_sum(compare_arg: str) -> str:
     if not compare_arg:
         return ""
     return "component_path_read_terminal_extended_paths>=1"
+
+
+def read_terminal_candidate_delta_gate(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    return "recall_failure_completion_extend_transcripts<=-1"
 
 
 def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:

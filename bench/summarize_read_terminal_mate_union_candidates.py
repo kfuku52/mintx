@@ -760,8 +760,12 @@ def recommendation_row(
     output["recommendation_reason"] = "passes_mate_union_constraints"
     output["recommendation_rank"] = str(rank)
     output["required_report_sum"] = mate_union_required_report_sum()
-    for field in PLAN_GATE_FIELDS:
-        output[field] = row.get(field, "")
+    output["required_eval_sum_delta"] = row.get("required_eval_sum_delta", "")
+    output["candidate_delta_gate"] = row.get(
+        "candidate_delta_gate",
+        "",
+    ) or mate_union_candidate_delta_gate()
+    output["required_summary_sum_delta"] = row.get("required_summary_sum_delta", "")
     add_summary_filter_fields(output, summary_filters)
     return output
 
@@ -805,6 +809,10 @@ def summary_filter_args(filters: list[str]) -> str:
 
 def mate_union_required_report_sum() -> str:
     return "read_terminal_mate_union_summary_terminal_gap_improved>=1"
+
+
+def mate_union_candidate_delta_gate() -> str:
+    return "recall_failure_completion_extend_then_stitch_transcripts<=-1"
 
 
 def recommendation_status(
