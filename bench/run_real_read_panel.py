@@ -812,6 +812,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--read-terminal-extend-calibration-out-prefix",
+        type=Path,
+        help=(
+            "fill default aggregate, recommendation, and variant-plan output "
+            "paths for read-terminal candidate, applied replacement-signal, "
+            "and guard-effect calibration."
+        ),
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-out",
         type=Path,
         help=(
@@ -1522,6 +1531,7 @@ def main() -> int:
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
+    apply_read_terminal_extend_calibration_out_prefix(args)
     validate_args(parser, args)
     outdir = args.outdir
     outdir.mkdir(parents=True, exist_ok=True)
@@ -2082,6 +2092,41 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--read-terminal-guard-effects-require-single-recommendation requires "
             "--read-terminal-guard-effects-out"
         )
+
+
+def apply_read_terminal_extend_calibration_out_prefix(args: argparse.Namespace) -> None:
+    prefix = args.read_terminal_extend_calibration_out_prefix
+    if not prefix:
+        return
+    defaults = [
+        ("read_terminal_candidate_recommendations_out", ".candidate.tsv"),
+        (
+            "read_terminal_candidate_recommendations_recommendation_out",
+            ".candidate.rank1.tsv",
+        ),
+        (
+            "read_terminal_candidate_recommendations_variant_plan_out",
+            ".candidate.variant_plan.tsv",
+        ),
+        ("read_terminal_applied_replacement_signals_out", ".replacement.tsv"),
+        (
+            "read_terminal_applied_replacement_signals_recommendation_out",
+            ".replacement.rank1.tsv",
+        ),
+        (
+            "read_terminal_applied_replacement_signals_variant_plan_out",
+            ".replacement.variant_plan.tsv",
+        ),
+        ("read_terminal_guard_effects_out", ".guard.tsv"),
+        (
+            "read_terminal_guard_effects_recommendation_out",
+            ".guard.recommendations.tsv",
+        ),
+        ("read_terminal_guard_effects_variant_plan_out", ".guard.variant_plan.tsv"),
+    ]
+    for attr, suffix in defaults:
+        if getattr(args, attr) is None:
+            setattr(args, attr, Path(f"{prefix}{suffix}"))
 
 
 def load_samples(args: argparse.Namespace) -> list[RealReadSpec]:

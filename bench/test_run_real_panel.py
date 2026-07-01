@@ -1746,21 +1746,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "mintx",
                     "--partial-completion-plan-summary-recommendation-in",
                     str(existing_recommendations),
-                    "--read-terminal-candidate-recommendations-out",
-                    str(
-                        terminal_extend_calibration_outdir
-                        / "read_terminal_candidate_recommendations.tsv"
-                    ),
-                    "--read-terminal-applied-replacement-signals-out",
-                    str(
-                        terminal_extend_calibration_outdir
-                        / "read_terminal_replacement_signals.tsv"
-                    ),
-                    "--read-terminal-guard-effects-out",
-                    str(
-                        terminal_extend_calibration_outdir
-                        / "read_terminal_guard_effects.tsv"
-                    ),
+                    "--read-terminal-extend-calibration-out-prefix",
+                    str(terminal_extend_calibration_outdir / "terminal_extend"),
                     "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
                     "--dry-run",
                 ],
@@ -1796,6 +1783,60 @@ class RunRealPanelTest(unittest.TestCase):
                     "read_terminal_candidate_recommendations",
                     stage_commands[0]["command"],
                 )
+            terminal_extend_prefix = (
+                terminal_extend_calibration_outdir / "terminal_extend"
+            )
+            terminal_extend_candidate = next(
+                row
+                for row in terminal_extend_calibration_commands
+                if row["stage"] == "read_terminal_candidate_recommendations"
+            )
+            self.assertIn(
+                f"--out {terminal_extend_prefix}.candidate.tsv",
+                terminal_extend_candidate["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {terminal_extend_prefix}.candidate.rank1.tsv",
+                terminal_extend_candidate["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {terminal_extend_prefix}.candidate.variant_plan.tsv",
+                terminal_extend_candidate["command"],
+            )
+            terminal_extend_replacement = next(
+                row
+                for row in terminal_extend_calibration_commands
+                if row["stage"] == "read_terminal_applied_replacement_signals"
+            )
+            self.assertIn(
+                f"--out {terminal_extend_prefix}.replacement.tsv",
+                terminal_extend_replacement["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {terminal_extend_prefix}.replacement.rank1.tsv",
+                terminal_extend_replacement["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {terminal_extend_prefix}.replacement.variant_plan.tsv",
+                terminal_extend_replacement["command"],
+            )
+            terminal_extend_guard = next(
+                row
+                for row in terminal_extend_calibration_commands
+                if row["stage"] == "read_terminal_guard_effects"
+            )
+            self.assertIn(
+                f"--out {terminal_extend_prefix}.guard.tsv",
+                terminal_extend_guard["command"],
+            )
+            self.assertIn(
+                f"--recommendation-out {terminal_extend_prefix}.guard.recommendations.tsv",
+                terminal_extend_guard["command"],
+            )
+            self.assertIn(
+                f"--variant-plan-out {terminal_extend_prefix}.guard.variant_plan.tsv",
+                terminal_extend_guard["command"],
+            )
 
             branch_delta_outdir = root / "panel_branch_candidate_delta"
             subprocess.run(
