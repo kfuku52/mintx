@@ -303,6 +303,16 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 arabidopsis_recommendation[
+                    "next_branch_strict_delta_filter_args"
+                ],
+                branch_strict_delta_filter_args(
+                    recommendations,
+                    output_stem="read_terminal_candidate",
+                    stage="read_terminal_candidate_recommendations",
+                ),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
                     "next_applied_replacement_panel_filter_args"
                 ],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
@@ -572,6 +582,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ),
             )
             self.assertEqual(
+                rejected_rows[0]["next_branch_strict_delta_filter_args"],
+                branch_strict_delta_filter_args(
+                    rejected,
+                    output_stem="read_terminal_candidate",
+                    stage="read_terminal_candidate_recommendations",
+                ),
+            )
+            self.assertEqual(
                 rejected_rows[0]["next_terminal_extend_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
                 "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
@@ -725,6 +743,16 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
+                    "next_branch_strict_delta_filter_args"
+                ],
+                branch_strict_delta_filter_args(
+                    recommendations,
+                    output_stem="read_terminal_mate_union",
+                    stage="read_terminal_mate_union_recommendations",
+                ),
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
                     "next_terminal_extend_panel_filter_args"
                 ],
                 "",
@@ -780,6 +808,16 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     ),
                     output_stem="boundary_join_candidate",
                     group_columns=[],
+                ),
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"][
+                    "next_branch_strict_delta_filter_args"
+                ],
+                branch_strict_delta_filter_args(
+                    recommendations,
+                    output_stem="boundary_join_candidate",
+                    stage="boundary_join_candidate_sweeps",
                 ),
             )
             self.assertEqual(
@@ -1009,6 +1047,19 @@ def branch_recommendation_args(
         tokens.extend([group_by_option, "all"])
     tokens.append(require_recommendation_option)
     return " ".join(tokens)
+
+
+def branch_strict_delta_filter_args(
+    recommendations: Path,
+    *,
+    output_stem: str,
+    stage: str,
+) -> str:
+    output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
+    return (
+        f"--summary-filter-groups {output_prefix}.rank1.tsv "
+        f"--summary-filter-group-next-stage {stage}"
+    )
 
 
 if __name__ == "__main__":

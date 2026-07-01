@@ -73,6 +73,7 @@ RECOMMENDATION_FIELDS = [
     "next_summary_filter_group_args",
     "next_panel_filter_args",
     "next_branch_recommendation_panel_args",
+    "next_branch_strict_delta_filter_args",
     "next_applied_replacement_panel_filter_args",
     "next_guard_effect_panel_filter_args",
     "next_terminal_extend_panel_filter_args",
@@ -619,6 +620,9 @@ def recommendation_row(
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
     )
+    output["next_branch_strict_delta_filter_args"] = (
+        next_branch_strict_delta_filter_args(args.recommendation_out, row)
+    )
     output["next_applied_replacement_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
         row.get("next_applied_replacement_filter_option", ""),
@@ -664,6 +668,9 @@ def rejected_recommendation_row(
     )
     output["next_branch_recommendation_panel_args"] = (
         next_branch_recommendation_panel_args(args.recommendation_out, row)
+    )
+    output["next_branch_strict_delta_filter_args"] = (
+        next_branch_strict_delta_filter_args(args.recommendation_out, row)
     )
     output["next_applied_replacement_panel_filter_args"] = next_panel_filter_args(
         args.recommendation_out,
@@ -804,6 +811,35 @@ def next_branch_recommendation_panel_args(
 
 def branch_recommendation_output_prefix(groups_path: Path, output_stem: str) -> str:
     return f"{groups_path.with_suffix('')}.{output_stem}"
+
+
+def next_branch_strict_delta_filter_args(
+    groups_path: Path | None,
+    row: dict[str, str],
+) -> str:
+    if not groups_path:
+        return ""
+    stage = row.get("next_recommendation_stage", "")
+    output_stem = branch_recommendation_output_stem(row)
+    if not stage or not output_stem:
+        return ""
+    return shlex.join(
+        [
+            "--summary-filter-groups",
+            f"{branch_recommendation_output_prefix(groups_path, output_stem)}.rank1.tsv",
+            "--summary-filter-group-next-stage",
+            stage,
+        ]
+    )
+
+
+def branch_recommendation_output_stem(row: dict[str, str]) -> str:
+    options = FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS.get(
+        row.get("completion_family", "")
+    )
+    if not options:
+        return ""
+    return options[-1]
 
 
 def summary_group_columns(group: str) -> list[str]:
