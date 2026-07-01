@@ -519,7 +519,9 @@ Partial-completion aggregate and recommendation rows also include
 read-terminal, mate-union, or boundary-join aggregator consume the selected
 partial recommendation subset, and recommendation rows add
 `next_summary_filter_group_args` with the stage-scoped
-`--summary-filter-groups ... --summary-filter-group-next-stage ...` handoff:
+`--summary-filter-groups ... --summary-filter-group-next-stage ...` handoff plus
+`next_panel_filter_args` with the panel-runner
+`--partial-completion-plan-summary-recommendation-in ... <branch-filter>` handoff:
 terminal-extend backlogs point to the read-terminal candidate recommendation
 stage, terminal-then-stitch backlogs to mate-union recommendations, and internal
 stitch/bridge backlogs to boundary-join candidate sweeps. These are not strict
@@ -743,6 +745,7 @@ Important options:
 - Partial-completion aggregate and recommendation rows include `next_partial_filter_option`, the branch-specific panel-runner flag that wires the recommendation TSV into the next read-terminal, mate-union, or boundary-join aggregator.
 - Both panel runners accept `--partial-completion-plan-summary-recommendation-in PATH` so generated partial recommendation TSVs can be reused as input for follow-up branch filters or strict delta without also rerunning partial-plan aggregation; missing input paths and mixed strict-delta stage reuse without an explicit stage are rejected during argument validation.
 - Partial-completion recommendation rows include `next_summary_filter_group_args`, a ready-to-copy `--summary-filter-groups ... --summary-filter-group-next-stage ...` hint for the next stage-aware read-terminal, mate-union, boundary-join, or strict-delta consumer of the same recommendation TSV.
+- Partial-completion recommendation rows also include `next_panel_filter_args`, a ready-to-copy panel-runner handoff that combines `--partial-completion-plan-summary-recommendation-in PATH` with the branch-specific `next_partial_filter_option` for the next extend, mate-union, or boundary-join replay.
 - Partial-completion aggregate and recommendation rows include `next_stage_priority_rank`, which ranks rows within each follow-up stage separately from the global `priority_rank`.
 - Partial-completion recommendations can now be split by `next_recommendation_stage` with `bench/summarize_partial_completion_plans.py --recommendation-split-by-next-stage`, forwarded by both panel runners as `--partial-completion-plan-summary-recommendation-split-by-next-stage`; this lets one species/sample group keep separate extend, mate-union stitch, and boundary-join replay candidates in the same recommendation TSV for later stage-aware filtering.
 - Partial-completion plan aggregation can now be filtered directly by follow-up stage with `bench/summarize_partial_completion_plans.py --next-recommendation-stage STAGE`, forwarded by both panel runners as `--partial-completion-plan-summary-next-recommendation-stage`; this creates a stage-specific queue before aggregation/recommendation and keeps sidecar auto-enabling stage-aware.

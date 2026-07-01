@@ -69,6 +69,7 @@ RECOMMENDATION_FIELDS = [
     "next_stage_priority_rank",
     "summary_filter_args",
     "next_summary_filter_group_args",
+    "next_panel_filter_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -558,6 +559,10 @@ def recommendation_row(
         args.recommendation_out,
         row.get("next_recommendation_stage", ""),
     )
+    output["next_panel_filter_args"] = next_panel_filter_args(
+        args.recommendation_out,
+        row.get("next_partial_filter_option", ""),
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -578,6 +583,10 @@ def rejected_recommendation_row(
     output["next_summary_filter_group_args"] = next_summary_filter_group_args(
         args.recommendation_out,
         row.get("next_recommendation_stage", ""),
+    )
+    output["next_panel_filter_args"] = next_panel_filter_args(
+        args.recommendation_out,
+        row.get("next_partial_filter_option", ""),
     )
     return output
 
@@ -641,6 +650,18 @@ def next_summary_filter_group_args(groups_path: Path | None, next_stage: str) ->
             str(groups_path),
             "--summary-filter-group-next-stage",
             next_stage,
+        ]
+    )
+
+
+def next_panel_filter_args(groups_path: Path | None, filter_option: str) -> str:
+    if not groups_path or not filter_option:
+        return ""
+    return shlex.join(
+        [
+            "--partial-completion-plan-summary-recommendation-in",
+            str(groups_path),
+            filter_option,
         ]
     )
 
