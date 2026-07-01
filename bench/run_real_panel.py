@@ -1562,6 +1562,7 @@ def main() -> int:
     args = parser.parse_args()
 
     apply_read_terminal_extend_calibration_out_prefix(args)
+    infer_variant_delta_new_from_compare_variants(args)
     validate_args(parser, args)
     outdir = args.outdir
     outdir.mkdir(parents=True, exist_ok=True)
@@ -4213,6 +4214,27 @@ def load_compare_variant_specs(
             raise SystemExit(f"{path}: no replay-ready compare variants")
         values.extend(plan_values)
     return values
+
+
+def infer_variant_delta_new_from_compare_variants(args: argparse.Namespace) -> None:
+    if not args.variant_delta_out or args.variant_delta_new:
+        return
+    labels: list[str] = []
+    seen: set[str] = set()
+    base_label = safe_label(args.variant_delta_base) if args.variant_delta_base else ""
+    for label, _extra in load_compare_variant_specs(
+        args.compare_variant,
+        args.compare_variant_plan,
+    ):
+        safe = safe_label(label)
+        if safe == base_label:
+            continue
+        if safe in seen:
+            continue
+        seen.add(safe)
+        labels.append(safe)
+    if len(labels) == 1:
+        args.variant_delta_new = labels[0]
 
 
 def compare_variant_specs_from_plan(path: Path) -> list[list[str]]:

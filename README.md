@@ -125,7 +125,11 @@ gate and to `--variant-delta-require-new-report-sum` for the matching
 `required_eval_sum_delta` and `candidate_delta_gate` (or
 `required_summary_sum_delta`) to forward expected eval movement and raw-summary
 backlog movement into strict delta and paired compare-group discovery for the
-matching replay.
+matching replay. When `--variant-delta-out` is requested and
+`--variant-delta-new` is omitted, both panel runners infer the candidate label
+when the explicit/plan compare variants contain exactly one non-baseline label
+after removing `--variant-delta-base`; multi-candidate plans still require an
+explicit `--variant-delta-new`.
 After the panel run,
 `bench/summarize_compare_variants.py --baseline-variant high` aggregates the
 quality deltas and speed/RSS ratios for each variant against the high-recall

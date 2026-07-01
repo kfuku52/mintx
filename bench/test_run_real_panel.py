@@ -1334,8 +1334,6 @@ class RunRealPanelTest(unittest.TestCase):
                     str(outdir / "strict_delta.tsv"),
                     "--variant-delta-base",
                     "high",
-                    "--variant-delta-new",
-                    "bj_rescue",
                     "--variant-delta-tool",
                     "mintx",
                     "--variant-delta-report-sum-groups-out",
@@ -1377,6 +1375,10 @@ class RunRealPanelTest(unittest.TestCase):
                 row for row in commands if row["stage"] == "variant_summary"
             )
             delta_command = next(row for row in commands if row["stage"] == "variant_delta")
+            self.assertIn(
+                "--new-summary-filter compare_variant=bj_rescue",
+                delta_command["command"],
+            )
             for requirement in [
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
                 "component_path_boundary_join_patch_paths>=1",
