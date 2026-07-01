@@ -285,6 +285,19 @@ class RunRealPanelTest(unittest.TestCase):
                     "species",
                     "--variant-delta-report-sum-require-passing-group",
                     "--variant-delta-filter-to-report-sum-passing-groups",
+                    "--partial-completion-plan-summary-out",
+                    str(outdir / "partial_completion_plan_summary.tsv"),
+                    "--partial-completion-plan-summary-per-run-out",
+                    str(outdir / "partial_completion_plan_summary.per_run.tsv"),
+                    "--partial-completion-plan-summary-group-by",
+                    "columns",
+                    "--partial-completion-plan-summary-group-column",
+                    "species",
+                    "--partial-completion-plan-summary-family",
+                    "extend",
+                    "--partial-completion-plan-summary-bucket",
+                    "terminal_extend",
+                    "--partial-completion-plan-summary-fail-on-missing",
                     "--read-terminal-guard-effects-out",
                     str(outdir / "readterm_guard_effects.tsv"),
                     "--read-terminal-guard-effects-per-run-out",
@@ -425,6 +438,31 @@ class RunRealPanelTest(unittest.TestCase):
                 f"--summary-filter-groups {outdir / 'report_sum_groups.tsv'}",
                 delta_commands[0]["command"],
             )
+
+            plan_summary_commands = [
+                row for row in commands if row["stage"] == "partial_completion_plan_summary"
+            ]
+            self.assertEqual(len(plan_summary_commands), 1)
+            self.assertEqual(plan_summary_commands[0]["status"], "dry_run")
+            self.assertIn(
+                "summarize_partial_completion_plans.py",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn("panel_summary.tsv", plan_summary_commands[0]["command"])
+            self.assertIn(
+                f"--out {outdir / 'partial_completion_plan_summary.tsv'}",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--per-run-out {outdir / 'partial_completion_plan_summary.per_run.tsv'}",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn("--tool mintx", plan_summary_commands[0]["command"])
+            self.assertIn("--group-by columns", plan_summary_commands[0]["command"])
+            self.assertIn("--group-column species", plan_summary_commands[0]["command"])
+            self.assertIn("--completion-family extend", plan_summary_commands[0]["command"])
+            self.assertIn("--completion-bucket terminal_extend", plan_summary_commands[0]["command"])
+            self.assertIn("--fail-on-missing", plan_summary_commands[0]["command"])
 
             guard_effect_commands = [
                 row for row in commands if row["stage"] == "read_terminal_guard_effects"

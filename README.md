@@ -282,6 +282,11 @@ bridge/extend/stitch families and includes ready-to-use backlog delta gates for
 the next variant sweep. The semi-real and real-read panel runners forward the
 same options and enable them automatically when a `recall_failure_*` aggregate
 summary delta gate is present.
+Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
+to aggregate those per-run plans by species, scenario, sample, or variant; the
+panel runners expose the same post-processing step as
+`--partial-completion-plan-summary-out`, with optional per-run output and
+completion family/bucket filters.
 
 `bench/probe_component_cross_compact_safety.py` builds a terminal-overlap trap where paired transcripts share only a below-`k` suffix-prefix overlap, simulates reads, and compares same-component approximate overlap compaction against opt-in cross-component compaction. Its summary reports both exact-containment path chimerism and k-mer mixing metrics, covering cases where an unsafe terminal merge is not obvious from multi-gene k-mer hits alone. Cross-component approximate compaction is guarded by `--component-approx-overlap-compact-cross-min-pair-support` and defaults to requiring at least one unique paired-read tail-to-head support; threshold `0` is a diagnostic-only unsafe mode. The current DRR001237 public-read check is summarized in `work/public-panel-20k/d001237-crossguard-summary.tsv`: guarded cross rejects `6262` candidates, performs `4` approximate merges, and keeps remap/Mbase essentially at the same-component baseline (`3.016` versus `3.012`), while the old unsafe threshold-0 run performed `48` merges and is not a preset candidate.
 

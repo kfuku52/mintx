@@ -197,6 +197,12 @@ and both panel runners expose this as
 `--recall-failure-opportunity-plan-out`; runner auto-forwarding enables it with
 the recall-failure summary/opportunity sidecars whenever a `recall_failure_*`
 summary-delta gate is present.
+`bench/summarize_partial_completion_plans.py --summary panel_summary.tsv` then
+follows the `recall_failure_opportunity_plan` sidecars, recomputes priority
+ranks after grouping by columns such as species/scenario/compare_variant, and
+preserves the candidate backlog gate. The panel runners can run this directly
+with `--partial-completion-plan-summary-out`, optional `--per-run-out`
+forwarding, and completion family/bucket filters.
 
 Current public quick smoke evidence:
 

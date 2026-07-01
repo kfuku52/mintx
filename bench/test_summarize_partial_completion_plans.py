@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Tests for summarize_partial_completion_plans.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_partial_completion_plans.py")
+
+
+class SummarizePartialCompletionPlansTest(unittest.TestCase):
+    def test_aggregates_summary_plan_sidecars_by_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plans = root / "plans"
+            plans.mkdir()
+            write_tsv(
+                plans / "arabidopsis.plan.tsv",
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="2",
+                        high="2",
+                        near="1",
+                        terminal_gap="240",
+                        interval="0.82",
+                        gate="recall_failure_completion_extend_transcripts<=-1",
+                    ),
+                    plan_row(
+                        family="stitch_bridge",
+                        bucket="kmer_ordering",
+                        action="stitch_or_bridge_kmer_ordering",
+                        side="internal",
+                        transcripts="1",
+                        high="1",
+                        near="0",
+                        full_kmer="1",
+                        internal_gap="300",
+                        interval="0.7",
+                        gate="recall_failure_completion_kmer_ordering_transcripts<=-1",
+                    ),
+                ],
+            )
+            write_tsv(
+                plans / "arabidopsis.seed2.plan.tsv",
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="3",
+                        high="3",
+                        near="2",
+                        terminal_gap="360",
+                        interval="0.86",
+                        gate="recall_failure_completion_extend_transcripts<=-1",
+                    )
+                ],
+            )
+            write_tsv(
+                plans / "yeast.plan.tsv",
+                [
+                    plan_row(
+                        family="extend_then_stitch",
+                        bucket="terminal_extend_then_stitch",
+                        action="extend_mixed_then_stitch",
+                        side="mixed",
+                        transcripts="1",
+                        high="1",
+                        near="1",
+                        terminal_gap="60",
+                        internal_gap="80",
+                        interval="0.81",
+                        gate="recall_failure_completion_extend_then_stitch_transcripts<=-1",
+                    )
+                ],
+            )
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row("arabidopsis", "seed1", "plans/arabidopsis.plan.tsv"),
+                    summary_row("arabidopsis", "seed2", "plans/arabidopsis.seed2.plan.tsv"),
+                    summary_row("yeast", "seed1", "plans/yeast.plan.tsv"),
+                    {
+                        **summary_row("mouse", "seed1", "plans/mouse.plan.tsv"),
+                        "recall_failure_summary_status": "missing_per_transcript",
+                    },
+                    {
+                        **summary_row("human", "seed1", "plans/human.plan.tsv"),
+                        "tool": "trinity",
+                    },
+                ],
+            )
+            out = root / "aggregate.tsv"
+            per_run = root / "per_run.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            by_key = {
+                (row["group"], row["completion_bucket"], row["missing_side"]): row
+                for row in rows
+            }
+            arabidopsis = by_key[("species=arabidopsis", "terminal_extend", "left")]
+            self.assertEqual(arabidopsis["priority_rank"], "1")
+            self.assertEqual(arabidopsis["runs"], "2")
+            self.assertEqual(arabidopsis["input_rows"], "2")
+            self.assertEqual(arabidopsis["transcripts"], "5")
+            self.assertEqual(arabidopsis["high_coverage_partial_transcripts"], "5")
+            self.assertEqual(arabidopsis["near_full_partial_transcripts"], "3")
+            self.assertEqual(arabidopsis["total_terminal_gap_bases"], "600")
+            self.assertEqual(arabidopsis["mean_terminal_gap_bases"], "120")
+            self.assertEqual(arabidopsis["mean_interval_coverage"], "0.844")
+            self.assertEqual(
+                arabidopsis["candidate_delta_gate"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+            self.assertEqual(arabidopsis["suggested_next_step"], "source_terminal_extend")
+            self.assertEqual(
+                by_key[("species=arabidopsis", "kmer_ordering", "internal")]["priority_rank"],
+                "2",
+            )
+            yeast = by_key[("species=yeast", "terminal_extend_then_stitch", "mixed")]
+            self.assertEqual(yeast["priority_rank"], "1")
+            self.assertEqual(yeast["completion_family"], "extend_then_stitch")
+            self.assertEqual(yeast["mean_internal_gap_bases"], "80")
+
+            per_run_rows = read_tsv(per_run)
+            self.assertEqual(len(per_run_rows), 4)
+            self.assertTrue(all(row["_opportunity_plan_path"] for row in per_run_rows))
+
+    def test_can_filter_direct_plans_and_fail_on_missing_summary_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_right",
+                        side="right",
+                    ),
+                    plan_row(
+                        family="stitch_bridge",
+                        bucket="stitch_bridge",
+                        action="stitch_or_bridge_internal",
+                        side="internal",
+                    ),
+                ],
+            )
+            out = root / "direct.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(out),
+                    "--completion-family",
+                    "extend",
+                ],
+                check=True,
+            )
+
+            direct_rows = read_tsv(out)
+            self.assertEqual(len(direct_rows), 1)
+            self.assertEqual(direct_rows[0]["group"], "all")
+            self.assertEqual(direct_rows[0]["completion_bucket"], "terminal_extend")
+
+            missing_summary = root / "summary.tsv"
+            write_tsv(missing_summary, [summary_row("arabidopsis", "seed1", "missing.tsv")])
+            failed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(missing_summary),
+                    "--out",
+                    str(root / "missing.aggregate.tsv"),
+                    "--fail-on-missing",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("missing partial-completion plan", failed.stderr)
+
+
+def summary_row(species: str, seed: str, plan: str) -> dict[str, str]:
+    return {
+        "tool": "mintx",
+        "status": "ok",
+        "species": species,
+        "scenario": "degraded",
+        "seed": seed,
+        "recall_failure_summary_status": "ok",
+        "recall_failure_opportunity_plan": plan,
+    }
+
+
+def plan_row(
+    *,
+    family: str,
+    bucket: str,
+    action: str,
+    side: str,
+    transcripts: str = "1",
+    high: str = "1",
+    near: str = "0",
+    full_kmer: str = "0",
+    terminal_gap: str = "0",
+    internal_gap: str = "0",
+    interval: str = "0.75",
+    gate: str = "",
+) -> dict[str, str]:
+    backlog_metric = gate.split("<=", 1)[0] if gate else f"recall_failure_completion_{bucket}_transcripts"
+    return {
+        "completion_family": family,
+        "completion_bucket": bucket,
+        "primary_completion_action": action,
+        "missing_side": side,
+        "priority_rank": "1",
+        "transcripts": transcripts,
+        "high_coverage_partial_transcripts": high,
+        "near_full_partial_transcripts": near,
+        "full_kmer_transcripts": full_kmer,
+        "hit_contigs_sum": transcripts,
+        "fragment_count_sum": transcripts,
+        "expression_weight_sum": transcripts,
+        "total_uncovered_bases": str(int(float(terminal_gap)) + int(float(internal_gap))),
+        "total_terminal_gap_bases": terminal_gap,
+        "total_internal_gap_bases": internal_gap,
+        "mean_interval_coverage": interval,
+        "mean_kmer_coverage": interval,
+        "mean_uncovered_bases": "0",
+        "mean_terminal_gap_bases": "0",
+        "mean_internal_gap_bases": "0",
+        "backlog_metric": backlog_metric,
+        "candidate_delta_gate": gate or f"{backlog_metric}<=-1",
+        "suggested_next_step": "source_terminal_extend" if family == "extend" else "internal_stitch_or_bridge",
+    }
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

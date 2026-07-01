@@ -24,6 +24,7 @@ DELTA_SCRIPT = SCRIPT_DIR / "summarize_mintx_run_deltas.py"
 REPORT_SUM_GROUPS_SCRIPT = SCRIPT_DIR / "summarize_mintx_report_sum_groups.py"
 VARIANT_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_compare_variants.py"
 READ_TERMINAL_GUARD_EFFECTS_SCRIPT = SCRIPT_DIR / "summarize_read_terminal_guard_effects.py"
+PARTIAL_COMPLETION_PLAN_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_partial_completion_plans.py"
 
 
 DEFAULT_VARIANT_DELTA_KEYS = ["sample_id", "tool", "replicate"]
@@ -461,6 +462,48 @@ def main() -> int:
     parser.add_argument("--variant-summary-include-all-numeric", action="store_true")
     parser.add_argument("--variant-summary-allow-incomplete-variants", action="store_true")
     parser.add_argument(
+        "--partial-completion-plan-summary-out",
+        type=Path,
+        help=(
+            "After real_read_summary.tsv is written, aggregate recall-failure "
+            "partial-completion plan sidecars here."
+        ),
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-per-run-out",
+        type=Path,
+        help="Optional normalized per-run partial-completion plan rows.",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-tool",
+        default="mintx",
+        help="tool row filter forwarded to summarize_partial_completion_plans.py.",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-group-column",
+        action="append",
+        default=[],
+        help="summary column used when --partial-completion-plan-summary-group-by columns.",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-family",
+        action="append",
+        default=[],
+        help="completion_family filter forwarded to summarize_partial_completion_plans.py.",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-bucket",
+        action="append",
+        default=[],
+        help="completion_bucket filter forwarded to summarize_partial_completion_plans.py.",
+    )
+    parser.add_argument("--partial-completion-plan-summary-fail-on-missing", action="store_true")
+    parser.add_argument(
         "--read-terminal-guard-effects-out",
         type=Path,
         help=(
@@ -774,6 +817,7 @@ def main() -> int:
         run_variant_summary(outdir, args, command_rows)
         run_variant_report_sum_groups(outdir, args, command_rows)
         run_variant_delta_validation(outdir, args, command_rows)
+        run_partial_completion_plan_summary(outdir, args, command_rows)
         run_read_terminal_guard_effects(outdir, args, command_rows)
     finally:
         write_tsv(outdir / "real_read_commands.tsv", command_rows)
@@ -1304,6 +1348,73 @@ def build_variant_summary_cmd(outdir: Path, args: argparse.Namespace) -> list[st
         cmd.append("--include-all-numeric")
     if args.variant_summary_allow_incomplete_variants:
         cmd.append("--allow-incomplete-variants")
+    return cmd
+
+
+def run_partial_completion_plan_summary(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.partial_completion_plan_summary_out:
+        return
+    cmd = build_partial_completion_plan_summary_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "partial_completion_plan_summary",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "accession": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            f"partial-completion plan aggregation failed: {args.partial_completion_plan_summary_out}"
+        )
+
+
+def build_partial_completion_plan_summary_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(PARTIAL_COMPLETION_PLAN_SUMMARY_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--out",
+        str(args.partial_completion_plan_summary_out),
+        "--tool",
+        args.partial_completion_plan_summary_tool,
+        "--group-by",
+        args.partial_completion_plan_summary_group_by,
+    ]
+    if args.partial_completion_plan_summary_per_run_out:
+        cmd.extend(
+            [
+                "--per-run-out",
+                str(args.partial_completion_plan_summary_per_run_out),
+            ]
+        )
+    for column in args.partial_completion_plan_summary_group_column:
+        cmd.extend(["--group-column", column])
+    for family in args.partial_completion_plan_summary_family:
+        cmd.extend(["--completion-family", family])
+    for bucket in args.partial_completion_plan_summary_bucket:
+        cmd.extend(["--completion-bucket", bucket])
+    if args.partial_completion_plan_summary_fail_on_missing:
+        cmd.append("--fail-on-missing")
     return cmd
 
 

@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Aggregate partial-completion plan sidecars across compare or panel summaries."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+
+SUM_FIELDS = [
+    "transcripts",
+    "high_coverage_partial_transcripts",
+    "near_full_partial_transcripts",
+    "full_kmer_transcripts",
+    "hit_contigs_sum",
+    "fragment_count_sum",
+    "expression_weight_sum",
+    "total_uncovered_bases",
+    "total_terminal_gap_bases",
+    "total_internal_gap_bases",
+]
+
+MEAN_FIELDS = [
+    "mean_interval_coverage",
+    "mean_kmer_coverage",
+    "mean_uncovered_bases",
+    "mean_terminal_gap_bases",
+    "mean_internal_gap_bases",
+]
+
+BASE_FIELDS = [
+    "group",
+    "completion_family",
+    "completion_bucket",
+    "primary_completion_action",
+    "missing_side",
+    "priority_rank",
+    "runs",
+    "input_rows",
+    "source_paths",
+] + SUM_FIELDS + MEAN_FIELDS + [
+    "backlog_metric",
+    "candidate_delta_gate",
+    "suggested_next_step",
+]
+
+FAMILY_PRIORITY = {
+    "extend": 0,
+    "extend_then_stitch": 1,
+    "stitch_bridge": 2,
+    "recover_missing_kmer": 3,
+    "expand": 4,
+    "collect_evidence": 5,
+}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        default=[],
+        help="compare summary.tsv, panel_summary.tsv, real_read_summary.tsv, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument(
+        "--plan",
+        action="append",
+        default=[],
+        help="direct partial_completion_plan.tsv, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--per-run-out",
+        type=Path,
+        help="optional normalized per-run plan rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--tool",
+        default="mintx",
+        help="summary row tool to include; empty keeps every summary row",
+    )
+    parser.add_argument(
+        "--group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help="input summary column used when --group-by columns; may be repeated",
+    )
+    parser.add_argument(
+        "--completion-family",
+        action="append",
+        default=[],
+        help="completion_family to keep; may be repeated",
+    )
+    parser.add_argument(
+        "--completion-bucket",
+        action="append",
+        default=[],
+        help="completion_bucket to keep; may be repeated",
+    )
+    parser.add_argument(
+        "--require-summary-status",
+        default="ok",
+        help="required recall_failure_summary_status; empty disables the filter",
+    )
+    parser.add_argument(
+        "--fail-on-missing",
+        action="store_true",
+        help="return non-zero when an expected summary-side plan is missing",
+    )
+    args = parser.parse_args()
+
+    rows, skipped = collect_rows(args)
+    if args.completion_family:
+        allowed = set(args.completion_family)
+        rows = [row for row in rows if row.get("completion_family", "") in allowed]
+    if args.completion_bucket:
+        allowed = set(args.completion_bucket)
+        rows = [row for row in rows if row.get("completion_bucket", "") in allowed]
+
+    if args.per_run_out:
+        write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+
+    aggregate = aggregate_plan_rows(rows, args.group_by, args.group_column)
+    write_tsv(args.out, aggregate, aggregate_fieldnames(aggregate))
+
+    if args.fail_on_missing and skipped:
+        for message in skipped:
+            print(message, file=sys.stderr)
+        return 1
+    return 0
+
+
+def collect_rows(args: argparse.Namespace) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    for spec in args.summary:
+        label, summary_path = parse_input_spec(spec)
+        summary_rows, summary_skipped = rows_from_summary(label, summary_path, args)
+        rows.extend(summary_rows)
+        skipped.extend(summary_skipped)
+    for spec in args.plan:
+        label, plan_path = parse_input_spec(spec)
+        direct_rows, direct_skipped = rows_from_plan(
+            label=label,
+            plan_path=plan_path,
+            summary_row={},
+            summary_path=plan_path,
+            run_key=f"plan:{label}:{plan_path}",
+        )
+        rows.extend(direct_rows)
+        skipped.extend(direct_skipped)
+    return rows, skipped
+
+
+def rows_from_summary(
+    label: str,
+    summary_path: Path,
+    args: argparse.Namespace,
+) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    if not summary_path.exists():
+        return [], [f"missing summary: {summary_path}"]
+    for idx, summary_row in enumerate(read_tsv(summary_path), start=1):
+        if args.tool and summary_row.get("tool", "") != args.tool:
+            continue
+        status = summary_row.get("recall_failure_summary_status", "")
+        if args.require_summary_status and status != args.require_summary_status:
+            skipped.append(
+                f"{summary_path}:{idx}: skipped summary status {status or '<empty>'}"
+            )
+            continue
+        plan_raw = summary_row.get("recall_failure_opportunity_plan", "")
+        if not plan_raw:
+            skipped.append(f"{summary_path}:{idx}: missing partial-completion plan path")
+            continue
+        plan_path = resolve_path(plan_raw, summary_path.parent)
+        plan_rows, plan_skipped = rows_from_plan(
+            label=label,
+            plan_path=plan_path,
+            summary_row=summary_row,
+            summary_path=summary_path,
+            run_key=f"summary:{label}:{summary_path}:{idx}",
+        )
+        rows.extend(plan_rows)
+        skipped.extend(plan_skipped)
+    return rows, skipped
+
+
+def rows_from_plan(
+    *,
+    label: str,
+    plan_path: Path,
+    summary_row: dict[str, str],
+    summary_path: Path,
+    run_key: str,
+) -> tuple[list[dict[str, str]], list[str]]:
+    if not plan_path.exists():
+        return [], [f"missing partial-completion plan: {plan_path}"]
+    rows = []
+    for plan_row in read_tsv(plan_path):
+        row = dict(plan_row)
+        row["_summary_label"] = label
+        row["_summary_path"] = str(summary_path)
+        row["_opportunity_plan_path"] = str(plan_path)
+        row["_run_key"] = run_key
+        for key, value in summary_row.items():
+            row[f"_summary_{key}"] = value
+        rows.append(row)
+    return rows, []
+
+
+def aggregate_plan_rows(
+    rows: list[dict[str, str]],
+    group_by: str,
+    group_columns: list[str],
+) -> list[dict[str, str]]:
+    groups: dict[tuple[str, str, str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        key = (
+            group_key(row, group_by, group_columns),
+            row.get("completion_family", ""),
+            row.get("completion_bucket", ""),
+            row.get("primary_completion_action", ""),
+            row.get("missing_side", ""),
+        )
+        groups[key].append(row)
+
+    output = [
+        summarize_group(group, family, bucket, action, side, group_rows)
+        for (group, family, bucket, action, side), group_rows in groups.items()
+    ]
+    output.sort(key=lambda row: (row.get("group", ""), plan_sort_key(row)))
+    rank_by_group: dict[str, int] = {}
+    for row in output:
+        group = row.get("group", "")
+        rank_by_group[group] = rank_by_group.get(group, 0) + 1
+        row["priority_rank"] = str(rank_by_group[group])
+    return output
+
+
+def summarize_group(
+    group: str,
+    family: str,
+    bucket: str,
+    action: str,
+    side: str,
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    totals = {field: sum_float(rows, field) for field in SUM_FIELDS}
+    transcripts = totals["transcripts"]
+    result = {
+        "group": group,
+        "completion_family": family,
+        "completion_bucket": bucket,
+        "primary_completion_action": action,
+        "missing_side": side,
+        "priority_rank": "",
+        "runs": str(len({row.get("_run_key", "") for row in rows})),
+        "input_rows": str(len(rows)),
+        "source_paths": ";".join(
+            sorted(
+                {
+                    row.get("_opportunity_plan_path", "")
+                    for row in rows
+                    if row.get("_opportunity_plan_path", "")
+                }
+            )
+        ),
+    }
+    for field in SUM_FIELDS:
+        result[field] = format_number(totals[field])
+    result["mean_interval_coverage"] = format_number(
+        weighted_mean(rows, "mean_interval_coverage", transcripts)
+    )
+    result["mean_kmer_coverage"] = format_number(
+        weighted_mean(rows, "mean_kmer_coverage", transcripts)
+    )
+    result["mean_uncovered_bases"] = format_optional_ratio(
+        totals["total_uncovered_bases"], transcripts
+    )
+    result["mean_terminal_gap_bases"] = format_optional_ratio(
+        totals["total_terminal_gap_bases"], transcripts
+    )
+    result["mean_internal_gap_bases"] = format_optional_ratio(
+        totals["total_internal_gap_bases"], transcripts
+    )
+    result["backlog_metric"] = first_nonempty(rows, "backlog_metric")
+    result["candidate_delta_gate"] = first_nonempty(rows, "candidate_delta_gate")
+    result["suggested_next_step"] = first_nonempty(rows, "suggested_next_step")
+    return result
+
+
+def weighted_mean(rows: list[dict[str, str]], field: str, denominator: float) -> float:
+    if denominator <= 0:
+        return 0.0
+    return sum(parse_float(row.get(field, "")) * parse_float(row.get("transcripts", "")) for row in rows) / denominator
+
+
+def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:
+    if group_by == "all":
+        return "all"
+    if group_by == "summary_label":
+        return row.get("_summary_label", "")
+    if group_by == "columns":
+        if not columns:
+            return "all"
+        return "|".join(
+            f"{column}={row.get(f'_summary_{column}', '')}" for column in columns
+        )
+    raise ValueError(f"unknown group_by: {group_by}")
+
+
+def plan_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float, str, str, str]:
+    return (
+        FAMILY_PRIORITY.get(row.get("completion_family", ""), 99),
+        -parse_float(row.get("near_full_partial_transcripts", "")),
+        -parse_float(row.get("high_coverage_partial_transcripts", "")),
+        -parse_float(row.get("transcripts", "")),
+        -parse_float(row.get("total_uncovered_bases", "")),
+        row.get("completion_bucket", ""),
+        row.get("missing_side", ""),
+        row.get("primary_completion_action", ""),
+    )
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def resolve_path(raw: str, base: Path) -> Path:
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return base / path
+
+
+def first_nonempty(rows: list[dict[str, str]], field: str) -> str:
+    for row in rows:
+        value = row.get(field, "")
+        if value:
+            return value
+    return ""
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fieldnames,
+            delimiter="\t",
+            lineterminator="\n",
+            extrasaction="ignore",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def aggregate_fieldnames(rows: list[dict[str, str]]) -> list[str]:
+    return BASE_FIELDS + sorted({key for row in rows for key in row if key not in BASE_FIELDS})
+
+
+def per_run_fieldnames(rows: list[dict[str, str]]) -> list[str]:
+    preferred = [
+        "_summary_label",
+        "_summary_path",
+        "_opportunity_plan_path",
+        "_run_key",
+        "completion_family",
+        "completion_bucket",
+        "primary_completion_action",
+        "missing_side",
+    ] + SUM_FIELDS + MEAN_FIELDS + [
+        "backlog_metric",
+        "candidate_delta_gate",
+        "suggested_next_step",
+    ]
+    return preferred + sorted({key for row in rows for key in row if key not in preferred})
+
+
+def sum_float(rows: list[dict[str, str]], field: str) -> float:
+    return sum(parse_float(row.get(field, "")) for row in rows)
+
+
+def parse_float(text: str) -> float:
+    if text == "":
+        return 0.0
+    try:
+        value = float(text)
+    except ValueError:
+        return 0.0
+    return value if math.isfinite(value) else 0.0
+
+
+def format_optional_ratio(numerator: float, denominator: float) -> str:
+    if denominator == 0:
+        return ""
+    return format_number(numerator / denominator)
+
+
+def format_number(value: float) -> str:
+    if math.isclose(value, round(value), rel_tol=0.0, abs_tol=1e-12):
+        return str(int(round(value)))
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
