@@ -18,6 +18,19 @@ from collections import Counter
 from pathlib import Path
 
 
+READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS = [
+    "all_final",
+    "contains_same_component",
+    "contained_by_same_component",
+    "max_shared_ge_0_75",
+    "max_shared_ge_0_90",
+    "terminal_shared_ge_0_50",
+    "extension_shared_ge_0_90",
+    "shared_increase_gt_0",
+    "low_relation_lt_0_75",
+]
+
+
 def mintx_path_approx_overlap_candidates_tsv_args(
     value: str | None, outdir: Path, stem: str
 ) -> list[str]:
@@ -803,6 +816,15 @@ def main() -> int:
         ],
         default="terminal-extension-or-overlap",
         help="guard row copied from the applied guard summary into compare summary.tsv",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-applied-summary-replacement-signal",
+        choices=READ_TERMINAL_APPLIED_REPLACEMENT_SIGNALS,
+        default="all_final",
+        help=(
+            "replacement/equivalence signal row copied from the applied replacement "
+            "summary into compare summary.tsv"
+        ),
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary",
@@ -2678,8 +2700,14 @@ def run_read_terminal_applied_summary(
     result.update(
         read_terminal_applied_summary_metrics(
             summary_path,
+            replacement_path,
             guard_path,
             args.mintx_component_read_terminal_applied_summary_guard,
+            getattr(
+                args,
+                "mintx_component_read_terminal_applied_summary_replacement_signal",
+                "all_final",
+            ),
         )
     )
     return result
@@ -3520,8 +3548,10 @@ def run_read_terminal_applied_truth_eval(
 
 def read_terminal_applied_summary_metrics(
     summary_path: Path,
+    replacement_path: Path,
     guard_path: Path,
     guard: str,
+    replacement_signal: str,
 ) -> dict[str, str]:
     result: dict[str, str] = {}
     summary_row = first_tsv_row(summary_path)
@@ -3544,6 +3574,59 @@ def read_terminal_applied_summary_metrics(
         ]:
             result[f"read_terminal_applied_summary_{target_key}"] = summary_row.get(
                 source_key, ""
+            )
+
+    replacement_row = first_replacement_signal_row(replacement_path, replacement_signal)
+    if replacement_row is not None:
+        result["read_terminal_applied_summary_replacement_signal"] = replacement_signal
+        for source_key, target_key in [
+            ("final_step_rows", "replacement_final_step_rows"),
+            ("truth_evaluated", "replacement_truth_evaluated"),
+            ("truth_supported", "replacement_truth_supported"),
+            ("truth_contained", "replacement_truth_contained"),
+            ("contains_truth", "replacement_contains_truth"),
+            ("truth_uncontained", "replacement_truth_uncontained"),
+            (
+                "truth_uncontained_truth_kmer_supported",
+                "replacement_truth_uncontained_truth_kmer_supported",
+            ),
+            ("truth_uncontained_novel", "replacement_truth_uncontained_novel"),
+            ("missing_truth_left", "replacement_missing_truth_left"),
+            ("missing_truth_right", "replacement_missing_truth_right"),
+            ("missing_truth_both", "replacement_missing_truth_both"),
+            ("missing_truth_none", "replacement_missing_truth_none"),
+            ("terminal_truth_gap_median", "replacement_terminal_truth_gap_median"),
+            (
+                "sequence_after_contains_same_component_rows",
+                "replacement_sequence_after_contains_same_component_rows",
+            ),
+            (
+                "sequence_after_contained_by_same_component_rows",
+                "replacement_sequence_after_contained_by_same_component_rows",
+            ),
+            (
+                "sequence_after_max_same_component_shared_fraction_median",
+                "replacement_sequence_after_max_same_component_shared_fraction_median",
+            ),
+            (
+                "sequence_after_max_same_component_shared_fraction_increase_median",
+                "replacement_sequence_after_max_same_component_shared_fraction_increase_median",
+            ),
+            (
+                "sequence_after_terminal_same_component_shared_fraction_median",
+                "replacement_sequence_after_terminal_same_component_shared_fraction_median",
+            ),
+            (
+                "extension_same_component_shared_fraction_median",
+                "replacement_extension_same_component_shared_fraction_median",
+            ),
+            ("source_bridge_support_sum_median", "replacement_source_bridge_support_sum_median"),
+            ("source_mean_cov_median", "replacement_source_mean_cov_median"),
+            ("extension_bases_median", "replacement_extension_bases_median"),
+            ("sequence_after_bases_median", "replacement_sequence_after_bases_median"),
+        ]:
+            result[f"read_terminal_applied_summary_{target_key}"] = (
+                replacement_row.get(source_key, "")
             )
 
     guard_row = first_guard_row(guard_path, guard)
@@ -3576,6 +3659,13 @@ def read_terminal_applied_summary_metrics(
                 source_key, ""
             )
     return result
+
+
+def first_replacement_signal_row(path: Path, signal: str) -> dict[str, str] | None:
+    for row in read_tsv_rows(path):
+        if row.get("signal") == signal:
+            return row
+    return None
 
 
 def first_tsv_row(path: Path) -> dict[str, str] | None:
@@ -3833,6 +3923,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_applied_summary_applied",
             "read_terminal_applied_summary_records",
             "read_terminal_applied_summary_fasta",
+            "read_terminal_applied_summary_replacement",
             "read_terminal_applied_summary_guard",
             "read_terminal_applied_summary_truth_status",
             "read_terminal_applied_summary_truth_eval",
@@ -3848,6 +3939,30 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_applied_summary_final_step_truth_uncontained_truth_kmer_supported",
             "read_terminal_applied_summary_final_step_terminal_truth_gap_median",
             "read_terminal_applied_summary_record_truth_coverage_delta_median",
+            "read_terminal_applied_summary_replacement_signal",
+            "read_terminal_applied_summary_replacement_final_step_rows",
+            "read_terminal_applied_summary_replacement_truth_evaluated",
+            "read_terminal_applied_summary_replacement_truth_supported",
+            "read_terminal_applied_summary_replacement_truth_contained",
+            "read_terminal_applied_summary_replacement_contains_truth",
+            "read_terminal_applied_summary_replacement_truth_uncontained",
+            "read_terminal_applied_summary_replacement_truth_uncontained_truth_kmer_supported",
+            "read_terminal_applied_summary_replacement_truth_uncontained_novel",
+            "read_terminal_applied_summary_replacement_missing_truth_left",
+            "read_terminal_applied_summary_replacement_missing_truth_right",
+            "read_terminal_applied_summary_replacement_missing_truth_both",
+            "read_terminal_applied_summary_replacement_missing_truth_none",
+            "read_terminal_applied_summary_replacement_terminal_truth_gap_median",
+            "read_terminal_applied_summary_replacement_sequence_after_contains_same_component_rows",
+            "read_terminal_applied_summary_replacement_sequence_after_contained_by_same_component_rows",
+            "read_terminal_applied_summary_replacement_sequence_after_max_same_component_shared_fraction_median",
+            "read_terminal_applied_summary_replacement_sequence_after_max_same_component_shared_fraction_increase_median",
+            "read_terminal_applied_summary_replacement_sequence_after_terminal_same_component_shared_fraction_median",
+            "read_terminal_applied_summary_replacement_extension_same_component_shared_fraction_median",
+            "read_terminal_applied_summary_replacement_source_bridge_support_sum_median",
+            "read_terminal_applied_summary_replacement_source_mean_cov_median",
+            "read_terminal_applied_summary_replacement_extension_bases_median",
+            "read_terminal_applied_summary_replacement_sequence_after_bases_median",
             "read_terminal_applied_summary_guard_target",
             "read_terminal_applied_summary_guard_final_step_rows",
             "read_terminal_applied_summary_guard_mate_evaluated_rows",
@@ -4743,6 +4858,17 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "read_terminal_applied_summary_final_step_truth_uncontained_truth_kmer_supported",
         "read_terminal_applied_summary_final_step_terminal_truth_gap_median",
         "read_terminal_applied_summary_record_truth_coverage_delta_median",
+        "read_terminal_applied_summary_replacement_final_step_rows",
+        "read_terminal_applied_summary_replacement_truth_evaluated",
+        "read_terminal_applied_summary_replacement_truth_supported",
+        "read_terminal_applied_summary_replacement_truth_contained",
+        "read_terminal_applied_summary_replacement_contains_truth",
+        "read_terminal_applied_summary_replacement_truth_uncontained",
+        "read_terminal_applied_summary_replacement_truth_uncontained_truth_kmer_supported",
+        "read_terminal_applied_summary_replacement_truth_uncontained_novel",
+        "read_terminal_applied_summary_replacement_terminal_truth_gap_median",
+        "read_terminal_applied_summary_replacement_sequence_after_max_same_component_shared_fraction_median",
+        "read_terminal_applied_summary_replacement_sequence_after_max_same_component_shared_fraction_increase_median",
         "read_terminal_applied_summary_guard_final_step_rows",
         "read_terminal_applied_summary_guard_mate_evaluated_rows",
         "read_terminal_applied_summary_guard_no_mate_rows",

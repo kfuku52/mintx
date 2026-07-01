@@ -134,6 +134,20 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             self.assertTrue(
                 (
                     root
+                    / "mintx.component_read_terminal_applied.replacement_summary.tsv"
+                ).exists()
+            )
+            self.assertEqual(
+                result["read_terminal_applied_summary_replacement_signal"],
+                "all_final",
+            )
+            self.assertEqual(
+                result["read_terminal_applied_summary_replacement_truth_contained"],
+                "1",
+            )
+            self.assertTrue(
+                (
+                    root
                     / "mintx.component_read_terminal_applied.mate_relation_guard_summary.tsv"
                 ).exists()
             )
@@ -245,8 +259,24 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             summary = root / "summary.tsv"
+            replacement = root / "replacement.tsv"
             guard = root / "guard.tsv"
             write_tsv(summary, [{"rows": "4"}])
+            write_tsv(
+                replacement,
+                [
+                    {
+                        "signal": "low_relation_lt_0_75",
+                        "final_step_rows": "2",
+                        "truth_evaluated": "2",
+                        "truth_supported": "2",
+                        "truth_contained": "1",
+                        "contains_truth": "1",
+                        "truth_uncontained": "0",
+                        "terminal_truth_gap_median": "4",
+                    }
+                ],
+            )
             write_tsv(
                 guard,
                 [
@@ -270,9 +300,27 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
 
             result = compare.read_terminal_applied_summary_metrics(
-                summary, guard, "non-internal-variant"
+                summary,
+                replacement,
+                guard,
+                "non-internal-variant",
+                "low_relation_lt_0_75",
             )
 
+            self.assertEqual(
+                result["read_terminal_applied_summary_replacement_signal"],
+                "low_relation_lt_0_75",
+            )
+            self.assertEqual(
+                result["read_terminal_applied_summary_replacement_contains_truth"],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_applied_summary_replacement_terminal_truth_gap_median"
+                ],
+                "4",
+            )
             self.assertEqual(
                 result["read_terminal_applied_summary_guard_truth_contained"], "2"
             )

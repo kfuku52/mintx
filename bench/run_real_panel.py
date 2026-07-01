@@ -390,6 +390,21 @@ def main() -> int:
         help="Forward the read-terminal applied guard row copied into compare summary.tsv.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-applied-summary-replacement-signal",
+        choices=[
+            "all_final",
+            "contains_same_component",
+            "contained_by_same_component",
+            "max_shared_ge_0_75",
+            "max_shared_ge_0_90",
+            "terminal_shared_ge_0_50",
+            "extension_shared_ge_0_90",
+            "shared_increase_gt_0",
+            "low_relation_lt_0_75",
+        ],
+        help="Forward the applied replacement/equivalence signal row copied into summary.tsv.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-candidate-summary",
         nargs="?",
         const="auto",
@@ -1873,6 +1888,13 @@ def build_compare_cmd(
                 args.mintx_component_read_terminal_applied_summary_guard,
             ]
         )
+        if args.mintx_component_read_terminal_applied_summary_replacement_signal:
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-applied-summary-replacement-signal",
+                    args.mintx_component_read_terminal_applied_summary_replacement_signal,
+                ]
+            )
     candidate_summary = read_terminal_candidate_summary_value(args)
     if candidate_summary:
         cmd.extend(

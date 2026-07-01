@@ -332,6 +332,14 @@ Use `--tools` to restrict a check or comparison to a comma-separated subset, for
 
 `bench/run_real_panel.py` and `bench/run_real_read_panel.py` also forward the named read-terminal wrapper preset as `--mintx-component-read-terminal-extend-preset`, with choices including `degraded-suffix-source` and `degraded-prefix1-longest-source`, plus the path-relation guard as `--mintx-component-read-terminal-extend-require-max-shared-path-relation`, the applied summary bundle as `--mintx-component-read-terminal-applied-summary`, and the post-read-terminal prefix-graft probe as `--mintx-component-read-terminal-post-prefix-graft-*`. `bench/matrix.py` forwards the same native assembler options through `--component-read-terminal-extend-preset degraded-suffix-source|degraded-prefix1-longest-source`, `--component-read-terminal-extend-select longest`, `--component-read-terminal-extend-require-max-shared-path-relation`, and `--component-read-terminal-post-prefix-graft-*`, including the source-replacement gate. Use these first-class flags for panel, real-read, and matrix sweeps instead of repeating the full knob lists. The forwarding smoke in `work/readterm-preset-forwarding-matrix-smoke/matrix.tsv` confirms that matrix command logs and report columns record the named preset.
 
+`bench/compare.py --mintx-component-read-terminal-applied-summary-replacement-signal`
+now selects one replacement/equivalence row from the applied replacement summary
+and lifts its truth/gap distribution into `summary.tsv`; both panel runners
+forward the same option. This lets strict-delta and panel summaries track
+whether a terminal completion signal enriches full-containing rows, remains a
+near-full fragment, or concentrates truth-kmer-supported uncontained records
+before native bridge/extend/stitch behavior is promoted.
+
 Current degraded native selection: `--component-preset auto-degraded` now selects `degraded-recall`, not the older `large-degraded`, when its preflight passes the degraded-read thresholds. The `mintx_adaptive` `auto` and `degraded` selector modes forward the same `degraded-recall` component variant for compatibility with wrapper-based comparisons.
 
 `bench/evaluate_sim.py` also splits exact-containment `uncontained_contigs` by k-mer support. `uncontained_truth_kmer_supported_contigs` counts records that are not contained in any one truth transcript but whose canonical k-mers are all present in the truth set; `uncontained_novel_kmer_contigs` counts uncontained records with at least one novel k-mer. The per-record table adds `novel_kmers` and `uncontained_truth_kmer_supported`. For degraded variant acceptance, `bench/summarize_compare_variants.py --uncontained-metric eval_uncontained_novel_kmer_contigs` is often more specific than raw exact-containment uncontained counts.

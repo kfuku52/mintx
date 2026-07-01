@@ -106,6 +106,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "auto",
                     "--mintx-component-read-terminal-applied-summary-guard",
                     "non-internal-variant",
+                    "--mintx-component-read-terminal-applied-summary-replacement-signal",
+                    "low_relation_lt_0_75",
                     "--mintx-component-read-terminal-candidate-summary",
                     "auto",
                     "--mintx-component-read-terminal-candidate-summary-gate-field",
@@ -199,6 +201,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-applied-summary-guard non-internal-variant",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-applied-summary-replacement-signal low_relation_lt_0_75",
                 commands[2]["command"],
             )
             self.assertIn(
