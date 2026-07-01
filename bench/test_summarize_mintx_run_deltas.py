@@ -972,11 +972,11 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         "mintx",
                         "0.82",
                         "2",
-                        "postprefix_arabidopsis",
+                        "postprefix-arabidopsis",
                         "0",
                     )
                     | {
-                        "compare_variant": "postprefix_arabidopsis",
+                        "compare_variant": "postprefix-arabidopsis",
                         "recall_failure_completion_extend_transcripts": "1",
                     },
                     summary_group_panel_row(
@@ -986,11 +986,11 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         "mintx",
                         "0.82",
                         "2",
-                        "postprefix_arabidopsis",
+                        "postprefix-arabidopsis",
                         "0",
                     )
                     | {
-                        "compare_variant": "postprefix_arabidopsis",
+                        "compare_variant": "postprefix-arabidopsis",
                         "recall_failure_completion_extend_transcripts": "5",
                     },
                 ],
@@ -1000,7 +1000,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 [
                     {
                         "group": "species=arabidopsis",
-                        "compare_variant": "postprefix_arabidopsis",
+                        "compare_variant": "postprefix arabidopsis",
                         "recommended": "true",
                         "next_recommendation_stage": "read_terminal_candidate_recommendations",
                         "candidate_delta_gate": "recall_failure_completion_extend_transcripts<=-1",
@@ -1029,13 +1029,13 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     "--base-summary-filter",
                     "compare_variant=default",
                     "--new-summary-filter",
-                    "compare_variant=postprefix_arabidopsis",
+                    "compare_variant=postprefix-arabidopsis",
                     "--summary-filter-groups",
                     str(plan),
                     "--summary-filter-group-next-stage",
                     "read_terminal_candidate_recommendations",
                     "--summary-filter-group-compare-variant",
-                    "postprefix_arabidopsis",
+                    "postprefix-arabidopsis",
                     "--require-summary-filter-group-candidate-delta-gates",
                     "--summary-key",
                     "panel_id",

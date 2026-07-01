@@ -876,7 +876,7 @@ def read_summary_filter_groups(
             if (
                 compare_variant
                 and row_compare_variant
-                and row_compare_variant != compare_variant
+                and safe_label(row_compare_variant) != safe_label(compare_variant)
             ):
                 continue
             group = parse_summary_filter_group(row.get("group", ""), path)
@@ -1157,6 +1157,14 @@ def default_summary_label(base_path: Path, new_path: Path, index: int) -> str:
     if base_path.parent.name and base_path.name == new_path.name:
         return f"{index}:{base_path.parent.name}->{new_path.parent.name}"
     return str(index)
+
+
+def safe_label(text: str) -> str:
+    label = "".join(ch if ch.isalnum() or ch in "._-" else "-" for ch in text.strip())
+    label = label.strip(".-_")
+    if not label:
+        raise SystemExit(f"invalid empty label derived from {text!r}")
+    return label
 
 
 def format_summary_key(columns: list[str], values: tuple[str, ...]) -> str:
