@@ -1282,7 +1282,8 @@ def main() -> int:
         metavar="KEY<=VALUE",
         help=(
             "aggregate eval sum-delta requirement forwarded to the delta gate; "
-            "for example uncontained_contigs<=-1 requires an artifact-count drop"
+            "for example uncontained_contigs<=-1 requires an artifact-count drop; "
+            "compare-variant plans may also provide a required_eval_sum_delta column"
         ),
     )
     parser.add_argument(
@@ -1293,7 +1294,8 @@ def main() -> int:
         help=(
             "aggregate raw summary-column sum-delta requirement forwarded to the delta gate; "
             "for example recall_failure_completion_extend_transcripts<=-1 requires "
-            "a partial-completion backlog drop"
+            "a partial-completion backlog drop; compare-variant plans may also provide "
+            "candidate_delta_gate or required_summary_sum_delta columns"
         ),
     )
     parser.add_argument(
@@ -1594,8 +1596,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             )
         if (
             not variant_delta_required_new_report_sums(args)
-            and not args.variant_delta_require_aggregate_eval_sum_delta
-            and not args.variant_delta_require_aggregate_summary_sum_delta
+            and not variant_delta_required_aggregate_eval_sum_deltas(args)
+            and not variant_delta_required_aggregate_summary_sum_deltas(args)
         ):
             parser.error(
                 "--variant-delta-compare-groups-out requires at least one "
@@ -2373,7 +2375,7 @@ def recall_failure_opportunity_plan_value(args: argparse.Namespace) -> str:
 def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bool:
     return any(
         delta_requirement_key(requirement).startswith("recall_failure_")
-        for requirement in args.variant_delta_require_aggregate_summary_sum_delta
+        for requirement in variant_delta_required_aggregate_summary_sum_deltas(args)
     )
 
 
@@ -2407,7 +2409,7 @@ def has_read_terminal_applied_summary_delta_requirement(
 ) -> bool:
     return any(
         delta_requirement_key(requirement).startswith("read_terminal_applied_summary_")
-        for requirement in args.variant_delta_require_aggregate_summary_sum_delta
+        for requirement in variant_delta_required_aggregate_summary_sum_deltas(args)
     )
 
 
@@ -2434,7 +2436,7 @@ def has_read_terminal_mate_union_summary_delta_requirement(
 ) -> bool:
     return any(
         delta_requirement_key(requirement).startswith("read_terminal_mate_union_")
-        for requirement in args.variant_delta_require_aggregate_summary_sum_delta
+        for requirement in variant_delta_required_aggregate_summary_sum_deltas(args)
     )
 
 
@@ -3441,9 +3443,9 @@ def build_variant_delta_compare_groups_cmd(outdir: Path, args: argparse.Namespac
         cmd.extend(["--pair-key", key])
     for requirement in variant_delta_required_new_report_sums(args):
         cmd.extend(["--require-report-sum", requirement])
-    for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
+    for requirement in variant_delta_required_aggregate_eval_sum_deltas(args):
         cmd.extend(["--require-eval-sum-delta", requirement])
-    for requirement in args.variant_delta_require_aggregate_summary_sum_delta:
+    for requirement in variant_delta_required_aggregate_summary_sum_deltas(args):
         cmd.extend(["--require-summary-sum-delta", requirement])
     if args.variant_delta_compare_group_require_passing_group:
         cmd.append("--require-passing-group")
@@ -3482,9 +3484,9 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         cmd.extend(["--require-new-report", requirement])
     for requirement in variant_delta_required_new_report_sums(args):
         cmd.extend(["--require-new-report-sum", requirement])
-    for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
+    for requirement in variant_delta_required_aggregate_eval_sum_deltas(args):
         cmd.extend(["--require-aggregate-eval-sum-delta", requirement])
-    for requirement in args.variant_delta_require_aggregate_summary_sum_delta:
+    for requirement in variant_delta_required_aggregate_summary_sum_deltas(args):
         cmd.extend(["--require-aggregate-summary-sum-delta", requirement])
     if args.variant_delta_filter_to_report_sum_passing_groups:
         cmd.extend(
@@ -3505,7 +3507,7 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         args.variant_delta_require_partial_completion_candidate_delta_gates
         or (
             args.variant_delta_filter_to_compare_passing_groups
-            and args.variant_delta_require_aggregate_summary_sum_delta
+            and variant_delta_required_aggregate_summary_sum_deltas(args)
         )
     ):
         cmd.append("--require-summary-filter-group-candidate-delta-gates")
@@ -3550,17 +3552,50 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
 def variant_delta_required_new_report_sums(args: argparse.Namespace) -> list[str]:
     values = list(args.variant_delta_require_new_report_sum)
     values.extend(
-        compare_variant_plan_required_report_sums(
+        compare_variant_plan_required_column_values(
             args.compare_variant_plan,
             args.variant_delta_new,
+            "required_report_sum",
         )
     )
     return unique_nonempty(values)
 
 
-def compare_variant_plan_required_report_sums(
+def variant_delta_required_aggregate_eval_sum_deltas(args: argparse.Namespace) -> list[str]:
+    values = list(args.variant_delta_require_aggregate_eval_sum_delta)
+    values.extend(
+        compare_variant_plan_required_column_values(
+            args.compare_variant_plan,
+            args.variant_delta_new,
+            "required_eval_sum_delta",
+        )
+    )
+    return unique_nonempty(values)
+
+
+def variant_delta_required_aggregate_summary_sum_deltas(args: argparse.Namespace) -> list[str]:
+    values = list(args.variant_delta_require_aggregate_summary_sum_delta)
+    values.extend(
+        compare_variant_plan_required_column_values(
+            args.compare_variant_plan,
+            args.variant_delta_new,
+            "candidate_delta_gate",
+        )
+    )
+    values.extend(
+        compare_variant_plan_required_column_values(
+            args.compare_variant_plan,
+            args.variant_delta_new,
+            "required_summary_sum_delta",
+        )
+    )
+    return unique_nonempty(values)
+
+
+def compare_variant_plan_required_column_values(
     plan_paths: list[Path],
     variant_label: str,
+    column: str,
 ) -> list[str]:
     if not plan_paths or not variant_label:
         return []
@@ -3570,14 +3605,14 @@ def compare_variant_plan_required_report_sums(
         with path.open(newline="") as handle:
             reader = csv.DictReader(handle, delimiter="\t")
             fieldnames = set(reader.fieldnames or [])
-            if "required_report_sum" not in fieldnames:
+            if column not in fieldnames:
                 continue
             if "compare_variant" not in fieldnames:
                 raise SystemExit(f"{path} is missing required column: compare_variant")
             for row in reader:
                 if safe_label(row.get("compare_variant", "")) != target:
                     continue
-                values.extend(split_required_report_sums(row.get("required_report_sum", "")))
+                values.extend(split_required_values(row.get(column, "")))
     return unique_nonempty(values)
 
 
@@ -3592,7 +3627,7 @@ def compare_variant_plan_variant_required_report_sums(plan_paths: list[Path]) ->
             if "compare_variant" not in fieldnames:
                 raise SystemExit(f"{path} is missing required column: compare_variant")
             for row in reader:
-                requirements = split_required_report_sums(row.get("required_report_sum", ""))
+                requirements = split_required_values(row.get("required_report_sum", ""))
                 if not requirements:
                     continue
                 variant = safe_label(row.get("compare_variant", ""))
@@ -3601,7 +3636,7 @@ def compare_variant_plan_variant_required_report_sums(plan_paths: list[Path]) ->
     return unique_nonempty(values)
 
 
-def split_required_report_sums(value: str) -> list[str]:
+def split_required_values(value: str) -> list[str]:
     return [part.strip() for part in value.split(";") if part.strip()]
 
 

@@ -121,7 +121,11 @@ panel post-processing step. When a plan row also carries `required_report_sum`,
 the semi-real and real-read panel runners add that activity proof to
 the variant summary as a variant-specific `--variant-require-report-sum`
 gate and to `--variant-delta-require-new-report-sum` for the matching
-`--variant-delta-new` label.
+`--variant-delta-new` label. Plan rows may also carry
+`required_eval_sum_delta` and `candidate_delta_gate` (or
+`required_summary_sum_delta`) to forward expected eval movement and raw-summary
+backlog movement into strict delta and paired compare-group discovery for the
+matching replay.
 After the panel run,
 `bench/summarize_compare_variants.py --baseline-variant high` aggregates the
 quality deltas and speed/RSS ratios for each variant against the high-recall

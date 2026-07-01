@@ -1244,13 +1244,16 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             variant_plan = root / "variant_plan.tsv"
             variant_plan.write_text(
-                "compare_variant\tcompare_arg\trequired_report_sum\n"
+                "compare_variant\tcompare_arg\trequired_report_sum\t"
+                "required_eval_sum_delta\tcandidate_delta_gate\n"
                 "bj_rescue\t"
                 "--mintx-component-boundary-join-max-patches 8\t"
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1;"
                 "component_path_boundary_join_patch_paths>=1;"
                 "read_terminal_mate_union_summary_terminal_gap_improved>=1;"
-                "read_terminal_applied_summary_replacement_final_step_rows>=1\n"
+                "read_terminal_applied_summary_replacement_final_step_rows>=1\t"
+                "uncontained_contigs<=0\t"
+                "recall_failure_completion_extend_transcripts<=-1\n"
             )
             outdir = root / "panel"
 
@@ -1283,6 +1286,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "mintx",
                     "--variant-delta-report-sum-groups-out",
                     str(outdir / "report_sum_groups.tsv"),
+                    "--variant-delta-compare-groups-out",
+                    str(outdir / "delta_groups.tsv"),
                     "--dry-run",
                 ],
                 check=True,
@@ -1302,8 +1307,17 @@ class RunRealReadPanelTest(unittest.TestCase):
                 "--mintx-component-read-terminal-applied-summary auto",
                 compare_command["command"],
             )
+            self.assertIn("--recall-failure-summary auto", compare_command["command"])
+            self.assertIn("--recall-failure-opportunity-out auto", compare_command["command"])
+            self.assertIn(
+                "--recall-failure-opportunity-plan-out auto",
+                compare_command["command"],
+            )
             report_sum_command = next(
                 row for row in commands if row["stage"] == "variant_report_sum_groups"
+            )
+            delta_group_command = next(
+                row for row in commands if row["stage"] == "variant_delta_compare_groups"
             )
             variant_summary_command = next(
                 row for row in commands if row["stage"] == "variant_summary"
@@ -1324,6 +1338,24 @@ class RunRealReadPanelTest(unittest.TestCase):
                     f"--require-new-report-sum '{requirement}'",
                     delta_command["command"],
                 )
+            self.assertIn(
+                "--require-eval-sum-delta 'uncontained_contigs<=0'",
+                delta_group_command["command"],
+            )
+            self.assertIn(
+                "--require-summary-sum-delta "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                delta_group_command["command"],
+            )
+            self.assertIn(
+                "--require-aggregate-eval-sum-delta 'uncontained_contigs<=0'",
+                delta_command["command"],
+            )
+            self.assertIn(
+                "--require-aggregate-summary-sum-delta "
+                "'recall_failure_completion_extend_transcripts<=-1'",
+                delta_command["command"],
+            )
 
     def test_boundary_recommendation_filter_requires_base_compare_arg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
