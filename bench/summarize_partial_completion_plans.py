@@ -100,6 +100,9 @@ RECOMMENDATION_FIELDS = [
     "next_terminal_extend_calibration_strict_delta_out",
     "next_terminal_extend_calibration_strict_delta_filter_args",
     "next_terminal_extend_calibration_replay_panel_args",
+    "next_terminal_extend_calibration_candidate_replay_panel_args",
+    "next_terminal_extend_calibration_replacement_replay_panel_args",
+    "next_terminal_extend_calibration_guard_replay_panel_args",
     "next_post_prefix_graft_compare_variant",
     "next_post_prefix_graft_variant_plan_out",
     "next_post_prefix_graft_strict_delta_out",
@@ -161,6 +164,29 @@ TERMINAL_EXTEND_CALIBRATION_OUTPUT_SUFFIXES = {
     ),
     "next_terminal_extend_calibration_guard_variant_plan_out": (
         ".guard.variant_plan.tsv"
+    ),
+}
+TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCHES = {
+    "candidate": (
+        ".candidate.variant_plan.tsv",
+        "--read-terminal-candidate-recommendations-recommendation-out",
+        ".candidate.rank1.tsv",
+        "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+        ".candidate.strict_delta.tsv",
+    ),
+    "replacement": (
+        ".replacement.variant_plan.tsv",
+        "--read-terminal-applied-replacement-signals-recommendation-out",
+        ".replacement.rank1.tsv",
+        "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations",
+        ".replacement.strict_delta.tsv",
+    ),
+    "guard": (
+        ".guard.variant_plan.tsv",
+        "--read-terminal-guard-effects-recommendation-out",
+        ".guard.recommendations.tsv",
+        "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
+        ".guard.strict_delta.tsv",
     ),
 }
 
@@ -1486,6 +1512,14 @@ def add_terminal_extend_calibration_output_fields(
     output["next_terminal_extend_calibration_replay_panel_args"] = (
         terminal_extend_calibration_replay_panel_args(groups_path, family)
     )
+    for branch in TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCHES:
+        output[f"next_terminal_extend_calibration_{branch}_replay_panel_args"] = (
+            terminal_extend_calibration_branch_replay_panel_args(
+                groups_path,
+                family,
+                branch,
+            )
+        )
 
 
 def terminal_extend_calibration_output_path(
@@ -1575,6 +1609,37 @@ def terminal_extend_calibration_replay_panel_args(
             "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
             "--variant-delta-out",
             f"{prefix}.strict_delta.tsv",
+        ]
+    )
+
+
+def terminal_extend_calibration_branch_replay_panel_args(
+    groups_path: Path | None,
+    family: str,
+    branch: str,
+) -> str:
+    prefix = terminal_extend_calibration_output_prefix_value(groups_path, family)
+    if not prefix:
+        return ""
+    (
+        variant_plan_suffix,
+        recommendation_option,
+        recommendation_suffix,
+        strict_delta_filter_option,
+        strict_delta_suffix,
+    ) = TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCHES[branch]
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            f"{prefix}{variant_plan_suffix}",
+            recommendation_option,
+            f"{prefix}{recommendation_suffix}",
+            strict_delta_filter_option,
+            "--variant-delta-out",
+            f"{prefix}{strict_delta_suffix}",
         ]
     )
 

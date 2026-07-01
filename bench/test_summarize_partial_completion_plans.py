@@ -43,6 +43,20 @@ TERMINAL_EXTEND_CALIBRATION_OUTPUT_COLUMNS = [
         ".guard.variant_plan.tsv",
     ),
 ]
+TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCH_COLUMNS = [
+    (
+        "candidate",
+        "next_terminal_extend_calibration_candidate_replay_panel_args",
+    ),
+    (
+        "replacement",
+        "next_terminal_extend_calibration_replacement_replay_panel_args",
+    ),
+    (
+        "guard",
+        "next_terminal_extend_calibration_guard_replay_panel_args",
+    ),
+]
 
 
 class SummarizePartialCompletionPlansTest(unittest.TestCase):
@@ -519,6 +533,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 terminal_extend_calibration_replay_panel_args(recommendations),
             )
+            for branch, column in TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCH_COLUMNS:
+                self.assertEqual(
+                    arabidopsis_recommendation[column],
+                    terminal_extend_calibration_branch_replay_panel_args(
+                        recommendations,
+                        branch,
+                    ),
+                )
             self.assertEqual(
                 arabidopsis_recommendation[
                     "next_post_prefix_graft_compare_variant"
@@ -902,6 +924,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 terminal_extend_calibration_replay_panel_args(rejected),
             )
+            for branch, column in TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCH_COLUMNS:
+                self.assertEqual(
+                    rejected_rows[0][column],
+                    terminal_extend_calibration_branch_replay_panel_args(
+                        rejected,
+                        branch,
+                    ),
+                )
 
     def test_recommendation_can_split_by_next_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1239,6 +1269,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+            for _branch, column in TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCH_COLUMNS:
+                self.assertEqual(
+                    by_stage["read_terminal_mate_union_recommendations"][column],
+                    "",
+                )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
@@ -1397,6 +1432,11 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ],
                 "",
             )
+            for _branch, column in TERMINAL_EXTEND_CALIBRATION_REPLAY_BRANCH_COLUMNS:
+                self.assertEqual(
+                    by_stage["boundary_join_candidate_sweeps"][column],
+                    "",
+                )
 
     def test_empty_post_prefix_base_compare_arg_suppresses_handoff(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1917,6 +1957,57 @@ def terminal_extend_calibration_replay_panel_args(
             "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
             "--variant-delta-out",
             f"{prefix}.strict_delta.tsv",
+        ]
+    )
+
+
+def terminal_extend_calibration_branch_replay_panel_args(
+    recommendations: Path,
+    branch: str,
+) -> str:
+    prefix = terminal_extend_calibration_prefix(recommendations)
+    branches = {
+        "candidate": (
+            ".candidate.variant_plan.tsv",
+            "--read-terminal-candidate-recommendations-recommendation-out",
+            ".candidate.rank1.tsv",
+            "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+            ".candidate.strict_delta.tsv",
+        ),
+        "replacement": (
+            ".replacement.variant_plan.tsv",
+            "--read-terminal-applied-replacement-signals-recommendation-out",
+            ".replacement.rank1.tsv",
+            "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations",
+            ".replacement.strict_delta.tsv",
+        ),
+        "guard": (
+            ".guard.variant_plan.tsv",
+            "--read-terminal-guard-effects-recommendation-out",
+            ".guard.recommendations.tsv",
+            "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
+            ".guard.strict_delta.tsv",
+        ),
+    }
+    (
+        variant_plan_suffix,
+        recommendation_option,
+        recommendation_suffix,
+        strict_delta_filter_option,
+        strict_delta_suffix,
+    ) = branches[branch]
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            f"{prefix}{variant_plan_suffix}",
+            recommendation_option,
+            f"{prefix}{recommendation_suffix}",
+            strict_delta_filter_option,
+            "--variant-delta-out",
+            f"{prefix}{strict_delta_suffix}",
         ]
     )
 
