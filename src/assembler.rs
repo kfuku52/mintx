@@ -24518,14 +24518,6 @@ fn component_edge_candidate(
         .find(|candidate| candidate.to == edge.1)
 }
 
-fn component_path_terminal_support(
-    path_unitigs: &[usize],
-    adjacency: &[Vec<PathCandidate>],
-) -> Option<u32> {
-    let (first, last) = component_path_terminal_edge_supports(path_unitigs, adjacency)?;
-    Some(first.min(last))
-}
-
 fn component_path_terminal_edge_supports(
     path_unitigs: &[usize],
     adjacency: &[Vec<PathCandidate>],
@@ -24731,6 +24723,13 @@ struct ComponentSourceSinkBaseline {
     sink_terminal_support_median: Option<f64>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ComponentTerminalSupportSummaries {
+    terminal: ComponentRateSummary,
+    source: ComponentRateSummary,
+    sink: ComponentRateSummary,
+}
+
 fn diagnose_component_source_sink_candidates(
     context: ComponentSourceSinkDiagnosticContext<'_>,
     beam: usize,
@@ -24913,44 +24912,51 @@ fn component_source_sink_baseline(
         summarize_component_path_pair_evidence(paths, pair_links);
     let graph_fill_fraction =
         summarize_component_path_rates(paths, component_path_graph_fill_fraction);
-    let terminal_support = summarize_rate_values(
-        paths
-            .iter()
-            .filter_map(|path| component_path_terminal_support(&path.unitigs, adjacency))
-            .map(f64::from),
-    );
-    let source_terminal_support = summarize_rate_values(
-        paths
-            .iter()
-            .filter_map(|path| component_path_terminal_edge_supports(&path.unitigs, adjacency))
-            .map(|(source, _sink)| f64::from(source)),
-    );
-    let sink_terminal_support = summarize_rate_values(
-        paths
-            .iter()
-            .filter_map(|path| component_path_terminal_edge_supports(&path.unitigs, adjacency))
-            .map(|(_source, sink)| f64::from(sink)),
-    );
+    let terminal_support = summarize_component_path_terminal_supports(paths, adjacency);
 
     ComponentSourceSinkBaseline {
         pair_consistency: Some(pair_consistency.median),
         long_pair_rate_max: Some(long_pair_rate.max),
         graph_fill_fraction_max: Some(graph_fill_fraction.max),
-        terminal_support_median: if terminal_support.max > 0.0 {
-            Some(terminal_support.median)
+        terminal_support_median: if terminal_support.terminal.max > 0.0 {
+            Some(terminal_support.terminal.median)
         } else {
             None
         },
-        source_terminal_support_median: if source_terminal_support.max > 0.0 {
-            Some(source_terminal_support.median)
+        source_terminal_support_median: if terminal_support.source.max > 0.0 {
+            Some(terminal_support.source.median)
         } else {
             None
         },
-        sink_terminal_support_median: if sink_terminal_support.max > 0.0 {
-            Some(sink_terminal_support.median)
+        sink_terminal_support_median: if terminal_support.sink.max > 0.0 {
+            Some(terminal_support.sink.median)
         } else {
             None
         },
+    }
+}
+
+fn summarize_component_path_terminal_supports(
+    paths: &[TranscriptPath],
+    adjacency: &[Vec<PathCandidate>],
+) -> ComponentTerminalSupportSummaries {
+    let mut terminal = Vec::new();
+    let mut source = Vec::new();
+    let mut sink = Vec::new();
+    for path in paths {
+        let Some((source_support, sink_support)) =
+            component_path_terminal_edge_supports(&path.unitigs, adjacency)
+        else {
+            continue;
+        };
+        terminal.push(f64::from(source_support.min(sink_support)));
+        source.push(f64::from(source_support));
+        sink.push(f64::from(sink_support));
+    }
+    ComponentTerminalSupportSummaries {
+        terminal: summarize_rate_values(terminal),
+        source: summarize_rate_values(source),
+        sink: summarize_rate_values(sink),
     }
 }
 
@@ -37977,6 +37983,48 @@ mod tests {
         assert_eq!(diagnostics.sink_terminal_support.max, 10.0);
         assert_eq!(diagnostics.min_bridge_support.min, 9.0);
         assert!(result.paths.is_empty());
+    }
+
+    #[test]
+    fn source_sink_terminal_support_summary_uses_one_edge_lookup() {
+        let candidates = vec![
+            test_candidate(0, 1, 5, false),
+            test_candidate(1, 2, 7, false),
+            test_candidate(3, 4, 11, false),
+        ];
+        let adjacency = component_adjacency(5, &candidates);
+        let paths = vec![
+            TranscriptPath {
+                unitigs: vec![0, 1, 2],
+                min_bridge_support: 5,
+                bridge_support_sum: 12,
+                graph_fill_edges: 0,
+            },
+            TranscriptPath {
+                unitigs: vec![3, 4],
+                min_bridge_support: 11,
+                bridge_support_sum: 11,
+                graph_fill_edges: 0,
+            },
+            TranscriptPath {
+                unitigs: vec![0],
+                min_bridge_support: 0,
+                bridge_support_sum: 0,
+                graph_fill_edges: 0,
+            },
+        ];
+
+        let summary = summarize_component_path_terminal_supports(&paths, &adjacency);
+
+        assert_eq!(summary.terminal.min, 5.0);
+        assert_eq!(summary.terminal.median, 11.0);
+        assert_eq!(summary.terminal.max, 11.0);
+        assert_eq!(summary.source.min, 5.0);
+        assert_eq!(summary.source.median, 11.0);
+        assert_eq!(summary.source.max, 11.0);
+        assert_eq!(summary.sink.min, 7.0);
+        assert_eq!(summary.sink.median, 11.0);
+        assert_eq!(summary.sink.max, 11.0);
     }
 
     #[test]
