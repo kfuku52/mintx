@@ -181,6 +181,65 @@ class WritePostPrefixGraftVariantPlanTest(unittest.TestCase):
                 "recall_failure_completion_extend_then_stitch_transcripts<=-1",
             )
 
+    def test_recommendation_next_stage_filters_mixed_partial_queues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recommendations = root / "partial.recommendations.tsv"
+            write_tsv(
+                recommendations,
+                [
+                    {
+                        "group": "species=arabidopsis",
+                        "recommended": "true",
+                        "next_recommendation_stage": (
+                            "read_terminal_candidate_recommendations"
+                        ),
+                        "required_summary_sum_delta": (
+                            "recall_failure_completion_extend_transcripts<=-1"
+                        ),
+                    },
+                    {
+                        "group": "species=yeast",
+                        "recommended": "true",
+                        "next_recommendation_stage": (
+                            "read_terminal_mate_union_recommendations"
+                        ),
+                        "required_summary_sum_delta": (
+                            "recall_failure_completion_extend_then_stitch_transcripts<=-1"
+                        ),
+                    },
+                ],
+            )
+            out = root / "postprefix.variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--out",
+                    str(out),
+                    "--recommendation-in",
+                    str(recommendations),
+                    "--recommendation-next-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--require-recommendation",
+                    "--base-compare-arg=--mintx-component-read-terminal-extend",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["group"], "species=arabidopsis")
+            self.assertEqual(
+                rows[0]["next_recommendation_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(
+                rows[0]["required_summary_sum_delta"],
+                "recall_failure_completion_extend_transcripts<=-1",
+            )
+
     def test_rejects_empty_base_compare_arg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

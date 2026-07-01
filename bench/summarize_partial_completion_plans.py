@@ -84,6 +84,8 @@ RECOMMENDATION_FIELDS = [
     "next_guard_effect_panel_filter_args",
     "next_terminal_extend_panel_filter_args",
     "next_terminal_extend_calibration_panel_args",
+    "next_post_prefix_graft_variant_plan_out",
+    "next_post_prefix_graft_variant_plan_panel_args",
     "required_report_sum",
     "backlog_metric",
     "required_eval_sum_delta",
@@ -146,6 +148,14 @@ EXTEND_CALIBRATION_FILTER_OPTION = (
 )
 EXTEND_PANEL_FILTER_OPTIONS = (
     EXTEND_CALIBRATION_FILTER_OPTION,
+)
+POST_PREFIX_GRAFT_VARIANT_PLAN_OPTION = "--post-prefix-graft-variant-plan-out"
+POST_PREFIX_GRAFT_BASE_COMPARE_ARG_OPTION = "--post-prefix-graft-base-compare-arg"
+POST_PREFIX_GRAFT_FILTER_OPTION = (
+    "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations"
+)
+POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION = (
+    "--post-prefix-graft-variant-plan-require-recommendation"
 )
 
 FOLLOWUP_BRANCH_RECOMMENDATION_OPTIONS = {
@@ -251,6 +261,14 @@ def main() -> int:
         help=(
             "optional base bench/compare.py argument string used when emitting "
             "boundary-join branch variant-plan handoff columns"
+        ),
+    )
+    parser.add_argument(
+        "--post-prefix-graft-base-compare-arg",
+        default="",
+        help=(
+            "optional base bench/compare.py argument string used when emitting "
+            "post-prefix graft variant-plan handoff columns for terminal-extend rows"
         ),
     )
     parser.add_argument(
@@ -732,6 +750,20 @@ def recommendation_row(
             row.get("completion_family", ""),
         )
     )
+    output["next_post_prefix_graft_variant_plan_out"] = (
+        post_prefix_graft_variant_plan_output(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
+    output["next_post_prefix_graft_variant_plan_panel_args"] = (
+        post_prefix_graft_variant_plan_panel_args(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
     if args.recommendation_required_report_sum == "next":
         output["required_report_sum"] = row.get("next_required_report_sum", "")
     return output
@@ -812,6 +844,20 @@ def rejected_recommendation_row(
         terminal_extend_calibration_panel_args(
             args.recommendation_out,
             row.get("completion_family", ""),
+        )
+    )
+    output["next_post_prefix_graft_variant_plan_out"] = (
+        post_prefix_graft_variant_plan_output(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
+        )
+    )
+    output["next_post_prefix_graft_variant_plan_panel_args"] = (
+        post_prefix_graft_variant_plan_panel_args(
+            args.recommendation_out,
+            row,
+            args.post_prefix_graft_base_compare_arg,
         )
     )
     return output
@@ -1223,6 +1269,40 @@ def terminal_extend_calibration_panel_args(
 
 def terminal_extend_calibration_output_prefix(groups_path: Path) -> str:
     return f"{groups_path.with_suffix('')}.terminal_extend_calibration"
+
+
+def post_prefix_graft_variant_plan_output(
+    groups_path: Path | None,
+    row: dict[str, str],
+    base_compare_arg: str,
+) -> str:
+    if not groups_path or row.get("completion_family", "") != "extend":
+        return ""
+    if not base_compare_arg.strip():
+        return ""
+    return f"{groups_path.with_suffix('')}.post_prefix_graft.variant_plan.tsv"
+
+
+def post_prefix_graft_variant_plan_panel_args(
+    groups_path: Path | None,
+    row: dict[str, str],
+    base_compare_arg: str,
+) -> str:
+    output = post_prefix_graft_variant_plan_output(groups_path, row, base_compare_arg)
+    if not groups_path or not output:
+        return ""
+    return shlex.join(
+        [
+            "--partial-completion-plan-summary-recommendation-in",
+            str(groups_path),
+            POST_PREFIX_GRAFT_VARIANT_PLAN_OPTION,
+            output,
+            POST_PREFIX_GRAFT_BASE_COMPARE_ARG_OPTION,
+            base_compare_arg,
+            POST_PREFIX_GRAFT_FILTER_OPTION,
+            POST_PREFIX_GRAFT_REQUIRE_RECOMMENDATION_OPTION,
+        ]
+    )
 
 
 def split_group_items(group: str) -> list[str]:

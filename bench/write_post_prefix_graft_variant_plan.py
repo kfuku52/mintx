@@ -42,6 +42,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--recommendation-next-stage",
+        action="append",
+        default=[],
+        help=(
+            "optional next_recommendation_stage filter for --recommendation-in; "
+            "rows without stage metadata remain eligible"
+        ),
+    )
+    parser.add_argument(
         "--require-recommendation",
         action="store_true",
         help="fail when --recommendation-in has no recommended rows",
@@ -114,7 +123,10 @@ def plan_rows(
 ) -> list[dict[str, str]]:
     if not args.recommendation_in:
         return [plan_row(args)]
-    recommendation_rows = recommended_rows(args.recommendation_in)
+    recommendation_rows = recommended_rows(
+        args.recommendation_in,
+        set(args.recommendation_next_stage),
+    )
     if args.require_recommendation and not recommendation_rows:
         parser.error(
             f"no recommended rows in --recommendation-in: {args.recommendation_in}"
@@ -274,13 +286,24 @@ def dedupe_preserve_order(values: list[str]) -> list[str]:
     return result
 
 
-def recommended_rows(path: Path) -> list[dict[str, str]]:
+def recommended_rows(path: Path, allowed_stages: set[str]) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return [
             row
             for row in csv.DictReader(handle, delimiter="\t")
             if row.get("recommended", "").lower() == "true"
+            and recommendation_stage_allowed(row, allowed_stages)
         ]
+
+
+def recommendation_stage_allowed(row: dict[str, str], allowed_stages: set[str]) -> bool:
+    if not allowed_stages:
+        return True
+    stage = (
+        row.get("next_recommendation_stage", "")
+        or row.get("summary_filter_group_next_stage", "")
+    )
+    return not stage or stage in allowed_stages
 
 
 def write_plan(path: Path, rows: list[dict[str, str]]) -> None:

@@ -108,6 +108,10 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             out = root / "aggregate.tsv"
             per_run = root / "per_run.tsv"
             recommendations = root / "recommendations.tsv"
+            post_prefix_base = (
+                "--mintx-component-read-terminal-extend "
+                "--mintx-component-read-terminal-extend-direction both"
+            )
 
             subprocess.run(
                 [
@@ -134,6 +138,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     "2",
                     "--next-branch-min-input-rows",
                     "3",
+                    "--post-prefix-graft-base-compare-arg",
+                    post_prefix_base,
                 ],
                 check=True,
             )
@@ -424,6 +430,21 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 f"--read-terminal-extend-calibration-out-prefix "
                 f"{recommendations.with_suffix('')}.terminal_extend_calibration "
                 "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_post_prefix_graft_variant_plan_out"
+                ],
+                post_prefix_graft_variant_plan_path(recommendations),
+            )
+            self.assertEqual(
+                arabidopsis_recommendation[
+                    "next_post_prefix_graft_variant_plan_panel_args"
+                ],
+                post_prefix_graft_variant_plan_args(
+                    recommendations,
+                    post_prefix_base,
+                ),
             )
             self.assertEqual(
                 arabidopsis_recommendation["required_report_sum"],
@@ -1454,6 +1475,28 @@ def branch_strict_delta_path(
 ) -> str:
     output_prefix = f"{recommendations.with_suffix('')}.{output_stem}"
     return f"{output_prefix}.strict_delta.tsv"
+
+
+def post_prefix_graft_variant_plan_path(recommendations: Path) -> str:
+    return f"{recommendations.with_suffix('')}.post_prefix_graft.variant_plan.tsv"
+
+
+def post_prefix_graft_variant_plan_args(
+    recommendations: Path,
+    base_compare_arg: str,
+) -> str:
+    return shlex.join(
+        [
+            "--partial-completion-plan-summary-recommendation-in",
+            str(recommendations),
+            "--post-prefix-graft-variant-plan-out",
+            post_prefix_graft_variant_plan_path(recommendations),
+            "--post-prefix-graft-base-compare-arg",
+            base_compare_arg,
+            "--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations",
+            "--post-prefix-graft-variant-plan-require-recommendation",
+        ]
+    )
 
 
 def branch_replay_args(

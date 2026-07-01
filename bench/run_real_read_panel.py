@@ -3275,6 +3275,13 @@ def build_partial_completion_plan_summary_cmd(
                 args.boundary_join_candidate_sweeps_base_compare_arg,
             ]
         )
+    if args.post_prefix_graft_base_compare_arg:
+        cmd.extend(
+            [
+                "--post-prefix-graft-base-compare-arg",
+                args.post_prefix_graft_base_compare_arg,
+            ]
+        )
     cmd.extend(
         [
             "--next-branch-min-runs",
@@ -3377,6 +3384,12 @@ def build_post_prefix_graft_variant_plan_cmd(
     recommendation_path = post_prefix_graft_variant_plan_recommendation_path(args)
     if recommendation_path:
         cmd.extend(["--recommendation-in", str(recommendation_path)])
+        cmd.extend(
+            [
+                "--recommendation-next-stage",
+                "read_terminal_candidate_recommendations",
+            ]
+        )
     if args.post_prefix_graft_variant_plan_require_recommendation:
         cmd.append("--require-recommendation")
     if args.post_prefix_graft_no_default_required_report_sum:

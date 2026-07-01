@@ -237,7 +237,13 @@ or `--post-prefix-graft-variant-plan-recommendation-in PATH` to feed the selecte
 partial groups into `bench/write_post_prefix_graft_variant_plan.py`; the plan
 keeps the partial recommendation's activity, partial-recovery, and
 `recall_failure_completion_*` backlog gates while adding the configured
-post-prefix graft min-contained/min-replaced activity gate.
+post-prefix graft min-contained/min-replaced activity gate. The runner forwards
+`--recommendation-next-stage read_terminal_candidate_recommendations` to that
+helper. When called with `--post-prefix-graft-base-compare-arg "..."`,
+`bench/summarize_partial_completion_plans.py` emits
+`next_post_prefix_graft_variant_plan_out` plus
+`next_post_prefix_graft_variant_plan_panel_args` on terminal-extend
+recommendations, so mixed-stage recommendation TSVs remain safe to reuse.
 `bench/summarize_mintx_run_deltas.py --summary-filter-groups` now accepts those
 `recommended=true` rows directly, so the strict no-regression gate can consume
 the selected partial-completion subset

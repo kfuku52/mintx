@@ -956,6 +956,14 @@ class RunRealPanelTest(unittest.TestCase):
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(
+                "--post-prefix-graft-base-compare-arg",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-extend-direction both",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
                 "--next-recommendation-stage read_terminal_candidate_recommendations",
                 plan_summary_commands[0]["command"],
             )
@@ -1021,6 +1029,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--recommendation-in {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
+                post_prefix_plan_commands[0]["command"],
+            )
+            self.assertIn(
+                "--recommendation-next-stage read_terminal_candidate_recommendations",
                 post_prefix_plan_commands[0]["command"],
             )
             self.assertIn("--require-recommendation", post_prefix_plan_commands[0]["command"])
