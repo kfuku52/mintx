@@ -376,9 +376,12 @@ def main() -> int:
     parser.add_argument("--mintx-readext-min-anchor", type=int, default=35)
     parser.add_argument("--mintx-readext-max-overlap", type=int, default=140)
     parser.add_argument("--mintx-readext-min-support", type=int, default=1)
+    parser.add_argument("--mintx-readext-suffix-min-support", type=int, default=0)
     parser.add_argument("--mintx-readext-min-raw-kmer-count", type=int, default=2)
+    parser.add_argument("--mintx-readext-min-novel-kmer-fraction", type=float, default=0.0)
     parser.add_argument("--mintx-readext-max-iters", type=int, default=20)
     parser.add_argument("--mintx-readext-max-add-per-side", type=int, default=1000)
+    parser.add_argument("--mintx-readext-suffix-max-add-per-side", type=int, default=0)
     parser.add_argument(
         "--mintx-readext-direction",
         choices=["prefix", "suffix", "both"],
@@ -2317,12 +2320,18 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_readext_max_overlap),
                 "--readext-min-support",
                 str(args.mintx_readext_min_support),
+                "--readext-suffix-min-support",
+                str(args.mintx_readext_suffix_min_support),
                 "--readext-min-raw-kmer-count",
                 str(args.mintx_readext_min_raw_kmer_count),
+                "--readext-min-novel-kmer-fraction",
+                str(args.mintx_readext_min_novel_kmer_fraction),
                 "--readext-max-iters",
                 str(args.mintx_readext_max_iters),
                 "--readext-max-add-per-side",
                 str(args.mintx_readext_max_add_per_side),
+                "--readext-suffix-max-add-per-side",
+                str(args.mintx_readext_suffix_max_add_per_side),
                 "--readext-direction",
                 args.mintx_readext_direction,
             ],

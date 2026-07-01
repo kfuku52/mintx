@@ -30,9 +30,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--min-anchor", type=int, default=35)
     parser.add_argument("--max-overlap", type=int, default=140)
     parser.add_argument("--min-support", type=int, default=1)
+    parser.add_argument(
+        "--suffix-min-support",
+        type=int,
+        default=0,
+        help="minimum support for suffix extensions; 0 reuses --min-support",
+    )
     parser.add_argument("--min-raw-kmer-count", type=int, default=2)
+    parser.add_argument(
+        "--min-novel-kmer-fraction",
+        type=float,
+        default=0.0,
+        help="minimum fraction of final unique k-mers newly introduced by the extension",
+    )
     parser.add_argument("--max-iters", type=int, default=20)
     parser.add_argument("--max-add-per-side", type=int, default=1000)
+    parser.add_argument(
+        "--suffix-max-add-per-side",
+        type=int,
+        default=0,
+        help="maximum suffix bases added per record; 0 reuses --max-add-per-side",
+    )
     parser.add_argument(
         "--direction",
         choices=["prefix", "suffix", "both"],
@@ -49,8 +67,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--max-overlap must be at least --min-anchor")
     if args.min_support <= 0:
         parser.error("--min-support must be positive")
+    if args.suffix_min_support < 0:
+        parser.error("--suffix-min-support must be non-negative")
     if args.min_raw_kmer_count <= 0:
         parser.error("--min-raw-kmer-count must be positive")
+    if args.min_novel_kmer_fraction < 0 or args.min_novel_kmer_fraction > 1:
+        parser.error("--min-novel-kmer-fraction must be in [0, 1]")
+    if args.suffix_max_add_per_side < 0:
+        parser.error("--suffix-max-add-per-side must be non-negative")
 
     reads = read_sequences(Path(args.left), revcomp=args.revcomp_left)
     if args.right:
@@ -75,9 +99,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             min_anchor=args.min_anchor,
             max_overlap=args.max_overlap,
             min_support=args.min_support,
+            suffix_min_support=args.suffix_min_support,
             min_raw_kmer_count=args.min_raw_kmer_count,
+            min_novel_kmer_fraction=args.min_novel_kmer_fraction,
             max_iters=args.max_iters,
             max_add_per_side=args.max_add_per_side,
+            suffix_max_add_per_side=args.suffix_max_add_per_side,
             direction=args.direction,
         ),
     )
@@ -90,9 +117,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             "read_terminal_extend_min_anchor": str(args.min_anchor),
             "read_terminal_extend_max_overlap": str(args.max_overlap),
             "read_terminal_extend_min_support": str(args.min_support),
+            "read_terminal_extend_suffix_min_support": str(args.suffix_min_support),
             "read_terminal_extend_min_raw_kmer_count": str(args.min_raw_kmer_count),
+            "read_terminal_extend_min_novel_kmer_fraction": str(
+                args.min_novel_kmer_fraction
+            ),
             "read_terminal_extend_max_iters": str(args.max_iters),
             "read_terminal_extend_max_add_per_side": str(args.max_add_per_side),
+            "read_terminal_extend_suffix_max_add_per_side": str(
+                args.suffix_max_add_per_side
+            ),
             "read_terminal_extend_direction": args.direction,
         }
     )
@@ -113,15 +147,29 @@ class ExtendConfig:
         max_iters: int,
         max_add_per_side: int,
         direction: str,
+        suffix_min_support: int = 0,
+        min_novel_kmer_fraction: float = 0.0,
+        suffix_max_add_per_side: int = 0,
     ):
         self.k = k
         self.min_anchor = min_anchor
         self.max_overlap = max_overlap
         self.min_support = min_support
+        self.suffix_min_support = suffix_min_support
         self.min_raw_kmer_count = min_raw_kmer_count
+        self.min_novel_kmer_fraction = min_novel_kmer_fraction
         self.max_iters = max_iters
         self.max_add_per_side = max_add_per_side
+        self.suffix_max_add_per_side = suffix_max_add_per_side
         self.direction = direction
+
+    @property
+    def effective_suffix_min_support(self) -> int:
+        return self.suffix_min_support or self.min_support
+
+    @property
+    def effective_suffix_max_add_per_side(self) -> int:
+        return self.suffix_max_add_per_side or self.max_add_per_side
 
 
 def read_sequences(path: Path, *, revcomp: bool = False) -> list[str]:
@@ -279,7 +327,11 @@ def extend_records(
                     changed = True
             if config.direction in {"suffix", "both"}:
                 extension = choose_suffix_extension(seq, prefix_index, raw_kmer_counts, config)
-                if extension and added_suffix + len(extension) <= config.max_add_per_side:
+                if (
+                    extension
+                    and added_suffix + len(extension)
+                    <= config.effective_suffix_max_add_per_side
+                ):
                     seq = seq + extension
                     added_suffix += len(extension)
                     record_suffix_steps += 1
@@ -322,6 +374,13 @@ def choose_prefix_extension(
     extension = choose_compatible_extension(candidates, prefix=True, min_support=config.min_support)
     if extension and config.min_raw_kmer_count > 1:
         extension = trim_prefix_extension(extension, seq, raw_kmer_counts, config)
+    if extension and not terminal_extension_passes_novel_kmer_fraction(
+        seq,
+        extension,
+        config,
+        prefix=True,
+    ):
+        return ""
     return extension
 
 
@@ -332,9 +391,20 @@ def choose_suffix_extension(
     config: ExtendConfig,
 ) -> str:
     candidates = terminal_candidates(seq, prefix_index, config, prefix=False)
-    extension = choose_compatible_extension(candidates, prefix=False, min_support=config.min_support)
+    extension = choose_compatible_extension(
+        candidates,
+        prefix=False,
+        min_support=config.effective_suffix_min_support,
+    )
     if extension and config.min_raw_kmer_count > 1:
         extension = trim_suffix_extension(seq, extension, raw_kmer_counts, config)
+    if extension and not terminal_extension_passes_novel_kmer_fraction(
+        seq,
+        extension,
+        config,
+        prefix=False,
+    ):
+        return ""
     return extension
 
 
@@ -454,6 +524,31 @@ def introduced_kmers_supported(
         if raw_kmer_counts[canonical_kmer(kmer)] < config.min_raw_kmer_count:
             return False
     return True
+
+
+def terminal_extension_passes_novel_kmer_fraction(
+    seq: str,
+    extension: str,
+    config: ExtendConfig,
+    *,
+    prefix: bool,
+) -> bool:
+    threshold = config.min_novel_kmer_fraction
+    if threshold <= 0:
+        return True
+    original = canonical_kmer_set(seq, config.k)
+    combined = f"{extension}{seq}" if prefix else f"{seq}{extension}"
+    extended = canonical_kmer_set(combined, config.k)
+    if not extended:
+        return False
+    novel = sum(1 for kmer in extended if kmer not in original)
+    return novel / len(extended) >= threshold
+
+
+def canonical_kmer_set(seq: str, k: int) -> set[str]:
+    if k <= 0 or len(seq) < k:
+        return set()
+    return {canonical_kmer(seq[offset : offset + k]) for offset in range(0, len(seq) - k + 1)}
 
 
 if __name__ == "__main__":

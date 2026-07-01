@@ -63,6 +63,88 @@ class ExtendTerminalReadsTests(unittest.TestCase):
         self.assertEqual(extended[0][1], "AAACCCGGG")
         self.assertEqual(stats["read_terminal_extend_prefix_added_bases"], "3")
 
+    def test_min_novel_kmer_fraction_rejects_redundant_prefix(self) -> None:
+        reads = ["AAACCCAAACCC", "AAACCCAAACCC"]
+        records = [("rec1", "AAACCCAAACCC")]
+        config = MODULE.ExtendConfig(
+            k=3,
+            min_anchor=3,
+            max_overlap=6,
+            min_support=1,
+            min_raw_kmer_count=2,
+            max_iters=4,
+            max_add_per_side=20,
+            direction="prefix",
+            min_novel_kmer_fraction=0.01,
+        )
+        _, suffix_index = MODULE.build_terminal_indexes(
+            reads, config.min_anchor, config.max_overlap, use_prefix=False, use_suffix=True
+        )
+        raw_counts = MODULE.count_raw_kmers(reads, config.k)
+
+        extended, stats = MODULE.extend_records(records, {}, suffix_index, raw_counts, config)
+
+        self.assertEqual(extended[0][1], "AAACCCAAACCC")
+        self.assertEqual(stats["read_terminal_extend_prefix_added_bases"], "0")
+
+    def test_suffix_support_and_cap_are_independent(self) -> None:
+        reads = ["CCCGGG"]
+        records = [("rec1", "AAACCC")]
+        prefix_index, _ = MODULE.build_terminal_indexes(
+            reads, min_anchor=3, max_overlap=6, use_prefix=True, use_suffix=False
+        )
+        raw_counts = MODULE.count_raw_kmers(reads, k=3)
+        strict_suffix_config = MODULE.ExtendConfig(
+            k=3,
+            min_anchor=3,
+            max_overlap=6,
+            min_support=1,
+            min_raw_kmer_count=1,
+            max_iters=4,
+            max_add_per_side=20,
+            direction="suffix",
+            suffix_min_support=2,
+        )
+        capped_suffix_config = MODULE.ExtendConfig(
+            k=3,
+            min_anchor=3,
+            max_overlap=6,
+            min_support=1,
+            min_raw_kmer_count=1,
+            max_iters=4,
+            max_add_per_side=20,
+            direction="suffix",
+            suffix_max_add_per_side=2,
+        )
+        uncapped_suffix_config = MODULE.ExtendConfig(
+            k=3,
+            min_anchor=3,
+            max_overlap=6,
+            min_support=1,
+            min_raw_kmer_count=1,
+            max_iters=4,
+            max_add_per_side=20,
+            direction="suffix",
+            suffix_max_add_per_side=3,
+        )
+
+        strict_extended, strict_stats = MODULE.extend_records(
+            records, prefix_index, {}, raw_counts, strict_suffix_config
+        )
+        capped_extended, capped_stats = MODULE.extend_records(
+            records, prefix_index, {}, raw_counts, capped_suffix_config
+        )
+        uncapped_extended, uncapped_stats = MODULE.extend_records(
+            records, prefix_index, {}, raw_counts, uncapped_suffix_config
+        )
+
+        self.assertEqual(strict_extended[0][1], "AAACCC")
+        self.assertEqual(strict_stats["read_terminal_extend_suffix_added_bases"], "0")
+        self.assertEqual(capped_extended[0][1], "AAACCC")
+        self.assertEqual(capped_stats["read_terminal_extend_suffix_added_bases"], "0")
+        self.assertEqual(uncapped_extended[0][1], "AAACCCGGG")
+        self.assertEqual(uncapped_stats["read_terminal_extend_suffix_added_bases"], "3")
+
     def test_cli_writes_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmpdir = Path(tmp)

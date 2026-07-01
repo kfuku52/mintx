@@ -27,9 +27,12 @@ class RunMintxReadextTests(unittest.TestCase):
             readext_min_anchor=35,
             readext_max_overlap=140,
             readext_min_support=1,
+            readext_suffix_min_support=2,
             readext_min_raw_kmer_count=2,
+            readext_min_novel_kmer_fraction=0.12,
             readext_max_iters=20,
             readext_max_add_per_side=1000,
+            readext_suffix_max_add_per_side=16,
             readext_direction="prefix",
         )
 
@@ -43,6 +46,9 @@ class RunMintxReadextTests(unittest.TestCase):
         self.assertIn("--revcomp-right", cmd)
         self.assertEqual(cmd[cmd.index("--right") + 1], "reads_2.fq")
         self.assertEqual(cmd[cmd.index("--min-raw-kmer-count") + 1], "2")
+        self.assertEqual(cmd[cmd.index("--suffix-min-support") + 1], "2")
+        self.assertEqual(cmd[cmd.index("--min-novel-kmer-fraction") + 1], "0.12")
+        self.assertEqual(cmd[cmd.index("--suffix-max-add-per-side") + 1], "16")
         self.assertEqual(cmd[cmd.index("--direction") + 1], "prefix")
 
     def test_mintx_command_uses_component_output(self) -> None:
