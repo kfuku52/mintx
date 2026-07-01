@@ -1192,7 +1192,9 @@ class RunRealReadPanelTest(unittest.TestCase):
                 "bj_rescue\t"
                 "--mintx-component-boundary-join-max-patches 8\t"
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1;"
-                "component_path_boundary_join_patch_paths>=1\n"
+                "component_path_boundary_join_patch_paths>=1;"
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1;"
+                "read_terminal_applied_summary_replacement_final_step_rows>=1\n"
             )
             outdir = root / "panel"
 
@@ -1231,6 +1233,19 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
 
             commands = read_tsv(outdir / "real_read_commands.tsv")
+            compare_command = next(
+                row
+                for row in commands
+                if row["stage"] == "compare" and row["compare_variant"] == "bj_rescue"
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary auto",
+                compare_command["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-applied-summary auto",
+                compare_command["command"],
+            )
             report_sum_command = next(
                 row for row in commands if row["stage"] == "variant_report_sum_groups"
             )
@@ -1241,6 +1256,8 @@ class RunRealReadPanelTest(unittest.TestCase):
             for requirement in [
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
                 "component_path_boundary_join_patch_paths>=1",
+                "read_terminal_mate_union_summary_terminal_gap_improved>=1",
+                "read_terminal_applied_summary_replacement_final_step_rows>=1",
             ]:
                 self.assertIn(f"--require-sum '{requirement}'", report_sum_command["command"])
                 self.assertIn(

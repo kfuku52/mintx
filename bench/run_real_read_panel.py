@@ -2250,6 +2250,7 @@ def read_terminal_applied_summary_value(args: argparse.Namespace) -> str:
         return args.mintx_component_read_terminal_applied_summary
     if (
         has_read_terminal_applied_summary_delta_requirement(args)
+        or has_read_terminal_applied_summary_report_sum_requirement(args)
         or args.read_terminal_applied_replacement_signals_out
         or args.read_terminal_guard_effects_out
     ):
@@ -2266,11 +2267,18 @@ def has_read_terminal_applied_summary_delta_requirement(
     )
 
 
+def has_read_terminal_applied_summary_report_sum_requirement(
+    args: argparse.Namespace,
+) -> bool:
+    return has_report_sum_requirement_prefix(args, "read_terminal_applied_summary_")
+
+
 def read_terminal_mate_union_summary_value(args: argparse.Namespace) -> str:
     if args.mintx_component_read_terminal_mate_union_summary:
         return args.mintx_component_read_terminal_mate_union_summary
     if (
         has_read_terminal_mate_union_summary_delta_requirement(args)
+        or has_read_terminal_mate_union_summary_report_sum_requirement(args)
         or args.read_terminal_mate_union_recommendations_out
     ):
         return "auto"
@@ -2284,6 +2292,12 @@ def has_read_terminal_mate_union_summary_delta_requirement(
         delta_requirement_key(requirement).startswith("read_terminal_mate_union_")
         for requirement in args.variant_delta_require_aggregate_summary_sum_delta
     )
+
+
+def has_read_terminal_mate_union_summary_report_sum_requirement(
+    args: argparse.Namespace,
+) -> bool:
+    return has_report_sum_requirement_prefix(args, "read_terminal_mate_union_")
 
 
 def boundary_join_candidate_sweep_value(args: argparse.Namespace) -> str:
@@ -2309,6 +2323,26 @@ def delta_requirement_key(requirement: str) -> str:
         if operator in requirement:
             return requirement.split(operator, 1)[0].strip()
     return requirement.strip()
+
+
+def has_report_sum_requirement_prefix(args: argparse.Namespace, prefix: str) -> bool:
+    return any(
+        report_sum_requirement_key(requirement).startswith(prefix)
+        for requirement in report_sum_requirements(args)
+    )
+
+
+def report_sum_requirements(args: argparse.Namespace) -> list[str]:
+    values = list(args.variant_summary_require_report_sum)
+    values.extend(args.variant_summary_variant_require_report_sum)
+    values.extend(variant_delta_required_new_report_sums(args))
+    values.extend(compare_variant_plan_variant_required_report_sums(args.compare_variant_plan))
+    return unique_nonempty(values)
+
+
+def report_sum_requirement_key(requirement: str) -> str:
+    value = requirement.split(":", 1)[1] if ":" in requirement else requirement
+    return delta_requirement_key(value)
 
 
 def run_stage(
