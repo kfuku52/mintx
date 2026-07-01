@@ -1600,7 +1600,7 @@ class RunRealReadPanelTest(unittest.TestCase):
             variant_plan.write_text(
                 "compare_variant\tcompare_arg\trequired_report_sum\t"
                 "required_eval_sum_delta\tcandidate_delta_gate\n"
-                "bj_rescue\t"
+                "bj rescue\t"
                 "--mintx-component-boundary-join-max-patches 8\t"
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1;"
                 "component_path_boundary_join_patch_paths>=1;"
@@ -1632,6 +1632,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "variant_summary.tsv"),
                     "--variant-delta-out",
                     str(outdir / "strict_delta.tsv"),
+                    "--variant-delta-new",
+                    "bj rescue",
                     "--variant-delta-tool",
                     "mintx",
                     "--variant-delta-report-sum-groups-out",
@@ -1653,7 +1655,7 @@ class RunRealReadPanelTest(unittest.TestCase):
             compare_command = next(
                 row
                 for row in commands
-                if row["stage"] == "compare" and row["compare_variant"] == "bj_rescue"
+                if row["stage"] == "compare" and row["compare_variant"] == "bj-rescue"
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-summary auto",
@@ -1680,8 +1682,12 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             delta_command = next(row for row in commands if row["stage"] == "variant_delta")
             self.assertIn(
-                "--new-summary-filter compare_variant=bj_rescue",
+                "--new-summary-filter compare_variant=bj-rescue",
                 delta_command["command"],
+            )
+            self.assertIn(
+                "--candidate-variant bj-rescue",
+                delta_group_command["command"],
             )
             for requirement in [
                 "component_path_boundary_join_nonconsolidating_rescued_paths>=1",
@@ -1691,7 +1697,7 @@ class RunRealReadPanelTest(unittest.TestCase):
             ]:
                 self.assertIn(f"--require-sum '{requirement}'", report_sum_command["command"])
                 self.assertIn(
-                    f"--variant-require-report-sum 'bj_rescue:{requirement}'",
+                    f"--variant-require-report-sum 'bj-rescue:{requirement}'",
                     variant_summary_command["command"],
                 )
                 self.assertIn(

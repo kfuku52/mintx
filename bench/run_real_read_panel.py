@@ -4201,7 +4201,9 @@ def run_variant_delta_validation(
         "species": "",
         "scientific_name": "",
         "accession": "",
-        "compare_variant": f"{args.variant_delta_base}->{args.variant_delta_new}",
+        "compare_variant": (
+            f"{variant_delta_base_label(args)}->{variant_delta_new_label(args)}"
+        ),
         "cwd": str(outdir),
         "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
         "command": shlex.join(cmd),
@@ -4215,7 +4217,7 @@ def run_variant_delta_validation(
     if result.returncode != 0:
         raise SystemExit(
             "variant delta validation failed: "
-            f"{args.variant_delta_base}->{args.variant_delta_new}"
+            f"{variant_delta_base_label(args)}->{variant_delta_new_label(args)}"
         )
 
 
@@ -4236,7 +4238,7 @@ def run_variant_report_sum_groups(
         "species": "",
         "scientific_name": "",
         "accession": "",
-        "compare_variant": args.variant_delta_new,
+        "compare_variant": variant_delta_new_label(args),
         "cwd": str(outdir),
         "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
         "command": shlex.join(cmd),
@@ -4248,7 +4250,9 @@ def run_variant_report_sum_groups(
     row["returncode"] = str(result.returncode)
     row["status"] = "ok" if result.returncode == 0 else "failed"
     if result.returncode != 0:
-        raise SystemExit(f"variant report-sum group discovery failed: {args.variant_delta_new}")
+        raise SystemExit(
+            f"variant report-sum group discovery failed: {variant_delta_new_label(args)}"
+        )
 
 
 def run_variant_delta_compare_groups(
@@ -4268,7 +4272,9 @@ def run_variant_delta_compare_groups(
         "species": "",
         "scientific_name": "",
         "accession": "",
-        "compare_variant": f"{args.variant_delta_base}->{args.variant_delta_new}",
+        "compare_variant": (
+            f"{variant_delta_base_label(args)}->{variant_delta_new_label(args)}"
+        ),
         "cwd": str(outdir),
         "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
         "command": shlex.join(cmd),
@@ -4282,7 +4288,7 @@ def run_variant_delta_compare_groups(
     if result.returncode != 0:
         raise SystemExit(
             "variant compare-group discovery failed: "
-            f"{args.variant_delta_base}->{args.variant_delta_new}"
+            f"{variant_delta_base_label(args)}->{variant_delta_new_label(args)}"
         )
 
 
@@ -4295,7 +4301,7 @@ def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) 
         "--filter",
         f"tool={args.variant_delta_tool}",
         "--filter",
-        f"compare_variant={args.variant_delta_new}",
+        f"compare_variant={variant_delta_new_label(args)}",
         "--filter",
         "status=ok",
         "--out",
@@ -4323,9 +4329,9 @@ def build_variant_delta_compare_groups_cmd(outdir: Path, args: argparse.Namespac
         "--summary",
         str(outdir / "real_read_summary.tsv"),
         "--baseline-variant",
-        args.variant_delta_base,
+        variant_delta_base_label(args),
         "--candidate-variant",
-        args.variant_delta_new,
+        variant_delta_new_label(args),
         "--filter",
         f"tool={args.variant_delta_tool}",
         "--filter",
@@ -4371,9 +4377,9 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
         "--summary-filter",
         f"tool={args.variant_delta_tool}",
         "--base-summary-filter",
-        f"compare_variant={args.variant_delta_base}",
+        f"compare_variant={variant_delta_base_label(args)}",
         "--new-summary-filter",
-        f"compare_variant={args.variant_delta_new}",
+        f"compare_variant={variant_delta_new_label(args)}",
         "--out",
         str(args.variant_delta_out),
     ]
@@ -4479,7 +4485,7 @@ def variant_delta_required_new_report_sums(args: argparse.Namespace) -> list[str
     values.extend(
         compare_variant_plan_required_column_values(
             args.compare_variant_plan,
-            args.variant_delta_new,
+            variant_delta_new_label(args),
             "required_report_sum",
         )
     )
@@ -4510,8 +4516,16 @@ def variant_delta_summary_filter_group_compare_variant(args: argparse.Namespace)
     if args.variant_delta_summary_filter_group_compare_variant:
         return args.variant_delta_summary_filter_group_compare_variant
     if args.variant_delta_new and variant_delta_recommendation_filter_next_stages(args):
-        return args.variant_delta_new
+        return variant_delta_new_label(args)
     return ""
+
+
+def variant_delta_base_label(args: argparse.Namespace) -> str:
+    return safe_label(args.variant_delta_base) if args.variant_delta_base else ""
+
+
+def variant_delta_new_label(args: argparse.Namespace) -> str:
+    return safe_label(args.variant_delta_new) if args.variant_delta_new else ""
 
 
 def partial_completion_plan_summary_recommendation_groups_path(
@@ -4616,7 +4630,7 @@ def variant_delta_required_aggregate_eval_sum_deltas(args: argparse.Namespace) -
     values.extend(
         compare_variant_plan_required_column_values(
             args.compare_variant_plan,
-            args.variant_delta_new,
+            variant_delta_new_label(args),
             "required_eval_sum_delta",
         )
     )
@@ -4628,14 +4642,14 @@ def variant_delta_required_aggregate_summary_sum_deltas(args: argparse.Namespace
     values.extend(
         compare_variant_plan_required_column_values(
             args.compare_variant_plan,
-            args.variant_delta_new,
+            variant_delta_new_label(args),
             "candidate_delta_gate",
         )
     )
     values.extend(
         compare_variant_plan_required_column_values(
             args.compare_variant_plan,
-            args.variant_delta_new,
+            variant_delta_new_label(args),
             "required_summary_sum_delta",
         )
     )
