@@ -158,6 +158,12 @@ def main() -> int:
         action="store_true",
         help="return non-zero if any aggregate group lacks a replayable recommendation",
     )
+    parser.add_argument("--min-runs", type=float, default=1.0)
+    parser.add_argument("--min-input-rows", type=float, default=0.0)
+    parser.add_argument("--min-truth-supported-total", type=float, default=0.0)
+    parser.add_argument("--min-truth-supported-recall", type=float, default=0.0)
+    parser.add_argument("--min-truth-uncontained-dropped", type=float, default=0.0)
+    parser.add_argument("--min-truth-uncontained-drop-rate", type=float, default=0.0)
     args = parser.parse_args()
     args._summary_filter_groups = read_summary_filter_groups(
         args.summary_filter_groups,
@@ -302,6 +308,7 @@ def aggregate_recommendations(
     ]
     out.sort(key=aggregate_sort_key)
     annotate_ranks(out)
+    out.sort(key=aggregate_sort_key)
     return out
 
 
@@ -407,6 +414,13 @@ def summarize_group(
         totals["truth_uncontained_dropped"],
         totals["truth_uncontained_total"],
     )
+    status, reasons = recommendation_status(result, args)
+    if status == "candidate":
+        result["recommendation_status"] = "passing_candidate"
+        result["recommendation_reason"] = "aggregate_passes_candidate_constraints"
+    else:
+        result["recommendation_status"] = "rejected"
+        result["recommendation_reason"] = ";".join(reasons) or "no_passing_candidate_gate"
     return result
 
 
@@ -415,10 +429,10 @@ def annotate_ranks(rows: list[dict[str, str]]) -> None:
     for row in rows:
         by_group[row["group"]].append(row)
     for group_rows in by_group.values():
-        group_rows.sort(key=aggregate_sort_key)
+        group_rows.sort(key=rank_sort_key)
         for rank, row in enumerate(group_rows, start=1):
             row["recommendation_rank"] = str(rank)
-            if rank == 1:
+            if rank == 1 and row.get("recommendation_status") == "passing_candidate":
                 row["recommended"] = "true"
                 row["recommendation_status"] = "recommended"
                 row["recommendation_reason"] = "rank_1_candidate_replay_gate"
@@ -495,15 +509,71 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return out
 
 
-def aggregate_sort_key(row: dict[str, str]) -> tuple[str, float, float, float, int, str]:
+def aggregate_sort_key(row: dict[str, str]) -> tuple[str, int, int, float, float, float, int, str]:
     return (
         row.get("group", ""),
+        0 if row.get("recommended") == "true" else 1,
+        0 if row.get("recommendation_status") == "passing_candidate" else 1,
         -parse_float(row.get("truth_uncontained_dropped", "")),
         -parse_float(row.get("truth_uncontained_drop_rate", "")),
         -parse_float(row.get("runs", "")),
         parse_int(row.get("term_count", "")),
         row.get("gate", ""),
     )
+
+
+def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, int, str]:
+    return (
+        0 if row.get("recommendation_status") == "passing_candidate" else 1,
+        -parse_float(row.get("truth_uncontained_dropped", "")),
+        -parse_float(row.get("truth_uncontained_drop_rate", "")),
+        -parse_float(row.get("runs", "")),
+        parse_int(row.get("term_count", "")),
+        row.get("gate", ""),
+    )
+
+
+def recommendation_status(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[str, list[str]]:
+    reasons = []
+    minimums = [
+        ("runs", args.min_runs, "runs_below_min"),
+        ("input_rows", args.min_input_rows, "input_rows_below_min"),
+        (
+            "truth_supported_total",
+            args.min_truth_supported_total,
+            "truth_supported_total_below_min",
+        ),
+        (
+            "truth_uncontained_dropped",
+            args.min_truth_uncontained_dropped,
+            "truth_uncontained_dropped_below_min",
+        ),
+    ]
+    for field, minimum, reason in minimums:
+        if parse_float(row.get(field, "")) < minimum:
+            reasons.append(reason)
+    rate_minimums = [
+        (
+            "truth_supported_recall",
+            args.min_truth_supported_recall,
+            "truth_supported_recall_below_min",
+        ),
+        (
+            "truth_uncontained_drop_rate",
+            args.min_truth_uncontained_drop_rate,
+            "truth_uncontained_drop_rate_below_min",
+        ),
+    ]
+    for field, minimum, reason in rate_minimums:
+        value = row.get(field, "")
+        if minimum > 0 and (not value or parse_float(value) < minimum):
+            reasons.append(reason)
+    if reasons:
+        return "rejected", reasons
+    return "candidate", ["passes_constraints"]
 
 
 def recommendation_score(totals: dict[str, float]) -> float:

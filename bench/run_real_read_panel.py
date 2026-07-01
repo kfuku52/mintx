@@ -795,6 +795,36 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--read-terminal-candidate-recommendations-min-runs",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-candidate-recommendations-min-input-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-candidate-recommendations-min-truth-supported-total",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-candidate-recommendations-min-truth-supported-recall",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-candidate-recommendations-min-truth-uncontained-dropped",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-candidate-recommendations-min-truth-uncontained-drop-rate",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
         action="store_true",
         help=(
@@ -3148,6 +3178,18 @@ def build_read_terminal_candidate_recommendations_cmd(
         args.read_terminal_candidate_recommendations_tool,
         "--group-by",
         args.read_terminal_candidate_recommendations_group_by,
+        "--min-runs",
+        f"{args.read_terminal_candidate_recommendations_min_runs:.12g}",
+        "--min-input-rows",
+        f"{args.read_terminal_candidate_recommendations_min_input_rows:.12g}",
+        "--min-truth-supported-total",
+        f"{args.read_terminal_candidate_recommendations_min_truth_supported_total:.12g}",
+        "--min-truth-supported-recall",
+        f"{args.read_terminal_candidate_recommendations_min_truth_supported_recall:.12g}",
+        "--min-truth-uncontained-dropped",
+        f"{args.read_terminal_candidate_recommendations_min_truth_uncontained_dropped:.12g}",
+        "--min-truth-uncontained-drop-rate",
+        f"{args.read_terminal_candidate_recommendations_min_truth_uncontained_drop_rate:.12g}",
     ]
     if args.read_terminal_candidate_recommendations_per_run_out:
         cmd.extend(

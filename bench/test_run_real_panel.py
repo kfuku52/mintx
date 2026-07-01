@@ -471,6 +471,18 @@ class RunRealPanelTest(unittest.TestCase):
                     "columns",
                     "--read-terminal-candidate-recommendations-group-column",
                     "species",
+                    "--read-terminal-candidate-recommendations-min-runs",
+                    "2",
+                    "--read-terminal-candidate-recommendations-min-input-rows",
+                    "3",
+                    "--read-terminal-candidate-recommendations-min-truth-supported-total",
+                    "2",
+                    "--read-terminal-candidate-recommendations-min-truth-supported-recall",
+                    "0.95",
+                    "--read-terminal-candidate-recommendations-min-truth-uncontained-dropped",
+                    "1",
+                    "--read-terminal-candidate-recommendations-min-truth-uncontained-drop-rate",
+                    "0.5",
                     "--read-terminal-candidate-recommendations-fail-on-missing",
                     "--read-terminal-candidate-recommendations-require-recommendation",
                     "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
@@ -956,6 +968,24 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--tool mintx", candidate_recommendation_commands[0]["command"])
             self.assertIn("--group-by columns", candidate_recommendation_commands[0]["command"])
             self.assertIn("--group-column species", candidate_recommendation_commands[0]["command"])
+            self.assertIn("--min-runs 2", candidate_recommendation_commands[0]["command"])
+            self.assertIn("--min-input-rows 3", candidate_recommendation_commands[0]["command"])
+            self.assertIn(
+                "--min-truth-supported-total 2",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-supported-recall 0.95",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-uncontained-dropped 1",
+                candidate_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-uncontained-drop-rate 0.5",
+                candidate_recommendation_commands[0]["command"],
+            )
             self.assertIn(
                 f"--summary-filter-groups {outdir / 'partial_completion_plan_summary.recommendations.tsv'}",
                 candidate_recommendation_commands[0]["command"],

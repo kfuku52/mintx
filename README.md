@@ -266,6 +266,10 @@ compare run's candidate recommendation sidecar, plus
 rank-1 guarded extend replay rows accepted by `--compare-variant-plan`. Requesting
 that aggregate auto-enables per-run
 `--mintx-component-read-terminal-candidate-summary auto`.
+Use `--read-terminal-candidate-recommendations-min-runs`,
+`--read-terminal-candidate-recommendations-min-input-rows`, and the matching
+truth-supported/uncontained floors when a guarded extend replay should require
+repeated labeled evidence before rank-1 promotion.
 Candidate-gate recommendation and variant-plan rows also carry
 `required_report_sum=component_path_read_terminal_extended_paths>=1`, so replay
 validation can reject guarded extend variants that never emit a read-terminal

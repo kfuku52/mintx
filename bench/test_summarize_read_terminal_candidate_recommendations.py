@@ -352,6 +352,53 @@ class SummarizeReadTerminalCandidateRecommendationsTest(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("conflicting stage metadata", proc.stderr)
 
+    def test_min_runs_floor_rejects_one_off_replay_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rec = root / "recommendations.tsv"
+            write_tsv(rec, [recommendation_row()])
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [summary_row("arabidopsis", "seed1", "recommendations.tsv")],
+            )
+            out = root / "aggregate.tsv"
+            rank1 = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(rank1),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--min-runs",
+                    "2",
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(aggregate[0]["recommendation_status"], "rejected")
+            self.assertIn("runs_below_min", aggregate[0]["recommendation_reason"])
+            rank1_rows = read_tsv(rank1)
+            self.assertEqual(rank1_rows[0]["recommended"], "false")
+            self.assertEqual(rank1_rows[0]["recommendation_status"], "no_recommendation")
+            plan_rows = read_tsv(variant_plan)
+            self.assertEqual(plan_rows[0]["compare_arg"], "")
+            self.assertEqual(plan_rows[0]["required_report_sum"], "")
+            self.assertEqual(plan_rows[0]["required_summary_sum_delta"], "")
+
     def test_require_recommendation_fails_for_group_without_replay_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
