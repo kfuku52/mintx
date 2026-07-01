@@ -1889,6 +1889,13 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-candidate-recommendations "
                 "requires --read-terminal-candidate-recommendations-group-by all or columns"
             )
+        validate_reused_recommendation_input(
+            parser,
+            active=True,
+            producer_out=args.read_terminal_candidate_recommendations_out,
+            recommendation_out=args.read_terminal_candidate_recommendations_recommendation_out,
+            option="--read-terminal-candidate-recommendations-recommendation-out",
+        )
     if args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations:
         if not args.variant_delta_out:
             parser.error(
@@ -1910,6 +1917,13 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-boundary-join-candidate-sweep-recommendations "
                 "requires --boundary-join-candidate-sweeps-base-compare-arg"
             )
+        validate_reused_recommendation_input(
+            parser,
+            active=True,
+            producer_out=args.boundary_join_candidate_sweeps_out,
+            recommendation_out=args.boundary_join_candidate_sweeps_recommendation_out,
+            option="--boundary-join-candidate-sweeps-recommendation-out",
+        )
     if args.variant_delta_filter_to_read_terminal_mate_union_recommendations:
         if not args.variant_delta_out:
             parser.error(
@@ -1926,6 +1940,13 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-mate-union-recommendations "
                 "requires --read-terminal-mate-union-recommendations-group-by all or columns"
             )
+        validate_reused_recommendation_input(
+            parser,
+            active=True,
+            producer_out=args.read_terminal_mate_union_recommendations_out,
+            recommendation_out=args.read_terminal_mate_union_recommendations_recommendation_out,
+            option="--read-terminal-mate-union-recommendations-recommendation-out",
+        )
     if variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(args):
         if not args.variant_delta_out:
             parser.error(
@@ -1942,6 +1963,13 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations "
                 "requires --read-terminal-applied-replacement-signals-group-by all or columns"
             )
+        validate_reused_recommendation_input(
+            parser,
+            active=True,
+            producer_out=args.read_terminal_applied_replacement_signals_out,
+            recommendation_out=args.read_terminal_applied_replacement_signals_recommendation_out,
+            option="--read-terminal-applied-replacement-signals-recommendation-out",
+        )
     if variant_delta_filter_to_read_terminal_guard_effects_recommendations(args):
         if not args.variant_delta_out:
             parser.error(
@@ -1958,6 +1986,13 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--variant-delta-filter-to-read-terminal-guard-effects-recommendations "
                 "requires --read-terminal-guard-effects-group-by all or columns"
             )
+        validate_reused_recommendation_input(
+            parser,
+            active=True,
+            producer_out=args.read_terminal_guard_effects_out,
+            recommendation_out=args.read_terminal_guard_effects_recommendation_out,
+            option="--read-terminal-guard-effects-recommendation-out",
+        )
     if (
         args.read_terminal_candidate_recommendations_per_run_out
         and not args.read_terminal_candidate_recommendations_out
@@ -1969,6 +2004,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if (
         args.read_terminal_candidate_recommendations_recommendation_out
         and not args.read_terminal_candidate_recommendations_out
+        and not variant_delta_filter_to_read_terminal_candidate_recommendations(args)
     ):
         parser.error(
             "--read-terminal-candidate-recommendations-recommendation-out requires "
@@ -2001,6 +2037,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if (
         args.read_terminal_mate_union_recommendations_recommendation_out
         and not args.read_terminal_mate_union_recommendations_out
+        and not args.variant_delta_filter_to_read_terminal_mate_union_recommendations
     ):
         parser.error(
             "--read-terminal-mate-union-recommendations-recommendation-out requires "
@@ -2033,6 +2070,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if (
         args.read_terminal_applied_replacement_signals_recommendation_out
         and not args.read_terminal_applied_replacement_signals_out
+        and not variant_delta_filter_to_read_terminal_applied_replacement_signal_recommendations(args)
     ):
         parser.error(
             "--read-terminal-applied-replacement-signals-recommendation-out requires "
@@ -2065,6 +2103,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if (
         args.boundary_join_candidate_sweeps_recommendation_out
         and not args.boundary_join_candidate_sweeps_out
+        and not args.variant_delta_filter_to_boundary_join_candidate_sweep_recommendations
     ):
         parser.error(
             "--boundary-join-candidate-sweeps-recommendation-out requires "
@@ -2105,6 +2144,7 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if (
         args.read_terminal_guard_effects_recommendation_out
         and not args.read_terminal_guard_effects_out
+        and not variant_delta_filter_to_read_terminal_guard_effects_recommendations(args)
     ):
         parser.error(
             "--read-terminal-guard-effects-recommendation-out requires "
@@ -2142,6 +2182,20 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--read-terminal-guard-effects-require-single-recommendation requires "
             "--read-terminal-guard-effects-out"
         )
+
+
+def validate_reused_recommendation_input(
+    parser: argparse.ArgumentParser,
+    *,
+    active: bool,
+    producer_out: Path | None,
+    recommendation_out: Path | None,
+    option: str,
+) -> None:
+    if not active or producer_out or recommendation_out is None:
+        return
+    if not recommendation_out.exists():
+        parser.error(f"{option} does not exist: {recommendation_out}")
 
 
 def apply_read_terminal_extend_calibration_out_prefix(args: argparse.Namespace) -> None:

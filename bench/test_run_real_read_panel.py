@@ -1946,6 +1946,90 @@ class RunRealReadPanelTest(unittest.TestCase):
                 branch_delta[0]["command"],
             )
 
+            existing_branch_recommendations = root / "existing_branch_rank1.tsv"
+            existing_branch_recommendations.write_text(
+                "group\trecommended\tnext_recommendation_stage\n"
+                "all\ttrue\tread_terminal_candidate_recommendations\n"
+            )
+            branch_reuse_outdir = root / "panel_reuse_branch_candidate_delta"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(branch_reuse_outdir),
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(branch_reuse_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--read-terminal-candidate-recommendations-recommendation-out",
+                    str(existing_branch_recommendations),
+                    "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            branch_reuse_commands = read_tsv(
+                branch_reuse_outdir / "real_read_commands.tsv"
+            )
+            self.assertFalse(
+                [
+                    row
+                    for row in branch_reuse_commands
+                    if row["stage"] == "read_terminal_candidate_recommendations"
+                ]
+            )
+            branch_reuse_delta = [
+                row for row in branch_reuse_commands if row["stage"] == "variant_delta"
+            ]
+            self.assertEqual(len(branch_reuse_delta), 1)
+            self.assertIn(
+                f"--summary-filter-groups {existing_branch_recommendations}",
+                branch_reuse_delta[0]["command"],
+            )
+
+            missing_branch_recommendations = root / "missing_branch_rank1.tsv"
+            missing_branch = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(root / "panel_missing_branch_candidate_delta"),
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(root / "missing_branch_strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--read-terminal-candidate-recommendations-recommendation-out",
+                    str(missing_branch_recommendations),
+                    "--variant-delta-filter-to-read-terminal-candidate-recommendations",
+                    "--dry-run",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(missing_branch.returncode, 0)
+            self.assertIn(
+                "--read-terminal-candidate-recommendations-recommendation-out "
+                "does not exist",
+                missing_branch.stderr,
+            )
+
             missing_recommendations = root / "missing_partial_recommendations.tsv"
             missing = subprocess.run(
                 [
