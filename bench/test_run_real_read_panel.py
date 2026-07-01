@@ -427,6 +427,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "species",
                     "--variant-delta-report-sum-require-passing-group",
                     "--variant-delta-filter-to-report-sum-passing-groups",
+                    "--variant-delta-compare-groups-out",
+                    str(outdir / "delta_groups.tsv"),
+                    "--variant-delta-compare-group-by",
+                    "species",
+                    "--variant-delta-compare-group-require-passing-group",
+                    "--variant-delta-filter-to-compare-passing-groups",
                     "--variant-delta-filter-to-partial-completion-plan-recommendations",
                     "--variant-delta-require-partial-completion-candidate-delta-gates",
                     "--variant-delta-filter-to-read-terminal-candidate-recommendations",
@@ -721,6 +727,37 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--require-passing-group", report_sum_commands[0]["command"])
             self.assertIn("--passing-only", report_sum_commands[0]["command"])
 
+            delta_group_commands = [
+                row for row in commands if row["stage"] == "variant_delta_compare_groups"
+            ]
+            self.assertEqual(len(delta_group_commands), 1)
+            self.assertEqual(delta_group_commands[0]["status"], "dry_run")
+            self.assertEqual(delta_group_commands[0]["compare_variant"], "high->low")
+            self.assertIn(
+                "summarize_compare_variant_delta_groups.py",
+                delta_group_commands[0]["command"],
+            )
+            self.assertIn("real_read_summary.tsv", delta_group_commands[0]["command"])
+            self.assertIn("--baseline-variant high", delta_group_commands[0]["command"])
+            self.assertIn("--candidate-variant low", delta_group_commands[0]["command"])
+            self.assertIn("--filter tool=mintx_multimin", delta_group_commands[0]["command"])
+            self.assertIn("--filter status=ok", delta_group_commands[0]["command"])
+            self.assertIn("--filter species=local_species", delta_group_commands[0]["command"])
+            self.assertIn("--group-by species", delta_group_commands[0]["command"])
+            self.assertIn("--pair-key sample_id", delta_group_commands[0]["command"])
+            self.assertIn("--pair-key tool", delta_group_commands[0]["command"])
+            self.assertIn("--pair-key replicate", delta_group_commands[0]["command"])
+            self.assertIn(
+                "--require-report-sum 'multimin_output_records>=1'",
+                delta_group_commands[0]["command"],
+            )
+            self.assertIn(
+                "--require-eval-sum-delta 'uncontained_contigs<=-1'",
+                delta_group_commands[0]["command"],
+            )
+            self.assertIn("--require-passing-group", delta_group_commands[0]["command"])
+            self.assertIn("--passing-only", delta_group_commands[0]["command"])
+
             delta_commands = [row for row in commands if row["stage"] == "variant_delta"]
             self.assertEqual(len(delta_commands), 1)
             self.assertEqual(delta_commands[0]["status"], "dry_run")
@@ -761,6 +798,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--summary-filter-groups {outdir / 'report_sum_groups.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups {outdir / 'delta_groups.tsv'}",
                 delta_commands[0]["command"],
             )
             self.assertIn(

@@ -22,6 +22,7 @@ PREPARE_READS_SCRIPT = SCRIPT_DIR / "prepare_public_reads.py"
 COMPARE_SCRIPT = SCRIPT_DIR / "compare.py"
 DELTA_SCRIPT = SCRIPT_DIR / "summarize_mintx_run_deltas.py"
 REPORT_SUM_GROUPS_SCRIPT = SCRIPT_DIR / "summarize_mintx_report_sum_groups.py"
+COMPARE_VARIANT_DELTA_GROUPS_SCRIPT = SCRIPT_DIR / "summarize_compare_variant_delta_groups.py"
 VARIANT_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_compare_variants.py"
 READ_TERMINAL_GUARD_EFFECTS_SCRIPT = SCRIPT_DIR / "summarize_read_terminal_guard_effects.py"
 PARTIAL_COMPLETION_PLAN_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_partial_completion_plans.py"
@@ -1312,6 +1313,52 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-compare-groups-out",
+        type=Path,
+        help=(
+            "write paired baseline/candidate groups that satisfy report-sum "
+            "activity and aggregate eval-delta requirements before strict delta"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-compare-group-by",
+        action="append",
+        default=[],
+        help="column used to group paired variant deltas; defaults to species,sample_id",
+    )
+    parser.add_argument(
+        "--variant-delta-compare-group-pair-key",
+        action="append",
+        default=[],
+        help=(
+            "column used to pair baseline/candidate rows inside compare groups; "
+            "defaults to the variant delta summary keys"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-compare-group-filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="extra shared row filter for paired compare-group discovery; may be repeated",
+    )
+    parser.add_argument(
+        "--variant-delta-compare-group-require-passing-group",
+        action="store_true",
+        help=(
+            "fail paired compare-group discovery unless at least one group "
+            "satisfies every report-sum and eval-delta requirement"
+        ),
+    )
+    parser.add_argument(
+        "--variant-delta-filter-to-compare-passing-groups",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups passing "
+            "--variant-delta-compare-groups-out"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-filter-to-partial-completion-plan-recommendations",
         action="store_true",
         help=(
@@ -1440,6 +1487,7 @@ def main() -> int:
         aggregate_panel_summary(outdir, manifest_rows)
         run_variant_summary(outdir, args, command_rows)
         run_variant_report_sum_groups(outdir, args, command_rows)
+        run_variant_delta_compare_groups(outdir, args, command_rows)
         run_partial_completion_plan_summary(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
         run_read_terminal_mate_union_recommendations(outdir, args, command_rows)
@@ -1497,6 +1545,33 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error(
                 "--variant-delta-filter-to-report-sum-passing-groups requires "
                 "--variant-delta-report-sum-groups-out"
+            )
+    if args.variant_delta_compare_groups_out:
+        if not args.variant_delta_base or not args.variant_delta_new:
+            parser.error(
+                "--variant-delta-compare-groups-out requires "
+                "--variant-delta-base and --variant-delta-new"
+            )
+        if (
+            not variant_delta_required_new_report_sums(args)
+            and not args.variant_delta_require_aggregate_eval_sum_delta
+        ):
+            parser.error(
+                "--variant-delta-compare-groups-out requires at least one "
+                "--variant-delta-require-new-report-sum, compare-variant-plan "
+                "required_report_sum, or "
+                "--variant-delta-require-aggregate-eval-sum-delta"
+            )
+    if args.variant_delta_filter_to_compare_passing_groups:
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-compare-passing-groups requires "
+                "--variant-delta-out"
+            )
+        if not args.variant_delta_compare_groups_out:
+            parser.error(
+                "--variant-delta-filter-to-compare-passing-groups requires "
+                "--variant-delta-compare-groups-out"
             )
     if (
         args.partial_completion_plan_summary_recommendation_out
@@ -3194,6 +3269,41 @@ def run_variant_report_sum_groups(
         raise SystemExit(f"variant report-sum group discovery failed: {args.variant_delta_new}")
 
 
+def run_variant_delta_compare_groups(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.variant_delta_compare_groups_out:
+        return
+    cmd = build_variant_delta_compare_groups_cmd(outdir, args)
+    skip = args.prepare_only or args.reads_only
+    row = {
+        "stage": "variant_delta_compare_groups",
+        "sample_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scientific_name": "",
+        "accession": "",
+        "compare_variant": f"{args.variant_delta_base}->{args.variant_delta_new}",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "variant compare-group discovery failed: "
+            f"{args.variant_delta_base}->{args.variant_delta_new}"
+        )
+
+
 def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) -> list[str]:
     cmd = [
         sys.executable,
@@ -3220,6 +3330,47 @@ def build_variant_report_sum_groups_cmd(outdir: Path, args: argparse.Namespace) 
     if args.variant_delta_report_sum_require_passing_group:
         cmd.append("--require-passing-group")
     if args.variant_delta_filter_to_report_sum_passing_groups:
+        cmd.append("--passing-only")
+    return cmd
+
+
+def build_variant_delta_compare_groups_cmd(outdir: Path, args: argparse.Namespace) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(COMPARE_VARIANT_DELTA_GROUPS_SCRIPT),
+        "--summary",
+        str(outdir / "real_read_summary.tsv"),
+        "--baseline-variant",
+        args.variant_delta_base,
+        "--candidate-variant",
+        args.variant_delta_new,
+        "--filter",
+        f"tool={args.variant_delta_tool}",
+        "--filter",
+        "status=ok",
+        "--out",
+        str(args.variant_delta_compare_groups_out),
+    ]
+    for item in args.variant_delta_summary_filter:
+        cmd.extend(["--filter", item])
+    for item in args.variant_delta_compare_group_filter:
+        cmd.extend(["--filter", item])
+    for key in args.variant_delta_compare_group_by or DEFAULT_VARIANT_REPORT_SUM_GROUPS:
+        cmd.extend(["--group-by", key])
+    pair_keys = (
+        args.variant_delta_compare_group_pair_key
+        or args.variant_delta_summary_key
+        or DEFAULT_VARIANT_DELTA_KEYS
+    )
+    for key in pair_keys:
+        cmd.extend(["--pair-key", key])
+    for requirement in variant_delta_required_new_report_sums(args):
+        cmd.extend(["--require-report-sum", requirement])
+    for requirement in args.variant_delta_require_aggregate_eval_sum_delta:
+        cmd.extend(["--require-eval-sum-delta", requirement])
+    if args.variant_delta_compare_group_require_passing_group:
+        cmd.append("--require-passing-group")
+    if args.variant_delta_filter_to_compare_passing_groups:
         cmd.append("--passing-only")
     return cmd
 
@@ -3261,6 +3412,10 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
     if args.variant_delta_filter_to_report_sum_passing_groups:
         cmd.extend(
             ["--summary-filter-groups", str(args.variant_delta_report_sum_groups_out)]
+        )
+    if args.variant_delta_filter_to_compare_passing_groups:
+        cmd.extend(
+            ["--summary-filter-groups", str(args.variant_delta_compare_groups_out)]
         )
     if args.variant_delta_filter_to_partial_completion_plan_recommendations:
         cmd.extend(

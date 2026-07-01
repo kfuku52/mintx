@@ -192,7 +192,13 @@ strict gate has the backlog columns it needs.
 `bench/summarize_compare_variant_delta_groups.py` is the paired discovery
 counterpart: it compares baseline/candidate rows by `--pair-key`, groups them
 by species/scenario/sample, and emits only groups satisfying both candidate
-report sums and aggregate eval deltas when `--passing-only` is set. For read-terminal
+report sums and aggregate eval deltas when `--passing-only` is set. The
+semi-real and real-read panel runners can run the same paired discovery with
+`--variant-delta-compare-groups-out PATH`, using the existing
+`--variant-delta-require-new-report-sum` and
+`--variant-delta-require-aggregate-eval-sum-delta` requirements; add
+`--variant-delta-filter-to-compare-passing-groups` to feed only those exercised
+and metric-moving groups into the strict delta gate. For read-terminal
 relation-guard calibration, combine `--mintx-component-read-terminal-applied-summary auto`
 with `bench/summarize_read_terminal_guard_effects.py --summary panel_summary.tsv --recommend`
 to aggregate the applied guard sidecars by guard, species, scenario, or variant
@@ -351,6 +357,10 @@ are nonzero; `--variant-delta-report-sum-require-passing-group` makes that
 discovery step fail when the public-read candidate is only a no-op, while
 `--variant-delta-filter-to-report-sum-passing-groups` reuses those passing
 groups as the strict delta subset and records the applied groups in the delta TSV.
+Use `--variant-delta-compare-groups-out` plus
+`--variant-delta-filter-to-compare-passing-groups` when a public-read validation
+should require both an exercised report counter and an aggregate eval movement
+before narrowing the strict delta subset.
 Raw GTEx sequencing reads may require
 controlled-access approval; authorized GTEx FASTQs should be supplied as local
 `left`/`right` files rather than assuming public download. The real-read runner
