@@ -14,6 +14,17 @@ from pathlib import Path
 TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
 TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
 DEFAULT_STRATA_BY = ["side", "status", "novelty_status", "truth_class"]
+DEFAULT_GATE_FIELDS = [
+    "introduced_novel_kmer_fraction",
+    "component_introduced_novel_kmer_fraction",
+    "novel_kmer_fraction",
+    "candidate_max_same_component_shared_fraction",
+    "candidate_terminal_same_component_shared_fraction",
+    "extension_same_component_shared_fraction",
+    "source_min_bridge_support",
+    "source_bridge_support_sum",
+    "source_mean_cov",
+]
 
 SUMMARY_FIELDS = [
     "label",
@@ -102,6 +113,29 @@ TRUTH_FIELDS = [
     "truth_uncontained_truth_kmer_supported",
 ]
 
+GATE_SUMMARY_FIELDS = [
+    "label",
+    "source",
+    "field",
+    "direction",
+    "threshold",
+    "numeric_records",
+    "truth_evaluated_records",
+    "truth_supported_total",
+    "truth_supported_kept",
+    "truth_supported_dropped",
+    "truth_supported_recall",
+    "truth_uncontained_total",
+    "truth_uncontained_kept",
+    "truth_uncontained_dropped",
+    "truth_uncontained_drop_rate",
+    "unknown_truth_kept",
+    "accepted_kept",
+    "novelty_rejected_kept",
+    "local_pass_kept",
+    "source_local_pass_kept",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -131,6 +165,23 @@ def main() -> int:
         help=(
             "candidate column used by --strata-out; may be repeated. Defaults to "
             "side,status,novelty_status,truth_class"
+        ),
+    )
+    parser.add_argument(
+        "--gate-summary-out",
+        help=(
+            "optional TSV ranking simple numeric candidate gates against joined "
+            "truth labels"
+        ),
+    )
+    parser.add_argument(
+        "--gate-field",
+        action="append",
+        default=[],
+        help=(
+            "numeric candidate column scanned by --gate-summary-out; may be "
+            "repeated. Defaults to local novelty, same-component context, and "
+            "source-support fields."
         ),
     )
     parser.add_argument(
@@ -167,6 +218,12 @@ def main() -> int:
             Path(args.strata_out),
             grouped,
             args.strata_by or DEFAULT_STRATA_BY,
+        )
+    if args.gate_summary_out:
+        write_gate_summary(
+            Path(args.gate_summary_out),
+            grouped,
+            args.gate_field or DEFAULT_GATE_FIELDS,
         )
     if args.candidate_fasta_out:
         write_candidate_fasta(Path(args.candidate_fasta_out), all_rows)
@@ -317,6 +374,127 @@ def grouped_strata(
 
 def format_strata_key(strata_by: list[str], key: tuple[str, ...]) -> str:
     return ",".join(f"{field}={value}" for field, value in zip(strata_by, key))
+
+
+def write_gate_summary(
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    fields: list[str],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, str]] = []
+    for label, source, candidates in grouped:
+        for field in fields:
+            rows.extend(gate_summary_rows(label, source, candidates, field))
+    rows.sort(
+        key=lambda row: (
+            row["label"],
+            row["field"],
+            row["direction"],
+            int(row["truth_supported_dropped"]),
+            -int(row["truth_uncontained_dropped"]),
+            float(row["threshold"]) if row["threshold"] else 0.0,
+        )
+    )
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=GATE_SUMMARY_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+
+
+def gate_summary_rows(
+    label: str,
+    source: Path,
+    rows: list[dict[str, str]],
+    field: str,
+) -> list[dict[str, str]]:
+    valued = [
+        (row, value)
+        for row in rows
+        if (value := parse_optional_float(row.get(field, ""))) is not None
+    ]
+    thresholds = sorted({value for _, value in valued})
+    out_rows: list[dict[str, str]] = []
+    for direction in ["min", "max"]:
+        for threshold in thresholds:
+            out_rows.append(
+                summarize_gate(label, source, field, direction, threshold, valued)
+            )
+    return out_rows
+
+
+def summarize_gate(
+    label: str,
+    source: Path,
+    field: str,
+    direction: str,
+    threshold: float,
+    valued: list[tuple[dict[str, str], float]],
+) -> dict[str, str]:
+    kept: list[dict[str, str]] = []
+    truth_supported_total = 0
+    truth_supported_kept = 0
+    truth_uncontained_total = 0
+    truth_uncontained_kept = 0
+    for row, value in valued:
+        passes = value >= threshold if direction == "min" else value <= threshold
+        if passes:
+            kept.append(row)
+        truth = row.get("truth_class", "")
+        if truth == "truth_supported":
+            truth_supported_total += 1
+            if passes:
+                truth_supported_kept += 1
+        elif truth == "truth_uncontained":
+            truth_uncontained_total += 1
+            if passes:
+                truth_uncontained_kept += 1
+
+    truth_supported_dropped = truth_supported_total - truth_supported_kept
+    truth_uncontained_dropped = truth_uncontained_total - truth_uncontained_kept
+    local_rescue_statuses = {"local_pass", "source_local_pass"}
+    return {
+        "label": label,
+        "source": str(source),
+        "field": field,
+        "direction": direction,
+        "threshold": format_optional_float(threshold),
+        "numeric_records": str(len(valued)),
+        "truth_evaluated_records": str(
+            truth_supported_total + truth_uncontained_total
+        ),
+        "truth_supported_total": str(truth_supported_total),
+        "truth_supported_kept": str(truth_supported_kept),
+        "truth_supported_dropped": str(truth_supported_dropped),
+        "truth_supported_recall": format_ratio(
+            truth_supported_kept, truth_supported_total
+        ),
+        "truth_uncontained_total": str(truth_uncontained_total),
+        "truth_uncontained_kept": str(truth_uncontained_kept),
+        "truth_uncontained_dropped": str(truth_uncontained_dropped),
+        "truth_uncontained_drop_rate": format_ratio(
+            truth_uncontained_dropped, truth_uncontained_total
+        ),
+        "unknown_truth_kept": str(
+            sum(
+                row.get("truth_class") not in {"truth_supported", "truth_uncontained"}
+                for row in kept
+            )
+        ),
+        "accepted_kept": str(sum(row.get("status") == "accepted" for row in kept)),
+        "novelty_rejected_kept": str(
+            sum(row.get("status") == "novelty_rejected" for row in kept)
+        ),
+        "local_pass_kept": str(
+            sum(row.get("novelty_status") in local_rescue_statuses for row in kept)
+        ),
+        "source_local_pass_kept": str(
+            sum(row.get("novelty_status") == "source_local_pass" for row in kept)
+        ),
+    }
 
 
 def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:
@@ -587,9 +765,10 @@ def float_values(rows: list[dict[str, str]], field: str) -> list[float]:
     values = []
     for row in rows:
         text = row.get(field, "")
-        if text == "":
+        value = parse_optional_float(text)
+        if value is None:
             continue
-        values.append(float(text))
+        values.append(value)
     return values
 
 
@@ -616,6 +795,21 @@ def parse_int(text: str) -> int:
 
 def parse_bool(text: str) -> bool:
     return text in {"1", "true", "True", "yes", "Y"}
+
+
+def parse_optional_float(text: str) -> float | None:
+    if text == "":
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def format_ratio(numerator: int, denominator: int) -> str:
+    if denominator == 0:
+        return ""
+    return f"{numerator / denominator:.6f}"
 
 
 def format_optional_float(value: float | None) -> str:

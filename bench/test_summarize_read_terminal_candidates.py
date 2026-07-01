@@ -55,6 +55,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             summary = root / "summary.tsv"
             records = root / "records.tsv"
             strata = root / "strata.tsv"
+            gates = root / "gates.tsv"
             fasta = root / "candidates.fa"
 
             subprocess.run(
@@ -68,6 +69,10 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                     str(records),
                     "--strata-out",
                     str(strata),
+                    "--gate-summary-out",
+                    str(gates),
+                    "--gate-field",
+                    "source_mean_cov",
                     "--candidate-fasta-out",
                     str(fasta),
                     "--per-record",
@@ -182,6 +187,21 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(suffix["rows"], "1")
             self.assertEqual(suffix["truth_uncontained_records"], "1")
             self.assertEqual(suffix["truth_uncontained_novel_records"], "1")
+
+            gate_rows = {
+                (row["field"], row["direction"], row["threshold"]): row
+                for row in read_tsv(gates)
+            }
+            source_gate = gate_rows[("source_mean_cov", "min", "4.500000")]
+            self.assertEqual(source_gate["numeric_records"], "2")
+            self.assertEqual(source_gate["truth_supported_total"], "1")
+            self.assertEqual(source_gate["truth_supported_kept"], "1")
+            self.assertEqual(source_gate["truth_supported_recall"], "1.000000")
+            self.assertEqual(source_gate["truth_uncontained_total"], "1")
+            self.assertEqual(source_gate["truth_uncontained_dropped"], "1")
+            self.assertEqual(source_gate["truth_uncontained_drop_rate"], "1.000000")
+            self.assertEqual(source_gate["accepted_kept"], "1")
+            self.assertEqual(source_gate["novelty_rejected_kept"], "0")
 
             text = fasta.read_text()
             self.assertIn(">sample_rt1 ", text)
