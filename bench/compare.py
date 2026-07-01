@@ -652,7 +652,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-extend-select",
-        choices=["overlap", "longest"],
+        choices=["overlap", "longest", "partial-containing"],
         default="overlap",
     )
     parser.add_argument("--mintx-component-read-terminal-extend-k", type=int, default=25)

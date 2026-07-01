@@ -1261,6 +1261,8 @@ pub enum ReadTerminalExtendSelectMode {
     Overlap,
     /// Among accepted candidates, prefer the longest extension before support and overlap ties.
     Longest,
+    /// Among accepted candidates, prefer extensions that exact-contain same-component partials.
+    PartialContaining,
 }
 
 impl ReadTerminalExtendSelectMode {
@@ -1268,7 +1270,12 @@ impl ReadTerminalExtendSelectMode {
         match self {
             ReadTerminalExtendSelectMode::Overlap => "overlap",
             ReadTerminalExtendSelectMode::Longest => "longest",
+            ReadTerminalExtendSelectMode::PartialContaining => "partial-containing",
         }
+    }
+
+    fn needs_same_component_context(self) -> bool {
+        matches!(self, ReadTerminalExtendSelectMode::PartialContaining)
     }
 }
 
@@ -16959,6 +16966,14 @@ struct ReadTerminalCandidateTsvRow {
     novelty: ReadTerminalNoveltyStats,
 }
 
+#[derive(Clone, Copy, Default)]
+struct ReadTerminalExtensionSelectionStats {
+    contains_same_component_records: usize,
+    contains_same_component_bases: usize,
+    contained_by_same_component_records: usize,
+    contained_by_same_component_bases: usize,
+}
+
 #[derive(Clone, Default)]
 struct ReadTerminalCandidateContextStats {
     same_component_records: usize,
@@ -17042,6 +17057,7 @@ fn extend_path_sequence_prefixes_with_reads(
     }
     let collect_applied_rows = config.applied_path.is_some();
     let need_context_records = collect_applied_rows
+        || config.select_mode.needs_same_component_context()
         || config.same_component_shared_gate_enabled_for_side(true)
         || config.same_component_shared_gate_enabled_for_side(false);
     let context_records = if need_context_records {
@@ -17063,7 +17079,13 @@ fn extend_path_sequence_prefixes_with_reads(
         for _ in 0..config.max_iters {
             let mut changed = false;
             if config.direction.extends_prefix() {
-                if let Some(applied) = best_read_prefix_extension(&record, &evidence, config) {
+                if let Some(applied) = best_read_prefix_extension(
+                    &record,
+                    record_idx,
+                    &context_records,
+                    &evidence,
+                    config,
+                ) {
                     if !applied.extension.is_empty()
                         && added_prefix.saturating_add(applied.extension.len())
                             <= config.max_add_per_side
@@ -17127,7 +17149,13 @@ fn extend_path_sequence_prefixes_with_reads(
                 }
             }
             if config.direction.extends_suffix() {
-                if let Some(applied) = best_read_suffix_extension(&record, &evidence, config) {
+                if let Some(applied) = best_read_suffix_extension(
+                    &record,
+                    record_idx,
+                    &context_records,
+                    &evidence,
+                    config,
+                ) {
                     if !applied.extension.is_empty()
                         && added_suffix.saturating_add(applied.extension.len())
                             <= config.effective_suffix_max_add_per_side()
@@ -18591,6 +18619,8 @@ fn canonical_kmer_set(seq: &[u8], k: usize) -> HashSet<u64> {
 
 fn best_read_prefix_extension(
     record: &PathSequenceRecord,
+    record_idx: usize,
+    context_records: &[PathSequenceRecord],
     evidence: &ReadTerminalExtendEvidence,
     config: ReadTerminalExtendConfig<'_>,
 ) -> Option<ReadTerminalAppliedExtension> {
@@ -18671,16 +18701,31 @@ fn best_read_prefix_extension(
             if config.select_mode == ReadTerminalExtendSelectMode::Overlap {
                 return Some(candidate);
             }
-            if read_terminal_extension_candidate_is_better(&candidate, best.as_ref()) {
-                best = Some(candidate);
+            let selection = read_terminal_extension_selection_stats(
+                config,
+                context_records,
+                record_idx,
+                seq,
+                &candidate.extension,
+                true,
+            );
+            if read_terminal_extension_candidate_is_better(
+                config.select_mode,
+                &candidate,
+                selection,
+                best.as_ref(),
+            ) {
+                best = Some((candidate, selection));
             }
         }
     }
-    best
+    best.map(|(candidate, _selection)| candidate)
 }
 
 fn best_read_suffix_extension(
     record: &PathSequenceRecord,
+    record_idx: usize,
+    context_records: &[PathSequenceRecord],
     evidence: &ReadTerminalExtendEvidence,
     config: ReadTerminalExtendConfig<'_>,
 ) -> Option<ReadTerminalAppliedExtension> {
@@ -18763,29 +18808,106 @@ fn best_read_suffix_extension(
             if config.select_mode == ReadTerminalExtendSelectMode::Overlap {
                 return Some(candidate);
             }
-            if read_terminal_extension_candidate_is_better(&candidate, best.as_ref()) {
-                best = Some(candidate);
+            let selection = read_terminal_extension_selection_stats(
+                config,
+                context_records,
+                record_idx,
+                seq,
+                &candidate.extension,
+                false,
+            );
+            if read_terminal_extension_candidate_is_better(
+                config.select_mode,
+                &candidate,
+                selection,
+                best.as_ref(),
+            ) {
+                best = Some((candidate, selection));
             }
         }
     }
-    best
+    best.map(|(candidate, _selection)| candidate)
 }
 
 fn read_terminal_extension_candidate_is_better(
+    select_mode: ReadTerminalExtendSelectMode,
     candidate: &ReadTerminalAppliedExtension,
-    current: Option<&ReadTerminalAppliedExtension>,
+    candidate_selection: ReadTerminalExtensionSelectionStats,
+    current: Option<&(
+        ReadTerminalAppliedExtension,
+        ReadTerminalExtensionSelectionStats,
+    )>,
 ) -> bool {
-    let Some(current) = current else {
+    let Some((current, current_selection)) = current else {
         return true;
     };
-    candidate
-        .extension
-        .len()
-        .cmp(&current.extension.len())
-        .then_with(|| candidate.support.cmp(&current.support))
-        .then_with(|| current.conflicts.cmp(&candidate.conflicts))
-        .then_with(|| candidate.overlap.cmp(&current.overlap))
-        .is_gt()
+    let base_order = || {
+        candidate
+            .extension
+            .len()
+            .cmp(&current.extension.len())
+            .then_with(|| candidate.support.cmp(&current.support))
+            .then_with(|| current.conflicts.cmp(&candidate.conflicts))
+            .then_with(|| candidate.overlap.cmp(&current.overlap))
+    };
+    let ordering = if select_mode == ReadTerminalExtendSelectMode::PartialContaining {
+        candidate_selection
+            .contains_same_component_records
+            .cmp(&current_selection.contains_same_component_records)
+            .then_with(|| {
+                candidate_selection
+                    .contains_same_component_bases
+                    .cmp(&current_selection.contains_same_component_bases)
+            })
+            .then_with(|| {
+                current_selection
+                    .contained_by_same_component_records
+                    .cmp(&candidate_selection.contained_by_same_component_records)
+            })
+            .then_with(|| {
+                current_selection
+                    .contained_by_same_component_bases
+                    .cmp(&candidate_selection.contained_by_same_component_bases)
+            })
+            .then_with(base_order)
+    } else {
+        base_order()
+    };
+    ordering.is_gt()
+}
+
+fn read_terminal_extension_selection_stats(
+    config: ReadTerminalExtendConfig<'_>,
+    context_records: &[PathSequenceRecord],
+    record_idx: usize,
+    seq: &[u8],
+    extension: &[u8],
+    prefix: bool,
+) -> ReadTerminalExtensionSelectionStats {
+    if !config.select_mode.needs_same_component_context() || context_records.is_empty() {
+        return ReadTerminalExtensionSelectionStats::default();
+    }
+    let mut sequence_after = Vec::with_capacity(seq.len() + extension.len());
+    if prefix {
+        sequence_after.extend_from_slice(extension);
+        sequence_after.extend_from_slice(seq);
+    } else {
+        sequence_after.extend_from_slice(seq);
+        sequence_after.extend_from_slice(extension);
+    }
+    let context = read_terminal_candidate_context_stats(
+        context_records,
+        record_idx,
+        &sequence_after,
+        extension,
+        prefix,
+    );
+    ReadTerminalExtensionSelectionStats {
+        contains_same_component_records: context.contains_same_component_records,
+        contains_same_component_bases: context.contains_same_component_bases,
+        contained_by_same_component_records: context.contained_by_same_component_records,
+        contained_by_same_component_bases: context.contained_by_same_component_bases,
+    }
 }
 
 fn choose_compatible_prefix_extension(
@@ -29621,6 +29743,79 @@ mod tests {
     }
 
     #[test]
+    fn read_terminal_partial_containing_selector_prefers_containing_extension() {
+        let fastq = write_test_fastq(
+            "read-terminal-partial-containing-selector",
+            &[
+                &b"AAACCCGGG"[..],
+                &b"AAACCCGGG"[..],
+                &b"TTTGGGCCC"[..],
+                &b"TTTGGGCCC"[..],
+            ],
+        );
+        let records = vec![
+            test_path_sequence_record(0, b"CCCGGGTTT", "record"),
+            test_path_sequence_record(0, b"AAACCCGGGTTT", "same_component_partial"),
+        ];
+        let base_config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 2,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 0.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
+            max_iters: 1,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            prefix_max_same_component_shared_fraction: 0.0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
+            prefix_max_terminal_same_component_shared_fraction: 0.0,
+            suffix_max_terminal_same_component_shared_fraction: 0.0,
+            prefix_min_contained_records: 0,
+            suffix_min_contained_records: 0,
+            require_max_shared_path_relation: ReadTerminalPathRelationGuard::Any,
+            direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
+            apply_extensions: true,
+            candidate_path: None,
+            applied_path: None,
+        };
+
+        let longest_config = ReadTerminalExtendConfig {
+            select_mode: ReadTerminalExtendSelectMode::Longest,
+            ..base_config
+        };
+        let partial_containing_config = ReadTerminalExtendConfig {
+            select_mode: ReadTerminalExtendSelectMode::PartialContaining,
+            ..base_config
+        };
+        let (longest_records, longest_stats) =
+            extend_path_sequence_prefixes_with_reads(records.clone(), longest_config).unwrap();
+        let (partial_records, partial_stats) =
+            extend_path_sequence_prefixes_with_reads(records, partial_containing_config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(longest_stats.prefix_added_bases, 6);
+        assert_eq!(longest_records[0].seq, b"TTTGGGCCCGGGTTT");
+        assert_eq!(partial_stats.prefix_added_bases, 3);
+        assert_eq!(partial_records[0].seq, b"AAACCCGGGTTT");
+    }
+
+    #[test]
     fn read_terminal_preflight_source_gate_can_qualify_local_rescue() {
         let fastq = write_test_fastq(
             "read-terminal-preflight-source-local",
@@ -30214,7 +30409,7 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"CCCGGG", "record");
-        let extension = best_read_prefix_extension(&record, &evidence, config).unwrap();
+        let extension = best_read_prefix_extension(&record, 0, &[], &evidence, config).unwrap();
 
         assert_eq!(extension.extension, b"AAA");
         assert_eq!(extension.overlap, 3);
@@ -30273,8 +30468,8 @@ mod tests {
         high_cov.cov_weighted = 12.0;
         high_cov.cov_kmers = 1;
 
-        assert!(best_read_prefix_extension(&low_cov, &evidence, config).is_none());
-        let extension = best_read_prefix_extension(&high_cov, &evidence, config).unwrap();
+        assert!(best_read_prefix_extension(&low_cov, 0, &[], &evidence, config).is_none());
+        let extension = best_read_prefix_extension(&high_cov, 0, &[], &evidence, config).unwrap();
         assert_eq!(extension.extension, b"AAA");
         assert_eq!(extension.support, 1);
     }
@@ -30330,7 +30525,7 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"CCCGGG", "record");
-        let extension = best_read_prefix_extension(&record, &evidence, config).unwrap();
+        let extension = best_read_prefix_extension(&record, 0, &[], &evidence, config).unwrap();
 
         assert_eq!(extension.extension, b"AAA");
         assert_eq!(extension.raw_trimmed_bases, 1);
@@ -30384,7 +30579,7 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"AAACCC", "record");
-        let extension = best_read_suffix_extension(&record, &evidence, config).unwrap();
+        let extension = best_read_suffix_extension(&record, 0, &[], &evidence, config).unwrap();
 
         assert_eq!(extension.extension, b"GGG");
         assert_eq!(extension.overlap, 3);
@@ -30439,7 +30634,7 @@ mod tests {
         };
 
         let record = test_path_sequence_record(0, b"AAACCC", "record");
-        assert!(best_read_suffix_extension(&record, &evidence, config).is_none());
+        assert!(best_read_suffix_extension(&record, 0, &[], &evidence, config).is_none());
     }
 
     #[test]
