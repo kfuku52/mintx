@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""Aggregate read-terminal mate-union recommendations across compare runs."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import shlex
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+
+SUM_FIELDS = [
+    "rows",
+    "unique_candidate_sequences",
+    "source_truth_evaluated",
+    "candidate_truth_evaluated",
+    "source_truth_supported",
+    "candidate_truth_supported",
+    "source_truth_contained",
+    "candidate_truth_contained",
+    "source_contains_truth",
+    "candidate_contains_truth",
+    "source_truth_uncontained",
+    "candidate_truth_uncontained",
+    "candidate_uncontained_truth_kmer_supported",
+    "candidate_uncontained_novel",
+    "truth_class_improved",
+    "truth_class_worsened",
+    "truth_class_unchanged",
+    "terminal_gap_improved",
+    "terminal_gap_worsened",
+    "terminal_gap_unchanged",
+    "source_terminal_gap_evaluated",
+    "candidate_terminal_gap_evaluated",
+    "terminal_gap_delta_evaluated",
+]
+
+MIN_AGG_FIELDS = [
+    ("coverage_delta_min", "coverage_delta_min"),
+    ("terminal_gap_delta_min", "terminal_gap_delta_min"),
+    ("candidate_precision_median", "candidate_precision_median_min"),
+]
+
+MAX_AGG_FIELDS = [
+    ("coverage_delta_max", "coverage_delta_max"),
+    ("terminal_gap_delta_max", "terminal_gap_delta_max"),
+    ("candidate_precision_median", "candidate_precision_median_max"),
+]
+
+MEAN_AGG_FIELDS = [
+    ("coverage_delta_median", "coverage_delta_median_mean"),
+    ("record_fraction_delta_median", "record_fraction_delta_median_mean"),
+    ("left_gap_delta_median", "left_gap_delta_median_mean"),
+    ("right_gap_delta_median", "right_gap_delta_median_mean"),
+    ("terminal_gap_delta_median", "terminal_gap_delta_median_mean"),
+    ("source_terminal_gap_median", "source_terminal_gap_median_mean"),
+    ("candidate_terminal_gap_median", "candidate_terminal_gap_median_mean"),
+    ("candidate_precision_median", "candidate_precision_median_mean"),
+    ("candidate_coverage_median", "candidate_coverage_median_mean"),
+    ("source_coverage_median", "source_coverage_median_mean"),
+    ("added_bases_median", "added_bases_median_mean"),
+    ("anchor_bases_median", "anchor_bases_median_mean"),
+]
+
+DERIVED_FIELDS = [
+    "candidate_truth_support_rate",
+    "candidate_contains_truth_rate",
+    "candidate_uncontained_novel_rate",
+    "truth_class_improvement_rate",
+    "terminal_gap_improvement_rate",
+]
+
+BASE_FIELDS = [
+    "group",
+    "recommended",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_reason",
+    "recommendation_score",
+    "mate_kind",
+    "alignment_mode",
+    "candidate_status",
+    "summary_filter_args",
+    "runs",
+    "recommended_runs",
+    "rejected_runs",
+    "input_rows",
+    "labels",
+    "source_paths",
+]
+
+OUTPUT_FIELDS = (
+    BASE_FIELDS
+    + SUM_FIELDS
+    + DERIVED_FIELDS
+    + [target for _source, target in MIN_AGG_FIELDS]
+    + [target for _source, target in MAX_AGG_FIELDS]
+    + [target for _source, target in MEAN_AGG_FIELDS]
+)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--summary",
+        action="append",
+        default=[],
+        help="compare summary.tsv, panel_summary.tsv, real_read_summary.tsv, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument(
+        "--recommendation",
+        action="append",
+        default=[],
+        help="direct read-terminal mate-union recommendations TSV, or LABEL=PATH; may be repeated",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--per-run-out",
+        type=Path,
+        help="optional normalized per-run recommendation rows used in the aggregate",
+    )
+    parser.add_argument(
+        "--recommendation-out",
+        type=Path,
+        help="optional one-row-per-group rank-1 aggregate mate-union recommendation TSV",
+    )
+    parser.add_argument(
+        "--tool",
+        default="mintx",
+        help="summary row tool to include; empty keeps every summary row",
+    )
+    parser.add_argument(
+        "--group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--group-column",
+        action="append",
+        default=[],
+        help="input summary column used when --group-by columns; may be repeated",
+    )
+    parser.add_argument(
+        "--require-summary-status",
+        default="ok",
+        help="required read_terminal_mate_union_summary_status; empty disables the filter",
+    )
+    parser.add_argument(
+        "--fail-on-missing",
+        action="store_true",
+        help="return non-zero if a summary row points to a missing or failed sidecar",
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="return non-zero if any aggregate group lacks a passing mate-union recommendation",
+    )
+    parser.add_argument("--min-runs", type=float, default=1.0)
+    parser.add_argument("--min-recommended-runs", type=float, default=1.0)
+    parser.add_argument("--max-rejected-runs", type=float, default=0.0)
+    parser.add_argument("--min-rows", type=float, default=0.0)
+    parser.add_argument("--min-candidate-truth-evaluated", type=float, default=1.0)
+    parser.add_argument("--min-candidate-truth-supported", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-truth", type=float, default=0.0)
+    parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
+    parser.add_argument("--min-terminal-gap-improved", type=float, default=1.0)
+    parser.add_argument("--min-coverage-delta-median", type=float)
+    parser.add_argument("--max-truth-class-worsened", type=float, default=0.0)
+    parser.add_argument("--max-terminal-gap-worsened", type=float, default=0.0)
+    parser.add_argument("--max-candidate-truth-uncontained", type=float)
+    parser.add_argument("--max-candidate-uncontained-novel", type=float, default=0.0)
+    args = parser.parse_args()
+
+    rows, skipped = collect_rows(args)
+    if args.per_run_out:
+        write_tsv(args.per_run_out, rows, per_run_fieldnames(rows))
+
+    aggregate_rows = aggregate_recommendations(rows, args)
+    write_tsv(args.out, aggregate_rows, OUTPUT_FIELDS)
+
+    recommendation_rows = rank_one_recommendations(aggregate_rows, rows, args)
+    if args.recommendation_out:
+        write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
+
+    missing = [row for row in recommendation_rows if row.get("recommended") != "true"]
+    for message in skipped:
+        print(message, file=sys.stderr)
+    for row in missing:
+        if args.require_recommendation:
+            group = row.get("group", "") or "<empty>"
+            reason = row.get("recommendation_reason", "") or "no_recommendation"
+            print(f"{group}: {reason}", file=sys.stderr)
+    if (skipped and args.fail_on_missing) or (missing and args.require_recommendation):
+        return 1
+    return 0
+
+
+def collect_rows(args: argparse.Namespace) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    for spec in args.summary:
+        label, summary_path = parse_input_spec(spec)
+        summary_rows, summary_skipped = rows_from_summary(label, summary_path, args)
+        rows.extend(summary_rows)
+        skipped.extend(summary_skipped)
+    for spec in args.recommendation:
+        label, recommendation_path = parse_input_spec(spec)
+        direct_rows, direct_skipped = rows_from_recommendation(
+            label=label,
+            recommendation_path=recommendation_path,
+            summary_row={},
+            summary_path=recommendation_path,
+            run_key=f"recommendation:{label}:{recommendation_path}",
+        )
+        rows.extend(direct_rows)
+        skipped.extend(direct_skipped)
+    return rows, skipped
+
+
+def rows_from_summary(
+    label: str,
+    summary_path: Path,
+    args: argparse.Namespace,
+) -> tuple[list[dict[str, str]], list[str]]:
+    rows: list[dict[str, str]] = []
+    skipped: list[str] = []
+    if not summary_path.exists():
+        return [], [f"missing summary: {summary_path}"]
+    for idx, summary_row in enumerate(read_tsv(summary_path), start=1):
+        if args.tool and summary_row.get("tool", "") != args.tool:
+            continue
+        status = summary_row.get("read_terminal_mate_union_summary_status", "")
+        if args.require_summary_status and status != args.require_summary_status:
+            skipped.append(
+                f"{summary_path}:{idx}: skipped summary status {status or '<empty>'}"
+            )
+            continue
+        recommendation_raw = summary_row.get("read_terminal_mate_union_recommendations", "")
+        if not recommendation_raw:
+            skipped.append(f"{summary_path}:{idx}: missing mate-union recommendation path")
+            continue
+        recommendation_path = resolve_path(recommendation_raw, summary_path.parent)
+        recommendation_rows, recommendation_skipped = rows_from_recommendation(
+            label=label,
+            recommendation_path=recommendation_path,
+            summary_row=summary_row,
+            summary_path=summary_path,
+            run_key=f"summary:{label}:{summary_path}:{idx}",
+        )
+        rows.extend(recommendation_rows)
+        skipped.extend(recommendation_skipped)
+    return rows, skipped
+
+
+def rows_from_recommendation(
+    *,
+    label: str,
+    recommendation_path: Path,
+    summary_row: dict[str, str],
+    summary_path: Path,
+    run_key: str,
+) -> tuple[list[dict[str, str]], list[str]]:
+    if not recommendation_path.exists():
+        return [], [f"missing read-terminal mate-union recommendation: {recommendation_path}"]
+    rows = []
+    for recommendation_row in read_tsv(recommendation_path):
+        row = dict(recommendation_row)
+        row["_summary_label"] = label
+        row["_summary_path"] = str(summary_path)
+        row["_recommendation_path"] = str(recommendation_path)
+        row["_run_key"] = run_key
+        for key, value in summary_row.items():
+            row[f"_summary_{key}"] = value
+        rows.append(row)
+    return rows, []
+
+
+def aggregate_recommendations(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    groups: dict[tuple[str, str, str, str], list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        mate_kind = row.get("mate_kind", "")
+        alignment_mode = row.get("alignment_mode", "")
+        candidate_status = row.get("candidate_status", "")
+        if not (mate_kind or alignment_mode or candidate_status):
+            continue
+        groups[
+            (
+                group_key(row, args.group_by, args.group_column),
+                mate_kind,
+                alignment_mode,
+                candidate_status,
+            )
+        ].append(row)
+
+    out = [
+        summarize_group(group, mate_kind, alignment_mode, candidate_status, group_rows, args)
+        for (group, mate_kind, alignment_mode, candidate_status), group_rows in groups.items()
+    ]
+    out.sort(key=aggregate_sort_key)
+    annotate_ranks(out)
+    out.sort(key=aggregate_sort_key)
+    return out
+
+
+def summarize_group(
+    group: str,
+    mate_kind: str,
+    alignment_mode: str,
+    candidate_status: str,
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    totals = {field: sum_float(rows, field) for field in SUM_FIELDS}
+    run_keys = {row.get("_run_key", "") for row in rows}
+    run_keys.discard("")
+    recommended_run_keys = {
+        row.get("_run_key", "") for row in rows if row.get("recommended", "") == "true"
+    }
+    recommended_run_keys.discard("")
+    rejected_run_keys = run_keys - recommended_run_keys
+    result = {
+        "group": group,
+        "recommended": "false",
+        "recommendation_rank": "",
+        "recommendation_status": "rejected",
+        "recommendation_reason": "",
+        "recommendation_score": "",
+        "mate_kind": mate_kind,
+        "alignment_mode": alignment_mode,
+        "candidate_status": candidate_status,
+        "summary_filter_args": summary_filter_args(group),
+        "runs": str(len(run_keys)),
+        "recommended_runs": str(len(recommended_run_keys)),
+        "rejected_runs": str(len(rejected_run_keys)),
+        "input_rows": str(len(rows)),
+        "labels": ";".join(
+            sorted({row.get("label", "") for row in rows if row.get("label", "")})
+        ),
+        "source_paths": ";".join(
+            sorted(
+                {
+                    row.get("_recommendation_path", "")
+                    for row in rows
+                    if row.get("_recommendation_path", "")
+                }
+            )
+        ),
+    }
+    for field in SUM_FIELDS:
+        result[field] = format_number(totals[field])
+    add_derived_fields(result, totals)
+    add_numeric_aggregate_fields(result, rows)
+    status, reasons = recommendation_status(result, args)
+    result["recommendation_score"] = format_number(recommendation_score(result))
+    if status == "candidate":
+        result["recommendation_status"] = "passing_candidate"
+        result["recommendation_reason"] = "aggregate_passes_mate_union_constraints"
+    else:
+        result["recommendation_status"] = "rejected"
+        result["recommendation_reason"] = ";".join(reasons) or "no_passing_mate_union"
+    return result
+
+
+def add_derived_fields(result: dict[str, str], totals: dict[str, float]) -> None:
+    result["candidate_truth_support_rate"] = format_optional_ratio(
+        totals["candidate_truth_supported"],
+        totals["candidate_truth_evaluated"],
+    )
+    result["candidate_contains_truth_rate"] = format_optional_ratio(
+        totals["candidate_contains_truth"],
+        totals["candidate_truth_evaluated"],
+    )
+    result["candidate_uncontained_novel_rate"] = format_optional_ratio(
+        totals["candidate_uncontained_novel"],
+        totals["candidate_truth_uncontained"],
+    )
+    truth_class_delta = (
+        totals["truth_class_improved"]
+        + totals["truth_class_worsened"]
+        + totals["truth_class_unchanged"]
+    )
+    result["truth_class_improvement_rate"] = format_optional_ratio(
+        totals["truth_class_improved"],
+        truth_class_delta,
+    )
+    result["terminal_gap_improvement_rate"] = format_optional_ratio(
+        totals["terminal_gap_improved"],
+        totals["terminal_gap_delta_evaluated"],
+    )
+
+
+def add_numeric_aggregate_fields(result: dict[str, str], rows: list[dict[str, str]]) -> None:
+    for source, target in MIN_AGG_FIELDS:
+        result[target] = format_optional_float(min_float(rows, source))
+    for source, target in MAX_AGG_FIELDS:
+        result[target] = format_optional_float(max_float(rows, source))
+    for source, target in MEAN_AGG_FIELDS:
+        result[target] = format_optional_float(mean_float(rows, source))
+
+
+def recommendation_status(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> tuple[str, list[str]]:
+    reasons = []
+    minimums = [
+        ("runs", args.min_runs, "runs_below_min"),
+        ("recommended_runs", args.min_recommended_runs, "recommended_runs_below_min"),
+        ("rows", args.min_rows, "rows_below_min"),
+        (
+            "candidate_truth_evaluated",
+            args.min_candidate_truth_evaluated,
+            "candidate_truth_evaluated_below_min",
+        ),
+        (
+            "candidate_truth_supported",
+            args.min_candidate_truth_supported,
+            "candidate_truth_supported_below_min",
+        ),
+        (
+            "candidate_contains_truth",
+            args.min_candidate_contains_truth,
+            "candidate_contains_truth_below_min",
+        ),
+        (
+            "truth_class_improved",
+            args.min_truth_class_improved,
+            "truth_class_improved_below_min",
+        ),
+        (
+            "terminal_gap_improved",
+            args.min_terminal_gap_improved,
+            "terminal_gap_improved_below_min",
+        ),
+    ]
+    for field, minimum, reason in minimums:
+        if parse_float(row.get(field, "")) < minimum:
+            reasons.append(reason)
+    if parse_float(row.get("rejected_runs", "")) > args.max_rejected_runs:
+        reasons.append("rejected_runs_above_max")
+    if (
+        args.min_coverage_delta_median is not None
+        and parse_float(row.get("coverage_delta_median_mean", ""))
+        < args.min_coverage_delta_median
+    ):
+        reasons.append("coverage_delta_median_mean_below_min")
+    maximums = [
+        (
+            "truth_class_worsened",
+            args.max_truth_class_worsened,
+            "truth_class_worsened_above_max",
+        ),
+        (
+            "terminal_gap_worsened",
+            args.max_terminal_gap_worsened,
+            "terminal_gap_worsened_above_max",
+        ),
+        (
+            "candidate_truth_uncontained",
+            args.max_candidate_truth_uncontained,
+            "candidate_truth_uncontained_above_max",
+        ),
+        (
+            "candidate_uncontained_novel",
+            args.max_candidate_uncontained_novel,
+            "candidate_uncontained_novel_above_max",
+        ),
+    ]
+    for field, maximum, reason in maximums:
+        if maximum is not None and parse_float(row.get(field, "")) > maximum:
+            reasons.append(reason)
+    if reasons:
+        return "rejected", reasons
+    return "candidate", ["passes_constraints"]
+
+
+def annotate_ranks(rows: list[dict[str, str]]) -> None:
+    by_group: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in rows:
+        by_group[row["group"]].append(row)
+    for group_rows in by_group.values():
+        group_rows.sort(key=rank_sort_key)
+        for rank, row in enumerate(group_rows, start=1):
+            row["recommendation_rank"] = str(rank)
+            if rank == 1 and row.get("recommendation_status") == "passing_candidate":
+                row["recommended"] = "true"
+                row["recommendation_status"] = "recommended"
+                row["recommendation_reason"] = "rank_1_aggregate_mate_union"
+
+
+def rank_one_recommendations(
+    aggregate_rows: list[dict[str, str]],
+    source_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    by_group = {
+        row["group"]: row for row in aggregate_rows if row.get("recommended") == "true"
+    }
+    groups = sorted({group_key(row, args.group_by, args.group_column) for row in source_rows})
+    if not groups and aggregate_rows:
+        groups = sorted({row["group"] for row in aggregate_rows})
+    output = []
+    for group in groups:
+        row = by_group.get(group)
+        if row is None:
+            output.append(empty_recommendation_row(group, source_rows))
+        else:
+            output.append({field: row.get(field, "") for field in OUTPUT_FIELDS})
+    return output
+
+
+def empty_recommendation_row(
+    group: str,
+    rows: list[dict[str, str]],
+) -> dict[str, str]:
+    return {
+        field: ""
+        for field in OUTPUT_FIELDS
+    } | {
+        "group": group,
+        "recommended": "false",
+        "recommendation_status": "no_recommendation",
+        "recommendation_reason": "no_passing_aggregate_mate_union",
+        "summary_filter_args": summary_filter_args(group),
+        "source_paths": ";".join(
+            sorted(
+                {
+                    row.get("_recommendation_path", "")
+                    for row in rows
+                    if group and row_group_matches(row, group) and row.get("_recommendation_path", "")
+                }
+            )
+        ),
+    }
+
+
+def aggregate_sort_key(row: dict[str, str]) -> tuple[str, int, float, float, float, str, str, str]:
+    return (
+        row.get("group", ""),
+        0 if row.get("recommended") == "true" else 1,
+        -recommendation_score(row),
+        -parse_float(row.get("recommended_runs", "")),
+        -parse_float(row.get("runs", "")),
+        row.get("mate_kind", ""),
+        row.get("alignment_mode", ""),
+        row.get("candidate_status", ""),
+    )
+
+
+def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float, float, float, str, str, str]:
+    return (
+        0 if row.get("recommendation_status") == "passing_candidate" else 1,
+        -recommendation_score(row),
+        -parse_float(row.get("candidate_contains_truth", "")),
+        -parse_float(row.get("terminal_gap_improved", "")),
+        -parse_float(row.get("truth_class_improved", "")),
+        parse_float(row.get("truth_class_worsened", "")),
+        parse_float(row.get("terminal_gap_worsened", "")),
+        row.get("mate_kind", ""),
+        row.get("alignment_mode", ""),
+        row.get("candidate_status", ""),
+    )
+
+
+def recommendation_score(row: dict[str, str]) -> float:
+    return (
+        parse_float(row.get("candidate_contains_truth", "")) * 10.0
+        + parse_float(row.get("terminal_gap_improved", "")) * 5.0
+        + parse_float(row.get("truth_class_improved", "")) * 4.0
+        + parse_float(row.get("candidate_truth_supported", ""))
+        + parse_float(row.get("recommended_runs", ""))
+        + parse_float(row.get("candidate_truth_support_rate", "")) / 10.0
+        - parse_float(row.get("truth_class_worsened", "")) * 8.0
+        - parse_float(row.get("terminal_gap_worsened", "")) * 6.0
+        - parse_float(row.get("candidate_truth_uncontained", "")) * 2.0
+        - parse_float(row.get("candidate_uncontained_novel", "")) * 20.0
+    )
+
+
+def group_key(row: dict[str, str], group_by: str, columns: list[str]) -> str:
+    if group_by == "all":
+        return "all"
+    if group_by == "summary_label":
+        return row.get("_summary_label", "")
+    if group_by == "columns":
+        if not columns:
+            return "all"
+        return ",".join(
+            f"{column}={row.get(f'_summary_{column}', '')}" for column in columns
+        )
+    raise ValueError(f"unknown group_by: {group_by}")
+
+
+def row_group_matches(row: dict[str, str], group: str) -> bool:
+    if group in {"", "all"}:
+        return True
+    for item in split_group_items(group):
+        if "=" not in item:
+            continue
+        column, expected = item.split("=", 1)
+        if row.get(f"_summary_{column}", "") != expected:
+            return False
+    return True
+
+
+def summary_filter_args(group: str) -> str:
+    if not group or group == "all":
+        return ""
+    tokens = []
+    for item in split_group_items(group):
+        if not item or "=" not in item:
+            return ""
+        tokens.extend(["--variant-delta-summary-filter", item])
+    return shlex.join(tokens)
+
+
+def split_group_items(group: str) -> list[str]:
+    if "," in group:
+        return [item for item in group.split(",") if item]
+    return [item for item in group.split("|") if item]
+
+
+def parse_input_spec(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+        if label and raw_path:
+            return label, Path(raw_path)
+    path = Path(spec)
+    return path.stem, path
+
+
+def resolve_path(raw: str, base: Path) -> Path:
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return base / path
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fieldnames,
+            delimiter="\t",
+            lineterminator="\n",
+            extrasaction="ignore",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def per_run_fieldnames(rows: list[dict[str, str]]) -> list[str]:
+    preferred = [
+        "_summary_label",
+        "_summary_path",
+        "_recommendation_path",
+        "_run_key",
+        "_summary_species",
+        "_summary_scenario",
+        "_summary_sample_id",
+        "_summary_compare_variant",
+        *OUTPUT_FIELDS,
+    ]
+    return preferred + sorted({key for row in rows for key in row if key not in preferred})
+
+
+def sum_float(rows: list[dict[str, str]], field: str) -> float:
+    return sum(parse_float(row.get(field, "")) for row in rows)
+
+
+def float_values(rows: list[dict[str, str]], field: str) -> list[float]:
+    values = []
+    for row in rows:
+        value = row.get(field, "")
+        if value == "":
+            continue
+        values.append(parse_float(value))
+    return values
+
+
+def min_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return min(values) if values else None
+
+
+def max_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    return max(values) if values else None
+
+
+def mean_float(rows: list[dict[str, str]], field: str) -> float | None:
+    values = float_values(rows, field)
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def parse_float(value: str) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def format_optional_ratio(numerator: float, denominator: float) -> str:
+    if denominator <= 0:
+        return ""
+    return format_number(numerator / denominator)
+
+
+def format_optional_float(value: float | None) -> str:
+    if value is None:
+        return ""
+    return format_number(value)
+
+
+def format_number(value: float) -> str:
+    if abs(value - round(value)) < 1e-9:
+        return str(int(round(value)))
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

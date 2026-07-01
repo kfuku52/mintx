@@ -227,6 +227,13 @@ mate-kind/alignment/threshold controls. When a strict replay adds an aggregate
 summary delta gate whose key starts with `read_terminal_mate_union_`, the panel
 runners auto-enable the per-run mate-union summary sidecars, mirroring the
 recall-failure backlog workflow.
+After a panel run, `bench/summarize_read_terminal_mate_union_recommendations.py`
+can aggregate the per-run `read_terminal_mate_union_recommendations` sidecars by
+all rows, summary label, or summary columns. Use `--recommendation-out` with
+floors such as `--min-runs`, `--min-recommended-runs`, and
+`--min-terminal-gap-improved` plus the existing no-worsening/novel-uncontained
+ceilings to identify source/mate bridge candidates that repeatedly close
+terminal gaps before any native stitch behavior is enabled.
 Boundary-join candidate abundance sweeps have the same runner handoff:
 `--boundary-join-candidate-sweeps-out PATH` aggregates
 `boundary_join_candidate_sweep` sidecars from the panel summary, while

@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Tests for summarize_read_terminal_mate_union_recommendations.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_read_terminal_mate_union_recommendations.py")
+
+
+class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
+    def test_aggregates_panel_recommendations_by_summary_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            recs = root / "recommendations"
+            recs.mkdir()
+            write_tsv(
+                recs / "arabidopsis.seed1.tsv",
+                [
+                    recommendation_row(
+                        rows="2",
+                        unique_candidate_sequences="2",
+                        candidate_truth_evaluated="2",
+                        candidate_truth_supported="2",
+                        candidate_contains_truth="1",
+                        truth_class_improved="1",
+                        terminal_gap_improved="1",
+                        terminal_gap_delta_evaluated="2",
+                        coverage_delta_median="0.04",
+                    )
+                ],
+            )
+            write_tsv(
+                recs / "arabidopsis.seed2.tsv",
+                [
+                    recommendation_row(
+                        rows="3",
+                        unique_candidate_sequences="3",
+                        candidate_truth_evaluated="3",
+                        candidate_truth_supported="3",
+                        candidate_contains_truth="1",
+                        truth_class_improved="2",
+                        terminal_gap_improved="2",
+                        terminal_gap_delta_evaluated="3",
+                        coverage_delta_median="0.08",
+                    )
+                ],
+            )
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        "arabidopsis",
+                        "seed1",
+                        "recommendations/arabidopsis.seed1.tsv",
+                    ),
+                    summary_row(
+                        "arabidopsis",
+                        "seed2",
+                        "recommendations/arabidopsis.seed2.tsv",
+                    ),
+                    {**summary_row("human", "seed1", "recommendations/human.tsv"), "tool": "trinity"},
+                ],
+            )
+            out = root / "aggregate.tsv"
+            per_run = root / "per_run.tsv"
+            recommendations = root / "rank1.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--require-recommendation",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
+                    "--min-runs",
+                    "2",
+                    "--min-recommended-runs",
+                    "2",
+                    "--min-terminal-gap-improved",
+                    "3",
+                    "--min-coverage-delta-median",
+                    "0.05",
+                ],
+                check=True,
+            )
+
+            aggregate = read_tsv(out)
+            self.assertEqual(len(aggregate), 1)
+            row = aggregate[0]
+            self.assertEqual(row["group"], "species=arabidopsis,scenario=degraded")
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["recommendation_rank"], "1")
+            self.assertEqual(row["recommendation_status"], "recommended")
+            self.assertEqual(row["runs"], "2")
+            self.assertEqual(row["recommended_runs"], "2")
+            self.assertEqual(row["rejected_runs"], "0")
+            self.assertEqual(row["rows"], "5")
+            self.assertEqual(row["unique_candidate_sequences"], "5")
+            self.assertEqual(row["candidate_truth_evaluated"], "5")
+            self.assertEqual(row["candidate_truth_supported"], "5")
+            self.assertEqual(row["candidate_contains_truth"], "2")
+            self.assertEqual(row["truth_class_improved"], "3")
+            self.assertEqual(row["terminal_gap_improved"], "3")
+            self.assertEqual(row["candidate_truth_support_rate"], "1")
+            self.assertEqual(row["terminal_gap_improvement_rate"], "0.6")
+            self.assertEqual(row["coverage_delta_median_mean"], "0.06")
+            self.assertEqual(
+                row["summary_filter_args"],
+                "--variant-delta-summary-filter species=arabidopsis "
+                "--variant-delta-summary-filter scenario=degraded",
+            )
+
+            per_run_rows = read_tsv(per_run)
+            self.assertEqual(len(per_run_rows), 2)
+            self.assertTrue(all(row["_recommendation_path"] for row in per_run_rows))
+
+            rank1 = read_tsv(recommendations)
+            self.assertEqual(len(rank1), 1)
+            self.assertEqual(rank1[0]["recommended"], "true")
+            self.assertEqual(rank1[0]["mate_kind"], "sequence_after_max_shared")
+
+    def test_fail_on_missing_reports_missing_sidecar(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [summary_row("arabidopsis", "seed1", "recommendations/missing.tsv")],
+            )
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--recommendation-out",
+                    str(root / "rank1.tsv"),
+                    "--fail-on-missing",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("missing read-terminal mate-union recommendation", proc.stderr)
+
+
+def summary_row(species: str, seed: str, recommendation_path: str) -> dict[str, str]:
+    return {
+        "tool": "mintx",
+        "species": species,
+        "scenario": "degraded",
+        "seed": seed,
+        "read_terminal_mate_union_summary_status": "ok",
+        "read_terminal_mate_union_recommendations": recommendation_path,
+    }
+
+
+def recommendation_row(
+    *,
+    recommended: str = "true",
+    status: str = "recommended",
+    reason: str = "passes_mate_union_constraints",
+    rows: str = "1",
+    unique_candidate_sequences: str = "1",
+    candidate_truth_evaluated: str = "1",
+    candidate_truth_supported: str = "1",
+    candidate_contains_truth: str = "0",
+    truth_class_improved: str = "0",
+    terminal_gap_improved: str = "1",
+    terminal_gap_delta_evaluated: str = "1",
+    coverage_delta_median: str = "0",
+) -> dict[str, str]:
+    return {
+        "label": "mintx",
+        "group": "",
+        "recommended": recommended,
+        "recommendation_status": status,
+        "recommendation_reason": reason,
+        "recommendation_rank": "1" if recommended == "true" else "",
+        "summary_filter_args": "",
+        "source": "candidates.tsv",
+        "mate_kind": "sequence_after_max_shared",
+        "alignment_mode": "anchor",
+        "candidate_status": "anchor_union_candidate",
+        "rows": rows,
+        "unique_candidate_sequences": unique_candidate_sequences,
+        "source_truth_evaluated": candidate_truth_evaluated,
+        "candidate_truth_evaluated": candidate_truth_evaluated,
+        "source_truth_supported": candidate_truth_supported,
+        "candidate_truth_supported": candidate_truth_supported,
+        "source_truth_contained": "0",
+        "candidate_truth_contained": "0",
+        "source_contains_truth": "0",
+        "candidate_contains_truth": candidate_contains_truth,
+        "source_truth_uncontained": "0",
+        "candidate_truth_uncontained": "0",
+        "candidate_uncontained_truth_kmer_supported": "0",
+        "candidate_uncontained_novel": "0",
+        "truth_class_improved": truth_class_improved,
+        "truth_class_worsened": "0",
+        "truth_class_unchanged": "0",
+        "terminal_gap_improved": terminal_gap_improved,
+        "terminal_gap_worsened": "0",
+        "terminal_gap_unchanged": "0",
+        "source_terminal_gap_evaluated": terminal_gap_delta_evaluated,
+        "candidate_terminal_gap_evaluated": terminal_gap_delta_evaluated,
+        "terminal_gap_delta_evaluated": terminal_gap_delta_evaluated,
+        "coverage_delta_min": coverage_delta_median,
+        "coverage_delta_median": coverage_delta_median,
+        "coverage_delta_max": coverage_delta_median,
+        "record_fraction_delta_median": "0",
+        "left_gap_delta_median": "0",
+        "right_gap_delta_median": "0",
+        "terminal_gap_delta_min": "-20",
+        "terminal_gap_delta_median": "-20",
+        "terminal_gap_delta_max": "-20",
+        "source_terminal_gap_median": "30",
+        "candidate_terminal_gap_median": "10",
+        "candidate_precision_median": "1",
+        "candidate_coverage_median": "0.8",
+        "source_coverage_median": "0.7",
+        "added_bases_median": "20",
+        "anchor_bases_median": "80",
+    }
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fieldnames = []
+    seen = set()
+    for row in rows:
+        for key in row:
+            if key not in seen:
+                fieldnames.append(key)
+                seen.add(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()
