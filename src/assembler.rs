@@ -16378,19 +16378,31 @@ struct ReadTerminalCandidateTsvRow {
     novelty: ReadTerminalNoveltyStats,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct ReadTerminalCandidateContextStats {
     same_component_records: usize,
     contains_same_component_records: usize,
     contains_same_component_bases: usize,
+    contains_best_record_idx: Option<usize>,
+    contains_best_record_path: String,
+    contains_best_record_bases: usize,
     contained_by_same_component_records: usize,
     contained_by_same_component_bases: usize,
+    contained_by_best_record_idx: Option<usize>,
+    contained_by_best_record_path: String,
+    contained_by_best_record_bases: usize,
     max_shared_bases: usize,
     max_shared_fraction: f64,
+    max_shared_record_idx: Option<usize>,
+    max_shared_record_path: String,
     terminal_shared_bases: usize,
     terminal_shared_fraction: f64,
+    terminal_shared_record_idx: Option<usize>,
+    terminal_shared_record_path: String,
     extension_shared_bases: usize,
     extension_shared_fraction: f64,
+    extension_shared_record_idx: Option<usize>,
+    extension_shared_record_path: String,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -17189,17 +17201,31 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
             row.component_novelty.introduced_novel_kmers.to_string(),
             format!("{:.6}", row.component_novelty.introduced_fraction),
             row.context.same_component_records.to_string(),
+            format_optional_record_idx(row.source_context.max_shared_record_idx),
+            sanitize_tsv_field(&row.source_context.max_shared_record_path),
             row.source_context.max_shared_bases.to_string(),
             format!("{:.6}", row.source_context.max_shared_fraction),
             format!("{:.6}", row.max_same_component_shared_fraction_increase),
             row.context.contains_same_component_records.to_string(),
             row.context.contains_same_component_bases.to_string(),
+            format_optional_record_idx(row.context.contains_best_record_idx),
+            sanitize_tsv_field(&row.context.contains_best_record_path),
+            row.context.contains_best_record_bases.to_string(),
             row.context.contained_by_same_component_records.to_string(),
             row.context.contained_by_same_component_bases.to_string(),
+            format_optional_record_idx(row.context.contained_by_best_record_idx),
+            sanitize_tsv_field(&row.context.contained_by_best_record_path),
+            row.context.contained_by_best_record_bases.to_string(),
+            format_optional_record_idx(row.context.max_shared_record_idx),
+            sanitize_tsv_field(&row.context.max_shared_record_path),
             row.context.max_shared_bases.to_string(),
             format!("{:.6}", row.context.max_shared_fraction),
+            format_optional_record_idx(row.context.terminal_shared_record_idx),
+            sanitize_tsv_field(&row.context.terminal_shared_record_path),
             row.context.terminal_shared_bases.to_string(),
             format!("{:.6}", row.context.terminal_shared_fraction),
+            format_optional_record_idx(row.context.extension_shared_record_idx),
+            sanitize_tsv_field(&row.context.extension_shared_record_path),
             row.context.extension_shared_bases.to_string(),
             format!("{:.6}", row.context.extension_shared_fraction),
             String::from_utf8_lossy(&extension.extension).to_string(),
@@ -17213,7 +17239,7 @@ fn write_read_terminal_applied_tsv(path: &Path, rows: &[ReadTerminalAppliedTsvRo
 fn write_read_terminal_applied_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsource_max_same_component_shared_bases\tsource_max_same_component_shared_fraction\tsequence_after_max_same_component_shared_fraction_increase\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after"
+        "record_idx\trecord_path\tcomponent_id\tstep\tside\toverlap\tcompatible_support\tconflicts\tsource_bases\textension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tapplied_prefix_bases_before\tapplied_suffix_bases_before\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tsource_max_same_component_shared_record_idx\tsource_max_same_component_shared_record_path\tsource_max_same_component_shared_bases\tsource_max_same_component_shared_fraction\tsequence_after_max_same_component_shared_fraction_increase\tsequence_after_contains_same_component_records\tsequence_after_contains_same_component_bases\tsequence_after_contains_same_component_best_record_idx\tsequence_after_contains_same_component_best_record_path\tsequence_after_contains_same_component_best_record_bases\tsequence_after_contained_by_same_component_records\tsequence_after_contained_by_same_component_bases\tsequence_after_contained_by_same_component_best_record_idx\tsequence_after_contained_by_same_component_best_record_path\tsequence_after_contained_by_same_component_best_record_bases\tsequence_after_max_same_component_shared_record_idx\tsequence_after_max_same_component_shared_record_path\tsequence_after_max_same_component_shared_bases\tsequence_after_max_same_component_shared_fraction\tsequence_after_terminal_same_component_shared_record_idx\tsequence_after_terminal_same_component_shared_record_path\tsequence_after_terminal_same_component_shared_bases\tsequence_after_terminal_same_component_shared_fraction\textension_same_component_shared_record_idx\textension_same_component_shared_record_path\textension_same_component_shared_bases\textension_same_component_shared_fraction\textension_sequence\tsequence_after"
     )?;
     Ok(())
 }
@@ -17262,55 +17288,66 @@ fn write_read_terminal_candidate_tsv(
             &row.trimmed_extension,
             candidate.prefix,
         );
-        writeln!(
-            writer,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{:.6}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.6}",
-            candidate.record_idx,
+        let fields = vec![
+            candidate.record_idx.to_string(),
             sanitize_tsv_field(&record.path),
-            record.component_id,
-            if candidate.prefix { "prefix" } else { "suffix" },
-            candidate.overlap,
-            candidate.support,
-            candidate.conflicts,
-            candidate.extension.len(),
-            row.trimmed_extension.len(),
-            raw_trimmed_bases,
-            row.raw_status,
-            row.novelty.final_fraction,
-            row.novelty.introduced_kmers,
-            row.novelty.introduced_novel_kmers,
-            row.novelty.introduced_fraction,
-            row.novelty_status,
-            row.status,
-            String::from_utf8_lossy(&row.trimmed_extension),
-            String::from_utf8_lossy(&candidate_sequence),
-            component_novelty.final_fraction,
-            component_novelty.introduced_kmers,
-            component_novelty.introduced_novel_kmers,
-            component_novelty.introduced_fraction,
-            context.same_component_records,
-            context.contains_same_component_records,
-            context.contains_same_component_bases,
-            context.contained_by_same_component_records,
-            context.contained_by_same_component_bases,
-            context.max_shared_bases,
-            context.max_shared_fraction,
-            context.terminal_shared_bases,
-            context.terminal_shared_fraction,
-            context.extension_shared_bases,
-            context.extension_shared_fraction,
-            record.seq.len(),
-            record.unitigs,
-            record.parts,
-            record.component_anchor_parts,
-            record.junction_parts,
-            record.bridge_edges,
-            record.graph_fill_edges,
-            component_record_graph_fill_fraction(record),
-            record.min_bridge_support,
-            record.bridge_support_sum,
-            path_sequence_mean_cov(record),
-        )?;
+            record.component_id.to_string(),
+            (if candidate.prefix { "prefix" } else { "suffix" }).to_string(),
+            candidate.overlap.to_string(),
+            candidate.support.to_string(),
+            candidate.conflicts.to_string(),
+            candidate.extension.len().to_string(),
+            row.trimmed_extension.len().to_string(),
+            raw_trimmed_bases.to_string(),
+            row.raw_status.to_string(),
+            format!("{:.6}", row.novelty.final_fraction),
+            row.novelty.introduced_kmers.to_string(),
+            row.novelty.introduced_novel_kmers.to_string(),
+            format!("{:.6}", row.novelty.introduced_fraction),
+            row.novelty_status.to_string(),
+            row.status.to_string(),
+            String::from_utf8_lossy(&row.trimmed_extension).to_string(),
+            String::from_utf8_lossy(&candidate_sequence).to_string(),
+            format!("{:.6}", component_novelty.final_fraction),
+            component_novelty.introduced_kmers.to_string(),
+            component_novelty.introduced_novel_kmers.to_string(),
+            format!("{:.6}", component_novelty.introduced_fraction),
+            context.same_component_records.to_string(),
+            context.contains_same_component_records.to_string(),
+            context.contains_same_component_bases.to_string(),
+            format_optional_record_idx(context.contains_best_record_idx),
+            sanitize_tsv_field(&context.contains_best_record_path),
+            context.contains_best_record_bases.to_string(),
+            context.contained_by_same_component_records.to_string(),
+            context.contained_by_same_component_bases.to_string(),
+            format_optional_record_idx(context.contained_by_best_record_idx),
+            sanitize_tsv_field(&context.contained_by_best_record_path),
+            context.contained_by_best_record_bases.to_string(),
+            format_optional_record_idx(context.max_shared_record_idx),
+            sanitize_tsv_field(&context.max_shared_record_path),
+            context.max_shared_bases.to_string(),
+            format!("{:.6}", context.max_shared_fraction),
+            format_optional_record_idx(context.terminal_shared_record_idx),
+            sanitize_tsv_field(&context.terminal_shared_record_path),
+            context.terminal_shared_bases.to_string(),
+            format!("{:.6}", context.terminal_shared_fraction),
+            format_optional_record_idx(context.extension_shared_record_idx),
+            sanitize_tsv_field(&context.extension_shared_record_path),
+            context.extension_shared_bases.to_string(),
+            format!("{:.6}", context.extension_shared_fraction),
+            record.seq.len().to_string(),
+            record.unitigs.to_string(),
+            record.parts.to_string(),
+            record.component_anchor_parts.to_string(),
+            record.junction_parts.to_string(),
+            record.bridge_edges.to_string(),
+            record.graph_fill_edges.to_string(),
+            format!("{:.6}", component_record_graph_fill_fraction(record)),
+            record.min_bridge_support.to_string(),
+            record.bridge_support_sum.to_string(),
+            format!("{:.6}", path_sequence_mean_cov(record)),
+        ];
+        writeln!(writer, "{}", fields.join("\t"))?;
     }
     Ok(())
 }
@@ -17318,7 +17355,7 @@ fn write_read_terminal_candidate_tsv(
 fn write_read_terminal_candidate_tsv_header<W: Write>(writer: &mut W) -> Result<()> {
     writeln!(
         writer,
-        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_bases\textension_same_component_shared_fraction\tsource_bases\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov"
+        "record_idx\trecord_path\tcomponent_id\tside\toverlap\tcompatible_support\tconflicts\textension_bases\ttrimmed_extension_bases\traw_trimmed_bases\traw_status\tnovel_kmer_fraction\tintroduced_kmers\tintroduced_novel_kmers\tintroduced_novel_kmer_fraction\tnovelty_status\tstatus\textension_sequence\tcandidate_sequence\tcomponent_novel_kmer_fraction\tcomponent_introduced_kmers\tcomponent_introduced_novel_kmers\tcomponent_introduced_novel_kmer_fraction\tsame_component_records\tcandidate_contains_same_component_records\tcandidate_contains_same_component_bases\tcandidate_contains_same_component_best_record_idx\tcandidate_contains_same_component_best_record_path\tcandidate_contains_same_component_best_record_bases\tcandidate_contained_by_same_component_records\tcandidate_contained_by_same_component_bases\tcandidate_contained_by_same_component_best_record_idx\tcandidate_contained_by_same_component_best_record_path\tcandidate_contained_by_same_component_best_record_bases\tcandidate_max_same_component_shared_record_idx\tcandidate_max_same_component_shared_record_path\tcandidate_max_same_component_shared_bases\tcandidate_max_same_component_shared_fraction\tcandidate_terminal_same_component_shared_record_idx\tcandidate_terminal_same_component_shared_record_path\tcandidate_terminal_same_component_shared_bases\tcandidate_terminal_same_component_shared_fraction\textension_same_component_shared_record_idx\textension_same_component_shared_record_path\textension_same_component_shared_bases\textension_same_component_shared_fraction\tsource_bases\tsource_unitigs\tsource_parts\tsource_component_anchor_parts\tsource_junction_parts\tsource_bridge_edges\tsource_graph_fill_edges\tsource_graph_fill_fraction\tsource_min_bridge_support\tsource_bridge_support_sum\tsource_mean_cov"
     )?;
     Ok(())
 }
@@ -17354,25 +17391,44 @@ fn read_terminal_candidate_context_stats(
             continue;
         }
         stats.same_component_records += 1;
-        stats.max_shared_bases = stats.max_shared_bases.max(longest_shared_substring_bases(
-            candidate_sequence,
-            &record.seq,
-        ));
-        stats.terminal_shared_bases = stats.terminal_shared_bases.max(longest_end_contained_bases(
-            candidate_sequence,
-            &record.seq,
-            prefix,
-        ));
-        stats.extension_shared_bases = stats
-            .extension_shared_bases
-            .max(longest_shared_substring_bases(extension, &record.seq));
+        let max_shared_bases = longest_shared_substring_bases(candidate_sequence, &record.seq);
+        if max_shared_bases > stats.max_shared_bases {
+            stats.max_shared_bases = max_shared_bases;
+            stats.max_shared_record_idx = Some(idx);
+            stats.max_shared_record_path = record.path.clone();
+        }
+        let terminal_shared_bases =
+            longest_end_contained_bases(candidate_sequence, &record.seq, prefix);
+        if terminal_shared_bases > stats.terminal_shared_bases {
+            stats.terminal_shared_bases = terminal_shared_bases;
+            stats.terminal_shared_record_idx = Some(idx);
+            stats.terminal_shared_record_path = record.path.clone();
+        }
+        let extension_shared_bases = longest_shared_substring_bases(extension, &record.seq);
+        if extension_shared_bases > stats.extension_shared_bases {
+            stats.extension_shared_bases = extension_shared_bases;
+            stats.extension_shared_record_idx = Some(idx);
+            stats.extension_shared_record_path = record.path.clone();
+        }
         if sequence_contains(candidate_sequence, &record.seq) {
             stats.contains_same_component_records += 1;
             stats.contains_same_component_bases += record.seq.len();
+            if record.seq.len() > stats.contains_best_record_bases {
+                stats.contains_best_record_idx = Some(idx);
+                stats.contains_best_record_path = record.path.clone();
+                stats.contains_best_record_bases = record.seq.len();
+            }
         }
         if sequence_contains(&record.seq, candidate_sequence) {
             stats.contained_by_same_component_records += 1;
             stats.contained_by_same_component_bases += record.seq.len();
+            if stats.contained_by_best_record_bases == 0
+                || record.seq.len() < stats.contained_by_best_record_bases
+            {
+                stats.contained_by_best_record_idx = Some(idx);
+                stats.contained_by_best_record_path = record.path.clone();
+                stats.contained_by_best_record_bases = record.seq.len();
+            }
         }
     }
     if !candidate_sequence.is_empty() {
@@ -17398,6 +17454,10 @@ fn sanitize_tsv_field(value: &str) -> String {
             }
         })
         .collect()
+}
+
+fn format_optional_record_idx(record_idx: Option<usize>) -> String {
+    record_idx.map(|idx| idx.to_string()).unwrap_or_default()
 }
 
 fn read_terminal_candidate_kmers_guarantee_raw_support(
@@ -28682,7 +28742,7 @@ mod tests {
             rows[0].contains("component_introduced_novel_kmer_fraction\tsame_component_records")
         );
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 45);
+        assert_eq!(fields.len(), 57);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "prefix");
@@ -28701,25 +28761,37 @@ mod tests {
         assert_eq!(fields[23], "1");
         assert_eq!(fields[24], "1");
         assert_eq!(fields[25], "6");
-        assert_eq!(fields[26], "0");
-        assert_eq!(fields[27], "0");
+        assert_eq!(fields[26], "1");
+        assert_eq!(fields[27], "same_component_prefix");
         assert_eq!(fields[28], "6");
-        assert_eq!(fields[29], "0.400000");
-        assert_eq!(fields[30], "6");
-        assert_eq!(fields[31], "0.400000");
-        assert_eq!(fields[32], "3");
-        assert_eq!(fields[33], "1.000000");
-        assert_eq!(fields[34], "12");
-        assert_eq!(fields[35], "1");
-        assert_eq!(fields[36], "1");
-        assert_eq!(fields[37], "1");
-        assert_eq!(fields[38], "0");
-        assert_eq!(fields[39], "0");
-        assert_eq!(fields[40], "0");
-        assert_eq!(fields[41], "0.000000");
-        assert_eq!(fields[42], "0");
-        assert_eq!(fields[43], "0");
-        assert_eq!(fields[44], "1.000000");
+        assert_eq!(fields[29], "0");
+        assert_eq!(fields[30], "0");
+        assert_eq!(fields[31], "");
+        assert_eq!(fields[32], "");
+        assert_eq!(fields[33], "0");
+        assert_eq!(fields[34], "1");
+        assert_eq!(fields[35], "same_component_prefix");
+        assert_eq!(fields[36], "6");
+        assert_eq!(fields[37], "0.400000");
+        assert_eq!(fields[38], "1");
+        assert_eq!(fields[39], "same_component_prefix");
+        assert_eq!(fields[40], "6");
+        assert_eq!(fields[41], "0.400000");
+        assert_eq!(fields[42], "1");
+        assert_eq!(fields[43], "same_component_prefix");
+        assert_eq!(fields[44], "3");
+        assert_eq!(fields[45], "1.000000");
+        assert_eq!(fields[46], "12");
+        assert_eq!(fields[47], "1");
+        assert_eq!(fields[48], "1");
+        assert_eq!(fields[49], "1");
+        assert_eq!(fields[50], "0");
+        assert_eq!(fields[51], "0");
+        assert_eq!(fields[52], "0");
+        assert_eq!(fields[53], "0.000000");
+        assert_eq!(fields[54], "0");
+        assert_eq!(fields[55], "0");
+        assert_eq!(fields[56], "1.000000");
     }
 
     #[test]
@@ -28785,7 +28857,7 @@ mod tests {
         assert!(rows[0].contains("source_max_same_component_shared_fraction"));
         assert!(rows[0].contains("sequence_after_max_same_component_shared_fraction_increase"));
         let fields = rows[1].split('\t').collect::<Vec<_>>();
-        assert_eq!(fields.len(), 49);
+        assert_eq!(fields.len(), 63);
         assert_eq!(fields[0], "0");
         assert_eq!(fields[1], "record");
         assert_eq!(fields[3], "1");
@@ -28802,20 +28874,35 @@ mod tests {
         assert_eq!(fields[31], "0");
         assert_eq!(fields[32], "0.000000");
         assert_eq!(fields[33], "1");
-        assert_eq!(fields[34], "6");
-        assert_eq!(fields[35], "1.000000");
-        assert_eq!(fields[36], "0.000000");
-        assert_eq!(fields[37], "0");
-        assert_eq!(fields[39], "1");
-        assert_eq!(fields[40], "11");
-        assert_eq!(fields[41], "9");
-        assert_eq!(fields[42], "1.000000");
-        assert_eq!(fields[43], "9");
-        assert_eq!(fields[44], "1.000000");
-        assert_eq!(fields[45], "3");
-        assert_eq!(fields[46], "1.000000");
-        assert_eq!(fields[47], "AAA");
-        assert_eq!(fields[48], "AAACCCGGG");
+        assert_eq!(fields[34], "1");
+        assert_eq!(fields[35], "same_component_container");
+        assert_eq!(fields[36], "6");
+        assert_eq!(fields[37], "1.000000");
+        assert_eq!(fields[38], "0.000000");
+        assert_eq!(fields[39], "0");
+        assert_eq!(fields[40], "0");
+        assert_eq!(fields[41], "");
+        assert_eq!(fields[42], "");
+        assert_eq!(fields[43], "0");
+        assert_eq!(fields[44], "1");
+        assert_eq!(fields[45], "11");
+        assert_eq!(fields[46], "1");
+        assert_eq!(fields[47], "same_component_container");
+        assert_eq!(fields[48], "11");
+        assert_eq!(fields[49], "1");
+        assert_eq!(fields[50], "same_component_container");
+        assert_eq!(fields[51], "9");
+        assert_eq!(fields[52], "1.000000");
+        assert_eq!(fields[53], "1");
+        assert_eq!(fields[54], "same_component_container");
+        assert_eq!(fields[55], "9");
+        assert_eq!(fields[56], "1.000000");
+        assert_eq!(fields[57], "1");
+        assert_eq!(fields[58], "same_component_container");
+        assert_eq!(fields[59], "3");
+        assert_eq!(fields[60], "1.000000");
+        assert_eq!(fields[61], "AAA");
+        assert_eq!(fields[62], "AAACCCGGG");
     }
 
     #[test]
