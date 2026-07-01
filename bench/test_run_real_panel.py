@@ -1410,6 +1410,88 @@ class RunRealPanelTest(unittest.TestCase):
                 result.stderr,
             )
 
+    def test_partial_completion_plan_summary_auto_enables_recall_sidecars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "degraded:exponential-3prime:3",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--partial-completion-plan-summary-out",
+                    str(outdir / "partial_completion_plan_summary.tsv"),
+                    "--dry-run",
+                ],
+                check=True,
+            )
+
+            commands = read_tsv(outdir / "panel_commands.tsv")
+            compare_commands = [row for row in commands if row["stage"] == "compare"]
+            self.assertEqual(len(compare_commands), 1)
+            self.assertIn("--recall-failure-summary auto", compare_commands[0]["command"])
+            self.assertIn(
+                "--recall-failure-opportunity-out auto",
+                compare_commands[0]["command"],
+            )
+            self.assertIn(
+                "--recall-failure-opportunity-plan-out auto",
+                compare_commands[0]["command"],
+            )
+            plan_summary_commands = [
+                row for row in commands if row["stage"] == "partial_completion_plan_summary"
+            ]
+            self.assertEqual(len(plan_summary_commands), 1)
+            self.assertEqual(plan_summary_commands[0]["status"], "dry_run")
+
     def test_compare_only_requires_existing_simulation_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

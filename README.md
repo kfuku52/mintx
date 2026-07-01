@@ -436,7 +436,8 @@ simulated-truth evaluation, writes per-run sidecars, and lifts the
 bridge/extend/stitch families and includes ready-to-use backlog delta gates for
 the next variant sweep. The semi-real and real-read panel runners forward the
 same options and enable them automatically when a `recall_failure_*` aggregate
-summary delta gate is present.
+summary delta gate is present, or when panel-level partial-completion plan
+aggregation/recommendation output is requested.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

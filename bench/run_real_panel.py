@@ -2351,7 +2351,10 @@ def ensure_compare_inputs(sim_prefix: Path) -> None:
 def recall_failure_summary_value(args: argparse.Namespace) -> str:
     if args.recall_failure_summary:
         return args.recall_failure_summary
-    if has_recall_failure_summary_delta_requirement(args):
+    if (
+        has_recall_failure_summary_delta_requirement(args)
+        or has_partial_completion_plan_summary_request(args)
+    ):
         return "auto"
     return ""
 
@@ -2359,7 +2362,10 @@ def recall_failure_summary_value(args: argparse.Namespace) -> str:
 def recall_failure_opportunity_value(args: argparse.Namespace) -> str:
     if args.recall_failure_opportunity_out:
         return args.recall_failure_opportunity_out
-    if has_recall_failure_summary_delta_requirement(args):
+    if (
+        has_recall_failure_summary_delta_requirement(args)
+        or has_partial_completion_plan_summary_request(args)
+    ):
         return "auto"
     return ""
 
@@ -2367,7 +2373,10 @@ def recall_failure_opportunity_value(args: argparse.Namespace) -> str:
 def recall_failure_opportunity_plan_value(args: argparse.Namespace) -> str:
     if args.recall_failure_opportunity_plan_out:
         return args.recall_failure_opportunity_plan_out
-    if has_recall_failure_summary_delta_requirement(args):
+    if (
+        has_recall_failure_summary_delta_requirement(args)
+        or has_partial_completion_plan_summary_request(args)
+    ):
         return "auto"
     return ""
 
@@ -2376,6 +2385,14 @@ def has_recall_failure_summary_delta_requirement(args: argparse.Namespace) -> bo
     return any(
         delta_requirement_key(requirement).startswith("recall_failure_")
         for requirement in variant_delta_required_aggregate_summary_sum_deltas(args)
+    )
+
+
+def has_partial_completion_plan_summary_request(args: argparse.Namespace) -> bool:
+    return bool(
+        args.partial_completion_plan_summary_out
+        or args.partial_completion_plan_summary_recommendation_out
+        or args.variant_delta_filter_to_partial_completion_plan_recommendations
     )
 
 

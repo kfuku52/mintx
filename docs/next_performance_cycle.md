@@ -490,6 +490,8 @@ Compare-variant plans can now carry the same strict-gate intent beside replay ar
 
 Partial-completion opportunity plans now write the same backlog gate as `required_summary_sum_delta`, and `bench/summarize_partial_completion_plans.py` preserves or backfills that column when aggregating older plan TSVs. Recommendation rows therefore feed strict delta a group-local raw-summary requirement directly through `--summary-filter-groups`, while still retaining the legacy `candidate_delta_gate` column for runners or audits that request candidate-gate enforcement explicitly. This closes the gap between the bridge/extend/stitch backlog queue and the stricter group-delta consumer: a partial-completion replay recommendation now carries the subset filter, the activity/backlog shrinkage requirement, and the nonnegative 75%-interval recall guard in one TSV row.
 
+The panel runners now also auto-enable the needed recall-failure summary, opportunity, and opportunity-plan sidecars whenever `--partial-completion-plan-summary-out` or its recommendation/filter path is requested, not only when a `recall_failure_*` summary-delta gate is already present. Dry-run command tests cover both semi-real and real-read runners, so a first discovery pass can ask for partial-completion plan aggregation directly and still get the bridge/extend/stitch backlog sidecars needed by the later strict replay.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
