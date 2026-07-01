@@ -142,6 +142,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ("species=arabidopsis,scenario=degraded", "terminal_extend", "left")
             ]
             self.assertEqual(arabidopsis["priority_rank"], "1")
+            self.assertEqual(arabidopsis["next_stage_priority_rank"], "1")
             self.assertEqual(arabidopsis["runs"], "2")
             self.assertEqual(arabidopsis["input_rows"], "2")
             self.assertEqual(arabidopsis["transcripts"], "5")
@@ -185,10 +186,21 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 ]["priority_rank"],
                 "2",
             )
+            self.assertEqual(
+                by_key[
+                    (
+                        "species=arabidopsis,scenario=degraded",
+                        "kmer_ordering",
+                        "internal",
+                    )
+                ]["next_stage_priority_rank"],
+                "1",
+            )
             yeast = by_key[
                 ("species=yeast,scenario=degraded", "terminal_extend_then_stitch", "mixed")
             ]
             self.assertEqual(yeast["priority_rank"], "1")
+            self.assertEqual(yeast["next_stage_priority_rank"], "1")
             self.assertEqual(yeast["completion_family"], "extend_then_stitch")
             self.assertEqual(yeast["mean_internal_gap_bases"], "80")
             self.assertEqual(
@@ -407,6 +419,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(rows[0]["recommendation_reason"], "rank_2_partial_completion_plan")
             self.assertEqual(rows[0]["completion_bucket"], "stitch_bridge")
             self.assertEqual(rows[0]["priority_rank"], "2")
+            self.assertEqual(rows[0]["next_stage_priority_rank"], "1")
             self.assertEqual(
                 rows[0]["next_recommendation_stage"],
                 "boundary_join_candidate_sweeps",
@@ -519,6 +532,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_candidate_recommendations"][
+                    "next_stage_priority_rank"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_candidate_recommendations"][
                     "required_report_sum"
                 ],
                 "component_path_read_terminal_extended_paths>=1",
@@ -539,6 +558,12 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             )
             self.assertEqual(
                 by_stage["read_terminal_mate_union_recommendations"][
+                    "next_stage_priority_rank"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                by_stage["read_terminal_mate_union_recommendations"][
                     "required_report_sum"
                 ],
                 "read_terminal_mate_union_summary_terminal_gap_improved>=1",
@@ -546,6 +571,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["completion_family"],
                 "stitch_bridge",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["priority_rank"],
+                "3",
+            )
+            self.assertEqual(
+                by_stage["boundary_join_candidate_sweeps"]["next_stage_priority_rank"],
+                "1",
             )
             self.assertEqual(
                 by_stage["boundary_join_candidate_sweeps"]["required_report_sum"],
@@ -610,6 +643,7 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "boundary_join_candidate_sweeps",
             )
             self.assertEqual(rows[0]["priority_rank"], "1")
+            self.assertEqual(rows[0]["next_stage_priority_rank"], "1")
 
             recommendation_rows = read_tsv(recommendations)
             self.assertEqual(len(recommendation_rows), 1)

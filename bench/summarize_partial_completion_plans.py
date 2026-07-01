@@ -40,6 +40,7 @@ BASE_FIELDS = [
     "primary_completion_action",
     "missing_side",
     "priority_rank",
+    "next_stage_priority_rank",
     "runs",
     "input_rows",
     "source_paths",
@@ -64,6 +65,7 @@ RECOMMENDATION_FIELDS = [
     "primary_completion_action",
     "missing_side",
     "priority_rank",
+    "next_stage_priority_rank",
     "summary_filter_args",
     "next_summary_filter_group_args",
     "required_report_sum",
@@ -395,10 +397,15 @@ def aggregate_plan_rows(
     ]
     output.sort(key=lambda row: (row.get("group", ""), plan_sort_key(row)))
     rank_by_group: dict[str, int] = {}
+    rank_by_group_stage: dict[tuple[str, str], int] = {}
     for row in output:
         group = row.get("group", "")
         rank_by_group[group] = rank_by_group.get(group, 0) + 1
         row["priority_rank"] = str(rank_by_group[group])
+        stage = row.get("next_recommendation_stage", "")
+        group_stage = (group, stage)
+        rank_by_group_stage[group_stage] = rank_by_group_stage.get(group_stage, 0) + 1
+        row["next_stage_priority_rank"] = str(rank_by_group_stage[group_stage])
     return output
 
 
@@ -419,6 +426,7 @@ def summarize_group(
         "primary_completion_action": action,
         "missing_side": side,
         "priority_rank": "",
+        "next_stage_priority_rank": "",
         "runs": str(len({row.get("_run_key", "") for row in rows})),
         "input_rows": str(len(rows)),
         "source_paths": ";".join(
