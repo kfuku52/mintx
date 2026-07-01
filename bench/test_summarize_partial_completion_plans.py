@@ -441,7 +441,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 arabidopsis_recommendation["next_terminal_extend_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {recommendations} "
-                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
+                "terminal-extension-or-overlap",
             )
             self.assertEqual(
                 arabidopsis_recommendation[
@@ -451,6 +453,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
                 f"--read-terminal-extend-calibration-out-prefix "
                 f"{recommendations.with_suffix('')}.terminal_extend_calibration "
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
+                "terminal-extension-or-overlap "
                 "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
             )
             self.assertEqual(
@@ -790,7 +794,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(
                 rejected_rows[0]["next_terminal_extend_panel_filter_args"],
                 f"--partial-completion-plan-summary-recommendation-in {rejected} "
-                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
+                "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
+                "terminal-extension-or-overlap",
             )
             self.assertEqual(
                 rejected_rows[0]["next_terminal_extend_calibration_panel_args"],
@@ -798,6 +804,8 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations "
                 f"--read-terminal-extend-calibration-out-prefix "
                 f"{rejected.with_suffix('')}.terminal_extend_calibration "
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
+                "terminal-extension-or-overlap "
                 "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
             )
 
@@ -1266,6 +1274,53 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             self.assertEqual(row["next_post_prefix_graft_variant_plan_out"], "")
             self.assertEqual(row["next_post_prefix_graft_variant_plan_panel_args"], "")
             self.assertEqual(row["next_post_prefix_graft_replay_panel_args"], "")
+
+    def test_terminal_extend_handoff_relation_guard_can_be_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.tsv"
+            write_tsv(
+                plan,
+                [
+                    plan_row(
+                        family="extend",
+                        bucket="terminal_extend",
+                        action="extend_left",
+                        side="left",
+                        transcripts="2",
+                    )
+                ],
+            )
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--plan",
+                    f"direct={plan}",
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--next-branch-read-terminal-candidate-relation-guard",
+                    "any",
+                    "--require-recommendation",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(recommendations)[0]
+            guard_flag = (
+                "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation"
+            )
+            self.assertNotIn(guard_flag, row["next_branch_recommendation_panel_args"])
+            self.assertNotIn(guard_flag, row["next_branch_variant_plan_panel_args"])
+            self.assertNotIn(guard_flag, row["next_terminal_extend_panel_filter_args"])
+            self.assertNotIn(
+                guard_flag,
+                row["next_terminal_extend_calibration_panel_args"],
+            )
 
     def test_can_filter_by_next_recommendation_stage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

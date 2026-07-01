@@ -663,7 +663,8 @@ feed the three rank-1 recommendation TSVs into the strict-delta gate together.
 Recommendation rows also include
 `next_terminal_extend_calibration_panel_args` as the combined copy/paste form
 with the selected partial recommendation input, the calibration filter, a
-derived output prefix, and the strict-delta calibration filter already bundled;
+derived output prefix, the guarded candidate-summary relation knob, and the
+strict-delta calibration filter already bundled;
 terminal-extend backlogs point to the read-terminal candidate recommendation
 stage, terminal-then-stitch backlogs to mate-union recommendations, and internal
 stitch/bridge backlogs to boundary-join candidate sweeps. These are not strict

@@ -829,11 +829,13 @@ def recommendation_row(
     output["next_terminal_extend_panel_filter_args"] = terminal_extend_panel_filter_args(
         args.recommendation_out,
         row.get("completion_family", ""),
+        args.next_branch_read_terminal_candidate_relation_guard,
     )
     output["next_terminal_extend_calibration_panel_args"] = (
         terminal_extend_calibration_panel_args(
             args.recommendation_out,
             row.get("completion_family", ""),
+            args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
     output["next_post_prefix_graft_compare_variant"] = (
@@ -928,11 +930,13 @@ def rejected_recommendation_row(
     output["next_terminal_extend_panel_filter_args"] = terminal_extend_panel_filter_args(
         args.recommendation_out,
         row.get("completion_family", ""),
+        args.next_branch_read_terminal_candidate_relation_guard,
     )
     output["next_terminal_extend_calibration_panel_args"] = (
         terminal_extend_calibration_panel_args(
             args.recommendation_out,
             row.get("completion_family", ""),
+            args.next_branch_read_terminal_candidate_relation_guard,
         )
     )
     output["next_post_prefix_graft_compare_variant"] = (
@@ -1356,7 +1360,13 @@ def summary_group_columns(group: str) -> list[str]:
     return columns
 
 
-def terminal_extend_panel_filter_args(groups_path: Path | None, family: str) -> str:
+def terminal_extend_panel_filter_args(
+    groups_path: Path | None,
+    family: str,
+    read_terminal_candidate_relation_guard: str = (
+        DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD
+    ),
+) -> str:
     if not groups_path or family != "extend":
         return ""
     return shlex.join(
@@ -1364,6 +1374,10 @@ def terminal_extend_panel_filter_args(groups_path: Path | None, family: str) -> 
             "--partial-completion-plan-summary-recommendation-in",
             str(groups_path),
             *EXTEND_PANEL_FILTER_OPTIONS,
+            *read_terminal_candidate_relation_guard_tokens(
+                {"completion_family": family},
+                read_terminal_candidate_relation_guard,
+            ),
         ]
     )
 
@@ -1371,6 +1385,9 @@ def terminal_extend_panel_filter_args(groups_path: Path | None, family: str) -> 
 def terminal_extend_calibration_panel_args(
     groups_path: Path | None,
     family: str,
+    read_terminal_candidate_relation_guard: str = (
+        DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD
+    ),
 ) -> str:
     if not groups_path or family != "extend":
         return ""
@@ -1381,6 +1398,10 @@ def terminal_extend_calibration_panel_args(
             EXTEND_CALIBRATION_FILTER_OPTION,
             "--read-terminal-extend-calibration-out-prefix",
             terminal_extend_calibration_output_prefix(groups_path),
+            *read_terminal_candidate_relation_guard_tokens(
+                {"completion_family": family},
+                read_terminal_candidate_relation_guard,
+            ),
             "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
         ]
     )

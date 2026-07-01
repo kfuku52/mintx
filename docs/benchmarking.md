@@ -253,7 +253,9 @@ forms without overwriting one another.
 Partial-completion recommendation handoffs now emit the same relation-guarded
 terminal-extend candidate-summary knob by default through
 `--next-branch-read-terminal-candidate-relation-guard
-terminal-extension-or-overlap`; set the panel-runner
+terminal-extension-or-overlap`, including the terminal-extend calibration-bundle
+handoff that writes candidate, replacement, and guard outputs together; set the
+panel-runner
 `--partial-completion-plan-summary-next-branch-read-terminal-candidate-relation-guard any`
 for an explicit unguarded calibration handoff.
 For the post-read-terminal prefix-graft follow-up, both panel runners can write
