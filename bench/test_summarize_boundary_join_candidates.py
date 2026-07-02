@@ -39,6 +39,10 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                 "boundary_join_candidate_status=fit_rejected\n"
                 "GGGG\n"
                 ">bj4 len=70 path=d|boundary_join:novel=0,pair_frac=0,long_frac=0|"
+                "boundary_join_existing_container:container_idx=7,container_start=12,"
+                "container_len=140,container_fraction=0.5,"
+                "container_component_match=true,container_bridge_support_sum=33,"
+                "container_graph_fill_fraction=0.25,container_mean_cov=9.5|"
                 "boundary_join_candidate_status=existing_contained_rejected\n"
                 "TTTT\n"
             )
@@ -93,6 +97,15 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             self.assertEqual(rows["0.1"]["truth_uncontained_drop_rate"], "1")
             self.assertEqual(rows["0"]["consolidating_records"], "1")
             self.assertEqual(rows["0"]["kept_consolidating_records"], "1")
+            record_rows = {row["record"]: row for row in read_tsv(records)}
+            self.assertEqual(record_rows["bj4"]["container_idx"], "7")
+            self.assertEqual(record_rows["bj4"]["container_start"], "12")
+            self.assertEqual(record_rows["bj4"]["container_len"], "140")
+            self.assertEqual(record_rows["bj4"]["container_fraction"], "0.5")
+            self.assertEqual(record_rows["bj4"]["container_component_match"], "true")
+            self.assertEqual(record_rows["bj4"]["container_bridge_support_sum"], "33")
+            self.assertEqual(record_rows["bj4"]["container_graph_fill_fraction"], "0.25")
+            self.assertEqual(record_rows["bj4"]["container_mean_cov"], "9.5")
             self.assertEqual(rows["0"]["consolidating_recall"], "1")
             self.assertEqual(rows["0.1"]["consolidating_records"], "1")
             self.assertEqual(rows["0.1"]["kept_consolidating_records"], "0")

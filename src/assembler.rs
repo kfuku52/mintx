@@ -20373,6 +20373,18 @@ struct BoundaryJoinExistingRecordEffect {
     prefix_suffix_overlap_bases: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct BoundaryJoinExistingContainer {
+    record_idx: usize,
+    start: usize,
+    record_len: usize,
+    candidate_fraction: f64,
+    component_match: bool,
+    bridge_support_sum: u32,
+    graph_fill_fraction: f64,
+    mean_cov: f64,
+}
+
 #[derive(Debug, Clone)]
 struct BoundaryJoinPatchResult {
     patches: Vec<PathSequenceRecord>,
@@ -20834,6 +20846,74 @@ fn boundary_join_path_metric_f64(path: &str, key: &str) -> Option<f64> {
         .and_then(|value| value.parse::<f64>().ok())
 }
 
+fn boundary_join_existing_container(
+    candidate_seq: &[u8],
+    records: &[PathSequenceRecord],
+    component_id: usize,
+) -> Option<BoundaryJoinExistingContainer> {
+    let mut best = None;
+    for (record_idx, record) in records.iter().enumerate() {
+        let Some(start) = find_subsequence_from(&record.seq, candidate_seq, 0) else {
+            continue;
+        };
+        let component_match = record.component_id == component_id;
+        let candidate = BoundaryJoinExistingContainer {
+            record_idx,
+            start,
+            record_len: record.seq.len(),
+            candidate_fraction: safe_rate_fraction(
+                candidate_seq.len() as f64,
+                record.seq.len() as f64,
+            ),
+            component_match,
+            bridge_support_sum: record.bridge_support_sum,
+            graph_fill_fraction: component_record_graph_fill_fraction(record),
+            mean_cov: path_sequence_mean_cov(record),
+        };
+        if boundary_join_existing_container_is_better(candidate, best) {
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
+fn boundary_join_existing_container_is_better(
+    candidate: BoundaryJoinExistingContainer,
+    current: Option<BoundaryJoinExistingContainer>,
+) -> bool {
+    let Some(current) = current else {
+        return true;
+    };
+    if candidate.component_match != current.component_match {
+        return candidate.component_match;
+    }
+    if candidate.record_len != current.record_len {
+        return candidate.record_len < current.record_len;
+    }
+    if candidate.start != current.start {
+        return candidate.start < current.start;
+    }
+    candidate.record_idx < current.record_idx
+}
+
+fn annotate_boundary_join_existing_container(
+    record: &mut PathSequenceRecord,
+    container: BoundaryJoinExistingContainer,
+) {
+    record.path = format!(
+        "{}|boundary_join_existing_container:container_idx={},container_start={},container_len={},container_fraction={:.6},container_component_match={},container_bridge_support_sum={},container_graph_fill_fraction={:.6},container_mean_cov={:.6}",
+        record.path,
+        container.record_idx,
+        container.start,
+        container.record_len,
+        container.candidate_fraction,
+        container.component_match,
+        container.bridge_support_sum,
+        container.graph_fill_fraction,
+        container.mean_cov
+    );
+}
+
 fn boundary_join_component_has_candidate_pair(
     indices: &[usize],
     infos: &[BoundaryJoinRecordInfo],
@@ -20963,10 +21043,6 @@ fn boundary_join_patch_records(
         .filter(|indices| boundary_join_component_has_candidate_pair(indices, &infos))
         .count();
     let existing_kmers = path_sequence_record_canonical_kmers(records, k);
-    let existing_sequences = records
-        .iter()
-        .map(|record| record.seq.as_slice())
-        .collect::<Vec<_>>();
     let mut seen_candidate_sequences = HashSet::<Vec<u8>>::new();
     let mut candidates = Vec::new();
     let mut diagnostics = Vec::new();
@@ -21093,28 +21169,29 @@ fn boundary_join_patch_records(
                     .middle_novel_rejected_candidates
                     .saturating_add(pair_candidate_stats.middle_novel_rejected_candidates);
                 for item in pending {
-                    let existing_contained = existing_sequences
-                        .iter()
-                        .any(|seq| sequence_contains(seq, &item.seq));
-                    if existing_contained {
+                    let existing_container =
+                        boundary_join_existing_container(&item.seq, records, left.component_id);
+                    if let Some(container) = existing_container {
                         stats.existing_skipped_candidates =
                             stats.existing_skipped_candidates.saturating_add(1);
                         if config.collect_candidate_records {
+                            let mut record = boundary_join_candidate_record(
+                                left,
+                                right,
+                                item.seq,
+                                item.unitig_path,
+                                item.left_cut,
+                                item.right_start,
+                                item.right_join_start,
+                                item.overlap,
+                                item.join_novel_kmers,
+                                pair_fraction,
+                                long_fraction,
+                                unitigs,
+                            );
+                            annotate_boundary_join_existing_container(&mut record, container);
                             diagnostics.push(BoundaryJoinCandidateDiagnostic {
-                                record: boundary_join_candidate_record(
-                                    left,
-                                    right,
-                                    item.seq,
-                                    item.unitig_path,
-                                    item.left_cut,
-                                    item.right_start,
-                                    item.right_join_start,
-                                    item.overlap,
-                                    item.join_novel_kmers,
-                                    pair_fraction,
-                                    long_fraction,
-                                    unitigs,
-                                ),
+                                record,
                                 status: BoundaryJoinCandidateStatus::ExistingContainedRejected,
                             });
                         }
@@ -38151,6 +38228,34 @@ mod tests {
             info.long_pair_support,
             component_long_pair_support(&info.unitig_path, &pair_links)
         );
+    }
+
+    #[test]
+    fn boundary_join_existing_container_prefers_same_component() {
+        let mut other_component = test_path_sequence_record(1, b"TTCCCCAA", "other");
+        other_component.bridge_support_sum = 11;
+        let mut same_component = test_path_sequence_record(0, b"AACCCCGGTT", "same");
+        same_component.bridge_support_sum = 33;
+        same_component.cov_weighted = 95.0;
+        same_component.cov_kmers = 10;
+        let records = vec![other_component, same_component];
+
+        let container = boundary_join_existing_container(b"CCCC", &records, 0).unwrap();
+
+        assert_eq!(container.record_idx, 1);
+        assert_eq!(container.start, 2);
+        assert_eq!(container.record_len, 10);
+        assert!(container.component_match);
+        assert!((container.candidate_fraction - 0.4).abs() < 1e-12);
+        assert_eq!(container.bridge_support_sum, 33);
+        assert!((container.mean_cov - 9.5).abs() < 1e-12);
+
+        let mut record = test_path_sequence_record(0, b"CCCC", "candidate");
+        annotate_boundary_join_existing_container(&mut record, container);
+        assert!(record
+            .path
+            .contains("boundary_join_existing_container:container_idx=1"));
+        assert!(record.path.contains("container_component_match=true"));
     }
 
     #[test]

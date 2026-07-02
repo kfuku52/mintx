@@ -858,6 +858,24 @@ this from visibility into action by allowing existing-contained boundary joins
 to count as partial-consolidation evidence only when they absorb or explain an
 existing same-component partial, then require a partial-backlog movement gate.
 
+The boundary existing-container cycle is recorded under
+`work/boundary-existing-container-cycle/`. It adds container-level diagnostics
+for `existing_contained_rejected` boundary candidates: container record index,
+start, length, candidate fraction, same-component flag, bridge support,
+graph-fill fraction, and mean coverage. The refreshed Arabidopsis
+pre-containment cross-floor probe keeps the same native behavior and the same
+`3` candidate-sweep records, all `truth_contained`, but shows the three records
+are exact rediscoveries of one existing same-component partial:
+`container_idx=0`, `container_start=0`, `container_len=716`,
+`container_fraction=1.0`, `container_component_match=true`,
+`container_bridge_support_sum=13`, `container_graph_fill_fraction=0.0`, and
+`container_mean_cov=7.6`. Treat this as strong evidence that the boundary
+stage is finding a real partial container, not a new sequence to emit. The next
+cycle should use this container identity to choose between guarded terminal
+extension of the container, cross-component bridge search from the container
+ends, or a partial-completion report gate that preserves these records until a
+real extension/bridge can improve interval coverage.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
