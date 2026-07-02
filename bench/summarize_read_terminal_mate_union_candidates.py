@@ -110,6 +110,19 @@ SUMMARY_FIELDS = [
     "extra_terminal_gap_worsened",
     "extra_terminal_gap_unchanged",
     "extra_terminal_gap_delta_evaluated",
+    "extra_terminal_path_candidate_rows",
+    "extra_terminal_path_candidate_truth_evaluated",
+    "extra_terminal_path_candidate_truth_supported",
+    "extra_terminal_path_candidate_contains_truth",
+    "extra_terminal_path_candidate_truth_uncontained",
+    "extra_terminal_path_candidate_uncontained_novel",
+    "extra_terminal_path_truth_class_improved",
+    "extra_terminal_path_truth_class_worsened",
+    "extra_terminal_path_truth_class_unchanged",
+    "extra_terminal_path_terminal_gap_improved",
+    "extra_terminal_path_terminal_gap_worsened",
+    "extra_terminal_path_terminal_gap_unchanged",
+    "extra_terminal_path_terminal_gap_delta_evaluated",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -654,6 +667,16 @@ def summarize_group(
     extra_gap_delta_counts = Counter(
         row.get("terminal_gap_delta_class", "") for row in extra_rows
     )
+    extra_terminal_path_rows = terminal_path_rows(extra_rows)
+    extra_terminal_path_candidate_counts = Counter(
+        row.get("candidate_truth_class", "") for row in extra_terminal_path_rows
+    )
+    extra_terminal_path_delta_counts = Counter(
+        row.get("truth_class_delta", "") for row in extra_terminal_path_rows
+    )
+    extra_terminal_path_gap_delta_counts = Counter(
+        row.get("terminal_gap_delta_class", "") for row in extra_terminal_path_rows
+    )
     sequences = {row.get("candidate_sequence_key", "") for row in rows}
     sequences.discard("")
     return {
@@ -726,6 +749,34 @@ def summarize_group(
         "extra_terminal_gap_unchanged": str(extra_gap_delta_counts.get("unchanged", 0)),
         "extra_terminal_gap_delta_evaluated": str(
             sum(1 for row in extra_rows if row.get("terminal_gap_delta"))
+        ),
+        **subset_truth_counts("extra_terminal_path", extra_terminal_path_rows),
+        "extra_terminal_path_candidate_truth_supported": str(
+            extra_terminal_path_candidate_counts.get("truth_supported", 0)
+        ),
+        "extra_terminal_path_candidate_truth_uncontained": str(
+            extra_terminal_path_candidate_counts.get("truth_uncontained", 0)
+        ),
+        "extra_terminal_path_truth_class_improved": str(
+            extra_terminal_path_delta_counts.get("improved", 0)
+        ),
+        "extra_terminal_path_truth_class_worsened": str(
+            extra_terminal_path_delta_counts.get("worsened", 0)
+        ),
+        "extra_terminal_path_truth_class_unchanged": str(
+            extra_terminal_path_delta_counts.get("unchanged", 0)
+        ),
+        "extra_terminal_path_terminal_gap_improved": str(
+            extra_terminal_path_gap_delta_counts.get("improved", 0)
+        ),
+        "extra_terminal_path_terminal_gap_worsened": str(
+            extra_terminal_path_gap_delta_counts.get("worsened", 0)
+        ),
+        "extra_terminal_path_terminal_gap_unchanged": str(
+            extra_terminal_path_gap_delta_counts.get("unchanged", 0)
+        ),
+        "extra_terminal_path_terminal_gap_delta_evaluated": str(
+            sum(1 for row in extra_terminal_path_rows if row.get("terminal_gap_delta"))
         ),
         "truth_class_improved": str(delta_counts.get("improved", 0)),
         "truth_class_worsened": str(delta_counts.get("worsened", 0)),
@@ -989,11 +1040,15 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("terminal_gap_improved", "")),
         number(row.get("truth_class_improved", "")),
         number(row.get("extra_truth_class_improved", "")),
+        number(row.get("extra_terminal_path_truth_class_improved", "")),
         number(row.get("candidate_truth_supported", "")),
         number(row.get("extra_candidate_truth_supported", "")),
+        number(row.get("extra_terminal_path_candidate_truth_supported", "")),
         number(row.get("coverage_delta_median", "")),
         number(row.get("candidate_contains_extra_component_records_max", "")),
         number(row.get("candidate_contains_extra_component_records_median", "")),
+        -number(row.get("extra_terminal_path_truth_class_worsened", "")),
+        -number(row.get("extra_terminal_path_candidate_truth_uncontained", "")),
         -number(row.get("extra_truth_class_worsened", "")),
         -number(row.get("extra_candidate_truth_uncontained", "")),
         -number(row.get("truth_class_worsened", "")),
@@ -1022,6 +1077,44 @@ def extra_contained_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         for row in rows
         if number(row.get("candidate_contains_extra_component_records", "")) > 0
     ]
+
+
+def terminal_path_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        row
+        for row in rows
+        if terminal_path_relation(row.get("path_relation", ""))
+    ]
+
+
+def terminal_path_relation(relation: str) -> bool:
+    return (
+        relation.startswith("mate_extends_source")
+        or relation.startswith("source_extends_mate")
+        or relation in {
+            "source_then_mate_path_overlap",
+            "mate_then_source_path_overlap",
+        }
+    )
+
+
+def subset_truth_counts(prefix: str, rows: list[dict[str, str]]) -> dict[str, str]:
+    return {
+        f"{prefix}_candidate_rows": str(len(rows)),
+        f"{prefix}_candidate_truth_evaluated": str(
+            sum(1 for row in rows if row.get("candidate_truth_status"))
+        ),
+        f"{prefix}_candidate_contains_truth": str(
+            sum(row.get("candidate_contains_truth") == "1" for row in rows)
+        ),
+        f"{prefix}_candidate_uncontained_novel": str(
+            sum(
+                row.get("candidate_truth_class") == "truth_uncontained"
+                and parse_int(row.get("candidate_novel_kmers", "0")) > 0
+                for row in rows
+            )
+        ),
+    }
 
 
 def sum_bool(rows: list[dict[str, str]], field: str) -> int:

@@ -165,6 +165,18 @@ The local smoke dataset still shows the intended engineering profile:
   combine extra containment with terminal path-relation or actual terminal-gap
   closure, or move the same gate into a partial-scoped panel replay before any
   mutating stitch behavior is attempted;
+- The same extra-contained subset is now intersected with terminal path-relation
+  evidence. `bench/summarize_read_terminal_mate_union_candidates.py`,
+  `bench/compare.py`, and the panel recommendation aggregator surface
+  `extra_terminal_path_*` counters, using the same relation vocabulary as the
+  probe's `terminal_extension_or_overlap` filter. The quick replay in
+  `work/readterm-mate-union-extra-terminal-path-cycle/` leaves headline metrics
+  unchanged, but every Arabidopsis extra-contained row is internal/shared
+  (`2` internal-shared and `1` internal same-end variant), so
+  `extra_terminal_path_candidate_rows=0`. This converts the previous labeled
+  rejection into a truth-free stop rule: no native mate-union stitch promotion
+  should run unless an extra-contained candidate also shows terminal path
+  extension/overlap or another independent closure signal;
 - Native read-terminal candidate/applied TSVs now carry the same source-vs-mate unitig path-relation labels used by the mate-union probes. Candidate TSV rows append relation columns for the contains, contained-by, max-shared, terminal-shared, and extension-shared best same-component records; applied TSV rows append the source-before max-shared relation plus sequence-after contains, contained-by, max-shared, terminal-shared, and extension-shared relations. This is intentionally diagnostic-only and leaves FASTA behavior unchanged, but it moves the Arabidopsis path-filter lesson into production-facing output: `internal_variant_same_ends` and shared-prefix/suffix alternatives can be audited directly from MinTx TSVs before any future source/mate completion rule trusts a same-component partner. The focused Rust check `cargo test read_terminal -- --nocapture` passes `26` tests, including a classification unit test for missing, identical, containment-extension, internal-variant, terminal-overlap, shared, and disjoint path cases;
 - The same path-relation signal is now available as disabled-by-default native apply-time guard `--component-read-terminal-extend-require-max-shared-path-relation any|non-internal-variant|terminal-extension|terminal-overlap|terminal-extension-or-overlap`, forwarded by `bench/compare.py`, `bench/run_real_panel.py`, and `bench/run_real_read_panel.py` as `--mintx-component-read-terminal-extend-require-max-shared-path-relation`; `bench/matrix.py` forwards the native option directly and exposes the new report fields. When enabled, MinTx rejects a read-terminal extension only if the candidate `sequence_after` has a concrete best max-shared same-component mate and that source-vs-mate unitig path relation fails the requested class; no-mate rows still pass. Reports add the active guard plus prefix/suffix path-relation rejected-extension counters. The focused Rust read-terminal suite now passes `27` tests, including an internal same-end mate rejection test, and a tiny CLI smoke at `work/readterm-path-relation-guard-smoke/` records `component_path_read_terminal_extend_require_max_shared_path_relation=terminal_extension_or_overlap` with both rejected counters at `0`; `work/readterm-path-relation-matrix-smoke/` confirms the same setting and counters survive a matrix run. This does not promote a preset, but it turns the previous Arabidopsis mate-union rejection into a reproducible guard knob for the next quick/core sweeps;
 - Native read-terminal extension now also exposes disabled-by-default terminal-shared apply-time gates, `--component-read-terminal-extend-prefix-max-terminal-same-component-shared-fraction` and the suffix counterpart. They reuse the same terminal-end same-component context already written to candidate/applied TSVs, reject only duplicated terminal evidence rather than whole-record internal sharing, add side-specific terminal-shared rejected-extension counters to reports, and are forwarded by the compare, matrix, semi-real, and real-read runners. The focused read-terminal test covers this as a distinct reject reason from max-shared and shared-fraction-increase gates, giving the next source-side partial completion sweep a narrower safety knob for candidate terminal duplication;
@@ -702,10 +714,10 @@ the same stage-scoped partial group gates into strict delta.
 The cycle-performance table helper now makes that short report reproducible.
 `bench/summarize_cycle_performance.py` consumes labeled summary or leaderboard
 snapshots and writes both TSV and Markdown views with current, previous, and
-ten-cycle values plus deltas and ratios. The current mate-union extra-contained
+ten-cycle values plus deltas and ratios. The current mate-union terminal-path
 subset diagnostic is recorded under
-`work/readterm-mate-union-extra-subset-cycle/`: it compares the historical
-`overlap` selector as `ten_cycle_proxy`, the previous extra-contained gate
+`work/readterm-mate-union-extra-terminal-path-cycle/`: it compares the historical
+`overlap` selector as `ten_cycle_proxy`, the previous extra-contained subset
 cycle, and the current non-mutating direct mate-union probe with the same
 `--min-candidate-contains-extra-component-records 1` filter forwarded through
 compare. Full/contained recall remains `0.40`, interval-75 recall remains
@@ -715,12 +727,14 @@ compared with the ten-cycle proxy, full/contained recall is still `+0.02` and
 full-kmer recall `+0.03`. The quick replay again exposes candidate opportunity
 rather than a promoted behavior: average mate-union rows are `48`, average unique
 candidate sequences are `26.5`, average truth-supported candidates are `11`,
-average full-containing candidates remain `0`, and the new extra-contained
-subset averages `1.5` rows with `0` truth-supported rows, `1.5`
-truth-uncontained rows, `0` truth-class improvements, and no terminal-gap delta
-evaluations. The next replay should combine this consolidation gate with
-stricter terminal path-relation or partial-scoped strict-delta filters before any
-native assembler change is enabled by default.
+average full-containing candidates remain `0`, and the extra-contained subset
+still averages `1.5` rows with `0` truth-supported rows and `1.5`
+truth-uncontained rows. The new terminal-path intersection is empty:
+`extra_terminal_path_candidate_rows=0`, with `0` supported/uncontained rows and
+no terminal-gap delta evaluations. The next replay should move away from broad
+mate-union anchor splices and toward graph-derived boundary-join or
+partial-scoped closure evidence before any native assembler change is enabled by
+default.
 
 ## Engineering Constraints
 

@@ -545,6 +545,17 @@ delta evaluations. Treat extra containment as an opportunity filter only; a
 stitch replay still needs independent terminal-gap closure, true terminal path
 relation, or partial-scoped strict-delta evidence before native behavior changes.
 
+The follow-up terminal-path subset in
+`work/readterm-mate-union-extra-terminal-path-cycle/` keeps the same headline
+metrics and exposes why the extra-contained candidates fail reference-free
+promotion: all three Arabidopsis extra-contained rows have internal/shared path
+relations (`internal_shared` or `internal_variant_same_ends`), so the
+extra-contained terminal-path subset has `0` rows, `0` truth-supported rows, `0`
+truth-uncontained rows, and no terminal-gap delta evaluations. This is the
+current stop condition for native mate-union stitch promotion on the quick
+panel; the next bridge/stitch cycle should search graph-derived or
+boundary-join evidence rather than broadening source/mate anchor unions.
+
 Panel-runner guard-effect aggregation now follows the same strict-delta handoff
 shape as the partial-completion, candidate, boundary-join, and mate-union
 recommendation paths. Requesting `--read-terminal-guard-effects-out` auto-enables

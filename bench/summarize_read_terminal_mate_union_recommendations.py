@@ -41,6 +41,19 @@ SUM_FIELDS = [
     "extra_terminal_gap_worsened",
     "extra_terminal_gap_unchanged",
     "extra_terminal_gap_delta_evaluated",
+    "extra_terminal_path_candidate_rows",
+    "extra_terminal_path_candidate_truth_evaluated",
+    "extra_terminal_path_candidate_truth_supported",
+    "extra_terminal_path_candidate_contains_truth",
+    "extra_terminal_path_candidate_truth_uncontained",
+    "extra_terminal_path_candidate_uncontained_novel",
+    "extra_terminal_path_truth_class_improved",
+    "extra_terminal_path_truth_class_worsened",
+    "extra_terminal_path_truth_class_unchanged",
+    "extra_terminal_path_terminal_gap_improved",
+    "extra_terminal_path_terminal_gap_worsened",
+    "extra_terminal_path_terminal_gap_unchanged",
+    "extra_terminal_path_terminal_gap_delta_evaluated",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -91,6 +104,10 @@ DERIVED_FIELDS = [
     "extra_candidate_uncontained_novel_rate",
     "extra_truth_class_improvement_rate",
     "extra_terminal_gap_improvement_rate",
+    "extra_terminal_path_candidate_truth_support_rate",
+    "extra_terminal_path_candidate_uncontained_novel_rate",
+    "extra_terminal_path_truth_class_improvement_rate",
+    "extra_terminal_path_terminal_gap_improvement_rate",
     "truth_class_improvement_rate",
     "terminal_gap_improvement_rate",
 ]
@@ -570,6 +587,31 @@ def add_derived_fields(result: dict[str, str], totals: dict[str, float]) -> None
         totals["extra_terminal_gap_improved"],
         totals["extra_terminal_gap_delta_evaluated"],
     )
+    result["extra_terminal_path_candidate_truth_support_rate"] = format_optional_ratio(
+        totals["extra_terminal_path_candidate_truth_supported"],
+        totals["extra_terminal_path_candidate_truth_evaluated"],
+    )
+    result["extra_terminal_path_candidate_uncontained_novel_rate"] = (
+        format_optional_ratio(
+            totals["extra_terminal_path_candidate_uncontained_novel"],
+            totals["extra_terminal_path_candidate_truth_uncontained"],
+        )
+    )
+    extra_terminal_path_truth_class_delta = (
+        totals["extra_terminal_path_truth_class_improved"]
+        + totals["extra_terminal_path_truth_class_worsened"]
+        + totals["extra_terminal_path_truth_class_unchanged"]
+    )
+    result["extra_terminal_path_truth_class_improvement_rate"] = format_optional_ratio(
+        totals["extra_terminal_path_truth_class_improved"],
+        extra_terminal_path_truth_class_delta,
+    )
+    result["extra_terminal_path_terminal_gap_improvement_rate"] = (
+        format_optional_ratio(
+            totals["extra_terminal_path_terminal_gap_improved"],
+            totals["extra_terminal_path_terminal_gap_delta_evaluated"],
+        )
+    )
     truth_class_delta = (
         totals["truth_class_improved"]
         + totals["truth_class_worsened"]
@@ -798,7 +840,9 @@ def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         -parse_float(row.get("candidate_contains_extra_component_records_max", "")),
         -parse_float(row.get("candidate_contains_component_records_max", "")),
         -parse_float(row.get("extra_truth_class_improved", "")),
+        -parse_float(row.get("extra_terminal_path_truth_class_improved", "")),
         parse_float(row.get("extra_truth_class_worsened", "")),
+        parse_float(row.get("extra_terminal_path_truth_class_worsened", "")),
         -parse_float(row.get("terminal_gap_improved", "")),
         -parse_float(row.get("truth_class_improved", "")),
         parse_float(row.get("truth_class_worsened", "")),
@@ -816,12 +860,19 @@ def recommendation_score(row: dict[str, str]) -> float:
         + parse_float(row.get("truth_class_improved", "")) * 4.0
         + parse_float(row.get("candidate_truth_supported", ""))
         + parse_float(row.get("extra_truth_class_improved", "")) * 2.0
+        + parse_float(row.get("extra_terminal_path_truth_class_improved", "")) * 3.0
         + parse_float(row.get("extra_candidate_truth_supported", "")) / 2.0
+        + parse_float(
+            row.get("extra_terminal_path_candidate_truth_supported", "")
+        )
         + parse_float(row.get("candidate_contains_extra_component_records_max", "")) / 2.0
         + parse_float(row.get("candidate_contains_component_records_max", "")) / 10.0
         + parse_float(row.get("recommended_runs", ""))
         + parse_float(row.get("candidate_truth_support_rate", "")) / 10.0
         + parse_float(row.get("extra_candidate_truth_support_rate", "")) / 10.0
+        + parse_float(row.get("extra_terminal_path_candidate_truth_support_rate", "")) / 5.0
+        - parse_float(row.get("extra_terminal_path_truth_class_worsened", "")) * 6.0
+        - parse_float(row.get("extra_terminal_path_candidate_truth_uncontained", ""))
         - parse_float(row.get("extra_truth_class_worsened", "")) * 4.0
         - parse_float(row.get("extra_candidate_truth_uncontained", "")) / 2.0
         - parse_float(row.get("truth_class_worsened", "")) * 8.0
