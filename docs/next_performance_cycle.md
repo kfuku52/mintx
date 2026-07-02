@@ -1010,6 +1010,21 @@ its own; the next mutating attempt needs either iterative singleton replay
 around the same boundary or a stitch/bridge step that uses the newly extended
 end.
 
+The support-rejected replay-delta cycle extends the same work directory with
+`replay_delta_summary.tsv` and `replay_delta_records.tsv`, written by the new
+`bench/summarize_support_rejected_replay_deltas.py` helper. It compares
+baseline and replay `evaluate_sim.py --per-transcript-out` tables and records
+interval, k-mer, terminal-gap, largest-gap, and status deltas per changed
+transcript. On the Arabidopsis replay, `1` selected singleton row adds `34` bp,
+changes `5/300` transcripts, improves interval coverage for `1` transcript,
+improves k-mer coverage for `5`, and worsens none. The transcript-level table
+pinpoints `AT2G16970.2`: interval coverage moves `0.428049 -> 0.448780`, k-mer
+coverage `0.419554 -> 0.440594`, and terminal gap `938 -> 904` bp. The other
+four changed `AT2G16970` isoforms gain k-mer coverage only. Full, interval-75,
+and interval-50 counts are unchanged, so this cycle turns a safe local replay
+into a concrete next-stage selector input rather than claiming a native recall
+gain.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
