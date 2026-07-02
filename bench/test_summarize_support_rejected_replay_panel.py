@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Tests for summarize_support_rejected_replay_panel.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_support_rejected_replay_panel.py")
+
+
+class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
+    def test_aggregates_safe_replay_rows_into_variant_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_metric_tsv(
+                root / "baseline.seed1.tsv",
+                {
+                    "kmer_recall": "0.100000",
+                    "mean_transcript_coverage": "0.200000",
+                    "uncontained_contigs": "0",
+                },
+            )
+            write_metric_tsv(
+                root / "baseline.seed2.tsv",
+                {
+                    "kmer_recall": "0.120000",
+                    "mean_transcript_coverage": "0.250000",
+                    "uncontained_contigs": "0",
+                },
+            )
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        species="arabidopsis",
+                        seed="1",
+                        baseline_eval="baseline.seed1.tsv",
+                        kmer_recall="0.101000",
+                        mean_transcript_coverage="0.201500",
+                        selected_rows="2",
+                        added_bases="60",
+                        kmer_improved="5",
+                        terminal_gap_delta="-60",
+                    ),
+                    summary_row(
+                        species="arabidopsis",
+                        seed="2",
+                        baseline_eval="baseline.seed2.tsv",
+                        kmer_recall="0.121500",
+                        mean_transcript_coverage="0.251000",
+                        selected_rows="1",
+                        added_bases="34",
+                        kmer_improved="3",
+                        terminal_gap_delta="-34",
+                    ),
+                    {
+                        **summary_row(
+                            species="arabidopsis",
+                            seed="3",
+                            baseline_eval="baseline.seed2.tsv",
+                            kmer_recall="0.200000",
+                            mean_transcript_coverage="0.300000",
+                            selected_rows="3",
+                            added_bases="90",
+                            kmer_improved="9",
+                            terminal_gap_delta="-90",
+                        ),
+                        "tool": "trinity",
+                    },
+                ],
+            )
+            out = root / "aggregate.tsv"
+            per_run = root / "per_run.tsv"
+            rank1 = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--per-run-out",
+                    str(per_run),
+                    "--recommendation-out",
+                    str(rank1),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--require-recommendation",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--min-runs",
+                    "2",
+                    "--min-kmer-improved-transcripts",
+                    "8",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["group"], "species=arabidopsis")
+            self.assertEqual(row["recommended"], "true")
+            self.assertEqual(row["recommendation_rank"], "1")
+            self.assertEqual(row["runs"], "2")
+            self.assertEqual(row["selected_rows_sum"], "3")
+            self.assertEqual(row["selected_added_bases_sum"], "94")
+            self.assertEqual(row["kmer_improved_transcripts_sum"], "8")
+            self.assertEqual(row["kmer_worsened_transcripts_sum"], "0")
+            self.assertEqual(row["uncontained_contigs_delta_max"], "0")
+            self.assertEqual(row["kmer_recall_delta_sum"], "0.0025")
+            self.assertEqual(row["mean_transcript_coverage_delta_sum"], "0.0025")
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay auto",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-as-assembly",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-status "
+                "support_rejected,novelty_rejected",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-novelty-status "
+                "local_pass,source_rejected",
+                row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
+                row["compare_arg"],
+            )
+            self.assertIn("--compare-variant", row["compare_variant_arg"])
+            self.assertIn(
+                "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
+                row["required_summary_sum_delta"],
+            )
+            self.assertIn("kmer_recall>=0", row["required_eval_sum_delta"])
+
+            self.assertEqual(len(read_tsv(per_run)), 2)
+            self.assertEqual(read_tsv(rank1)[0]["recommended"], "true")
+            plan = read_tsv(variant_plan)
+            self.assertEqual(len(plan), 1)
+            self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
+            self.assertEqual(plan[0]["required_eval_sum_delta"], row["required_eval_sum_delta"])
+
+    def test_rejects_uncontained_delta(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_metric_tsv(
+                root / "baseline.tsv",
+                {
+                    "kmer_recall": "0.100000",
+                    "mean_transcript_coverage": "0.200000",
+                    "uncontained_contigs": "0",
+                },
+            )
+            summary = root / "summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        species="arabidopsis",
+                        seed="1",
+                        baseline_eval="baseline.tsv",
+                        kmer_recall="0.110000",
+                        mean_transcript_coverage="0.210000",
+                        selected_rows="1",
+                        added_bases="30",
+                        kmer_improved="2",
+                        terminal_gap_delta="-30",
+                        uncontained_contigs="1",
+                    )
+                ],
+            )
+            out = root / "aggregate.tsv"
+            rank1 = root / "rank1.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(rank1),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["recommended"], "false")
+            self.assertEqual(row["recommendation_status"], "rejected")
+            self.assertIn("uncontained_delta_above_max", row["recommendation_reason"])
+            self.assertEqual(read_tsv(rank1)[0]["recommendation_status"], "no_recommendation")
+
+
+def summary_row(
+    *,
+    species: str,
+    seed: str,
+    baseline_eval: str,
+    kmer_recall: str,
+    mean_transcript_coverage: str,
+    selected_rows: str,
+    added_bases: str,
+    kmer_improved: str,
+    terminal_gap_delta: str,
+    uncontained_contigs: str = "0",
+) -> dict[str, str]:
+    command = (
+        "python bench/replay_read_terminal_support_rejected.py records.tsv "
+        "--component-fasta component.fa --out replay.fa "
+        "--summary-out replay.summary.tsv --selected-out replay.selected.tsv "
+        "--status support_rejected,novelty_rejected "
+        "--novelty-status local_pass,source_rejected --side prefix,suffix"
+    )
+    return {
+        "tool": "mintx",
+        "species": species,
+        "seed": seed,
+        "read_terminal_support_rejected_replay_status": "ok",
+        "read_terminal_support_rejected_replay_eval_status": "ok",
+        "read_terminal_support_rejected_replay_delta_status": "ok",
+        "read_terminal_support_rejected_replay_command": command,
+        "read_terminal_support_rejected_replay_baseline_eval": baseline_eval,
+        "read_terminal_support_rejected_replay_summary": "replay.summary.tsv",
+        "read_terminal_support_rejected_replay_eval": "replay.eval.tsv",
+        "read_terminal_support_rejected_replay_delta_summary": "replay.delta.tsv",
+        "read_terminal_support_rejected_replay_selected_rows": selected_rows,
+        "read_terminal_support_rejected_replay_added_bases": added_bases,
+        "read_terminal_support_rejected_replay_patched_records": "1",
+        "read_terminal_support_rejected_replay_candidate_rows": "10",
+        "read_terminal_support_rejected_replay_eligible_rows": selected_rows,
+        "read_terminal_support_rejected_replay_eval_kmer_precision": "1.0",
+        "read_terminal_support_rejected_replay_eval_uncontained_contigs": (
+            uncontained_contigs
+        ),
+        "read_terminal_support_rejected_replay_eval_uncontained_novel_kmer_contigs": "0",
+        "read_terminal_support_rejected_replay_eval_kmer_recall": kmer_recall,
+        "read_terminal_support_rejected_replay_eval_mean_transcript_coverage": (
+            mean_transcript_coverage
+        ),
+        "read_terminal_support_rejected_replay_delta_full_interval_delta": "0",
+        "read_terminal_support_rejected_replay_delta_interval_75_delta": "0",
+        "read_terminal_support_rejected_replay_delta_interval_50_delta": "0",
+        "read_terminal_support_rejected_replay_delta_changed_transcripts": kmer_improved,
+        "read_terminal_support_rejected_replay_delta_interval_improved_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_interval_worsened_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts": (
+            kmer_improved
+        ),
+        "read_terminal_support_rejected_replay_delta_kmer_worsened_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_terminal_gap_improved_transcripts": "1",
+        "read_terminal_support_rejected_replay_delta_terminal_gap_worsened_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_terminal_gap_delta_sum": (
+            terminal_gap_delta
+        ),
+    }
+
+
+def write_metric_tsv(path: Path, metrics: dict[str, str]) -> None:
+    write_tsv(
+        path,
+        [{"metric": metric, "value": value} for metric, value in metrics.items()],
+    )
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fields,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

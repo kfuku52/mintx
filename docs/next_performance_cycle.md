@@ -45,6 +45,20 @@ The local smoke dataset still shows the intended engineering profile:
   `bench/compare.py` commands. This does not change default MinTx assemblies,
   but it moves the singleton replay from focused compare probes into panel-scale
   validation where strict full/partial recall deltas can be judged safely;
+- `bench/summarize_support_rejected_replay_panel.py` now closes the next
+  evaluation handoff by reading compare/panel summaries with lifted
+  support-rejected replay sidecars, aggregating selected rows, added bases,
+  k-mer/coverage deltas, uncontained deltas, and per-transcript improvement
+  counts, then writing rank-1 recommendations plus `compare_variant` plan rows.
+  The smoke in `work/readterm-support-rejected-panel-aggregate-cycle/` reads the
+  Arabidopsis compare-hook summary and recommends the guarded prefix/suffix
+  replay as rank 1 with `2` selected rows, `60` added bases, k-mer precision
+  `1.0`, uncontained delta `0`, k-mer recall delta `+0.0002048348`, mean
+  transcript coverage delta `+0.0001219512`, `8` k-mer-improved transcripts,
+  and terminal gap `-60`. The emitted variant plan includes replay-as-assembly
+  plus strict eval gates for nonnegative k-mer/coverage movement and no
+  uncontained increase, so the next panel run can test whether this singleton
+  rescue generalizes beyond the focused Arabidopsis probe;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,

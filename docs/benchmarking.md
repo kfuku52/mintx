@@ -221,6 +221,17 @@ panel runners forward the replay path/`auto`, as-assembly switch, and repeated
 status, novelty-status, and side filters, which lets a guarded singleton replay
 be validated through the same panel dry-run, compare-variant, and strict-delta
 handoffs as native read-terminal extension probes.
+After a panel or set of compare runs finishes, use
+`bench/summarize_support_rejected_replay_panel.py --summary LABEL=summary.tsv`
+to aggregate the lifted support-rejected replay columns. The tool groups by
+`all`, summary label, or selected summary columns, recomputes
+replay-minus-baseline k-mer recall, mean transcript coverage, and uncontained deltas from the
+baseline eval sidecar when present, ranks safe active replays, and can emit a
+rank-1 `--variant-plan-out`. Emitted compare args include
+`--mintx-component-read-terminal-support-rejected-replay-as-assembly` by default
+so strict delta can judge the patched FASTA through the primary eval metrics;
+the rows also carry summary-delta gates requiring k-mer-improved replay rows and
+no k-mer/interval worsened replay rows.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,
