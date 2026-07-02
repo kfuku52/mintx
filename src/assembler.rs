@@ -20333,6 +20333,8 @@ struct BoundaryJoinLocalFit {
 enum BoundaryJoinCandidateStatus {
     FitRejected,
     SelectionRejected,
+    ExistingContainedRejected,
+    DuplicateRejected,
     Selected,
     Accepted,
     Rescued,
@@ -20344,6 +20346,8 @@ impl BoundaryJoinCandidateStatus {
         match self {
             BoundaryJoinCandidateStatus::FitRejected => "fit_rejected",
             BoundaryJoinCandidateStatus::SelectionRejected => "selection_rejected",
+            BoundaryJoinCandidateStatus::ExistingContainedRejected => "existing_contained_rejected",
+            BoundaryJoinCandidateStatus::DuplicateRejected => "duplicate_rejected",
             BoundaryJoinCandidateStatus::Selected => "selected",
             BoundaryJoinCandidateStatus::Accepted => "accepted",
             BoundaryJoinCandidateStatus::Rescued => "rescued",
@@ -20965,6 +20969,7 @@ fn boundary_join_patch_records(
         .collect::<Vec<_>>();
     let mut seen_candidate_sequences = HashSet::<Vec<u8>>::new();
     let mut candidates = Vec::new();
+    let mut diagnostics = Vec::new();
     stats.setup_ms = elapsed_ms(enumerate_start);
 
     let pair_scan_start = Instant::now();
@@ -21088,17 +21093,55 @@ fn boundary_join_patch_records(
                     .middle_novel_rejected_candidates
                     .saturating_add(pair_candidate_stats.middle_novel_rejected_candidates);
                 for item in pending {
-                    if existing_sequences
+                    let existing_contained = existing_sequences
                         .iter()
-                        .any(|seq| sequence_contains(seq, &item.seq))
-                    {
+                        .any(|seq| sequence_contains(seq, &item.seq));
+                    if existing_contained {
                         stats.existing_skipped_candidates =
                             stats.existing_skipped_candidates.saturating_add(1);
+                        if config.collect_candidate_records {
+                            diagnostics.push(BoundaryJoinCandidateDiagnostic {
+                                record: boundary_join_candidate_record(
+                                    left,
+                                    right,
+                                    item.seq,
+                                    item.unitig_path,
+                                    item.left_cut,
+                                    item.right_start,
+                                    item.right_join_start,
+                                    item.overlap,
+                                    item.join_novel_kmers,
+                                    pair_fraction,
+                                    long_fraction,
+                                    unitigs,
+                                ),
+                                status: BoundaryJoinCandidateStatus::ExistingContainedRejected,
+                            });
+                        }
                         continue;
                     }
                     if !seen_candidate_sequences.insert(item.seq.clone()) {
                         stats.duplicate_skipped_candidates =
                             stats.duplicate_skipped_candidates.saturating_add(1);
+                        if config.collect_candidate_records {
+                            diagnostics.push(BoundaryJoinCandidateDiagnostic {
+                                record: boundary_join_candidate_record(
+                                    left,
+                                    right,
+                                    item.seq,
+                                    item.unitig_path,
+                                    item.left_cut,
+                                    item.right_start,
+                                    item.right_join_start,
+                                    item.overlap,
+                                    item.join_novel_kmers,
+                                    pair_fraction,
+                                    long_fraction,
+                                    unitigs,
+                                ),
+                                status: BoundaryJoinCandidateStatus::DuplicateRejected,
+                            });
+                        }
                         continue;
                     }
                     let record = boundary_join_candidate_record(
@@ -21157,7 +21200,6 @@ fn boundary_join_patch_records(
     stats.enumerate_ms = elapsed_ms(enumerate_start);
 
     let fit_start = Instant::now();
-    let mut diagnostics = Vec::new();
     let mut fit_passed = Vec::new();
     for mut candidate in candidates {
         let local_fit = boundary_join_local_fit_improvement(&candidate, records, unitigs);

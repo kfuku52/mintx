@@ -38,6 +38,9 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                 "rescue_reason=graph_fill_absent;score_below_min|"
                 "boundary_join_candidate_status=fit_rejected\n"
                 "GGGG\n"
+                ">bj4 len=70 path=d|boundary_join:novel=0,pair_frac=0,long_frac=0|"
+                "boundary_join_candidate_status=existing_contained_rejected\n"
+                "TTTT\n"
             )
             per_record = root / "per_record.tsv"
             per_record.write_text(
@@ -47,6 +50,7 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
                 "bj1\ttruth_contained\t1.0\t1.0\t1.0\t0\t0\n"
                 "bj2\tuncontained\t0.8\t0.2\t0.8\t3\t0\n"
                 "bj3\tuncontained\t0.0\t0.0\t0.0\t10\t0\n"
+                "bj4\ttruth_contained\t1.0\t0.5\t0.5\t0\t0\n"
             )
             summary = root / "summary.tsv"
             records = root / "records.tsv"
@@ -71,18 +75,19 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             )
 
             rows = {row["threshold"]: row for row in read_tsv(summary)}
-            self.assertEqual(rows["0"]["records"], "3")
-            self.assertEqual(rows["0"]["kept_records"], "3")
+            self.assertEqual(rows["0"]["records"], "4")
+            self.assertEqual(rows["0"]["kept_records"], "4")
             self.assertEqual(rows["0.1"]["kept_records"], "1")
             self.assertEqual(rows["0.1"]["kept_positive_records"], "1")
             self.assertEqual(rows["0.1"]["positive_recall"], "1")
-            self.assertEqual(rows["0.1"]["dropped_rejected_records"], "2")
+            self.assertEqual(rows["0.1"]["dropped_rejected_records"], "3")
             self.assertEqual(rows["0.1"]["rejected_drop_rate"], "1")
             self.assertEqual(rows["0.1"]["accepted_kept"], "1")
             self.assertEqual(rows["0.1"]["fit_rejected_dropped"], "1")
-            self.assertEqual(rows["0.1"]["truth_supported_records"], "1")
+            self.assertEqual(rows["0.1"]["existing_contained_rejected_dropped"], "1")
+            self.assertEqual(rows["0.1"]["truth_supported_records"], "2")
             self.assertEqual(rows["0.1"]["kept_truth_supported_records"], "1")
-            self.assertEqual(rows["0.1"]["truth_supported_recall"], "1")
+            self.assertEqual(rows["0.1"]["truth_supported_recall"], "0.5")
             self.assertEqual(rows["0.1"]["truth_uncontained_records"], "2")
             self.assertEqual(rows["0.1"]["dropped_truth_uncontained_records"], "2")
             self.assertEqual(rows["0.1"]["truth_uncontained_drop_rate"], "1")

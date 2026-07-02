@@ -14,7 +14,13 @@ from pathlib import Path
 
 HEADER_FIELD_RE = re.compile(r"(?:^|[|,\s:])([A-Za-z_][A-Za-z0-9_]*)=([^|,\s]+)")
 POSITIVE_STATUSES = {"accepted", "rescued", "selected"}
-REJECTED_STATUSES = {"fit_rejected", "selection_rejected", "no_containment_rejected"}
+REJECTED_STATUSES = {
+    "fit_rejected",
+    "selection_rejected",
+    "no_containment_rejected",
+    "existing_contained_rejected",
+    "duplicate_rejected",
+}
 TRUTH_SUPPORTED_STATUSES = {"truth_contained", "contains_truth"}
 TRUTH_UNCONTAINED_STATUSES = {"uncontained"}
 KNOWN_STATUSES = [
@@ -22,6 +28,8 @@ KNOWN_STATUSES = [
     "rescued",
     "selected",
     "no_containment_rejected",
+    "existing_contained_rejected",
+    "duplicate_rejected",
     "selection_rejected",
     "fit_rejected",
     "unknown",

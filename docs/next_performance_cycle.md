@@ -839,6 +839,25 @@ coverage `0.668683655566`, full-transcript k-mer recall `0.53`, precision
 contained/recycled pending joins against partial-consolidation evidence instead
 of reopening median, pairable-scope, or candidate-sweep plumbing.
 
+The boundary existing-diagnostics cycle is recorded under
+`work/boundary-existing-diagnostics-cycle/`. It keeps native assembly behavior
+unchanged but writes post-pending skipped boundary candidates to the candidate
+FASTA as `existing_contained_rejected` or `duplicate_rejected`, and teaches
+`bench/summarize_boundary_join_candidates.py` to treat those statuses as
+rejected rows. Replaying the Arabidopsis pre-containment cross-floor probe now
+keeps the same native counters (`candidate_pairable_components=1`,
+`candidate_pairs=2`, `cross_supported_pairs=2`, `rate_supported_pairs=2`,
+`pending_candidates=3`, `existing_skipped_candidates=3`, `raw_candidates=0`,
+`patch_paths=0`), but the candidate sweep now sees `3` gate records instead of
+`0`. All three are `existing_contained_rejected`, all three truth-join as
+`truth_contained`, and each covers a full truth record k-mer set for a partial
+truth interval (`best_truth_record_kmer_fraction=1.0`,
+`best_truth_kmer_coverage=0.4385`). The behavioral quick table remains
+unchanged from the report-only baseline. The next mutating cycle should convert
+this from visibility into action by allowing existing-contained boundary joins
+to count as partial-consolidation evidence only when they absorb or explain an
+existing same-component partial, then require a partial-backlog movement gate.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
