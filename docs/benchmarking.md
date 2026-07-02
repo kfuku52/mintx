@@ -252,7 +252,11 @@ delta consume those selected groups as `--summary-filter-groups`. The same flag
 also supports reuse mode: pass an existing
 `--read-terminal-support-rejected-replay-recommendations-recommendation-out`
 without `--read-terminal-support-rejected-replay-recommendations-out`, and the
-runner validates the TSV exists instead of rerunning the aggregate.
+runner validates the TSV exists instead of rerunning the aggregate. Copied
+handoffs may also pass
+`--variant-delta-summary-filter-group-next-stage read_terminal_support_rejected_replay_recommendations`
+explicitly; the simulated and real-read panel runners accept that stage name
+the same way they infer it from support-rejected recommendation rows.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,

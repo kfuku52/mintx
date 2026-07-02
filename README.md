@@ -427,7 +427,10 @@ mixed partial recommendation TSV while enforcing only the follow-up branch under
 test. The same reader also honors `summary_filter_group_next_stage` from
 branch recommendation TSVs, and the panel runners infer that stage automatically
 when strict delta filters to a single read-terminal, applied-diagnostic,
-mate-union, or boundary-join recommendation source. If one summary-filter row carries conflicting
+support-rejected replay, mate-union, or boundary-join recommendation source.
+Copied support-rejected handoffs can also pass
+`--variant-delta-summary-filter-group-next-stage read_terminal_support_rejected_replay_recommendations`
+explicitly. If one summary-filter row carries conflicting
 `next_recommendation_stage` and `summary_filter_group_next_stage` values, strict
 delta rejects the TSV before pairing summary rows. Its `summary_filter_group`
 audit rows also preserve `summary_filter_group_paths`,

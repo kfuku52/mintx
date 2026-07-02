@@ -2871,6 +2871,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "--read-terminal-support-rejected-replay-recommendations-recommendation-out",
                     str(existing_support_replay_recommendations),
                     "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations",
+                    "--variant-delta-summary-filter-group-next-stage",
+                    "read_terminal_support_rejected_replay_recommendations",
                     "--dry-run",
                 ],
                 check=True,

@@ -111,8 +111,12 @@ The local smoke dataset still shows the intended engineering profile:
   the stage is being run in the same panel. This keeps the guarded singleton
   replay coupled to its selected species/sample group, strict eval gates, and
   no-worsening replay-delta gates before any replay-as-assembly result can be
-  treated as a candidate improvement. This is a validation-plumbing cycle, so
-  native quick performance remains the latest
+  treated as a candidate improvement. Both panel runners also accept an
+  explicit
+  `--variant-delta-summary-filter-group-next-stage read_terminal_support_rejected_replay_recommendations`
+  override for copied support-rejected strict-delta handoffs, matching the
+  automatically inferred stage. This is a validation-plumbing cycle, so native
+  quick performance remains the latest
   `work/readterm-prefix1-partial-shared-prefixshared-preset-cycle/comparison.tsv`
   row: current full/contained recall `0.40`, interval-75 recall `0.65`, mean
   transcript coverage `0.668492419051`, full-transcript k-mer recall `0.53`,

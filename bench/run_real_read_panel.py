@@ -61,6 +61,7 @@ PARTIAL_COMPLETION_NEXT_STAGES = [
     "boundary_join_candidate_sweeps",
     "read_terminal_candidate_recommendations",
     "read_terminal_mate_union_recommendations",
+    "read_terminal_support_rejected_replay_recommendations",
 ]
 DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
