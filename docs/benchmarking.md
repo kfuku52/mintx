@@ -209,6 +209,14 @@ k-mer precision, uncontained-contig, selected-row, and k-mer-recall-delta
 thresholds, and writes a `recommended=true` row that preserves the replay
 argument string. This is useful when partials gain k-mer or terminal-gap
 coverage but have not yet crossed full or 75% interval recall.
+The same guarded replay can be exercised inside `bench/compare.py` with
+`--mintx-component-read-terminal-support-rejected-replay auto`. Compare will
+auto-write the required read-terminal candidate and boundary-container sidecars,
+run the replay, evaluate both baseline and replay FASTAs when `--truth` is
+present, and lift replay summary/eval/delta fields into `summary.tsv`.
+Use `--mintx-component-read-terminal-support-rejected-replay-as-assembly` for a
+candidate compare variant that should report the patched replay FASTA as the
+primary MinTx assembly while still retaining the replay sidecar paths.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,

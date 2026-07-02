@@ -19,6 +19,22 @@ The local smoke dataset still shows the intended engineering profile:
   terminal gap by `60` bases. Full/75/50 interval recall remain unchanged, so
   this is calibration evidence for the next native terminal bridge/extend
   implementation rather than a promoted default;
+- `bench/compare.py --mintx-component-read-terminal-support-rejected-replay`
+  now runs the same guarded replay directly from a MinTx compare run. The option
+  auto-emits component paths, read-terminal candidate rows, boundary-join
+  candidates, the boundary-container candidate summary, a replay FASTA, replay
+  eval, and baseline-vs-replay per-transcript deltas. Add
+  `--mintx-component-read-terminal-support-rejected-replay-as-assembly` when the
+  patched FASTA should replace the normal MinTx assembly for the primary compare
+  metrics. The focused Arabidopsis hook probe in
+  `work/readterm-support-rejected-compare-hook-cycle/probe-arabidopsis/` matches
+  the manual `both_source_local` replay: `2` selected rows, `60` added bases,
+  k-mer precision `1.0`, uncontained contigs `0`, k-mer recall
+  `0.0208043862 -> 0.0210092210`, mean transcript coverage
+  `0.0497416137 -> 0.0498635649`, `8` k-mer-improved transcripts, and summed
+  terminal gap `-60` bases. The `probe-arabidopsis-as-assembly` run confirms the
+  patched FASTA can be evaluated as the primary assembly with the same replay
+  metrics;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,

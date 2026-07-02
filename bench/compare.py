@@ -79,6 +79,19 @@ def mintx_component_read_terminal_candidate_output_value(
         return value
     if getattr(args, "mintx_component_read_terminal_candidate_summary", None):
         return "auto"
+    if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
+    return None
+
+
+def mintx_component_read_terminal_candidate_summary_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_read_terminal_candidate_summary", None)
+    if value:
+        return value
+    if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
     return None
 
 
@@ -170,6 +183,18 @@ def mintx_component_boundary_join_candidate_output_value(args: argparse.Namespac
         return args.mintx_component_boundary_join_candidates
     if args.mintx_component_boundary_join_candidate_sweep:
         return "auto"
+    if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
+    return None
+
+
+def mintx_component_boundary_join_candidate_sweep_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    if args.mintx_component_boundary_join_candidate_sweep:
+        return args.mintx_component_boundary_join_candidate_sweep
+    if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
     return None
 
 
@@ -180,6 +205,24 @@ def mintx_component_boundary_join_candidate_sweep_path(
         return None
     if value == "auto":
         return outdir / f"{stem}.component_boundary_join_candidate_sweep.tsv"
+    return Path(value)
+
+
+def mintx_component_read_terminal_support_rejected_replay_requested(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        getattr(args, "mintx_component_read_terminal_support_rejected_replay", None)
+    )
+
+
+def mintx_component_read_terminal_support_rejected_replay_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_support_rejected_replay.fa"
     return Path(value)
 
 
@@ -834,6 +877,48 @@ def main() -> int:
             "recommendation replay args"
         ),
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay",
+        nargs="?",
+        const="auto",
+        help=(
+            "write a guarded replay FASTA from boundary-container read-terminal "
+            "candidate rows; use auto for "
+            "mintx.component_read_terminal_support_rejected_replay.fa"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-as-assembly",
+        action="store_true",
+        help="evaluate the guarded support-rejected replay FASTA as the mintx assembly",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-status",
+        action="append",
+        default=[],
+        help=(
+            "candidate status passed to replay_read_terminal_support_rejected.py "
+            "--status; may be repeated or comma-separated"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
+        action="append",
+        default=[],
+        help=(
+            "candidate novelty_status passed to replay_read_terminal_support_rejected.py "
+            "--novelty-status; may be repeated or comma-separated"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-side",
+        action="append",
+        default=[],
+        help=(
+            "candidate side passed to replay_read_terminal_support_rejected.py "
+            "--side; may be repeated or comma-separated"
+        ),
+    )
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
         "--mintx-component-read-terminal-applied-summary",
@@ -1237,6 +1322,19 @@ def main() -> int:
                     row.update(run_boundary_join_candidate_sweep(args, run_dir))
                 assembly = find_assembly_output(name, run_dir, args)
                 component_per_record_path = None
+                if name == "mintx":
+                    candidate_summary = run_read_terminal_candidate_summary(args, run_dir)
+                    row.update(candidate_summary)
+                    replay_result = run_read_terminal_support_rejected_replay(
+                        args,
+                        run_dir,
+                        assembly,
+                        candidate_summary,
+                    )
+                    assembly_override = replay_result.pop("_assembly_override", "")
+                    row.update(replay_result)
+                    if assembly_override:
+                        assembly = Path(assembly_override)
                 if assembly is not None:
                     row["assembly"] = str(assembly)
                     row.update(assembly_stats(assembly))
@@ -1309,7 +1407,6 @@ def main() -> int:
                             )
                         )
                 if name == "mintx":
-                    row.update(run_read_terminal_candidate_summary(args, run_dir))
                     applied_summary = run_read_terminal_applied_summary(
                         args,
                         run_dir,
@@ -1410,6 +1507,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     ["--component-paths", str(outdir / "mintx.component_paths.fa")]
                     if args.mintx_component_paths
                     or getattr(args, "mintx_component_read_terminal_mate_union_summary", None)
+                    or mintx_component_read_terminal_support_rejected_replay_requested(args)
                     else []
                 ),
                 "--component-preset",
@@ -2472,7 +2570,7 @@ def run_boundary_join_candidate_sweep(
     run_dir: Path,
 ) -> dict[str, str]:
     sweep_path = mintx_component_boundary_join_candidate_sweep_path(
-        args.mintx_component_boundary_join_candidate_sweep,
+        mintx_component_boundary_join_candidate_sweep_output_value(args),
         run_dir,
         "mintx",
     )
@@ -2983,7 +3081,7 @@ def run_read_terminal_candidate_summary(
     run_dir: Path,
 ) -> dict[str, str]:
     summary_path = mintx_component_read_terminal_candidate_summary_path(
-        args.mintx_component_read_terminal_candidate_summary,
+        mintx_component_read_terminal_candidate_summary_output_value(args),
         run_dir,
         "mintx",
     )
@@ -3145,6 +3243,285 @@ def run_read_terminal_candidate_summary(
             recommendation_path,
         )
     )
+    return result
+
+
+def run_read_terminal_support_rejected_replay(
+    args: argparse.Namespace,
+    run_dir: Path,
+    component_fasta_path: Path | None,
+    candidate_summary_result: dict[str, str],
+) -> dict[str, str]:
+    replay_path = mintx_component_read_terminal_support_rejected_replay_path(
+        getattr(args, "mintx_component_read_terminal_support_rejected_replay", None),
+        run_dir,
+        "mintx",
+    )
+    if replay_path is None:
+        return {}
+
+    records_raw = candidate_summary_result.get("read_terminal_candidate_summary_records", "")
+    records_path = Path(records_raw) if records_raw else None
+    summary_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.summary.tsv"
+    selected_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.selected.tsv"
+    baseline_eval_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.baseline.eval.tsv"
+    )
+    baseline_per_transcript_path = (
+        run_dir
+        / "mintx.component_read_terminal_support_rejected_replay.baseline.per_transcript.tsv"
+    )
+    replay_eval_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.eval.tsv"
+    )
+    replay_per_transcript_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.per_transcript.tsv"
+    )
+    delta_summary_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.delta_summary.tsv"
+    )
+    delta_records_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.delta_records.tsv"
+    )
+    log_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.log"
+    eval_log_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.evaluate_sim.log"
+    )
+    delta_log_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_replay.delta.log"
+    )
+    result = {
+        "read_terminal_support_rejected_replay_status": "",
+        "read_terminal_support_rejected_replay": str(replay_path),
+        "read_terminal_support_rejected_replay_component_fasta": (
+            str(component_fasta_path or "")
+        ),
+        "read_terminal_support_rejected_replay_records": str(records_path or ""),
+        "read_terminal_support_rejected_replay_summary": str(summary_path),
+        "read_terminal_support_rejected_replay_selected": str(selected_path),
+        "read_terminal_support_rejected_replay_baseline_eval": str(
+            baseline_eval_path
+        ),
+        "read_terminal_support_rejected_replay_baseline_per_transcript": str(
+            baseline_per_transcript_path
+        ),
+        "read_terminal_support_rejected_replay_eval": str(replay_eval_path),
+        "read_terminal_support_rejected_replay_per_transcript": str(
+            replay_per_transcript_path
+        ),
+        "read_terminal_support_rejected_replay_delta_summary": str(
+            delta_summary_path
+        ),
+        "read_terminal_support_rejected_replay_delta_records": str(delta_records_path),
+        "read_terminal_support_rejected_replay_log": str(log_path),
+        "read_terminal_support_rejected_replay_eval_log": str(eval_log_path),
+        "read_terminal_support_rejected_replay_delta_log": str(delta_log_path),
+        "read_terminal_support_rejected_replay_command": "",
+        "read_terminal_support_rejected_replay_eval_status": "",
+        "read_terminal_support_rejected_replay_eval_command": "",
+        "read_terminal_support_rejected_replay_delta_status": "",
+        "read_terminal_support_rejected_replay_delta_command": "",
+    }
+    if component_fasta_path is None or not component_fasta_path.exists():
+        result["read_terminal_support_rejected_replay_status"] = "missing_component_fasta"
+        log_path.write_text(f"missing component FASTA: {component_fasta_path}\n")
+        return result
+    if records_path is None or not records_path.exists():
+        result["read_terminal_support_rejected_replay_status"] = "missing_records"
+        log_path.write_text(f"missing read-terminal candidate records TSV: {records_path}\n")
+        return result
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("replay_read_terminal_support_rejected.py")),
+        str(records_path),
+        "--component-fasta",
+        str(component_fasta_path),
+        "--out",
+        str(replay_path),
+        "--summary-out",
+        str(summary_path),
+        "--selected-out",
+        str(selected_path),
+    ]
+    for status in getattr(
+        args, "mintx_component_read_terminal_support_rejected_replay_status", []
+    ):
+        cmd.extend(["--status", status])
+    for novelty_status in getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_novelty_status",
+        [],
+    ):
+        cmd.extend(["--novelty-status", novelty_status])
+    for side in getattr(
+        args, "mintx_component_read_terminal_support_rejected_replay_side", []
+    ):
+        cmd.extend(["--side", side])
+    result["read_terminal_support_rejected_replay_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_support_rejected_replay_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_support_rejected_replay_status"] = "ok"
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is not None:
+        result.update(
+            prefix_keys(summary_row, "read_terminal_support_rejected_replay_")
+        )
+
+    if getattr(args, "truth", None):
+        eval_result = run_read_terminal_support_rejected_replay_eval(
+            args,
+            component_fasta_path,
+            baseline_eval_path,
+            baseline_per_transcript_path,
+            replay_path,
+            replay_eval_path,
+            replay_per_transcript_path,
+            eval_log_path,
+        )
+        result.update(eval_result)
+        if eval_result.get("read_terminal_support_rejected_replay_eval_status") == "ok":
+            delta_result = run_read_terminal_support_rejected_replay_delta(
+                baseline_per_transcript_path,
+                replay_per_transcript_path,
+                selected_path,
+                delta_summary_path,
+                delta_records_path,
+                delta_log_path,
+            )
+            result.update(delta_result)
+
+    if (
+        getattr(
+            args,
+            "mintx_component_read_terminal_support_rejected_replay_as_assembly",
+            False,
+        )
+        and result["read_terminal_support_rejected_replay_status"] == "ok"
+        and replay_path.exists()
+    ):
+        result["_assembly_override"] = str(replay_path)
+    return result
+
+
+def run_read_terminal_support_rejected_replay_eval(
+    args: argparse.Namespace,
+    baseline_fasta: Path,
+    baseline_eval_path: Path,
+    baseline_per_transcript_path: Path,
+    replay_fasta: Path,
+    replay_eval_path: Path,
+    replay_per_transcript_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    result = {
+        "read_terminal_support_rejected_replay_eval_status": "",
+        "read_terminal_support_rejected_replay_eval_command": "",
+    }
+    commands = [
+        (
+            baseline_fasta,
+            baseline_eval_path,
+            baseline_per_transcript_path,
+        ),
+        (
+            replay_fasta,
+            replay_eval_path,
+            replay_per_transcript_path,
+        ),
+    ]
+    logs: list[str] = []
+    command_texts: list[str] = []
+    for assembly, eval_path, per_transcript_path in commands:
+        cmd = [
+            sys.executable,
+            str(Path(__file__).with_name("evaluate_sim.py")),
+            "--truth",
+            args.truth,
+            "--assembly",
+            str(assembly),
+            "--out",
+            str(eval_path),
+            "--per-transcript-out",
+            str(per_transcript_path),
+            "-k",
+            str(args.eval_k or args.k),
+        ]
+        command_texts.append(" ".join(cmd))
+        proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if proc.stdout or proc.stderr:
+            logs.append(proc.stdout + proc.stderr)
+        if proc.returncode != 0:
+            result["read_terminal_support_rejected_replay_eval_status"] = "failed"
+            result["read_terminal_support_rejected_replay_eval_command"] = " && ".join(
+                command_texts
+            )
+            log_path.write_text("".join(logs))
+            return result
+    if logs:
+        log_path.write_text("".join(logs))
+    result["read_terminal_support_rejected_replay_eval_status"] = "ok"
+    result["read_terminal_support_rejected_replay_eval_command"] = " && ".join(
+        command_texts
+    )
+    result.update(
+        prefix_keys(
+            read_metric_tsv(replay_eval_path),
+            "read_terminal_support_rejected_replay_eval_",
+        )
+    )
+    return result
+
+
+def run_read_terminal_support_rejected_replay_delta(
+    baseline_per_transcript_path: Path,
+    replay_per_transcript_path: Path,
+    selected_path: Path,
+    delta_summary_path: Path,
+    delta_records_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_support_rejected_replay_deltas.py")),
+        "--baseline-per-transcript",
+        str(baseline_per_transcript_path),
+        "--replay-per-transcript",
+        str(replay_per_transcript_path),
+        "--selected",
+        str(selected_path),
+        "--out",
+        str(delta_summary_path),
+        "--records-out",
+        str(delta_records_path),
+        "--label",
+        "mintx",
+    ]
+    result = {
+        "read_terminal_support_rejected_replay_delta_status": "",
+        "read_terminal_support_rejected_replay_delta_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_support_rejected_replay_delta_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_support_rejected_replay_delta_status"] = "ok"
+    summary_row = first_tsv_row(delta_summary_path)
+    if summary_row is not None:
+        result.update(
+            prefix_keys(
+                summary_row,
+                "read_terminal_support_rejected_replay_delta_",
+            )
+        )
     return result
 
 

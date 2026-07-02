@@ -17,6 +17,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
         args = argparse.Namespace(
             mintx_component_read_terminal_candidates=None,
             mintx_component_read_terminal_candidate_summary="auto",
+            mintx_component_read_terminal_support_rejected_replay=None,
         )
 
         self.assertEqual(
@@ -34,6 +35,140 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "out/mintx.component_read_terminal_candidates.tsv",
             ],
         )
+
+    def test_support_rejected_replay_request_enables_required_sidecars(self) -> None:
+        args = argparse.Namespace(
+            mintx_component_read_terminal_candidates=None,
+            mintx_component_read_terminal_candidate_summary=None,
+            mintx_component_read_terminal_support_rejected_replay="auto",
+            mintx_component_boundary_join_candidates=None,
+            mintx_component_boundary_join_candidate_sweep=None,
+        )
+
+        self.assertEqual(
+            compare.mintx_component_read_terminal_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_read_terminal_candidate_summary_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_boundary_join_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_boundary_join_candidate_sweep_output_value(args),
+            "auto",
+        )
+
+    def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component_fasta = root / "mintx.component_paths.fa"
+            component_fasta.write_text(">rec1 len=6 path=a\nAAACCC\n")
+            records = root / "mintx.component_read_terminal_candidates.records.tsv"
+            fields = [
+                "candidate_id",
+                "record_idx",
+                "side",
+                "compatible_support",
+                "trimmed_extension_bases",
+                "novelty_status",
+                "status",
+                "candidate_sequence",
+                "boundary_container_source",
+                "boundary_container_records",
+                "boundary_container_exact_records",
+                "boundary_container_same_component_records",
+                "extension_sequence",
+                "overlap",
+            ]
+            with records.open("w", newline="") as handle:
+                writer = csv.DictWriter(
+                    handle,
+                    fieldnames=fields,
+                    delimiter="\t",
+                    lineterminator="\n",
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "candidate_id": "rt_prefix",
+                        "record_idx": "0",
+                        "side": "prefix",
+                        "compatible_support": "1",
+                        "trimmed_extension_bases": "3",
+                        "novelty_status": "source_rejected",
+                        "status": "novelty_rejected",
+                        "candidate_sequence": "GGGAAACCC",
+                        "boundary_container_source": "true",
+                        "boundary_container_records": "1",
+                        "boundary_container_exact_records": "1",
+                        "boundary_container_same_component_records": "1",
+                        "extension_sequence": "GGG",
+                        "overlap": "3",
+                    }
+                )
+                writer.writerow(
+                    {
+                        "candidate_id": "rt_suffix",
+                        "record_idx": "0",
+                        "side": "suffix",
+                        "compatible_support": "1",
+                        "trimmed_extension_bases": "3",
+                        "novelty_status": "local_pass",
+                        "status": "support_rejected",
+                        "candidate_sequence": "AAACCCTTT",
+                        "boundary_container_source": "true",
+                        "boundary_container_records": "1",
+                        "boundary_container_exact_records": "1",
+                        "boundary_container_same_component_records": "1",
+                        "extension_sequence": "TTT",
+                        "overlap": "3",
+                    }
+                )
+            args = argparse.Namespace(
+                mintx_component_read_terminal_support_rejected_replay="auto",
+                mintx_component_read_terminal_support_rejected_replay_as_assembly=True,
+                mintx_component_read_terminal_support_rejected_replay_status=[
+                    "support_rejected,novelty_rejected"
+                ],
+                mintx_component_read_terminal_support_rejected_replay_novelty_status=[
+                    "local_pass,source_rejected"
+                ],
+                mintx_component_read_terminal_support_rejected_replay_side=[
+                    "prefix,suffix"
+                ],
+                truth=None,
+                eval_k=3,
+                k=3,
+            )
+
+            result = compare.run_read_terminal_support_rejected_replay(
+                args,
+                root,
+                component_fasta,
+                {"read_terminal_candidate_summary_records": str(records)},
+            )
+
+            replay_fasta = (
+                root / "mintx.component_read_terminal_support_rejected_replay.fa"
+            )
+            self.assertEqual(
+                result["read_terminal_support_rejected_replay_status"],
+                "ok",
+            )
+            self.assertEqual(
+                result["read_terminal_support_rejected_replay_selected_rows"],
+                "2",
+            )
+            self.assertEqual(
+                result["read_terminal_support_rejected_replay_added_bases"],
+                "6",
+            )
+            self.assertEqual(result["_assembly_override"], str(replay_fasta))
+            self.assertIn("GGGAAACCCTTT", replay_fasta.read_text())
 
     def test_run_read_terminal_candidate_summary_with_truth_and_compound_gate(
         self,

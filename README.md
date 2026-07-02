@@ -336,6 +336,12 @@ evaluate each replay, summarize per-transcript deltas with
 the replay arguments, enforces k-mer precision and uncontained-contig guards,
 and writes a rank-1 recommendation row for the next native
 bridge/extend/stitch candidate without changing MinTx output.
+`bench/compare.py --mintx-component-read-terminal-support-rejected-replay auto`
+now runs that guarded replay as a compare sidecar, auto-enabling the required
+component FASTA, read-terminal candidate summary, boundary-join candidate
+records, replay evaluation, and per-transcript delta summary. Add
+`--mintx-component-read-terminal-support-rejected-replay-as-assembly` when a
+compare variant should evaluate the patched replay FASTA as the MinTx assembly.
 For the post-read-terminal prefix-graft branch, both panel runners can now
 write the replay plan directly with `--post-prefix-graft-variant-plan-out PATH`
 using the default relation-guarded contained read-terminal base
