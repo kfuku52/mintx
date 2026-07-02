@@ -1903,8 +1903,11 @@ struct ComponentPathStats {
     singleton_chain_patch_max_patches: usize,
     boundary_join_components: usize,
     boundary_join_component_records: usize,
+    boundary_join_candidate_pairable_components: usize,
     boundary_join_pair_median_skipped_components: usize,
+    boundary_join_pair_median_zero_allowed_components: usize,
     boundary_join_long_median_skipped_components: usize,
+    boundary_join_long_median_zero_allowed_components: usize,
     boundary_join_prefix_cutpoint_records: usize,
     boundary_join_suffix_cutpoint_records: usize,
     boundary_join_candidate_pairs: usize,
@@ -7072,13 +7075,28 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_boundary_join_candidate_pairable_components\t{}",
+            paths.boundary_join_candidate_pairable_components
+        )?;
+        writeln!(
+            writer,
             "component_path_boundary_join_pair_median_skipped_components\t{}",
             paths.boundary_join_pair_median_skipped_components
         )?;
         writeln!(
             writer,
+            "component_path_boundary_join_pair_median_zero_allowed_components\t{}",
+            paths.boundary_join_pair_median_zero_allowed_components
+        )?;
+        writeln!(
+            writer,
             "component_path_boundary_join_long_median_skipped_components\t{}",
             paths.boundary_join_long_median_skipped_components
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_long_median_zero_allowed_components\t{}",
+            paths.boundary_join_long_median_zero_allowed_components
         )?;
         writeln!(
             writer,
@@ -13873,8 +13891,11 @@ struct PathSequenceBoundaryJoinPatchConfig {
 struct PathSequenceBoundaryJoinPatchStats {
     components: usize,
     component_records: usize,
+    candidate_pairable_components: usize,
     pair_median_skipped_components: usize,
+    pair_median_zero_allowed_components: usize,
     long_median_skipped_components: usize,
+    long_median_zero_allowed_components: usize,
     prefix_cutpoint_records: usize,
     suffix_cutpoint_records: usize,
     candidate_pairs: usize,
@@ -20511,6 +20532,18 @@ fn boundary_join_path_metric_f64(path: &str, key: &str) -> Option<f64> {
         .and_then(|value| value.parse::<f64>().ok())
 }
 
+fn boundary_join_component_has_candidate_pair(
+    indices: &[usize],
+    infos: &[BoundaryJoinRecordInfo],
+) -> bool {
+    indices.iter().any(|&left_idx| {
+        !infos[left_idx].prefix_cutpoints.is_empty()
+            && indices.iter().any(|&right_idx| {
+                left_idx != right_idx && !infos[right_idx].suffix_cutpoints.is_empty()
+            })
+    })
+}
+
 fn boundary_join_patch_records(
     records: &[PathSequenceRecord],
     unitigs: &[Unitig],
@@ -20521,8 +20554,11 @@ fn boundary_join_patch_records(
     let mut stats = PathSequenceBoundaryJoinPatchStats {
         components: 0,
         component_records: 0,
+        candidate_pairable_components: 0,
         pair_median_skipped_components: 0,
+        pair_median_zero_allowed_components: 0,
         long_median_skipped_components: 0,
+        long_median_zero_allowed_components: 0,
         prefix_cutpoint_records: 0,
         suffix_cutpoint_records: 0,
         candidate_pairs: 0,
@@ -20618,6 +20654,10 @@ fn boundary_join_patch_records(
         .flat_map(|indices| indices.iter())
         .filter(|&&idx| !infos[idx].suffix_cutpoints.is_empty())
         .count();
+    stats.candidate_pairable_components = by_component
+        .values()
+        .filter(|indices| boundary_join_component_has_candidate_pair(indices, &infos))
+        .count();
     let existing_kmers = path_sequence_record_canonical_kmers(records, k);
     let existing_sequences = records
         .iter()
@@ -20635,14 +20675,21 @@ fn boundary_join_patch_records(
         let pair_median = boundary_join_component_median_rate(indices, records, pair_links, false);
         let long_median = boundary_join_component_median_rate(indices, records, pair_links, true);
         if pair_median <= 0.0 {
-            stats.pair_median_skipped_components =
-                stats.pair_median_skipped_components.saturating_add(1);
-            continue;
+            if config.min_pair_consistency_fraction > 0.0 {
+                stats.pair_median_skipped_components =
+                    stats.pair_median_skipped_components.saturating_add(1);
+                continue;
+            }
+            stats.pair_median_zero_allowed_components =
+                stats.pair_median_zero_allowed_components.saturating_add(1);
         }
         if long_median <= 0.0 && config.min_long_pair_fraction > 0.0 {
             stats.long_median_skipped_components =
                 stats.long_median_skipped_components.saturating_add(1);
             continue;
+        } else if long_median <= 0.0 {
+            stats.long_median_zero_allowed_components =
+                stats.long_median_zero_allowed_components.saturating_add(1);
         }
         let mut component_candidates = Vec::new();
         for &left_idx in indices {
@@ -27029,8 +27076,11 @@ fn write_component_paths(
     let mut boundary_join_patch_stats = PathSequenceBoundaryJoinPatchStats {
         components: 0,
         component_records: 0,
+        candidate_pairable_components: 0,
         pair_median_skipped_components: 0,
+        pair_median_zero_allowed_components: 0,
         long_median_skipped_components: 0,
+        long_median_zero_allowed_components: 0,
         prefix_cutpoint_records: 0,
         suffix_cutpoint_records: 0,
         candidate_pairs: 0,
@@ -28101,10 +28151,16 @@ fn write_component_paths(
         singleton_chain_patch_max_patches: reciprocal_chain_patch_stats.singleton_max_patches,
         boundary_join_components: boundary_join_patch_stats.components,
         boundary_join_component_records: boundary_join_patch_stats.component_records,
+        boundary_join_candidate_pairable_components: boundary_join_patch_stats
+            .candidate_pairable_components,
         boundary_join_pair_median_skipped_components: boundary_join_patch_stats
             .pair_median_skipped_components,
+        boundary_join_pair_median_zero_allowed_components: boundary_join_patch_stats
+            .pair_median_zero_allowed_components,
         boundary_join_long_median_skipped_components: boundary_join_patch_stats
             .long_median_skipped_components,
+        boundary_join_long_median_zero_allowed_components: boundary_join_patch_stats
+            .long_median_zero_allowed_components,
         boundary_join_prefix_cutpoint_records: boundary_join_patch_stats.prefix_cutpoint_records,
         boundary_join_suffix_cutpoint_records: boundary_join_patch_stats.suffix_cutpoint_records,
         boundary_join_candidate_pairs: boundary_join_patch_stats.candidate_pairs,
@@ -38034,8 +38090,11 @@ mod tests {
 
         assert_eq!(stats.components, 1);
         assert_eq!(stats.component_records, 2);
+        assert_eq!(stats.candidate_pairable_components, 1);
         assert_eq!(stats.pair_median_skipped_components, 0);
+        assert_eq!(stats.pair_median_zero_allowed_components, 0);
         assert_eq!(stats.long_median_skipped_components, 0);
+        assert_eq!(stats.long_median_zero_allowed_components, 1);
         assert!(stats.prefix_cutpoint_records > 0);
         assert!(stats.suffix_cutpoint_records > 0);
         assert!(stats.candidates > 0);
@@ -38066,6 +38125,43 @@ mod tests {
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.status == BoundaryJoinCandidateStatus::FitRejected));
+
+        let no_pair_links = HashMap::new();
+        let zero_pair_gate_result =
+            boundary_join_patch_records(&records, &unitigs, &no_pair_links, k, config);
+        assert_eq!(
+            zero_pair_gate_result
+                .stats
+                .pair_median_zero_allowed_components,
+            1
+        );
+        assert_eq!(
+            zero_pair_gate_result
+                .stats
+                .long_median_zero_allowed_components,
+            1
+        );
+        assert_eq!(
+            zero_pair_gate_result.stats.pair_median_skipped_components,
+            0
+        );
+        assert!(zero_pair_gate_result.stats.candidate_pairs > 0);
+
+        let strict_pair_gate_result = boundary_join_patch_records(
+            &records,
+            &unitigs,
+            &no_pair_links,
+            k,
+            PathSequenceBoundaryJoinPatchConfig {
+                min_pair_consistency_fraction: 1.0,
+                ..config
+            },
+        );
+        assert_eq!(
+            strict_pair_gate_result.stats.pair_median_skipped_components,
+            1
+        );
+        assert_eq!(strict_pair_gate_result.stats.candidate_pairs, 0);
     }
 
     #[test]

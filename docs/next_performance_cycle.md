@@ -795,6 +795,26 @@ partial-scoped boundary subset with either `min_long_pair_fraction=0` or a
 component-local pair-evidence fallback, then require actual candidate pairs and
 partial-consolidating patches before strict delta is allowed to pass.
 
+The boundary pair-gate scope cycle is recorded under
+`work/boundary-pairgate-scope-cycle/`. It keeps default assembly behavior
+unchanged but makes `--component-boundary-join-min-pair-consistency-fraction
+0.0` truly disable the pair-median gate, mirroring the existing long-pair gate
+opt-out, and adds pre-candidate `candidate_pairable_components` plus
+zero-median-allowed counters to native reports and compare/matrix summaries. In
+the Arabidopsis component-path replay, the default run still reports
+`20` components, `20` component records, `20` prefix and suffix cutpoint
+records, `17` pair-median skipped components, `3` long-median skipped
+components, and `0` candidate pairs. The relaxed run with pair/long floors set
+to `0` converts those skips to `17` pair-median-zero allowed components and
+`20` long-median-zero allowed components, but
+`component_path_boundary_join_candidate_pairable_components=0`, so candidate
+pairs, raw candidates, sweep gate records, and patch paths all remain `0`.
+This means the next recall-moving cycle should target boundary scope rather
+than threshold tuning: either run boundary join before singleton component-path
+collapse, keep partial alternatives within each component until the boundary
+stage, or introduce a strict cross-component boundary-pair candidate source with
+its own activity gate.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
