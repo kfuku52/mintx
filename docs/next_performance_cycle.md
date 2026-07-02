@@ -1179,6 +1179,26 @@ a candidate-discovery/calibration handle, not a native replay preset, until a
 follow-up bridge/stitch or iterative terminal pass converts those partial
 coverage gains into 75% interval or full/contained recovery.
 
+The support-rejected paired-sides calibration cycle is recorded under
+`work/readterm-support-rejected-paired-sides-cycle/`. The replayer now writes
+selected-row diagnostics needed for follow-up selector audits and supports
+`--min-selected-sides-per-record`, forwarded by `bench/compare.py`, so a loose
+replay can require both prefix and suffix singleton evidence on the same
+component record. On the same Arabidopsis degraded 300-transcript panel,
+`paired_loose` starts from the same `29` best-per-side rows as
+`loose_non_boundary`, filters `3` single-sided rows from `3` records, and
+replays `26` rows / `386` bases instead of `29` rows / `420` bases. It remains
+precision-safe (`k-mer precision 1.0`, uncontained contigs `0`) and still
+improves local coverage (`kmer_recall 0.020804386 -> 0.022118743`,
+`mean_transcript_coverage 0.049741614 -> 0.050394135`), but it lowers the
+number of improved transcripts versus full loose replay (`71 -> 57` k-mer
+improved, `50 -> 40` interval improved) and does not remove the single
+interval/status-worsened transcript. Full, interval-75, and interval-50 recall
+remain unchanged. Keep paired-sides as a selector-audit split, not a promotion
+gate; the next recall-moving replay should target the retained
+`AT4G10925.5` interval-worsening row with source/coverage or transcript-gap
+evidence before broad loose replay can graduate.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

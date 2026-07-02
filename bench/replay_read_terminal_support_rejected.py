@@ -23,6 +23,10 @@ SUMMARY_FIELDS = [
     "prefix_added_bases",
     "suffix_added_bases",
     "added_bases",
+    "pre_side_filter_selected_rows",
+    "selection_min_sides_per_record",
+    "selection_side_filtered_rows",
+    "selection_side_filtered_records",
     "boundary_container_records_sum",
     "rejected_rows",
     "rejected_status",
@@ -141,6 +145,16 @@ def main() -> int:
         action="store_true",
         help="do not require every joined boundary container to be same-component",
     )
+    parser.add_argument(
+        "--min-selected-sides-per-record",
+        type=int,
+        default=1,
+        help=(
+            "after picking the best candidate per record side, keep only records "
+            "with at least this many selected sides; use 2 to require paired "
+            "prefix/suffix replay evidence"
+        ),
+    )
     args = parser.parse_args()
 
     records = read_fasta(Path(args.component_fasta))
@@ -158,7 +172,11 @@ def main() -> int:
         else:
             eligible.append(candidate)
 
-    selected = select_candidates(eligible)
+    selected_before_side_filter = select_candidates(eligible)
+    selected = filter_selected_by_record_sides(
+        selected_before_side_filter,
+        args.min_selected_sides_per_record,
+    )
     patched_records = apply_candidates(records, selected)
     write_fasta(Path(args.out), patched_records)
     if args.selected_out:
@@ -168,8 +186,10 @@ def main() -> int:
         records,
         candidate_rows,
         eligible,
+        selected_before_side_filter,
         selected,
         rejected,
+        args.min_selected_sides_per_record,
     )
     return 0
 
@@ -272,6 +292,22 @@ def select_candidates(candidates: list[ReplayCandidate]) -> list[ReplayCandidate
     return sorted(best.values(), key=lambda item: (item.record_idx, item.side))
 
 
+def filter_selected_by_record_sides(
+    selected: list[ReplayCandidate],
+    min_sides_per_record: int,
+) -> list[ReplayCandidate]:
+    if min_sides_per_record <= 1:
+        return selected
+    sides_by_record: dict[int, set[str]] = {}
+    for candidate in selected:
+        sides_by_record.setdefault(candidate.record_idx, set()).add(candidate.side)
+    return [
+        candidate
+        for candidate in selected
+        if len(sides_by_record.get(candidate.record_idx, set())) >= min_sides_per_record
+    ]
+
+
 def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, str]:
     row = candidate.row
     novelty_priority = {
@@ -346,11 +382,23 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
     fields = [
         "candidate_id",
         "record_idx",
+        "record_path",
+        "component_id",
         "side",
+        "overlap",
+        "compatible_support",
         "added_bases",
+        "trimmed_extension_bases",
         "boundary_container_records",
         "novelty_status",
         "status",
+        "introduced_novel_kmer_fraction",
+        "candidate_terminal_same_component_shared_fraction",
+        "candidate_max_same_component_shared_fraction",
+        "candidate_contains_same_component_records",
+        "candidate_contained_by_same_component_records",
+        "source_bridge_support_sum",
+        "source_mean_cov",
         "extension_sequence",
     ]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -363,11 +411,33 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                 {
                     "candidate_id": candidate.candidate_id,
                     "record_idx": candidate.record_idx,
+                    "record_path": row.get("record_path", ""),
+                    "component_id": row.get("component_id", ""),
                     "side": candidate.side,
+                    "overlap": row.get("overlap", ""),
+                    "compatible_support": row.get("compatible_support", ""),
                     "added_bases": candidate.added_bases,
+                    "trimmed_extension_bases": row.get("trimmed_extension_bases", ""),
                     "boundary_container_records": candidate.boundary_records,
                     "novelty_status": row.get("novelty_status", ""),
                     "status": row.get("status", ""),
+                    "introduced_novel_kmer_fraction": row.get(
+                        "introduced_novel_kmer_fraction", ""
+                    ),
+                    "candidate_terminal_same_component_shared_fraction": row.get(
+                        "candidate_terminal_same_component_shared_fraction", ""
+                    ),
+                    "candidate_max_same_component_shared_fraction": row.get(
+                        "candidate_max_same_component_shared_fraction", ""
+                    ),
+                    "candidate_contains_same_component_records": row.get(
+                        "candidate_contains_same_component_records", ""
+                    ),
+                    "candidate_contained_by_same_component_records": row.get(
+                        "candidate_contained_by_same_component_records", ""
+                    ),
+                    "source_bridge_support_sum": row.get("source_bridge_support_sum", ""),
+                    "source_mean_cov": row.get("source_mean_cov", ""),
                     "extension_sequence": row.get("extension_sequence", ""),
                 }
             )
@@ -378,11 +448,17 @@ def write_summary(
     records: list[FastaRecord],
     candidate_rows: list[dict[str, str]],
     eligible: list[ReplayCandidate],
+    selected_before_side_filter: list[ReplayCandidate],
     selected: list[ReplayCandidate],
     rejected: Counter[str],
+    min_sides_per_record: int,
 ) -> None:
     prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
     suffix_patches = [candidate for candidate in selected if candidate.side == "suffix"]
+    side_filtered_records = {
+        candidate.record_idx
+        for candidate in selected_before_side_filter
+    } - {candidate.record_idx for candidate in selected}
     row = {
         "input_records": str(len(records)),
         "candidate_rows": str(len(candidate_rows)),
@@ -394,6 +470,12 @@ def write_summary(
         "prefix_added_bases": str(sum(candidate.added_bases for candidate in prefix_patches)),
         "suffix_added_bases": str(sum(candidate.added_bases for candidate in suffix_patches)),
         "added_bases": str(sum(candidate.added_bases for candidate in selected)),
+        "pre_side_filter_selected_rows": str(len(selected_before_side_filter)),
+        "selection_min_sides_per_record": str(min_sides_per_record),
+        "selection_side_filtered_rows": str(
+            len(selected_before_side_filter) - len(selected)
+        ),
+        "selection_side_filtered_records": str(len(side_filtered_records)),
         "boundary_container_records_sum": str(
             sum(candidate.boundary_records for candidate in selected)
         ),

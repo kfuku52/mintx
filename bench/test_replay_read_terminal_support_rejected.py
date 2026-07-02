@@ -84,6 +84,71 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             selected_row = read_tsv(selected)[0]
             self.assertEqual(selected_row["candidate_id"], "rt2")
             self.assertEqual(selected_row["added_bases"], "5")
+            self.assertEqual(selected_row["compatible_support"], "1")
+
+    def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=6 path=a\n"
+                "AAACCC\n"
+                ">rec2 len=6 path=b\n"
+                "GGGTTT\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "extension_sequence\toverlap\n"
+                "rt1\t0\tprefix\t1\t3\tsource_rejected\tsupport_rejected\t"
+                "GGGAAACCC\ttrue\t1\t1\t1\tGGG\t35\n"
+                "rt2\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCTTT\ttrue\t1\t1\t1\tTTT\t35\n"
+                "rt3\t1\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "GGGTTTAAA\ttrue\t1\t1\t1\tAAA\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--novelty-status",
+                    "local_pass,source_rejected",
+                    "--min-selected-sides-per-record",
+                    "2",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "GGGAAACCCTTT")
+            self.assertEqual(parsed[1][1], "GGGTTT")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["pre_side_filter_selected_rows"], "3")
+            self.assertEqual(summary_row["selected_rows"], "2")
+            self.assertEqual(summary_row["selection_min_sides_per_record"], "2")
+            self.assertEqual(summary_row["selection_side_filtered_rows"], "1")
+            self.assertEqual(summary_row["selection_side_filtered_records"], "1")
+
+            selected_rows = read_tsv(selected)
+            self.assertEqual([row["candidate_id"] for row in selected_rows], ["rt1", "rt2"])
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

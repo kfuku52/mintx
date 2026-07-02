@@ -930,6 +930,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record",
+        type=int,
+        default=None,
+        help=(
+            "forward --min-selected-sides-per-record to the support-rejected "
+            "replayer; use 2 to require paired prefix/suffix replay evidence"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -3393,6 +3402,18 @@ def run_read_terminal_support_rejected_replay(
             [
                 "--min-boundary-container-records",
                 str(min_boundary_container_records),
+            ]
+        )
+    min_selected_sides_per_record = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_min_selected_sides_per_record",
+        None,
+    )
+    if min_selected_sides_per_record is not None:
+        cmd.extend(
+            [
+                "--min-selected-sides-per-record",
+                str(min_selected_sides_per_record),
             ]
         )
     if getattr(

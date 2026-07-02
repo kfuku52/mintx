@@ -141,6 +141,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                     "prefix,suffix"
                 ],
                 mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records=0,
+                mintx_component_read_terminal_support_rejected_replay_min_selected_sides_per_record=2,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source=True,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary=False,
                 mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary=False,
@@ -176,8 +177,16 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 result["read_terminal_support_rejected_replay_command"],
             )
             self.assertIn(
+                "--min-selected-sides-per-record 2",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
                 "--allow-non-boundary-source",
                 result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertEqual(
+                result["read_terminal_support_rejected_replay_pre_side_filter_selected_rows"],
+                "2",
             )
             self.assertEqual(result["_assembly_override"], str(replay_fasta))
             self.assertIn("GGGAAACCCTTT", replay_fasta.read_text())
