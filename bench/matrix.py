@@ -113,6 +113,7 @@ def main() -> int:
             "manual",
             "degraded-suffix-source",
             "degraded-prefix1-longest-source",
+            "degraded-prefix1-partial-shared-source",
             "degraded-prefix1-longest-contained-source",
             "degraded-prefix1-longest-terminal-contained-source",
         ],
