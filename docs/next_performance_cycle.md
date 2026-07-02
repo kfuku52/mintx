@@ -930,6 +930,25 @@ novel-kmer uncontained records). The next implementation should widen terminal
 candidate generation or add a boundary-to-terminal handoff for exact partial
 containers before attempting a guarded bridge/extend/stitch replay.
 
+The read-terminal boundary-container backlog cycle is recorded under
+`work/readterm-boundary-container-backlog-cycle/`. This cycle extends that
+handoff from candidate-row annotation to explicit backlog accounting:
+`--boundary-container-unmatched-out PATH` writes exact same-component boundary
+container records whose `container_idx` is absent from the read-terminal
+candidate `record_idx` set, and the compare wrapper now emits
+`mintx.component_read_terminal_candidates.boundary_container_unmatched.tsv`
+whenever both the read-terminal summary and boundary candidate records sidecars
+exist. The refreshed Arabidopsis probe still has `6` read-terminal candidates,
+`1` accepted row, and `180` candidate extension bases, while the boundary side
+has `3` exact-container input rows over `1` unique container, `0` matched rows,
+and `3` unmatched truth-supported rows. This proves the current exact partial
+container is a concrete terminal-candidate-generation backlog rather than an
+unsafe terminal candidate. Native assembly output remains unchanged, so the
+quick behavioral table is unchanged from the previous baseline: full/contained
+recall `0.40`, interval-75 recall `0.65`, mean transcript coverage `0.6687`,
+full-transcript k-mer recall `0.53`, k-mer precision `1.0`, and `0`
+novel-kmer uncontained records.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

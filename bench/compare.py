@@ -2998,6 +2998,9 @@ def run_read_terminal_candidate_summary(
     records_path = run_dir / "mintx.component_read_terminal_candidates.records.tsv"
     fasta_path = run_dir / "mintx.component_read_terminal_candidates.fa"
     strata_path = run_dir / "mintx.component_read_terminal_candidates.strata.tsv"
+    boundary_container_unmatched_path = (
+        run_dir / "mintx.component_read_terminal_candidates.boundary_container_unmatched.tsv"
+    )
     gates_path = run_dir / "mintx.component_read_terminal_candidates.gates.tsv"
     compound_gates_path = (
         run_dir / "mintx.component_read_terminal_candidates.compound_gates.tsv"
@@ -3021,6 +3024,11 @@ def run_read_terminal_candidate_summary(
         "read_terminal_candidate_summary_records": str(records_path),
         "read_terminal_candidate_summary_boundary_container_records": (
             str(boundary_container_records_path)
+            if boundary_container_records_path.exists()
+            else ""
+        ),
+        "read_terminal_candidate_summary_boundary_container_unmatched": (
+            str(boundary_container_unmatched_path)
             if boundary_container_records_path.exists()
             else ""
         ),
@@ -3056,6 +3064,11 @@ def run_read_terminal_candidate_summary(
         variant_plan_path,
         boundary_container_records_path=(
             boundary_container_records_path
+            if boundary_container_records_path.exists()
+            else None
+        ),
+        boundary_container_unmatched_path=(
+            boundary_container_unmatched_path
             if boundary_container_records_path.exists()
             else None
         ),
@@ -3106,6 +3119,11 @@ def run_read_terminal_candidate_summary(
             truth_per_record_path,
             boundary_container_records_path=(
                 boundary_container_records_path
+                if boundary_container_records_path.exists()
+                else None
+            ),
+            boundary_container_unmatched_path=(
+                boundary_container_unmatched_path
                 if boundary_container_records_path.exists()
                 else None
             ),
@@ -3213,6 +3231,7 @@ def read_terminal_candidate_summary_command(
     variant_plan_path: Path,
     per_record_path: Path | None = None,
     boundary_container_records_path: Path | None = None,
+    boundary_container_unmatched_path: Path | None = None,
 ) -> list[str]:
     cmd = [
         sys.executable,
@@ -3261,6 +3280,13 @@ def read_terminal_candidate_summary_command(
                 f"mintx={boundary_container_records_path}",
             ]
         )
+        if boundary_container_unmatched_path is not None:
+            cmd.extend(
+                [
+                    "--boundary-container-unmatched-out",
+                    str(boundary_container_unmatched_path),
+                ]
+            )
     return cmd
 
 
@@ -3333,6 +3359,32 @@ def read_terminal_candidate_summary_metrics(
             (
                 "boundary_container_truth_uncontained_records_sum",
                 "boundary_container_truth_uncontained_records_sum",
+            ),
+            ("boundary_container_input_records", "boundary_container_input_records"),
+            (
+                "boundary_container_input_unique_containers",
+                "boundary_container_input_unique_containers",
+            ),
+            ("boundary_container_matched_records", "boundary_container_matched_records"),
+            (
+                "boundary_container_matched_unique_containers",
+                "boundary_container_matched_unique_containers",
+            ),
+            (
+                "boundary_container_unmatched_records",
+                "boundary_container_unmatched_records",
+            ),
+            (
+                "boundary_container_unmatched_unique_containers",
+                "boundary_container_unmatched_unique_containers",
+            ),
+            (
+                "boundary_container_unmatched_truth_supported_records",
+                "boundary_container_unmatched_truth_supported_records",
+            ),
+            (
+                "boundary_container_unmatched_truth_uncontained_records",
+                "boundary_container_unmatched_truth_uncontained_records",
             ),
             ("truth_evaluated_records", "truth_evaluated_records"),
             ("truth_supported_records", "truth_supported_records"),
@@ -4209,6 +4261,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_candidate_summary_candidates",
             "read_terminal_candidate_summary_records",
             "read_terminal_candidate_summary_boundary_container_records",
+            "read_terminal_candidate_summary_boundary_container_unmatched",
             "read_terminal_candidate_summary_fasta",
             "read_terminal_candidate_summary_gates",
             "read_terminal_candidate_summary_compound_gates",
@@ -4227,6 +4280,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_candidate_summary_boundary_container_records_sum",
             "read_terminal_candidate_summary_boundary_container_truth_supported_records_sum",
             "read_terminal_candidate_summary_boundary_container_truth_uncontained_records_sum",
+            "read_terminal_candidate_summary_boundary_container_input_records",
+            "read_terminal_candidate_summary_boundary_container_input_unique_containers",
+            "read_terminal_candidate_summary_boundary_container_matched_records",
+            "read_terminal_candidate_summary_boundary_container_matched_unique_containers",
+            "read_terminal_candidate_summary_boundary_container_unmatched_records",
+            "read_terminal_candidate_summary_boundary_container_unmatched_unique_containers",
+            "read_terminal_candidate_summary_boundary_container_unmatched_truth_supported_records",
+            "read_terminal_candidate_summary_boundary_container_unmatched_truth_uncontained_records",
             "read_terminal_candidate_summary_truth_evaluated_records",
             "read_terminal_candidate_summary_truth_supported_records",
             "read_terminal_candidate_summary_truth_uncontained_records",
@@ -5264,6 +5325,14 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "read_terminal_candidate_summary_boundary_container_records_sum",
         "read_terminal_candidate_summary_boundary_container_truth_supported_records_sum",
         "read_terminal_candidate_summary_boundary_container_truth_uncontained_records_sum",
+        "read_terminal_candidate_summary_boundary_container_input_records",
+        "read_terminal_candidate_summary_boundary_container_input_unique_containers",
+        "read_terminal_candidate_summary_boundary_container_matched_records",
+        "read_terminal_candidate_summary_boundary_container_matched_unique_containers",
+        "read_terminal_candidate_summary_boundary_container_unmatched_records",
+        "read_terminal_candidate_summary_boundary_container_unmatched_unique_containers",
+        "read_terminal_candidate_summary_boundary_container_unmatched_truth_supported_records",
+        "read_terminal_candidate_summary_boundary_container_unmatched_truth_uncontained_records",
         "read_terminal_candidate_summary_truth_evaluated_records",
         "read_terminal_candidate_summary_truth_supported_records",
         "read_terminal_candidate_summary_truth_uncontained_records",

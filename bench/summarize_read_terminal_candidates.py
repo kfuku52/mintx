@@ -101,6 +101,14 @@ SUMMARY_FIELDS = [
     "boundary_container_truth_uncontained_records_sum",
     "boundary_container_source_candidate_truth_supported_records",
     "boundary_container_source_candidate_truth_uncontained_records",
+    "boundary_container_input_records",
+    "boundary_container_input_unique_containers",
+    "boundary_container_matched_records",
+    "boundary_container_matched_unique_containers",
+    "boundary_container_unmatched_records",
+    "boundary_container_unmatched_unique_containers",
+    "boundary_container_unmatched_truth_supported_records",
+    "boundary_container_unmatched_truth_uncontained_records",
     "truth_evaluated_records",
     "truth_supported_records",
     "truth_contained_records",
@@ -139,6 +147,17 @@ BOUNDARY_CONTAINER_FIELDS = [
     "boundary_container_contains_truth_records",
     "boundary_container_uncontained_records",
     "boundary_container_ids",
+]
+
+BOUNDARY_CONTAINER_SUMMARY_FIELDS = [
+    "boundary_container_input_records",
+    "boundary_container_input_unique_containers",
+    "boundary_container_matched_records",
+    "boundary_container_matched_unique_containers",
+    "boundary_container_unmatched_records",
+    "boundary_container_unmatched_unique_containers",
+    "boundary_container_unmatched_truth_supported_records",
+    "boundary_container_unmatched_truth_uncontained_records",
 ]
 
 GATE_SUMMARY_FIELDS = [
@@ -397,6 +416,13 @@ def main() -> int:
             "not true"
         ),
     )
+    parser.add_argument(
+        "--boundary-container-unmatched-out",
+        help=(
+            "optional TSV of filtered boundary-container records whose container_idx "
+            "does not appear among read-terminal candidate record_idx values"
+        ),
+    )
     args = parser.parse_args()
 
     grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
@@ -409,19 +435,37 @@ def main() -> int:
 
     if args.per_record:
         annotate_truth_records(all_rows, read_per_record_truth_specs(args.per_record))
+    boundary_container_records = None
     if args.boundary_container_records:
+        boundary_container_records = read_boundary_container_record_specs(
+            args.boundary_container_records,
+            parse_boundary_container_relations(args.boundary_container_relation),
+            require_same_component=not args.boundary_container_allow_cross_component,
+        )
         annotate_boundary_container_records(
             all_rows,
-            read_boundary_container_record_specs(
-                args.boundary_container_records,
-                parse_boundary_container_relations(args.boundary_container_relation),
-                require_same_component=not args.boundary_container_allow_cross_component,
-            ),
+            boundary_container_records,
         )
 
-    write_summary(Path(args.out), grouped)
+    boundary_container_summaries = (
+        summarize_boundary_container_matches(boundary_container_records, all_rows)
+        if boundary_container_records is not None
+        else {}
+    )
+
+    write_summary(Path(args.out), grouped, boundary_container_summaries)
     if args.records_out:
         write_records(Path(args.records_out), all_rows)
+    if args.boundary_container_unmatched_out:
+        if boundary_container_records is None:
+            parser.error(
+                "--boundary-container-unmatched-out requires --boundary-container-records"
+            )
+        write_boundary_container_unmatched_records(
+            Path(args.boundary_container_unmatched_out),
+            boundary_container_records,
+            all_rows,
+        )
     if args.strata_out:
         write_strata_summary(
             Path(args.strata_out),
@@ -589,10 +633,12 @@ def read_boundary_container_record_specs(
 ) -> tuple[
     dict[tuple[str, str], list[dict[str, str]]],
     dict[str, list[dict[str, str]] | None],
+    dict[str, list[dict[str, str]]],
 ]:
     label_index: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
     record_rows: dict[str, list[dict[str, str]]] = defaultdict(list)
     record_labels: dict[str, set[str]] = defaultdict(set)
+    by_label: dict[str, list[dict[str, str]]] = defaultdict(list)
     for spec in specs:
         label, path = parse_input_spec(spec)
         with path.open(newline="") as handle:
@@ -610,16 +656,19 @@ def read_boundary_container_record_specs(
                     continue
                 record = dict(row)
                 record["_boundary_container_label"] = label
+                record["_boundary_container_source"] = str(path)
+                record["_boundary_container_idx_key"] = container_idx
                 label_index[(label, container_idx)].append(record)
                 record_rows[container_idx].append(record)
                 record_labels[container_idx].add(label)
+                by_label[label].append(record)
 
     record_index: dict[str, list[dict[str, str]] | None] = {}
     for record_idx, records in record_rows.items():
         record_index[record_idx] = (
             records if len(record_labels.get(record_idx, set())) == 1 else None
         )
-    return dict(label_index), record_index
+    return dict(label_index), record_index, dict(by_label)
 
 
 def annotate_boundary_container_records(
@@ -627,9 +676,10 @@ def annotate_boundary_container_records(
     boundary_rows: tuple[
         dict[tuple[str, str], list[dict[str, str]]],
         dict[str, list[dict[str, str]] | None],
+        dict[str, list[dict[str, str]]],
     ],
 ) -> None:
-    label_index, record_index = boundary_rows
+    label_index, record_index, _by_label = boundary_rows
     for row in rows:
         row.update(default_boundary_container_fields())
         record_idx = record_index_key(row.get("record_idx", ""))
@@ -683,6 +733,127 @@ def annotate_boundary_container_records(
         )
 
 
+def summarize_boundary_container_matches(
+    boundary_rows: tuple[
+        dict[tuple[str, str], list[dict[str, str]]],
+        dict[str, list[dict[str, str]] | None],
+        dict[str, list[dict[str, str]]],
+    ],
+    candidate_rows: list[dict[str, str]],
+) -> dict[str, dict[str, str]]:
+    _label_index, _record_index, by_label = boundary_rows
+    candidate_record_idxs: dict[str, set[str]] = defaultdict(set)
+    for row in candidate_rows:
+        key = record_index_key(row.get("record_idx", ""))
+        if key:
+            candidate_record_idxs[row.get("label", "")].add(key)
+
+    summaries: dict[str, dict[str, str]] = {}
+    for label, records in by_label.items():
+        candidate_keys = candidate_record_idxs.get(label, set())
+        matched = [
+            row
+            for row in records
+            if row.get("_boundary_container_idx_key", "") in candidate_keys
+        ]
+        unmatched = [
+            row
+            for row in records
+            if row.get("_boundary_container_idx_key", "") not in candidate_keys
+        ]
+        summaries[label] = {
+            "boundary_container_input_records": str(len(records)),
+            "boundary_container_input_unique_containers": str(
+                unique_boundary_container_count(records)
+            ),
+            "boundary_container_matched_records": str(len(matched)),
+            "boundary_container_matched_unique_containers": str(
+                unique_boundary_container_count(matched)
+            ),
+            "boundary_container_unmatched_records": str(len(unmatched)),
+            "boundary_container_unmatched_unique_containers": str(
+                unique_boundary_container_count(unmatched)
+            ),
+            "boundary_container_unmatched_truth_supported_records": str(
+                sum(boundary_truth_class(row) == "truth_supported" for row in unmatched)
+            ),
+            "boundary_container_unmatched_truth_uncontained_records": str(
+                sum(boundary_truth_class(row) == "truth_uncontained" for row in unmatched)
+            ),
+        }
+    return summaries
+
+
+def unique_boundary_container_count(rows: list[dict[str, str]]) -> int:
+    return len(
+        {
+            row.get("_boundary_container_idx_key", "")
+            for row in rows
+            if row.get("_boundary_container_idx_key", "")
+        }
+    )
+
+
+def default_boundary_container_summary_fields() -> dict[str, str]:
+    return {field: "0" for field in BOUNDARY_CONTAINER_SUMMARY_FIELDS}
+
+
+def write_boundary_container_unmatched_records(
+    path: Path,
+    boundary_rows: tuple[
+        dict[tuple[str, str], list[dict[str, str]]],
+        dict[str, list[dict[str, str]] | None],
+        dict[str, list[dict[str, str]]],
+    ],
+    candidate_rows: list[dict[str, str]],
+) -> None:
+    _label_index, _record_index, by_label = boundary_rows
+    candidate_record_idxs: dict[str, set[str]] = defaultdict(set)
+    candidate_ids: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for row in candidate_rows:
+        label = row.get("label", "")
+        key = record_index_key(row.get("record_idx", ""))
+        if not key:
+            continue
+        candidate_record_idxs[label].add(key)
+        candidate_ids[(label, key)].append(row.get("candidate_id", ""))
+
+    records = []
+    for label, label_records in by_label.items():
+        for row in label_records:
+            key = row.get("_boundary_container_idx_key", "")
+            if key in candidate_record_idxs.get(label, set()):
+                continue
+            out = dict(row)
+            out["label"] = label
+            out["boundary_container_source"] = row.get(
+                "_boundary_container_source", ""
+            )
+            out["boundary_container_matched"] = "false"
+            out["boundary_container_matching_candidate_ids"] = ",".join(
+                candidate_ids.get((label, key), [])
+            )
+            records.append(out)
+
+    metadata_fields = [
+        "label",
+        "boundary_container_source",
+        "boundary_container_matched",
+        "boundary_container_matching_candidate_ids",
+    ]
+    skipped = {
+        "_boundary_container_label",
+        "_boundary_container_source",
+        "_boundary_container_idx_key",
+    }
+    original = []
+    for row in records:
+        for field in row:
+            if field not in skipped and field not in metadata_fields and field not in original:
+                original.append(field)
+    write_tsv(path, records, metadata_fields + original)
+
+
 def record_index_key(text: str) -> str:
     text = text.strip()
     if not text:
@@ -709,7 +880,9 @@ def truth_class(status: str) -> str:
 
 
 def write_summary(
-    path: Path, grouped: list[tuple[str, Path, list[dict[str, str]]]]
+    path: Path,
+    grouped: list[tuple[str, Path, list[dict[str, str]]]],
+    boundary_container_summaries: dict[str, dict[str, str]] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -718,7 +891,18 @@ def write_summary(
         )
         writer.writeheader()
         for label, source, rows in grouped:
-            writer.writerow(summarize_rows(label, source, rows))
+            writer.writerow(
+                summarize_rows(
+                    label,
+                    source,
+                    rows,
+                    (
+                        boundary_container_summaries.get(label)
+                        if boundary_container_summaries is not None
+                        else None
+                    ),
+                )
+            )
 
 
 def write_strata_summary(
@@ -1431,7 +1615,12 @@ def read_terminal_candidate_delta_gate(compare_arg: str) -> str:
     return "recall_failure_completion_extend_transcripts<=-1"
 
 
-def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict[str, str]:
+def summarize_rows(
+    label: str,
+    source: Path,
+    rows: list[dict[str, str]],
+    boundary_container_summary: dict[str, str] | None = None,
+) -> dict[str, str]:
     status_counts = Counter(row.get("status", "") for row in rows)
     side_counts = Counter(row.get("side", "") for row in rows)
     raw_counts = Counter(row.get("raw_status", "") for row in rows)
@@ -1450,7 +1639,7 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
     boundary_container_source = [
         row for row in rows if parse_bool(row.get("boundary_container_source", ""))
     ]
-    return {
+    summary = {
         "label": label,
         "source": str(source),
         "rows": str(len(rows)),
@@ -1644,6 +1833,11 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
                 for row in boundary_container_source
             )
         ),
+        **(
+            boundary_container_summary
+            if boundary_container_summary is not None
+            else default_boundary_container_summary_fields()
+        ),
         "truth_evaluated_records": str(len(truth_rows)),
         "truth_supported_records": str(truth_class_counts.get("truth_supported", 0)),
         "truth_contained_records": str(truth_status_counts.get("truth_contained", 0)),
@@ -1681,6 +1875,7 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
             )
         ),
     }
+    return summary
 
 
 def write_records(path: Path, rows: list[dict[str, str]]) -> None:

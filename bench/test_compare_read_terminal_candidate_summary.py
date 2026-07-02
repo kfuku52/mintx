@@ -106,6 +106,8 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "container_idx\tcontainer_relation\tcontainer_component_match\n"
                 "mintx\tboundary.fa\tMinTx_bj1\texisting_contained_rejected\t"
                 "truth_contained\ttruth_supported\t1\texact\ttrue\n"
+                "mintx\tboundary.fa\tMinTx_bj2\texisting_contained_rejected\t"
+                "uncontained\ttruth_uncontained\t3\texact\ttrue\n"
             )
             args = argparse.Namespace(
                 mintx_component_read_terminal_candidates=None,
@@ -133,6 +135,15 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 result["read_terminal_candidate_summary_boundary_container_records"],
                 str(boundary_records),
             )
+            unmatched_path = (
+                root
+                / "mintx.component_read_terminal_candidates.boundary_container_unmatched.tsv"
+            )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_boundary_container_unmatched"],
+                str(unmatched_path),
+            )
+            self.assertTrue(unmatched_path.exists())
             self.assertEqual(
                 result[
                     "read_terminal_candidate_summary_boundary_container_source_rows"
@@ -154,6 +165,32 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(
                 result[
                     "read_terminal_candidate_summary_boundary_container_truth_supported_records_sum"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_boundary_container_input_records"],
+                "2",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_input_unique_containers"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                result["read_terminal_candidate_summary_boundary_container_matched_records"],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_unmatched_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_unmatched_truth_uncontained_records"
                 ],
                 "1",
             )

@@ -62,6 +62,8 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                 "truth_contained\ttruth_supported\t2\tprefix\ttrue\n"
                 "sample\tboundary.fa\tMinTx_bj3\texisting_contained_rejected\t"
                 "uncontained\ttruth_uncontained\t2\texact\tfalse\n"
+                "sample\tboundary.fa\tMinTx_bj4\texisting_contained_rejected\t"
+                "uncontained\ttruth_uncontained\t3\texact\ttrue\n"
             )
             summary = root / "summary.tsv"
             records = root / "records.tsv"
@@ -69,6 +71,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             gates = root / "gates.tsv"
             compound_gates = root / "compound_gates.tsv"
             fasta = root / "candidates.fa"
+            unmatched = root / "boundary_unmatched.tsv"
 
             subprocess.run(
                 [
@@ -98,6 +101,8 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
                     f"sample={per_record}",
                     "--boundary-container-records",
                     f"sample={boundary_records}",
+                    "--boundary-container-unmatched-out",
+                    str(unmatched),
                 ],
                 check=True,
             )
@@ -183,6 +188,18 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(
                 row["boundary_container_source_candidate_truth_uncontained_records"], "0"
             )
+            self.assertEqual(row["boundary_container_input_records"], "2")
+            self.assertEqual(row["boundary_container_input_unique_containers"], "2")
+            self.assertEqual(row["boundary_container_matched_records"], "1")
+            self.assertEqual(row["boundary_container_matched_unique_containers"], "1")
+            self.assertEqual(row["boundary_container_unmatched_records"], "1")
+            self.assertEqual(row["boundary_container_unmatched_unique_containers"], "1")
+            self.assertEqual(
+                row["boundary_container_unmatched_truth_supported_records"], "0"
+            )
+            self.assertEqual(
+                row["boundary_container_unmatched_truth_uncontained_records"], "1"
+            )
             self.assertEqual(row["truth_evaluated_records"], "2")
             self.assertEqual(row["truth_supported_records"], "1")
             self.assertEqual(row["truth_contained_records"], "1")
@@ -206,6 +223,11 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(parsed["sample_rt2"]["truth_novel_kmers"], "3")
             self.assertEqual(parsed["sample_rt2"]["boundary_container_source"], "false")
             self.assertEqual(parsed["sample_rt2"]["boundary_container_records"], "0")
+            unmatched_rows = read_tsv(unmatched)
+            self.assertEqual(len(unmatched_rows), 1)
+            self.assertEqual(unmatched_rows[0]["record"], "MinTx_bj4")
+            self.assertEqual(unmatched_rows[0]["container_idx"], "3")
+            self.assertEqual(unmatched_rows[0]["boundary_container_matched"], "false")
 
             strata_rows = {row["strata_key"]: row for row in read_tsv(strata)}
             self.assertEqual(
