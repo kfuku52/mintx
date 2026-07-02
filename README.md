@@ -932,6 +932,25 @@ whenever those columns are present. When full-recall and mean-coverage columns
 are both available, it also reports full-recovery coverage gaps and conversion
 rates, making it easier to spot tools that already cover transcript sequence but
 still need bridge/extend/stitch work to emit full single-record transcripts.
+For per-cycle review, `bench/summarize_cycle_performance.py` compares a current
+leaderboard or summary snapshot against labeled previous snapshots and writes
+both TSV and Markdown tables:
+
+```bash
+python3 bench/summarize_cycle_performance.py \
+  --snapshot ten_cycles_ago=work/cycle10/leaderboard.tsv \
+  --snapshot previous=work/cycle-prev/leaderboard.tsv \
+  --snapshot current=work/cycle-current/leaderboard.tsv \
+  --tool-label mintx \
+  --out work/cycle-current/performance.tsv \
+  --markdown-out work/cycle-current/performance.md
+```
+
+Snapshots may be raw `summary.tsv`/`panel_summary.tsv` files or aggregated
+leaderboards. The script matches rows by `tool_label` (or `tool` when no
+`tool_label` column exists), averages repeated rows per snapshot, and reports
+current, previous, ten-cycle, delta, and ratio columns for the requested
+metrics.
 
 ## CLI
 

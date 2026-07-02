@@ -681,6 +681,22 @@ extend-then-stitch subset with terminal-gap improvement evidence; finally run
 boundary-join bridge sweeps only for the internal stitch-bridge subset, carrying
 the same stage-scoped partial group gates into strict delta.
 
+The cycle-performance table helper now makes that short report reproducible.
+`bench/summarize_cycle_performance.py` consumes labeled summary or leaderboard
+snapshots and writes both TSV and Markdown views with current, previous, and
+ten-cycle values plus deltas and ratios. The current read-terminal selector
+smoke is recorded under `work/cycle-performance-current/`: it compares the
+historical `overlap` selector as `ten_cycle_proxy`, the previous `longest`
+selector, and current `partial-containing` selector across the quick degraded
+Arabidopsis/yeast component-path runs. The full/partial quality metrics are
+flat (`0.38` mean full/contained recall, `0.66` interval-covered-75 recall,
+`0.68` mean transcript coverage, `0.50` full-transcript k-mer recall, and
+`1.0` k-mer precision), while extension steps stay at `30.5` versus previous
+and remain lower than the older overlap selector's `106.5`. Current wall time
+is noisy on this tiny two-species smoke (`0.624s` mean versus `0.328s` for the
+previous selector), so this is a no-regression/readiness result rather than a
+full-recall gain.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

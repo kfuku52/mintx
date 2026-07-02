@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Compare current cycle performance against previous cycle snapshots."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import math
+import statistics
+from pathlib import Path
+
+
+DEFAULT_METRICS = [
+    "eval_full_interval_or_truth_contained_recall",
+    "eval_interval_covered_75_recall",
+    "eval_mean_transcript_coverage",
+    "eval_full_transcript_kmer_recall",
+    "eval_kmer_precision",
+    "seconds",
+    "peak_rss_bytes",
+    "tool_output_bytes",
+    "report_component_path_read_terminal_extended_paths",
+    "report_component_path_read_terminal_extension_steps",
+]
+
+BASE_FIELDS = [
+    "tool_label",
+    "tool",
+    "current_label",
+    "previous_label",
+    "ten_cycle_label",
+    "current_groups",
+    "previous_groups",
+    "ten_cycle_groups",
+    "source_paths",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--snapshot",
+        action="append",
+        required=True,
+        help=(
+            "cycle snapshot in LABEL=PATH form. PATH may be a leaderboard.tsv, "
+            "panel_summary.tsv, compare summary.tsv, or similar TSV."
+        ),
+    )
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--markdown-out", type=Path)
+    parser.add_argument(
+        "--current-label",
+        help="label to use as the current cycle; default is the last snapshot",
+    )
+    parser.add_argument(
+        "--previous-label",
+        help="label to compare as one cycle previous; default is the penultimate snapshot",
+    )
+    parser.add_argument(
+        "--ten-cycle-label",
+        help="label to compare as ten cycles previous; default is the first snapshot",
+    )
+    parser.add_argument(
+        "--tool-label",
+        action="append",
+        default=[],
+        help="exact tool_label to include; default includes labels present in current",
+    )
+    parser.add_argument(
+        "--metric",
+        action="append",
+        default=[],
+        help="metric to compare; default uses a compact recall/resource set when present",
+    )
+    args = parser.parse_args()
+
+    snapshots = [read_snapshot(spec) for spec in args.snapshot]
+    labels = [snapshot.label for snapshot in snapshots]
+    current_label = args.current_label or labels[-1]
+    previous_label = args.previous_label or (labels[-2] if len(labels) >= 2 else "")
+    ten_cycle_label = args.ten_cycle_label or labels[0]
+    snapshots_by_label = {snapshot.label: snapshot for snapshot in snapshots}
+    require_labels(snapshots_by_label, [current_label, previous_label, ten_cycle_label])
+
+    metrics = selected_metrics(snapshots, args.metric)
+    rows = comparison_rows(
+        snapshots_by_label,
+        current_label,
+        previous_label,
+        ten_cycle_label,
+        metrics,
+        args.tool_label,
+    )
+    write_tsv(args.out, rows, metrics)
+    if args.markdown_out:
+        write_markdown(args.markdown_out, rows, metrics)
+    print(args.out)
+    if args.markdown_out:
+        print(args.markdown_out)
+    return 0
+
+
+class Snapshot:
+    def __init__(self, label: str, path: Path, rows: list[dict[str, str]]) -> None:
+        self.label = label
+        self.path = path
+        self.rows = rows
+        self.by_tool = summarize_by_tool(rows, str(path))
+
+
+def read_snapshot(spec: str) -> Snapshot:
+    if "=" not in spec:
+        raise SystemExit(f"snapshot must be LABEL=PATH: {spec}")
+    label, raw_path = spec.split("=", 1)
+    if not label or not raw_path:
+        raise SystemExit(f"snapshot must be LABEL=PATH: {spec}")
+    path = Path(raw_path)
+    with path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    return Snapshot(label, path, rows)
+
+
+def summarize_by_tool(rows: list[dict[str, str]], source_path: str) -> dict[str, dict[str, object]]:
+    grouped: dict[str, list[dict[str, str]]] = {}
+    for row in rows:
+        label = tool_label(row)
+        if label:
+            grouped.setdefault(label, []).append(row)
+
+    out: dict[str, dict[str, object]] = {}
+    for label, tool_rows in grouped.items():
+        summary: dict[str, object] = {
+            "tool_label": label,
+            "tool": first_nonempty(tool_rows, "tool"),
+            "groups": len(tool_rows),
+            "source_paths": sorted(
+                {
+                    source
+                    for row in tool_rows
+                    for source in source_path_values(row, source_path)
+                    if source
+                }
+            ),
+        }
+        out[label] = summary
+    return out
+
+
+def require_labels(snapshots_by_label: dict[str, Snapshot], labels: list[str]) -> None:
+    missing = [label for label in labels if label and label not in snapshots_by_label]
+    if missing:
+        raise SystemExit(f"unknown cycle label(s): {', '.join(missing)}")
+
+
+def selected_metrics(snapshots: list[Snapshot], requested: list[str]) -> list[str]:
+    if requested:
+        return requested
+    return [
+        metric
+        for metric in DEFAULT_METRICS
+        if any(
+            metric_value(row, metric) is not None
+            for snapshot in snapshots
+            for row in snapshot.rows
+        )
+    ]
+
+
+def comparison_rows(
+    snapshots_by_label: dict[str, Snapshot],
+    current_label: str,
+    previous_label: str,
+    ten_cycle_label: str,
+    metrics: list[str],
+    requested_tool_labels: list[str],
+) -> list[dict[str, str]]:
+    current = snapshots_by_label[current_label]
+    tool_labels = requested_tool_labels or sorted(current.by_tool)
+    out = []
+    for label in tool_labels:
+        row: dict[str, str] = {
+            "tool_label": label,
+            "tool": tool_name(snapshots_by_label, label, current_label, previous_label, ten_cycle_label),
+            "current_label": current_label,
+            "previous_label": previous_label,
+            "ten_cycle_label": ten_cycle_label,
+            "current_groups": group_count(snapshots_by_label[current_label], label),
+            "previous_groups": group_count(snapshots_by_label[previous_label], label) if previous_label else "",
+            "ten_cycle_groups": group_count(snapshots_by_label[ten_cycle_label], label),
+            "source_paths": source_paths(
+                snapshots_by_label,
+                label,
+                current_label,
+                previous_label,
+                ten_cycle_label,
+            ),
+        }
+        for metric in metrics:
+            current_value = snapshot_metric(snapshots_by_label[current_label], label, metric)
+            previous_value = (
+                snapshot_metric(snapshots_by_label[previous_label], label, metric)
+                if previous_label
+                else None
+            )
+            ten_cycle_value = snapshot_metric(snapshots_by_label[ten_cycle_label], label, metric)
+            row[f"current_{metric}"] = format_number(current_value)
+            row[f"previous_{metric}"] = format_number(previous_value)
+            row[f"delta_vs_previous_{metric}"] = format_delta(current_value, previous_value)
+            row[f"ratio_vs_previous_{metric}"] = format_ratio(current_value, previous_value)
+            row[f"ten_cycle_{metric}"] = format_number(ten_cycle_value)
+            row[f"delta_vs_ten_cycle_{metric}"] = format_delta(current_value, ten_cycle_value)
+            row[f"ratio_vs_ten_cycle_{metric}"] = format_ratio(current_value, ten_cycle_value)
+        out.append(row)
+    return out
+
+
+def tool_name(
+    snapshots_by_label: dict[str, Snapshot],
+    tool: str,
+    *cycle_labels: str,
+) -> str:
+    for cycle_label in cycle_labels:
+        if not cycle_label:
+            continue
+        summary = snapshots_by_label[cycle_label].by_tool.get(tool)
+        if summary and summary.get("tool"):
+            return str(summary["tool"])
+    return ""
+
+
+def group_count(snapshot: Snapshot, tool: str) -> str:
+    summary = snapshot.by_tool.get(tool)
+    return str(summary["groups"]) if summary else "0"
+
+
+def source_paths(
+    snapshots_by_label: dict[str, Snapshot],
+    tool: str,
+    *cycle_labels: str,
+) -> str:
+    paths = set()
+    for cycle_label in cycle_labels:
+        if not cycle_label:
+            continue
+        summary = snapshots_by_label[cycle_label].by_tool.get(tool)
+        if summary:
+            paths.update(str(path) for path in summary.get("source_paths", []))
+    return ",".join(sorted(paths))
+
+
+def snapshot_metric(snapshot: Snapshot, tool: str, metric: str) -> float | None:
+    values = [
+        value
+        for row in snapshot.rows
+        if tool_label(row) == tool
+        for value in [metric_value(row, metric)]
+        if value is not None
+    ]
+    return statistics.mean(values) if values else None
+
+
+def tool_label(row: dict[str, str]) -> str:
+    return row.get("tool_label") or row.get("tool") or ""
+
+
+def source_path_values(row: dict[str, str], fallback: str) -> list[str]:
+    values = []
+    for key in ["source_paths", "_source_paths", "_summary_path", "_source_path"]:
+        value = row.get(key, "")
+        if value:
+            values.extend(part for part in value.split(",") if part)
+    return values or [fallback]
+
+
+def metric_value(row: dict[str, str], metric: str) -> float | None:
+    for key in metric_keys(metric):
+        value = parse_float(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def metric_keys(metric: str) -> list[str]:
+    keys = [metric, f"mean_{metric}", f"{metric}_mean"]
+    if metric.startswith("report_"):
+        stripped = metric.removeprefix("report_")
+        keys.extend([stripped, f"mean_{stripped}", f"{stripped}_mean"])
+    return keys
+
+
+def parse_float(value: object | None) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def first_nonempty(rows: list[dict[str, str]], key: str) -> str:
+    for row in rows:
+        value = row.get(key, "")
+        if value:
+            return value
+    return ""
+
+
+def format_number(value: float | None) -> str:
+    return f"{value:.12g}" if value is not None else ""
+
+
+def format_delta(current: float | None, baseline: float | None) -> str:
+    if current is None or baseline is None:
+        return ""
+    return format_number(current - baseline)
+
+
+def format_ratio(current: float | None, baseline: float | None) -> str:
+    if current is None or baseline in (None, 0.0):
+        return ""
+    return format_number(current / baseline)
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    metric_fields = []
+    for metric in metrics:
+        metric_fields.extend(
+            [
+                f"current_{metric}",
+                f"previous_{metric}",
+                f"delta_vs_previous_{metric}",
+                f"ratio_vs_previous_{metric}",
+                f"ten_cycle_{metric}",
+                f"delta_vs_ten_cycle_{metric}",
+                f"ratio_vs_ten_cycle_{metric}",
+            ]
+        )
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            delimiter="\t",
+            fieldnames=BASE_FIELDS + metric_fields,
+            extrasaction="ignore",
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "| tool | metric | 10 cycles ago | 1 cycle ago | current | delta vs 1 | delta vs 10 |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in rows:
+        for metric in metrics:
+            lines.append(
+                "| {tool} | {metric} | {ten} | {previous} | {current} | {delta_previous} | {delta_ten} |".format(
+                    tool=row["tool_label"],
+                    metric=metric,
+                    ten=markdown_value(metric, row.get(f"ten_cycle_{metric}", "")),
+                    previous=markdown_value(metric, row.get(f"previous_{metric}", "")),
+                    current=markdown_value(metric, row.get(f"current_{metric}", "")),
+                    delta_previous=markdown_delta(metric, row.get(f"delta_vs_previous_{metric}", "")),
+                    delta_ten=markdown_delta(metric, row.get(f"delta_vs_ten_cycle_{metric}", "")),
+                )
+            )
+    path.write_text("\n".join(lines) + "\n")
+
+
+def markdown_value(metric: str, raw: str) -> str:
+    value = parse_float(raw)
+    if value is None:
+        return ""
+    if metric.endswith("_bytes") or metric in {"peak_rss_bytes", "tool_output_bytes"}:
+        return format_bytes(value)
+    if metric == "seconds":
+        return f"{value:.3g}s"
+    if is_fraction_metric(metric):
+        return f"{100 * value:.1f}%"
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:.4g}"
+
+
+def markdown_delta(metric: str, raw: str) -> str:
+    value = parse_float(raw)
+    if value is None:
+        return ""
+    if metric.endswith("_bytes") or metric in {"peak_rss_bytes", "tool_output_bytes"}:
+        return signed(format_bytes(abs(value)), value)
+    if metric == "seconds":
+        return signed(f"{abs(value):.3g}s", value)
+    if is_fraction_metric(metric):
+        return signed(f"{abs(100 * value):.1f} pp", value)
+    if float(value).is_integer():
+        return signed(str(int(abs(value))), value)
+    return signed(f"{abs(value):.4g}", value)
+
+
+def format_bytes(value: float) -> str:
+    units = ["B", "KiB", "MiB", "GiB"]
+    scaled = value
+    unit = units[0]
+    for unit in units:
+        if abs(scaled) < 1024 or unit == units[-1]:
+            break
+        scaled /= 1024.0
+    return f"{scaled:.3g} {unit}"
+
+
+def signed(text: str, value: float) -> str:
+    if math.isclose(value, 0.0, abs_tol=1e-12):
+        return "0"
+    return f"+{text}" if value > 0 else f"-{text}"
+
+
+def is_fraction_metric(metric: str) -> bool:
+    return any(
+        token in metric
+        for token in [
+            "recall",
+            "coverage",
+            "precision",
+            "fraction",
+            "rate",
+            "conversion",
+            "gap",
+        ]
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

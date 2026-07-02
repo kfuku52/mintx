@@ -388,6 +388,27 @@ For blank `accession` and no local reads, pass `--discover-accessions` to query 
 
 Interpretation is stricter than simulated panels: a real tissue or condition expresses only a subset of the reference transcriptome, so full-reference recall is a reference-coverage diagnostic rather than a fair transcript-by-transcript sensitivity estimate. When the prepared truth carries expression weights, `bench/evaluate_sim.py` also reports `expression_weighted_*` recall and coverage metrics; use these with expression-filtered/custom references, per-transcript output, and `--read-remap` when comparing assemblers on real reads.
 
+## Per-Cycle Performance Tables
+
+Use `bench/summarize_cycle_performance.py` when a development cycle needs the
+current metrics shown beside one-cycle and ten-cycle snapshots:
+
+```bash
+python3 bench/summarize_cycle_performance.py \
+  --snapshot ten_cycles_ago=work/cycle10/leaderboard.tsv \
+  --snapshot previous=work/cycle-prev/leaderboard.tsv \
+  --snapshot current=work/cycle-current/leaderboard.tsv \
+  --tool-label mintx \
+  --out work/cycle-current/performance.tsv \
+  --markdown-out work/cycle-current/performance.md
+```
+
+The inputs can be raw compare/panel summaries or tool leaderboards. The helper
+matches rows by `tool_label`, falls back to `tool`, averages repeated rows
+within each snapshot, and writes current, previous, ten-cycle, delta, and ratio
+columns. The Markdown output is intended for the short table pasted into the
+cycle report, while the TSV keeps raw numeric values for later aggregation.
+
 ## Optional Tool Environment
 
 The comparison tools are available from Bioconda on supported platforms. A starter environment is provided at `bench/environment.yml`:
