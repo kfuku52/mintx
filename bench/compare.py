@@ -642,6 +642,7 @@ def main() -> int:
             "degraded-prefix1-partial-shared-source",
             "degraded-prefix1-partial-shared-contained-source",
             "degraded-prefix1-partial-shared-prefix-shared-source",
+            "degraded-prefix1-partial-shared-prefix-shared-increase-source",
             "degraded-prefix1-longest-contained-source",
             "degraded-prefix1-longest-terminal-contained-source",
         ],

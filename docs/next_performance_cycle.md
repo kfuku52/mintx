@@ -87,6 +87,7 @@ The local smoke dataset still shows the intended engineering profile:
 - `--component-read-terminal-extend-preset degraded-prefix1-partial-shared-source` now exposes the source-side prefix-support-1 recall probe with `partial-shared` selection. On the quick degraded component-path smoke in `work/readterm-prefix1-partial-shared-preset-cycle/`, mean full-interval-or-contained recall improves against the previous selector-only cycle (`0.38 -> 0.40`) and full-transcript k-mer recall rises (`0.50 -> 0.53`) while k-mer precision stays `1.0` and novel-kmer uncontained records stay `0`. The cost is partial-inclusive regression: interval-covered-75 recall falls `0.66 -> 0.65`, mean transcript coverage falls `0.680 -> 0.669`, and exact uncontained records rise `7.5 -> 8.0`. Treat this as a full-recall signal that needs a partial-inclusive/coverage-gap strict gate before broader replay;
 - `--component-read-terminal-extend-preset degraded-prefix1-partial-shared-contained-source` adds contained-record guards to that partial-shared source-side probe. The quick degraded component-path smoke in `work/readterm-prefix1-partial-shared-contained-preset-cycle/` rejects all read-terminal extensions and drops mean full/contained recall to `0.37`, so contained-record absorption is currently too strict as the first partial-to-full gate;
 - `--component-read-terminal-extend-preset degraded-prefix1-partial-shared-prefix-shared-source` packages the partial-shared source-side probe with a prefix same-component shared-fraction cap of `0.60`. In `work/readterm-prefix1-partial-shared-prefixshared-preset-cycle/`, it keeps mean full/contained recall `0.40`, full-transcript k-mer recall `0.53`, k-mer precision `1.0`, and `0` novel-kmer uncontained records versus the unguarded partial-shared source preset, while reducing extension steps (`55.5 -> 47`) and prefix added bases (`602.5 -> 377.5`). This is the current lighter replay handle for the recall signal, but interval-covered-75 recall remains `0.65`, so the next cycle still needs a partial-inclusive gate or retention model;
+- `--component-read-terminal-extend-preset degraded-prefix1-partial-shared-prefix-shared-increase-source` packages the same partial-shared source-side probe with prefix shared-fraction increase threshold `0.05`. In `work/readterm-prefix1-partial-shared-prefixincrease05-preset-cycle/`, it preserves mean full/contained recall `0.40`, full-kmer recall `0.53`, k-mer precision `1.0`, and `0` novel-kmer uncontained records, but rejects `0` prefix steps and therefore gives back the prefix-base reduction from the absolute `0.60` guard. A stricter `0.02` threshold lowers mean full/contained recall to `0.39`, so the next cycle should use row-level retention/backlog evidence rather than a single global increase threshold;
 - `--component-read-terminal-extend-singleton-require-source-local` now guards support-1 read-terminal candidates by requiring singleton additions to pass the effective source-local gate for that side, and `--component-read-terminal-extend-preset degraded-prefix1-longest-source` packages the guarded source-side recall probe by combining `degraded-suffix-source`, `longest`, prefix support `1`, and the singleton source-local guard. The quick degraded seed1 run in `work/real-panel-quick-degraded-readterm-prefix1-guard-preset-cycle/` improves Arabidopsis full-interval-or-contained recall (`0.32 -> 0.38`) while yeast remains `0.44`, k-mer precision stays `1.0`, and uncontained counts do not increase. Applied labels keep final novel-kmer rows at `0`; yeast finals are `31/31` truth-contained, while Arabidopsis has `19/30` truth-contained finals and `11/30` truth-kmer-supported uncontained finals. The seed2 four-species core smoke in `work/real-panel-core-seed2-readterm-prefix1-guard-preset-cycle/` rejects broad promotion for now: mouse gains `0.12 -> 0.14`, Arabidopsis loses `0.34 -> 0.32`, mean full recall stays `0.215`, exact uncontained mean rises from `10.0` to `10.75`, and mean seconds rise to `2.28x`. Cap probes in `work/real-panel-quick-degraded-readterm-prefix1-guard-cap-probe-cycle/` and `work/real-panel-core-seed2-readterm-prefix1-guard-cap-probe-cycle/` do not fix the core regression. Use this preset only as an opt-in source-side signal; the next implementation should model component-local replacement or ambiguity-aware retention before accepting more singleton prefix completions;
 - `--component-read-terminal-extend-preset degraded-prefix1-longest-contained-source` now packages that source-side signal with the existing prefix/suffix contained-record guards set to `1`. This is the next short-form replay entry point for already recovered partials: extend first, require the resulting record to absorb another same-component partial, then reserve mate-union stitch and boundary-join bridge probes for residual gaps that survive the guarded extend replay;
 - `--component-read-terminal-extend-preset degraded-prefix1-longest-terminal-contained-source` now adds the native `terminal-extension-or-overlap` max-shared path-relation guard to the contained replay. This gives the partial queue a stricter first mutating branch: extend only when an emitted partial is absorbed and the best same-component mate looks like terminal source/mate continuation, then pass non-terminal residuals to later stitch/bridge diagnostics instead of accepting internal same-end alternatives;
@@ -689,19 +690,19 @@ The cycle-performance table helper now makes that short report reproducible.
 `bench/summarize_cycle_performance.py` consumes labeled summary or leaderboard
 snapshots and writes both TSV and Markdown views with current, previous, and
 ten-cycle values plus deltas and ratios. The current read-terminal source-side
-preset smoke is recorded under `work/readterm-prefix1-partial-shared-prefixshared-preset-cycle/`:
+preset smoke is recorded under `work/readterm-prefix1-partial-shared-prefixincrease05-preset-cycle/`:
 it compares the historical `overlap` selector as `ten_cycle_proxy`, the previous
-`degraded-prefix1-partial-shared-source` cycle, and current
-`degraded-prefix1-partial-shared-prefix-shared-source` preset across the quick
-degraded Arabidopsis/yeast component-path runs. Full/contained recall remains
-`0.40`, full-transcript k-mer recall remains `0.53`, k-mer precision remains
-`1.0`, and novel-kmer uncontained records remain `0` versus the previous cycle.
-The useful movement is internal: read-terminal extension steps fall `55.5 -> 47`
-and prefix added bases fall `602.5 -> 377.5`. Interval-covered-75 recall remains
-`0.65`, mean transcript coverage is essentially flat (`0.669 -> 0.668`), and
-exact uncontained records remain `8.0`, so the next replay still needs a
-partial-inclusive coverage-gap gate or retention model before this recall signal
-can be promoted.
+`degraded-prefix1-partial-shared-prefix-shared-source` cycle, and current
+`degraded-prefix1-partial-shared-prefix-shared-increase-source` preset across
+the quick degraded Arabidopsis/yeast component-path runs. Full/contained recall
+remains `0.40`, full-transcript k-mer recall remains `0.53`, k-mer precision
+remains `1.0`, and novel-kmer uncontained records remain `0` versus the previous
+cycle. The increase guard is not a promotion: it rejects `0` prefix steps at
+`0.05`, so extension steps rise back `47 -> 55.5` and prefix added bases rise
+`377.5 -> 602.5` while interval-covered-75 recall remains `0.65` and exact
+uncontained records remain `8.0`. The next replay needs row-level
+partial-inclusive retention/backlog evidence, not a single global
+shared-increase threshold.
 
 ## Engineering Constraints
 
