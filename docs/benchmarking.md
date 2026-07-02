@@ -38,6 +38,12 @@ aggregate read-terminal relation-guard sidecars, use
 automatic guard recommendations to preserve applied rows that already contain a
 full truth transcript.
 
+Per-cycle performance reports should label comparison snapshots with explicit
+cycle numbers such as `Cycle 28`, `Cycle 37`, and `Cycle 38`, not relative names.
+If a historical cycle number is only recoverable approximately, pick the
+traceable number used by the saved artifact or commit history and keep it
+consistent across the table, docs, and commit message.
+
 ## Suggested Smoke Benchmark
 
 ```bash

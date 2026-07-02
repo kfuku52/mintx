@@ -2051,6 +2051,7 @@ struct ComponentPathStats {
     source_sink_rescue_min_pair_fraction: f64,
     source_sink_rescue_min_bridge_support: u32,
     source_sink_rescue_keep_terminal_overhang: bool,
+    source_sink_rescue_terminal_overhang_protected_records: usize,
     min_novel_edge_support: u32,
     min_extra_edges: usize,
     trim_weak_end_bases: usize,
@@ -7672,6 +7673,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_rescue_keep_terminal_overhang\t{}",
             paths.source_sink_rescue_keep_terminal_overhang
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_terminal_overhang_protected_records\t{}",
+            paths.source_sink_rescue_terminal_overhang_protected_records
         )?;
         writeln!(
             writer,
@@ -27896,14 +27902,17 @@ fn mark_source_sink_terminal_overhang_protected_records(
     records: &mut [PathSequenceRecord],
     protected_paths: &HashSet<Vec<usize>>,
     protected_sequences: &HashSet<Vec<u8>>,
-) {
+) -> usize {
+    let mut protected = 0_usize;
     for record in records {
         if protected_paths.contains(&record.unitig_path)
             || protected_sequences.contains(&record.seq)
         {
             record.path = format!("source_sink_rescue:{}", record.path);
+            protected += 1;
         }
     }
+    protected
 }
 
 fn write_component_paths(
@@ -27960,13 +27969,16 @@ fn write_component_paths(
         } else {
             HashSet::new()
         };
-    if config.source_sink_rescue_keep_terminal_overhang {
-        mark_source_sink_terminal_overhang_protected_records(
-            &mut records,
-            &source_sink_terminal_overhang_protected_paths,
-            &source_sink_terminal_overhang_protected_sequences,
-        );
-    }
+    let source_sink_rescue_terminal_overhang_protected_records =
+        if config.source_sink_rescue_keep_terminal_overhang {
+            mark_source_sink_terminal_overhang_protected_records(
+                &mut records,
+                &source_sink_terminal_overhang_protected_paths,
+                &source_sink_terminal_overhang_protected_sequences,
+            )
+        } else {
+            0
+        };
     if config.boundary_join_stage == BoundaryJoinStage::PreContainment
         && config.boundary_join_max_patches > 0
     {
@@ -29127,6 +29139,7 @@ fn write_component_paths(
         source_sink_rescue_min_pair_fraction: inference.source_sink_rescue_min_pair_fraction,
         source_sink_rescue_min_bridge_support: inference.source_sink_rescue_min_bridge_support,
         source_sink_rescue_keep_terminal_overhang: config.source_sink_rescue_keep_terminal_overhang,
+        source_sink_rescue_terminal_overhang_protected_records,
         min_novel_edge_support: inference.min_novel_edge_support,
         min_extra_edges: inference.min_extra_edges,
         trim_weak_end_bases: inference.trim_weak_end_bases,
@@ -40185,6 +40198,17 @@ mod tests {
         let mut protected = test_path_sequence_record(0, b"AAAACCCCGGGGGTA", "protected");
         protected.unitig_path = vec![7, 8, 9];
         let protected_paths = HashSet::from([protected.unitig_path.clone()]);
+        let protected_sequences = HashSet::new();
+        let mut marked_records = vec![protected.clone()];
+        assert_eq!(
+            mark_source_sink_terminal_overhang_protected_records(
+                &mut marked_records,
+                &protected_paths,
+                &protected_sequences,
+            ),
+            1
+        );
+        assert_eq!(marked_records[0].path, "source_sink_rescue:protected");
 
         let (filtered, stats) = filter_contained_path_sequence_records_with_terminal_overhang_gate(
             vec![long, contained, protected],

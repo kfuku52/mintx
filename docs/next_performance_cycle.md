@@ -1348,6 +1348,24 @@ move on this seed, so the flag should stay opt-in until a broader panel shows
 that the extra partial coverage consistently helps without record inflation
 cost.
 
+Cycle 38 is recorded under
+`work/source-sink-overhang-protected-count-cycle/`, continuing from Cycle 37
+(`9968f26`). Native reports now include
+`component_path_source_sink_rescue_terminal_overhang_protected_records`, the
+number of pair-rescued source-to-sink records that were marked strongly enough
+to bypass only the tiny terminal-overhang containment filter. A three-seed
+Arabidopsis degraded focus panel (`seeds=1,2,3`) compared
+`srcsink_pair90` with `srcsink_pair90_keepoverhang`: seed 1 protects one
+record, adds one final record and `502` bp, and raises mean transcript coverage
+`0.049741614 -> 0.052878365`; seeds 2 and 3 are no-ops. The aggregate movement
+is one protected record, one added final record, `502` added bp, mean transcript
+coverage `0.042973913 -> 0.044019497`, unchanged k-mer recall
+`0.018506823`, unchanged precision `1.0`, and no uncontained or novel-kmer
+uncontained contigs. The headline default comparison remains Cycle 37-level
+because this counter does not promote the opt-in rescue, but future reports
+should show `Cycle 28`, `Cycle 37`, and `Cycle 38` columns explicitly rather
+than relative labels.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
