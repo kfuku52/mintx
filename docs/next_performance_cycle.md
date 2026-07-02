@@ -815,6 +815,30 @@ collapse, keep partial alternatives within each component until the boundary
 stage, or introduce a strict cross-component boundary-pair candidate source with
 its own activity gate.
 
+The boundary pre-containment cycle is recorded under
+`work/boundary-precontainment-cycle/`. It adds
+`--component-boundary-join-stage`, with default `final` preserving existing
+behavior and `pre-containment` running the same containment/rescue-guarded
+boundary-join selector before the initial same-component containment filter.
+The compare and matrix wrappers forward the stage, reports include
+`component_path_boundary_join_stage`, and post-pending skip counters now split
+generated candidates that are already contained in existing component records
+from duplicate candidates. The Arabidopsis component-path replay moves the
+blocker forward: final relaxed has `candidate_pairable_components=0` and
+`candidate_pairs=0`; pre-containment relaxed has
+`candidate_pairable_components=1` and `candidate_pairs=2`; and pre-containment
+with cross support floor `0` reaches `cross_supported_pairs=2`,
+`rate_supported_pairs=2`, and `pending_candidates=3`. All three pending
+candidates are `existing_skipped_candidates`, with `raw_candidates=0`,
+candidate sweep gate records `0`, and patch paths `0`. Behavioral performance
+remains the same quick baseline as the previous report-only cycles:
+full/contained recall `0.40`, interval-75 recall `0.65`, mean transcript
+coverage `0.668683655566`, full-transcript k-mer recall `0.53`, precision
+`1.0`, uncontained records `8`, mean wall time `1.375s`, and mean RSS
+`51,611,648` bytes. The next recall-moving cycle should classify these
+contained/recycled pending joins against partial-consolidation evidence instead
+of reopening median, pairable-scope, or candidate-sweep plumbing.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

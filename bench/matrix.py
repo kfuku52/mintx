@@ -389,6 +389,11 @@ def main() -> int:
     parser.add_argument("--component-singleton-chain-min-bridge-support-sum", type=int, default=0)
     parser.add_argument("--component-singleton-chain-max-patches", type=int, default=0)
     parser.add_argument("--component-boundary-join-max-patches", type=int, default=0)
+    parser.add_argument(
+        "--component-boundary-join-stage",
+        choices=("final", "pre-containment"),
+        default="final",
+    )
     parser.add_argument("--component-boundary-join-min-prefix-bases", type=int, default=200)
     parser.add_argument("--component-boundary-join-min-suffix-bases", type=int, default=120)
     parser.add_argument("--component-boundary-join-min-output-bases", type=int, default=500)
@@ -1223,6 +1228,8 @@ def mintx_command(args: argparse.Namespace, config: dict[str, object], outdir: P
             str(args.component_singleton_chain_max_patches),
             "--component-boundary-join-max-patches",
             str(args.component_boundary_join_max_patches),
+            "--component-boundary-join-stage",
+            args.component_boundary_join_stage,
             "--component-boundary-join-min-prefix-bases",
             str(args.component_boundary_join_min_prefix_bases),
             "--component-boundary-join-min-suffix-bases",
@@ -1719,6 +1726,7 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_singleton_chain_patch_min_bridge_support_sum",
         "report_component_path_singleton_chain_patch_max_patches",
         "report_component_path_boundary_join_components",
+        "report_component_path_boundary_join_stage",
         "report_component_path_boundary_join_component_records",
         "report_component_path_boundary_join_candidate_pairable_components",
         "report_component_path_boundary_join_pair_median_skipped_components",
@@ -1734,6 +1742,8 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "report_component_path_boundary_join_cutpoint_candidates",
         "report_component_path_boundary_join_length_skipped_candidates",
         "report_component_path_boundary_join_pending_candidates",
+        "report_component_path_boundary_join_existing_skipped_candidates",
+        "report_component_path_boundary_join_duplicate_skipped_candidates",
         "report_component_path_boundary_join_top_bound_skipped_candidates",
         "report_component_path_boundary_join_novel_rejected_candidates",
         "report_component_path_boundary_join_first_novel_rejected_candidates",

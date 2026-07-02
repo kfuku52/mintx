@@ -885,6 +885,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_boundary_join_max_patches: usize,
 
+    /// Stage at which boundary-join patching is attempted.
+    #[arg(long, value_enum, default_value_t = BoundaryJoinStage::Final)]
+    pub component_boundary_join_stage: BoundaryJoinStage,
+
     /// Minimum left-prefix bases kept by boundary-join patches.
     #[arg(long, default_value_t = 200)]
     pub component_boundary_join_min_prefix_bases: usize,
@@ -1138,6 +1142,23 @@ pub enum ComponentOutputMode {
     Ranked,
     /// Greedily maximize covered read-kmer support per emitted component base.
     ReadKmerCover,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
+pub enum BoundaryJoinStage {
+    /// Run boundary join at the existing late component-path stage.
+    Final,
+    /// Run boundary join before the initial same-component containment filter.
+    PreContainment,
+}
+
+impl BoundaryJoinStage {
+    fn as_str(self) -> &'static str {
+        match self {
+            BoundaryJoinStage::Final => "final",
+            BoundaryJoinStage::PreContainment => "pre_containment",
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -1902,6 +1923,7 @@ struct ComponentPathStats {
     singleton_chain_patch_min_bridge_support_sum: u32,
     singleton_chain_patch_max_patches: usize,
     boundary_join_components: usize,
+    boundary_join_stage: BoundaryJoinStage,
     boundary_join_component_records: usize,
     boundary_join_candidate_pairable_components: usize,
     boundary_join_pair_median_skipped_components: usize,
@@ -1917,6 +1939,8 @@ struct ComponentPathStats {
     boundary_join_cutpoint_candidates: usize,
     boundary_join_length_skipped_candidates: usize,
     boundary_join_pending_candidates: usize,
+    boundary_join_existing_skipped_candidates: usize,
+    boundary_join_duplicate_skipped_candidates: usize,
     boundary_join_top_bound_skipped_candidates: usize,
     boundary_join_novel_rejected_candidates: usize,
     boundary_join_first_novel_rejected_candidates: usize,
@@ -2197,6 +2221,7 @@ struct ComponentPathWriteConfig<'a> {
     singleton_chain_min_bridge_support_sum: u32,
     singleton_chain_max_patches: usize,
     boundary_join_max_patches: usize,
+    boundary_join_stage: BoundaryJoinStage,
     boundary_join_min_prefix_bases: usize,
     boundary_join_min_suffix_bases: usize,
     boundary_join_min_output_bases: usize,
@@ -3037,6 +3062,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_singleton_chain_min_bridge_support_sum,
                     singleton_chain_max_patches: args.component_singleton_chain_max_patches,
                     boundary_join_max_patches: args.component_boundary_join_max_patches,
+                    boundary_join_stage: args.component_boundary_join_stage,
                     boundary_join_min_prefix_bases: args.component_boundary_join_min_prefix_bases,
                     boundary_join_min_suffix_bases: args.component_boundary_join_min_suffix_bases,
                     boundary_join_min_output_bases: args.component_boundary_join_min_output_bases,
@@ -7070,6 +7096,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_boundary_join_stage\t{}",
+            paths.boundary_join_stage.as_str()
+        )?;
+        writeln!(
+            writer,
             "component_path_boundary_join_component_records\t{}",
             paths.boundary_join_component_records
         )?;
@@ -7142,6 +7173,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_boundary_join_pending_candidates\t{}",
             paths.boundary_join_pending_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_existing_skipped_candidates\t{}",
+            paths.boundary_join_existing_skipped_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_duplicate_skipped_candidates\t{}",
+            paths.boundary_join_duplicate_skipped_candidates
         )?;
         writeln!(
             writer,
@@ -13905,6 +13946,8 @@ struct PathSequenceBoundaryJoinPatchStats {
     cutpoint_candidates: usize,
     length_skipped_candidates: usize,
     pending_candidates: usize,
+    existing_skipped_candidates: usize,
+    duplicate_skipped_candidates: usize,
     top_bound_skipped_candidates: usize,
     novel_rejected_candidates: usize,
     first_novel_rejected_candidates: usize,
@@ -20334,6 +20377,261 @@ struct BoundaryJoinPatchResult {
 }
 
 #[derive(Debug, Clone)]
+struct BoundaryJoinApplyResult {
+    records: Vec<PathSequenceRecord>,
+    stats: PathSequenceBoundaryJoinPatchStats,
+    diagnostics: Vec<BoundaryJoinCandidateDiagnostic>,
+    containment_stats: PathSequenceContainmentFilterStats,
+    no_containment_rejected_paths: usize,
+    nonconsolidating_rescued_paths: usize,
+    total_ms: u128,
+    containment_ms: u128,
+}
+
+fn default_boundary_join_patch_stats(
+    config: &ComponentPathWriteConfig<'_>,
+) -> PathSequenceBoundaryJoinPatchStats {
+    PathSequenceBoundaryJoinPatchStats {
+        components: 0,
+        component_records: 0,
+        candidate_pairable_components: 0,
+        pair_median_skipped_components: 0,
+        pair_median_zero_allowed_components: 0,
+        long_median_skipped_components: 0,
+        long_median_zero_allowed_components: 0,
+        prefix_cutpoint_records: 0,
+        suffix_cutpoint_records: 0,
+        candidate_pairs: 0,
+        cross_supported_pairs: 0,
+        rate_supported_pairs: 0,
+        diagnostics: config.boundary_join_diagnostics,
+        cutpoint_candidates: 0,
+        length_skipped_candidates: 0,
+        pending_candidates: 0,
+        existing_skipped_candidates: 0,
+        duplicate_skipped_candidates: 0,
+        top_bound_skipped_candidates: 0,
+        novel_rejected_candidates: 0,
+        first_novel_rejected_candidates: 0,
+        last_novel_rejected_candidates: 0,
+        middle_novel_rejected_candidates: 0,
+        raw_candidates: 0,
+        prefit_candidates: 0,
+        candidates: 0,
+        patch_paths: 0,
+        setup_ms: 0,
+        enumerate_ms: 0,
+        pair_scan_ms: 0,
+        pair_gate_ms: 0,
+        candidate_generation_ms: 0,
+        component_finalize_ms: 0,
+        fit_ms: 0,
+        select_ms: 0,
+        max_patches: config.boundary_join_max_patches,
+        min_prefix_bases: config.boundary_join_min_prefix_bases,
+        min_suffix_bases: config.boundary_join_min_suffix_bases,
+        min_output_bases: config.boundary_join_min_output_bases,
+        max_output_bases: config.boundary_join_max_output_bases,
+        max_exact_overlap: config.boundary_join_max_exact_overlap,
+        max_join_novel_kmers: config.boundary_join_max_join_novel_kmers,
+        min_local_fit_improvement: config.boundary_join_min_local_fit_improvement,
+        min_local_fit_abundance_fraction: config.boundary_join_min_local_fit_abundance_fraction,
+        min_pair_consistency_fraction: config.boundary_join_min_pair_consistency_fraction,
+        min_long_pair_fraction: config.boundary_join_min_long_pair_fraction,
+        max_long_pair_fraction: config.boundary_join_max_long_pair_fraction,
+        min_cross_pair_support_max: config.boundary_join_min_cross_pair_support_max,
+        max_candidates_per_pair: config.boundary_join_max_candidates_per_pair,
+        max_candidates_per_component: config.boundary_join_max_candidates_per_component,
+        max_selected_per_component: config.boundary_join_max_selected_per_component,
+    }
+}
+
+fn apply_boundary_join_patch_stage(
+    mut records: Vec<PathSequenceRecord>,
+    unitigs: &[Unitig],
+    pair_links: &HashMap<(usize, usize), u32>,
+    k: usize,
+    config: &ComponentPathWriteConfig<'_>,
+) -> BoundaryJoinApplyResult {
+    let step_start = Instant::now();
+    let BoundaryJoinPatchResult {
+        patches,
+        mut stats,
+        mut diagnostics,
+    } = boundary_join_patch_records(
+        &records,
+        unitigs,
+        pair_links,
+        k,
+        PathSequenceBoundaryJoinPatchConfig {
+            max_patches: config.boundary_join_max_patches,
+            min_prefix_bases: config.boundary_join_min_prefix_bases,
+            min_suffix_bases: config.boundary_join_min_suffix_bases,
+            min_output_bases: config.boundary_join_min_output_bases,
+            max_output_bases: config.boundary_join_max_output_bases,
+            max_exact_overlap: config.boundary_join_max_exact_overlap,
+            max_join_novel_kmers: config.boundary_join_max_join_novel_kmers,
+            min_local_fit_improvement: config.boundary_join_min_local_fit_improvement,
+            min_local_fit_abundance_fraction: config.boundary_join_min_local_fit_abundance_fraction,
+            min_pair_consistency_fraction: config.boundary_join_min_pair_consistency_fraction,
+            min_long_pair_fraction: config.boundary_join_min_long_pair_fraction,
+            max_long_pair_fraction: config.boundary_join_max_long_pair_fraction,
+            min_cross_pair_support_max: config.boundary_join_min_cross_pair_support_max,
+            max_candidates_per_pair: config.boundary_join_max_candidates_per_pair,
+            max_candidates_per_component: config.boundary_join_max_candidates_per_component,
+            max_selected_per_component: config.boundary_join_max_selected_per_component,
+            collect_diagnostics: config.boundary_join_diagnostics,
+            collect_candidate_records: config.boundary_join_candidates_path.is_some(),
+        },
+    );
+    let containment_start = Instant::now();
+    let mut containment_stats = PathSequenceContainmentFilterStats {
+        contained_paths: 0,
+        terminal_overhang_paths: 0,
+        max_terminal_overhang_bases: config.contained_trim_bases,
+    };
+    let mut no_containment_rejected_paths = 0_usize;
+    let mut nonconsolidating_rescued_paths = 0_usize;
+    if !patches.is_empty() {
+        let mut patch_groups = Vec::<(usize, Vec<PathSequenceRecord>)>::new();
+        let mut accepted_patch_sequences = HashSet::<Vec<u8>>::new();
+        let mut rescued_patch_sequences = HashSet::<Vec<u8>>::new();
+        let mut rejected_patch_sequences = HashSet::<Vec<u8>>::new();
+        for patch in patches {
+            if let Some((_, group)) = patch_groups
+                .iter_mut()
+                .find(|(component_id, _)| *component_id == patch.component_id)
+            {
+                group.push(patch);
+            } else {
+                patch_groups.push((patch.component_id, vec![patch]));
+            }
+        }
+        let mut kept_patch_paths = 0_usize;
+        let collect_boundary_join_effects = config.boundary_join_candidates_path.is_some()
+            || config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction > 0.0
+            || config.boundary_join_rescue_max_effect_min_end_fraction > 0.0;
+        let mut boundary_join_effect_by_sequence =
+            HashMap::<Vec<u8>, BoundaryJoinExistingRecordEffect>::new();
+        for (_component_id, group) in patch_groups {
+            let group_len = group.len();
+            let group_sequences = if config.boundary_join_candidates_path.is_some() {
+                group
+                    .iter()
+                    .map(|record| record.seq.clone())
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            let previous_records = records.clone();
+            let effect_by_sequence: HashMap<Vec<u8>, BoundaryJoinExistingRecordEffect> =
+                if collect_boundary_join_effects {
+                    boundary_join_candidate_effects(&group, &previous_records)
+                } else {
+                    HashMap::new()
+                };
+            if config.boundary_join_candidates_path.is_some() {
+                annotate_boundary_join_candidate_effects(
+                    &mut diagnostics,
+                    &group,
+                    &effect_by_sequence,
+                );
+            }
+            boundary_join_effect_by_sequence.extend(
+                effect_by_sequence
+                    .iter()
+                    .map(|(seq, effect)| (seq.clone(), *effect)),
+            );
+            let rescue_group = group
+                .iter()
+                .filter(|record| {
+                    let effect = effect_by_sequence.get(&record.seq).copied();
+                    boundary_join_rescues_nonconsolidating_patch(
+                        record,
+                        config.boundary_join_rescue_min_bridge_support_sum,
+                        config.boundary_join_rescue_min_score,
+                        config.boundary_join_rescue_min_local_fit_abundance_fraction,
+                        config.boundary_join_rescue_max_min_bridge_support,
+                        config.boundary_join_rescue_allow_graph_fill_free,
+                        config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
+                        config.boundary_join_rescue_max_effect_min_end_fraction,
+                        effect,
+                    )
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            let rescue_sequences = if config.boundary_join_candidates_path.is_some() {
+                rescue_group
+                    .iter()
+                    .map(|record| record.seq.clone())
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            records.extend(group);
+            let (filtered, group_containment_stats) =
+                filter_contained_path_sequence_records(records, config.contained_trim_bases);
+            if group_containment_stats.filtered_paths() == 0 {
+                let rescued_len = rescue_group.len();
+                let rejected_len = group_len.saturating_sub(rescued_len);
+                no_containment_rejected_paths =
+                    no_containment_rejected_paths.saturating_add(rejected_len);
+                records = previous_records;
+                if !rescue_group.is_empty() {
+                    records.extend(rescue_group);
+                    rescued_patch_sequences.extend(rescue_sequences.iter().cloned());
+                    kept_patch_paths = kept_patch_paths.saturating_add(rescued_len);
+                    nonconsolidating_rescued_paths =
+                        nonconsolidating_rescued_paths.saturating_add(rescued_len);
+                }
+                for seq in group_sequences {
+                    if !rescued_patch_sequences.contains(&seq) {
+                        rejected_patch_sequences.insert(seq);
+                    }
+                }
+            } else {
+                accepted_patch_sequences.extend(group_sequences);
+                kept_patch_paths = kept_patch_paths.saturating_add(group_len);
+                containment_stats.contained_paths = containment_stats
+                    .contained_paths
+                    .saturating_add(group_containment_stats.contained_paths);
+                containment_stats.terminal_overhang_paths = containment_stats
+                    .terminal_overhang_paths
+                    .saturating_add(group_containment_stats.terminal_overhang_paths);
+                records = filtered;
+            }
+        }
+        stats.patch_paths = kept_patch_paths;
+        update_boundary_join_candidate_statuses(
+            &mut diagnostics,
+            &accepted_patch_sequences,
+            &rescued_patch_sequences,
+            &rejected_patch_sequences,
+            &boundary_join_effect_by_sequence,
+            config.boundary_join_rescue_min_bridge_support_sum,
+            config.boundary_join_rescue_min_score,
+            config.boundary_join_rescue_min_local_fit_abundance_fraction,
+            config.boundary_join_rescue_max_min_bridge_support,
+            config.boundary_join_rescue_allow_graph_fill_free,
+            config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
+            config.boundary_join_rescue_max_effect_min_end_fraction,
+        );
+    }
+    let containment_ms = elapsed_ms(containment_start);
+    let total_ms = elapsed_ms(step_start);
+    BoundaryJoinApplyResult {
+        records,
+        stats,
+        diagnostics,
+        containment_stats,
+        no_containment_rejected_paths,
+        nonconsolidating_rescued_paths,
+        total_ms,
+        containment_ms,
+    }
+}
+
+#[derive(Debug, Clone)]
 struct BoundaryJoinRecordInfo {
     coords: Vec<BoundaryJoinUnitigCoord>,
     prefix_cutpoints: Vec<usize>,
@@ -20568,6 +20866,8 @@ fn boundary_join_patch_records(
         cutpoint_candidates: 0,
         length_skipped_candidates: 0,
         pending_candidates: 0,
+        existing_skipped_candidates: 0,
+        duplicate_skipped_candidates: 0,
         top_bound_skipped_candidates: 0,
         novel_rejected_candidates: 0,
         first_novel_rejected_candidates: 0,
@@ -20791,8 +21091,14 @@ fn boundary_join_patch_records(
                     if existing_sequences
                         .iter()
                         .any(|seq| sequence_contains(seq, &item.seq))
-                        || !seen_candidate_sequences.insert(item.seq.clone())
                     {
+                        stats.existing_skipped_candidates =
+                            stats.existing_skipped_candidates.saturating_add(1);
+                        continue;
+                    }
+                    if !seen_candidate_sequences.insert(item.seq.clone()) {
+                        stats.duplicate_skipped_candidates =
+                            stats.duplicate_skipped_candidates.saturating_add(1);
                         continue;
                     }
                     let record = boundary_join_candidate_record(
@@ -26919,6 +27225,15 @@ fn write_component_paths(
     };
 
     let mut write_timings = ComponentPathWriteTimings::default();
+    let mut boundary_join_patch_stats = default_boundary_join_patch_stats(&config);
+    let mut boundary_join_containment_stats = PathSequenceContainmentFilterStats {
+        contained_paths: 0,
+        terminal_overhang_paths: 0,
+        max_terminal_overhang_bases: config.contained_trim_bases,
+    };
+    let mut boundary_join_candidate_diagnostics = Vec::new();
+    let mut boundary_join_no_containment_rejected_paths = 0_usize;
+    let mut boundary_join_nonconsolidating_rescued_paths = 0_usize;
     let step_start = Instant::now();
     let records = component_path_sequence_records(
         &inference.paths,
@@ -26931,9 +27246,32 @@ fn write_component_paths(
     );
     write_timings.seed_records_ms = elapsed_ms(step_start);
     let step_start = Instant::now();
-    let (records, stitch_stats) =
+    let (mut records, stitch_stats) =
         stitch_component_path_sequence_records(records, config.stitch_overlap_bases);
     write_timings.overlap_stitch_ms = elapsed_ms(step_start);
+    if config.boundary_join_stage == BoundaryJoinStage::PreContainment
+        && config.boundary_join_max_patches > 0
+    {
+        let result = apply_boundary_join_patch_stage(records, unitigs, pair_links, k, &config);
+        records = result.records;
+        boundary_join_patch_stats = result.stats;
+        boundary_join_candidate_diagnostics = result.diagnostics;
+        boundary_join_containment_stats = result.containment_stats;
+        boundary_join_no_containment_rejected_paths = result.no_containment_rejected_paths;
+        boundary_join_nonconsolidating_rescued_paths = result.nonconsolidating_rescued_paths;
+        write_timings.boundary_join_setup_ms = boundary_join_patch_stats.setup_ms;
+        write_timings.boundary_join_enumerate_ms = boundary_join_patch_stats.enumerate_ms;
+        write_timings.boundary_join_pair_scan_ms = boundary_join_patch_stats.pair_scan_ms;
+        write_timings.boundary_join_pair_gate_ms = boundary_join_patch_stats.pair_gate_ms;
+        write_timings.boundary_join_candidate_generation_ms =
+            boundary_join_patch_stats.candidate_generation_ms;
+        write_timings.boundary_join_component_finalize_ms =
+            boundary_join_patch_stats.component_finalize_ms;
+        write_timings.boundary_join_fit_ms = boundary_join_patch_stats.fit_ms;
+        write_timings.boundary_join_select_ms = boundary_join_patch_stats.select_ms;
+        write_timings.boundary_join_containment_ms = result.containment_ms;
+        write_timings.boundary_join_ms = result.total_ms;
+    }
     let step_start = Instant::now();
     let (records, containment_stats) =
         filter_contained_path_sequence_records(records, config.contained_trim_bases);
@@ -27073,65 +27411,6 @@ fn write_component_paths(
         singleton_min_bridge_support_sum: config.singleton_chain_min_bridge_support_sum,
         singleton_max_patches: config.singleton_chain_max_patches,
     };
-    let mut boundary_join_patch_stats = PathSequenceBoundaryJoinPatchStats {
-        components: 0,
-        component_records: 0,
-        candidate_pairable_components: 0,
-        pair_median_skipped_components: 0,
-        pair_median_zero_allowed_components: 0,
-        long_median_skipped_components: 0,
-        long_median_zero_allowed_components: 0,
-        prefix_cutpoint_records: 0,
-        suffix_cutpoint_records: 0,
-        candidate_pairs: 0,
-        cross_supported_pairs: 0,
-        rate_supported_pairs: 0,
-        diagnostics: config.boundary_join_diagnostics,
-        cutpoint_candidates: 0,
-        length_skipped_candidates: 0,
-        pending_candidates: 0,
-        top_bound_skipped_candidates: 0,
-        novel_rejected_candidates: 0,
-        first_novel_rejected_candidates: 0,
-        last_novel_rejected_candidates: 0,
-        middle_novel_rejected_candidates: 0,
-        raw_candidates: 0,
-        prefit_candidates: 0,
-        candidates: 0,
-        patch_paths: 0,
-        setup_ms: 0,
-        enumerate_ms: 0,
-        pair_scan_ms: 0,
-        pair_gate_ms: 0,
-        candidate_generation_ms: 0,
-        component_finalize_ms: 0,
-        fit_ms: 0,
-        select_ms: 0,
-        max_patches: config.boundary_join_max_patches,
-        min_prefix_bases: config.boundary_join_min_prefix_bases,
-        min_suffix_bases: config.boundary_join_min_suffix_bases,
-        min_output_bases: config.boundary_join_min_output_bases,
-        max_output_bases: config.boundary_join_max_output_bases,
-        max_exact_overlap: config.boundary_join_max_exact_overlap,
-        max_join_novel_kmers: config.boundary_join_max_join_novel_kmers,
-        min_local_fit_improvement: config.boundary_join_min_local_fit_improvement,
-        min_local_fit_abundance_fraction: config.boundary_join_min_local_fit_abundance_fraction,
-        min_pair_consistency_fraction: config.boundary_join_min_pair_consistency_fraction,
-        min_long_pair_fraction: config.boundary_join_min_long_pair_fraction,
-        max_long_pair_fraction: config.boundary_join_max_long_pair_fraction,
-        min_cross_pair_support_max: config.boundary_join_min_cross_pair_support_max,
-        max_candidates_per_pair: config.boundary_join_max_candidates_per_pair,
-        max_candidates_per_component: config.boundary_join_max_candidates_per_component,
-        max_selected_per_component: config.boundary_join_max_selected_per_component,
-    };
-    let mut boundary_join_containment_stats = PathSequenceContainmentFilterStats {
-        contained_paths: 0,
-        terminal_overhang_paths: 0,
-        max_terminal_overhang_bases: config.contained_trim_bases,
-    };
-    let mut boundary_join_candidate_diagnostics = Vec::new();
-    let mut boundary_join_no_containment_rejected_paths = 0_usize;
-    let mut boundary_join_nonconsolidating_rescued_paths = 0_usize;
     let mut near_duplicate_filtered_paths = 0_usize;
     let mut short_single_filtered_paths = 0_usize;
     let mut weak_single_filtered_paths = 0_usize;
@@ -27481,41 +27760,16 @@ fn write_component_paths(
         short_relative_filtered_paths = removed;
         write_timings.short_relative_filter_ms = elapsed_ms(step_start);
     }
-    if config.boundary_join_max_patches > 0 {
-        let step_start = Instant::now();
-        let BoundaryJoinPatchResult {
-            patches,
-            stats: patch_stats,
-            diagnostics,
-        } = boundary_join_patch_records(
-            &records,
-            unitigs,
-            pair_links,
-            k,
-            PathSequenceBoundaryJoinPatchConfig {
-                max_patches: config.boundary_join_max_patches,
-                min_prefix_bases: config.boundary_join_min_prefix_bases,
-                min_suffix_bases: config.boundary_join_min_suffix_bases,
-                min_output_bases: config.boundary_join_min_output_bases,
-                max_output_bases: config.boundary_join_max_output_bases,
-                max_exact_overlap: config.boundary_join_max_exact_overlap,
-                max_join_novel_kmers: config.boundary_join_max_join_novel_kmers,
-                min_local_fit_improvement: config.boundary_join_min_local_fit_improvement,
-                min_local_fit_abundance_fraction: config
-                    .boundary_join_min_local_fit_abundance_fraction,
-                min_pair_consistency_fraction: config.boundary_join_min_pair_consistency_fraction,
-                min_long_pair_fraction: config.boundary_join_min_long_pair_fraction,
-                max_long_pair_fraction: config.boundary_join_max_long_pair_fraction,
-                min_cross_pair_support_max: config.boundary_join_min_cross_pair_support_max,
-                max_candidates_per_pair: config.boundary_join_max_candidates_per_pair,
-                max_candidates_per_component: config.boundary_join_max_candidates_per_component,
-                max_selected_per_component: config.boundary_join_max_selected_per_component,
-                collect_diagnostics: config.boundary_join_diagnostics,
-                collect_candidate_records: config.boundary_join_candidates_path.is_some(),
-            },
-        );
-        boundary_join_patch_stats = patch_stats;
-        boundary_join_candidate_diagnostics = diagnostics;
+    if config.boundary_join_stage == BoundaryJoinStage::Final
+        && config.boundary_join_max_patches > 0
+    {
+        let result = apply_boundary_join_patch_stage(records, unitigs, pair_links, k, &config);
+        records = result.records;
+        boundary_join_patch_stats = result.stats;
+        boundary_join_candidate_diagnostics = result.diagnostics;
+        boundary_join_containment_stats = result.containment_stats;
+        boundary_join_no_containment_rejected_paths = result.no_containment_rejected_paths;
+        boundary_join_nonconsolidating_rescued_paths = result.nonconsolidating_rescued_paths;
         write_timings.boundary_join_setup_ms = boundary_join_patch_stats.setup_ms;
         write_timings.boundary_join_enumerate_ms = boundary_join_patch_stats.enumerate_ms;
         write_timings.boundary_join_pair_scan_ms = boundary_join_patch_stats.pair_scan_ms;
@@ -27526,137 +27780,8 @@ fn write_component_paths(
             boundary_join_patch_stats.component_finalize_ms;
         write_timings.boundary_join_fit_ms = boundary_join_patch_stats.fit_ms;
         write_timings.boundary_join_select_ms = boundary_join_patch_stats.select_ms;
-        let containment_start = Instant::now();
-        if !patches.is_empty() {
-            let mut patch_groups = Vec::<(usize, Vec<PathSequenceRecord>)>::new();
-            let mut accepted_patch_sequences = HashSet::<Vec<u8>>::new();
-            let mut rescued_patch_sequences = HashSet::<Vec<u8>>::new();
-            let mut rejected_patch_sequences = HashSet::<Vec<u8>>::new();
-            for patch in patches {
-                if let Some((_, group)) = patch_groups
-                    .iter_mut()
-                    .find(|(component_id, _)| *component_id == patch.component_id)
-                {
-                    group.push(patch);
-                } else {
-                    patch_groups.push((patch.component_id, vec![patch]));
-                }
-            }
-            let mut kept_patch_paths = 0_usize;
-            let collect_boundary_join_effects = config.boundary_join_candidates_path.is_some()
-                || config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction > 0.0
-                || config.boundary_join_rescue_max_effect_min_end_fraction > 0.0;
-            let mut boundary_join_effect_by_sequence =
-                HashMap::<Vec<u8>, BoundaryJoinExistingRecordEffect>::new();
-            for (_component_id, group) in patch_groups {
-                let group_len = group.len();
-                let group_sequences = if config.boundary_join_candidates_path.is_some() {
-                    group
-                        .iter()
-                        .map(|record| record.seq.clone())
-                        .collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
-                let previous_records = records.clone();
-                let effect_by_sequence: HashMap<Vec<u8>, BoundaryJoinExistingRecordEffect> =
-                    if collect_boundary_join_effects {
-                        boundary_join_candidate_effects(&group, &previous_records)
-                    } else {
-                        HashMap::new()
-                    };
-                if config.boundary_join_candidates_path.is_some() {
-                    annotate_boundary_join_candidate_effects(
-                        &mut boundary_join_candidate_diagnostics,
-                        &group,
-                        &effect_by_sequence,
-                    );
-                }
-                boundary_join_effect_by_sequence.extend(
-                    effect_by_sequence
-                        .iter()
-                        .map(|(seq, effect)| (seq.clone(), *effect)),
-                );
-                let rescue_group = group
-                    .iter()
-                    .filter(|record| {
-                        let effect = effect_by_sequence.get(&record.seq).copied();
-                        boundary_join_rescues_nonconsolidating_patch(
-                            record,
-                            config.boundary_join_rescue_min_bridge_support_sum,
-                            config.boundary_join_rescue_min_score,
-                            config.boundary_join_rescue_min_local_fit_abundance_fraction,
-                            config.boundary_join_rescue_max_min_bridge_support,
-                            config.boundary_join_rescue_allow_graph_fill_free,
-                            config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
-                            config.boundary_join_rescue_max_effect_min_end_fraction,
-                            effect,
-                        )
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let rescue_sequences = if config.boundary_join_candidates_path.is_some() {
-                    rescue_group
-                        .iter()
-                        .map(|record| record.seq.clone())
-                        .collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
-                records.extend(group);
-                let (filtered, containment_stats) =
-                    filter_contained_path_sequence_records(records, config.contained_trim_bases);
-                if containment_stats.filtered_paths() == 0 {
-                    let rescued_len = rescue_group.len();
-                    let rejected_len = group_len.saturating_sub(rescued_len);
-                    boundary_join_no_containment_rejected_paths =
-                        boundary_join_no_containment_rejected_paths.saturating_add(rejected_len);
-                    records = previous_records;
-                    if !rescue_group.is_empty() {
-                        records.extend(rescue_group);
-                        rescued_patch_sequences.extend(rescue_sequences.iter().cloned());
-                        kept_patch_paths = kept_patch_paths.saturating_add(rescued_len);
-                        boundary_join_nonconsolidating_rescued_paths =
-                            boundary_join_nonconsolidating_rescued_paths
-                                .saturating_add(rescued_len);
-                    }
-                    for seq in group_sequences {
-                        if !rescued_patch_sequences.contains(&seq) {
-                            rejected_patch_sequences.insert(seq);
-                        }
-                    }
-                } else {
-                    accepted_patch_sequences.extend(group_sequences);
-                    kept_patch_paths = kept_patch_paths.saturating_add(group_len);
-                    boundary_join_containment_stats.contained_paths =
-                        boundary_join_containment_stats
-                            .contained_paths
-                            .saturating_add(containment_stats.contained_paths);
-                    boundary_join_containment_stats.terminal_overhang_paths =
-                        boundary_join_containment_stats
-                            .terminal_overhang_paths
-                            .saturating_add(containment_stats.terminal_overhang_paths);
-                    records = filtered;
-                }
-            }
-            boundary_join_patch_stats.patch_paths = kept_patch_paths;
-            update_boundary_join_candidate_statuses(
-                &mut boundary_join_candidate_diagnostics,
-                &accepted_patch_sequences,
-                &rescued_patch_sequences,
-                &rejected_patch_sequences,
-                &boundary_join_effect_by_sequence,
-                config.boundary_join_rescue_min_bridge_support_sum,
-                config.boundary_join_rescue_min_score,
-                config.boundary_join_rescue_min_local_fit_abundance_fraction,
-                config.boundary_join_rescue_max_min_bridge_support,
-                config.boundary_join_rescue_allow_graph_fill_free,
-                config.boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction,
-                config.boundary_join_rescue_max_effect_min_end_fraction,
-            );
-        }
-        write_timings.boundary_join_containment_ms = elapsed_ms(containment_start);
-        write_timings.boundary_join_ms = elapsed_ms(step_start);
+        write_timings.boundary_join_containment_ms = result.containment_ms;
+        write_timings.boundary_join_ms = result.total_ms;
     }
     if let Some(path) = config.boundary_join_candidates_path {
         write_boundary_join_candidate_diagnostics_fasta(
@@ -28150,6 +28275,7 @@ fn write_component_paths(
             .singleton_min_bridge_support_sum,
         singleton_chain_patch_max_patches: reciprocal_chain_patch_stats.singleton_max_patches,
         boundary_join_components: boundary_join_patch_stats.components,
+        boundary_join_stage: config.boundary_join_stage,
         boundary_join_component_records: boundary_join_patch_stats.component_records,
         boundary_join_candidate_pairable_components: boundary_join_patch_stats
             .candidate_pairable_components,
@@ -28171,6 +28297,10 @@ fn write_component_paths(
         boundary_join_length_skipped_candidates: boundary_join_patch_stats
             .length_skipped_candidates,
         boundary_join_pending_candidates: boundary_join_patch_stats.pending_candidates,
+        boundary_join_existing_skipped_candidates: boundary_join_patch_stats
+            .existing_skipped_candidates,
+        boundary_join_duplicate_skipped_candidates: boundary_join_patch_stats
+            .duplicate_skipped_candidates,
         boundary_join_top_bound_skipped_candidates: boundary_join_patch_stats
             .top_bound_skipped_candidates,
         boundary_join_novel_rejected_candidates: boundary_join_patch_stats
@@ -40822,6 +40952,7 @@ mod tests {
             component_singleton_chain_min_bridge_support_sum: 0,
             component_singleton_chain_max_patches: 0,
             component_boundary_join_max_patches: 0,
+            component_boundary_join_stage: BoundaryJoinStage::Final,
             component_boundary_join_min_prefix_bases: 200,
             component_boundary_join_min_suffix_bases: 120,
             component_boundary_join_min_output_bases: 500,
@@ -41108,6 +41239,7 @@ mod tests {
             component_singleton_chain_min_bridge_support_sum: 0,
             component_singleton_chain_max_patches: 0,
             component_boundary_join_max_patches: 0,
+            component_boundary_join_stage: BoundaryJoinStage::Final,
             component_boundary_join_min_prefix_bases: 200,
             component_boundary_join_min_suffix_bases: 120,
             component_boundary_join_min_output_bases: 500,
@@ -41408,6 +41540,7 @@ mod tests {
             component_singleton_chain_min_bridge_support_sum: 0,
             component_singleton_chain_max_patches: 0,
             component_boundary_join_max_patches: 0,
+            component_boundary_join_stage: BoundaryJoinStage::Final,
             component_boundary_join_min_prefix_bases: 200,
             component_boundary_join_min_suffix_bases: 120,
             component_boundary_join_min_output_bases: 500,
