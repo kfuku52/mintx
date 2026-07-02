@@ -934,6 +934,16 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-component-records",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -3413,6 +3423,22 @@ def read_terminal_mate_union_summary_command(
             getattr(
                 args,
                 "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_truth",
+                0.0,
+            )
+        ),
+        "--min-candidate-contains-component-records",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_component_records",
+                0.0,
+            )
+        ),
+        "--min-candidate-contains-extra-component-records",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_extra_component_records",
                 0.0,
             )
         ),

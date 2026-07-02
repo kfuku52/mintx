@@ -137,13 +137,15 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
                 "union_mode\tapplied_id\trecord_idx\tcomponent_id\tside\t"
                 "mate_record_id\tsource_bases\tmate_bases\tanchor_bases\t"
-                "overlap_bases\tadded_bases\tcandidate_bases\tcandidate_sequence\n"
+                "overlap_bases\tadded_bases\tcandidate_bases\t"
+                "candidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\tcandidate_sequence\n"
                 "bad1\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tbad_source\t1\t7\tprefix\t"
-                "MinTx_cp2\t100\t120\t80\t80\t20\t120\tAAAACCCC\n"
+                "MinTx_cp2\t100\t120\t80\t80\t20\t120\t1\t0\tAAAACCCC\n"
                 "good1\textension_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tgood_source\t2\t8\tprefix\t"
-                "MinTx_cp3\t100\t140\t90\t90\t40\t140\tGGGGTTTT\n"
+                "MinTx_cp3\t100\t140\t90\t90\t40\t140\t2\t1\tGGGGTTTT\n"
             )
             candidate_per_record = root / "candidate.per_record.tsv"
             candidate_per_record.write_text(
@@ -188,6 +190,8 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     str(recommendations),
                     "--min-candidate-truth-evaluated",
                     "1",
+                    "--min-candidate-contains-extra-component-records",
+                    "1",
                     "--min-truth-class-improved",
                     "1",
                     "--min-terminal-gap-improved",
@@ -211,6 +215,8 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["recommended"], "true")
             self.assertEqual(rows[0]["recommendation_status"], "recommended")
             self.assertEqual(rows[0]["mate_kind"], "extension_shared")
+            self.assertEqual(rows[0]["candidate_contains_component_records_max"], "2.000000")
+            self.assertEqual(rows[0]["candidate_contains_extra_component_records_max"], "1.000000")
             self.assertEqual(rows[0]["truth_class_improved"], "1")
             self.assertEqual(rows[0]["terminal_gap_improved"], "1")
             self.assertEqual(
@@ -266,6 +272,37 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertIn(
                 "candidate_contains_truth_below_min",
                 rejected[0]["recommendation_reason"],
+            )
+
+            failed_extra = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.extra_rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.extra_rejected.tsv"),
+                    "--min-candidate-contains-extra-component-records",
+                    "2",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed_extra.returncode, 0)
+            extra_rejected = read_tsv(root / "recommendations.extra_rejected.tsv")
+            self.assertEqual(extra_rejected[0]["recommended"], "false")
+            self.assertIn(
+                "candidate_contains_extra_component_records_below_min",
+                extra_rejected[0]["recommendation_reason"],
             )
 
 

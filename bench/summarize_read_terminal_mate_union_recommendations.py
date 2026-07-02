@@ -49,6 +49,8 @@ MAX_AGG_FIELDS = [
     ("coverage_delta_max", "coverage_delta_max"),
     ("terminal_gap_delta_max", "terminal_gap_delta_max"),
     ("candidate_precision_median", "candidate_precision_median_max"),
+    ("candidate_contains_component_records_max", "candidate_contains_component_records_max"),
+    ("candidate_contains_extra_component_records_max", "candidate_contains_extra_component_records_max"),
 ]
 
 MEAN_AGG_FIELDS = [
@@ -64,6 +66,8 @@ MEAN_AGG_FIELDS = [
     ("source_coverage_median", "source_coverage_median_mean"),
     ("added_bases_median", "added_bases_median_mean"),
     ("anchor_bases_median", "anchor_bases_median_mean"),
+    ("candidate_contains_component_records_median", "candidate_contains_component_records_median_mean"),
+    ("candidate_contains_extra_component_records_median", "candidate_contains_extra_component_records_median_mean"),
 ]
 
 DERIVED_FIELDS = [
@@ -221,6 +225,8 @@ def main() -> int:
     parser.add_argument("--min-candidate-truth-evaluated", type=float, default=1.0)
     parser.add_argument("--min-candidate-truth-supported", type=float, default=0.0)
     parser.add_argument("--min-candidate-contains-truth", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-component-records", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-extra-component-records", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=1.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
@@ -576,6 +582,16 @@ def recommendation_status(
             "candidate_contains_truth_below_min",
         ),
         (
+            "candidate_contains_component_records_max",
+            args.min_candidate_contains_component_records,
+            "candidate_contains_component_records_below_min",
+        ),
+        (
+            "candidate_contains_extra_component_records_max",
+            args.min_candidate_contains_extra_component_records,
+            "candidate_contains_extra_component_records_below_min",
+        ),
+        (
             "truth_class_improved",
             args.min_truth_class_improved,
             "truth_class_improved_below_min",
@@ -741,6 +757,8 @@ def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         0 if row.get("recommendation_status") == "passing_candidate" else 1,
         -recommendation_score(row),
         -parse_float(row.get("candidate_contains_truth", "")),
+        -parse_float(row.get("candidate_contains_extra_component_records_max", "")),
+        -parse_float(row.get("candidate_contains_component_records_max", "")),
         -parse_float(row.get("terminal_gap_improved", "")),
         -parse_float(row.get("truth_class_improved", "")),
         parse_float(row.get("truth_class_worsened", "")),
@@ -757,6 +775,8 @@ def recommendation_score(row: dict[str, str]) -> float:
         + parse_float(row.get("terminal_gap_improved", "")) * 5.0
         + parse_float(row.get("truth_class_improved", "")) * 4.0
         + parse_float(row.get("candidate_truth_supported", ""))
+        + parse_float(row.get("candidate_contains_extra_component_records_max", "")) / 2.0
+        + parse_float(row.get("candidate_contains_component_records_max", "")) / 10.0
         + parse_float(row.get("recommended_runs", ""))
         + parse_float(row.get("candidate_truth_support_rate", "")) / 10.0
         - parse_float(row.get("truth_class_worsened", "")) * 8.0

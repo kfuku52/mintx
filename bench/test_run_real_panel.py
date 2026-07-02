@@ -136,6 +136,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth",
                     "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-component-records",
+                    "2",
+                    "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records",
+                    "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
                     "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
@@ -279,6 +283,14 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth 1",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-component-records 2",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records 1",
                 commands[-1]["command"],
             )
             self.assertIn(
@@ -578,6 +590,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "--read-terminal-mate-union-recommendations-min-candidate-truth-supported",
                     "1",
                     "--read-terminal-mate-union-recommendations-min-candidate-contains-truth",
+                    "1",
+                    "--read-terminal-mate-union-recommendations-min-candidate-contains-component-records",
+                    "2",
+                    "--read-terminal-mate-union-recommendations-min-candidate-contains-extra-component-records",
                     "1",
                     "--read-terminal-mate-union-recommendations-min-truth-class-improved",
                     "1",
@@ -1286,6 +1302,14 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--min-candidate-contains-truth 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-candidate-contains-component-records 2",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-candidate-contains-extra-component-records 1",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn(

@@ -191,6 +191,8 @@ def main() -> int:
     parser.add_argument("--min-candidate-truth-evaluated", type=float, default=0.0)
     parser.add_argument("--min-candidate-truth-supported", type=float, default=0.0)
     parser.add_argument("--min-candidate-contains-truth", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-component-records", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-extra-component-records", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
@@ -865,6 +867,16 @@ def recommendation_status(
             "candidate_contains_truth",
             args.min_candidate_contains_truth,
             "candidate_contains_truth_below_min",
+        ),
+        (
+            "candidate_contains_component_records_max",
+            args.min_candidate_contains_component_records,
+            "candidate_contains_component_records_below_min",
+        ),
+        (
+            "candidate_contains_extra_component_records_max",
+            args.min_candidate_contains_extra_component_records,
+            "candidate_contains_extra_component_records_below_min",
         ),
         (
             "truth_class_improved",

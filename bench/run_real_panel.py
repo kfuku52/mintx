@@ -552,6 +552,16 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-component-records",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -1141,6 +1151,16 @@ def main() -> int:
     )
     parser.add_argument(
         "--read-terminal-mate-union-recommendations-min-candidate-contains-truth",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-candidate-contains-component-records",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-candidate-contains-extra-component-records",
         type=float,
         default=0.0,
     )
@@ -2895,6 +2915,10 @@ def build_compare_cmd(
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_truth_supported:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-truth",
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_contains_truth:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-component-records",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_contains_component_records:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_candidate_contains_extra_component_records:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_truth_class_improved:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
@@ -3828,6 +3852,10 @@ def build_read_terminal_mate_union_recommendations_cmd(
         f"{args.read_terminal_mate_union_recommendations_min_candidate_truth_supported:.12g}",
         "--min-candidate-contains-truth",
         f"{args.read_terminal_mate_union_recommendations_min_candidate_contains_truth:.12g}",
+        "--min-candidate-contains-component-records",
+        f"{args.read_terminal_mate_union_recommendations_min_candidate_contains_component_records:.12g}",
+        "--min-candidate-contains-extra-component-records",
+        f"{args.read_terminal_mate_union_recommendations_min_candidate_contains_extra_component_records:.12g}",
         "--min-truth-class-improved",
         f"{args.read_terminal_mate_union_recommendations_min_truth_class_improved:.12g}",
         "--min-terminal-gap-improved",
