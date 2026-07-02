@@ -328,6 +328,14 @@ and `stitch_bridge` follow-up branches. When these filters are enabled through
 the panel runners, the forwarded `--summary-filter-groups` input is also scoped
 by `next_recommendation_stage`, so each aggregation stage ignores partial
 recommendations meant for a different follow-up.
+For lower-level read-terminal replay calibration, run
+`bench/replay_read_terminal_support_rejected.py` for each guarded variant,
+evaluate each replay, summarize per-transcript deltas with
+`bench/summarize_support_rejected_replay_deltas.py`, then rank the variants with
+`bench/summarize_support_rejected_replay_variants.py`. The variant ranker keeps
+the replay arguments, enforces k-mer precision and uncontained-contig guards,
+and writes a rank-1 recommendation row for the next native
+bridge/extend/stitch candidate without changing MinTx output.
 For the post-read-terminal prefix-graft branch, both panel runners can now
 write the replay plan directly with `--post-prefix-graft-variant-plan-out PATH`
 using the default relation-guarded contained read-terminal base

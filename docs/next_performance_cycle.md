@@ -6,6 +6,19 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- `bench/summarize_support_rejected_replay_variants.py` now ranks guarded
+  read-terminal replay variants from their replay summary, truth evaluation, and
+  per-transcript delta summaries. The Arabidopsis boundary-container replay in
+  `work/readterm-support-rejected-replay-variant-cycle/probe-arabidopsis/`
+  compares the default strict local suffix replay, a source-rejected prefix-only
+  replay, and a combined prefix/suffix replay. The rank-1 row is
+  `both_source_local`: it selects `2` boundary-supported support-1 rows, adds
+  `60` bases, keeps k-mer precision `1.0` and uncontained contigs `0`, raises
+  k-mer recall by `0.000205`, raises mean transcript coverage by `0.000122`,
+  improves k-mer coverage on `8` transcript isoforms, and reduces the summed
+  terminal gap by `60` bases. Full/75/50 interval recall remain unchanged, so
+  this is calibration evidence for the next native terminal bridge/extend
+  implementation rather than a promoted default;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,

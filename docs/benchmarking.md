@@ -199,6 +199,17 @@ aggregate raw-summary delta requirement. This closes the loop from a selected
 extend/stitch/bridge backlog family to a strict validation row, without hand-copying
 `recall_failure_completion_*<=-1` gates.
 
+For one-off read-terminal bridge/extend calibration before a native replay is
+promoted, pair `bench/replay_read_terminal_support_rejected.py` with
+`bench/summarize_support_rejected_replay_deltas.py` for each candidate guard,
+then aggregate those variant directories with
+`bench/summarize_support_rejected_replay_variants.py`. The ranker reads
+`replay_summary.tsv`, `replay.eval.tsv`, and `replay_delta_summary.tsv`, applies
+k-mer precision, uncontained-contig, selected-row, and k-mer-recall-delta
+thresholds, and writes a `recommended=true` row that preserves the replay
+argument string. This is useful when partials gain k-mer or terminal-gap
+coverage but have not yet crossed full or 75% interval recall.
+
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,
 and missing side, then writes priority ranks, gap totals, mean coverage, and a
