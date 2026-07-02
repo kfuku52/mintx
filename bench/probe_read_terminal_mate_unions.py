@@ -72,6 +72,12 @@ CANDIDATE_FIELDS = [
     "overlap_bases",
     "added_bases",
     "candidate_bases",
+    "candidate_contains_component_records",
+    "candidate_contains_component_bases",
+    "candidate_contains_component_record_ids",
+    "candidate_contains_extra_component_records",
+    "candidate_contains_extra_component_bases",
+    "candidate_contains_extra_component_record_ids",
     "candidate_sequence",
 ]
 
@@ -96,6 +102,10 @@ SUMMARY_FIELDS = [
     "anchor_bases_median",
     "added_bases_median",
     "candidate_bases_median",
+    "candidate_contains_component_records_median",
+    "candidate_contains_component_records_max",
+    "candidate_contains_extra_component_records_median",
+    "candidate_contains_extra_component_records_max",
 ]
 
 
@@ -335,6 +345,7 @@ def probe_rows(
                         0,
                         "",
                         path_relation,
+                        component_records,
                         seen_ids,
                     )
                 )
@@ -366,6 +377,7 @@ def probe_rows(
                         0,
                         "",
                         path_relation,
+                        component_records,
                         seen_ids,
                     )
                 )
@@ -395,6 +407,7 @@ def probe_rows(
                         0,
                         "",
                         path_relation,
+                        component_records,
                         seen_ids,
                     )
                 )
@@ -435,6 +448,7 @@ def probe_rows(
                         0,
                         "",
                         path_relation,
+                        component_records,
                         seen_ids,
                     )
                 )
@@ -464,6 +478,7 @@ def probe_rows(
                         len(union.sequence) - len(source_seq),
                         union.sequence,
                         path_relation,
+                        component_records,
                         seen_ids,
                     )
                 )
@@ -909,6 +924,7 @@ def candidate_row(
     added_bases: int,
     candidate_sequence: str,
     path_relation: "PathRelation",
+    component_records: dict[str, str],
     seen_ids: Counter[str],
 ) -> dict[str, str]:
     base_id = "_".join(
@@ -923,6 +939,12 @@ def candidate_row(
     )
     seen_ids[base_id] += 1
     candidate_id = base_id if seen_ids[base_id] == 1 else f"{base_id}_{seen_ids[base_id]}"
+    source_id = component_record_id(row.get("record_idx", ""))
+    containment = candidate_containment_fields(
+        candidate_sequence,
+        component_records,
+        {source_id, mate_id},
+    )
     return {
         "candidate_id": candidate_id,
         "label": row.get("label", ""),
@@ -958,7 +980,42 @@ def candidate_row(
         "overlap_bases": str(overlap_bases),
         "added_bases": str(added_bases),
         "candidate_bases": str(len(candidate_sequence)) if candidate_sequence else "",
+        **containment,
         "candidate_sequence": candidate_sequence,
+    }
+
+
+def candidate_containment_fields(
+    candidate_sequence: str,
+    component_records: dict[str, str],
+    excluded_record_ids: set[str],
+) -> dict[str, str]:
+    if not candidate_sequence:
+        return {
+            "candidate_contains_component_records": "0",
+            "candidate_contains_component_bases": "0",
+            "candidate_contains_component_record_ids": "",
+            "candidate_contains_extra_component_records": "0",
+            "candidate_contains_extra_component_bases": "0",
+            "candidate_contains_extra_component_record_ids": "",
+        }
+    contained = [
+        (record_id, sequence)
+        for record_id, sequence in sorted(component_records.items())
+        if sequence and sequence in candidate_sequence
+    ]
+    extra = [
+        (record_id, sequence)
+        for record_id, sequence in contained
+        if record_id not in excluded_record_ids
+    ]
+    return {
+        "candidate_contains_component_records": str(len(contained)),
+        "candidate_contains_component_bases": str(sum(len(sequence) for _, sequence in contained)),
+        "candidate_contains_component_record_ids": ",".join(record_id for record_id, _ in contained),
+        "candidate_contains_extra_component_records": str(len(extra)),
+        "candidate_contains_extra_component_bases": str(sum(len(sequence) for _, sequence in extra)),
+        "candidate_contains_extra_component_record_ids": ",".join(record_id for record_id, _ in extra),
     }
 
 
@@ -1116,6 +1173,18 @@ def summarize_status_rows(
         "added_bases_median": format_optional_float(median_float(rows, "added_bases")),
         "candidate_bases_median": format_optional_float(
             median_float(fasta_rows, "candidate_bases")
+        ),
+        "candidate_contains_component_records_median": format_optional_float(
+            median_float(fasta_rows, "candidate_contains_component_records")
+        ),
+        "candidate_contains_component_records_max": format_optional_float(
+            max_float(fasta_rows, "candidate_contains_component_records")
+        ),
+        "candidate_contains_extra_component_records_median": format_optional_float(
+            median_float(fasta_rows, "candidate_contains_extra_component_records")
+        ),
+        "candidate_contains_extra_component_records_max": format_optional_float(
+            max_float(fasta_rows, "candidate_contains_extra_component_records")
         ),
     }
 

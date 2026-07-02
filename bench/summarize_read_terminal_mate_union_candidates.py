@@ -36,6 +36,8 @@ RECORD_FIELDS = [
     "overlap_bases",
     "added_bases",
     "candidate_bases",
+    "candidate_contains_component_records",
+    "candidate_contains_extra_component_records",
     "source_truth_status",
     "source_truth_class",
     "source_contains_truth",
@@ -116,6 +118,10 @@ SUMMARY_FIELDS = [
     "source_coverage_median",
     "added_bases_median",
     "anchor_bases_median",
+    "candidate_contains_component_records_median",
+    "candidate_contains_component_records_max",
+    "candidate_contains_extra_component_records_median",
+    "candidate_contains_extra_component_records_max",
 ]
 
 PLAN_GATE_FIELDS = [
@@ -718,6 +724,18 @@ def summarize_group(
         ),
         "added_bases_median": format_optional_float(median_float(rows, "added_bases")),
         "anchor_bases_median": format_optional_float(median_float(rows, "anchor_bases")),
+        "candidate_contains_component_records_median": format_optional_float(
+            median_float(rows, "candidate_contains_component_records")
+        ),
+        "candidate_contains_component_records_max": format_optional_float(
+            max_float(rows, "candidate_contains_component_records")
+        ),
+        "candidate_contains_extra_component_records_median": format_optional_float(
+            median_float(rows, "candidate_contains_extra_component_records")
+        ),
+        "candidate_contains_extra_component_records_max": format_optional_float(
+            max_float(rows, "candidate_contains_extra_component_records")
+        ),
     }
 
 
@@ -904,6 +922,8 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("truth_class_improved", "")),
         number(row.get("candidate_truth_supported", "")),
         number(row.get("coverage_delta_median", "")),
+        number(row.get("candidate_contains_extra_component_records_max", "")),
+        number(row.get("candidate_contains_extra_component_records_median", "")),
         -number(row.get("truth_class_worsened", "")),
         -number(row.get("terminal_gap_worsened", "")),
         -number(row.get("candidate_truth_uncontained", "")),

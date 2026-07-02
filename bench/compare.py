@@ -3500,6 +3500,19 @@ def read_terminal_mate_union_summary_metrics(
         value = sum_tsv_number(rows, source_key)
         if value != "":
             result[f"read_terminal_mate_union_summary_{target_key}"] = value
+    for source_key, target_key in [
+        (
+            "candidate_contains_component_records_max",
+            "candidate_contains_component_records_max",
+        ),
+        (
+            "candidate_contains_extra_component_records_max",
+            "candidate_contains_extra_component_records_max",
+        ),
+    ]:
+        value = max_tsv_number(rows, source_key)
+        if value != "":
+            result[f"read_terminal_mate_union_summary_{target_key}"] = value
 
     recommendation_row = first_tsv_row(recommendation_path)
     if recommendation_row is not None:
@@ -3525,6 +3538,14 @@ def read_terminal_mate_union_summary_metrics(
             ("terminal_gap_worsened", "recommended_terminal_gap_worsened"),
             ("coverage_delta_median", "recommended_coverage_delta_median"),
             ("terminal_gap_delta_median", "recommended_terminal_gap_delta_median"),
+            (
+                "candidate_contains_component_records_max",
+                "recommended_candidate_contains_component_records_max",
+            ),
+            (
+                "candidate_contains_extra_component_records_max",
+                "recommended_candidate_contains_extra_component_records_max",
+            ),
         ]:
             result[f"read_terminal_mate_union_summary_{target_key}"] = (
                 recommendation_row.get(source_key, "")
@@ -3765,6 +3786,20 @@ def sum_tsv_number(rows: list[dict[str, str]], field: str) -> str:
     if integral:
         return str(int(total))
     return format_number(total)
+
+
+def max_tsv_number(rows: list[dict[str, str]], field: str) -> str:
+    values = [
+        float(row[field])
+        for row in rows
+        if row.get(field, "") and is_number(row.get(field, ""))
+    ]
+    if not values:
+        return ""
+    maximum = max(values)
+    if maximum.is_integer():
+        return str(int(maximum))
+    return format_number(maximum)
 
 
 def first_guard_row(path: Path, guard: str) -> dict[str, str] | None:
@@ -4082,6 +4117,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_summary_truth_class_worsened",
             "read_terminal_mate_union_summary_terminal_gap_improved",
             "read_terminal_mate_union_summary_terminal_gap_worsened",
+            "read_terminal_mate_union_summary_candidate_contains_component_records_max",
+            "read_terminal_mate_union_summary_candidate_contains_extra_component_records_max",
             "read_terminal_mate_union_summary_recommended",
             "read_terminal_mate_union_summary_recommended_status",
             "read_terminal_mate_union_summary_recommended_reason",
@@ -4095,6 +4132,8 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_summary_recommended_candidate_uncontained_novel",
             "read_terminal_mate_union_summary_recommended_truth_class_improved",
             "read_terminal_mate_union_summary_recommended_terminal_gap_improved",
+            "read_terminal_mate_union_summary_recommended_candidate_contains_component_records_max",
+            "read_terminal_mate_union_summary_recommended_candidate_contains_extra_component_records_max",
             "report_component_path_read_terminal_post_prefix_graft_patch_candidates",
             "report_component_path_read_terminal_post_prefix_graft_patch_paths",
             "report_component_path_read_terminal_post_prefix_graft_contained_filtered_paths",

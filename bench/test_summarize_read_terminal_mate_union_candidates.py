@@ -23,13 +23,15 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
                 "union_mode\tapplied_id\trecord_idx\tcomponent_id\tside\t"
                 "mate_record_id\tsource_bases\tmate_bases\tanchor_bases\t"
-                "overlap_bases\tadded_bases\tcandidate_bases\tcandidate_sequence\n"
+                "overlap_bases\tadded_bases\tcandidate_bases\t"
+                "candidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\tcandidate_sequence\n"
                 "cand1\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tsample_rta1\t1\t7\tprefix\t"
-                "MinTx_cp2\t100\t120\t80\t80\t20\t120\tAAAACCCC\n"
+                "MinTx_cp2\t100\t120\t80\t80\t20\t120\t2\t1\tAAAACCCC\n"
                 "cand2\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "mate_left_source_right\tsample_rta2\t2\t7\tsuffix\t"
-                "MinTx_cp3\t90\t105\t70\t70\t15\t105\tCCCCGGGG\n"
+                "MinTx_cp3\t90\t105\t70\t70\t15\t105\t1\t0\tCCCCGGGG\n"
             )
             candidate_per_record = root / "candidate.per_record.tsv"
             candidate_per_record.write_text(
@@ -110,6 +112,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(row["candidate_terminal_gap_median"], "20.000000")
             self.assertEqual(row["added_bases_median"], "17.500000")
             self.assertEqual(row["anchor_bases_median"], "75.000000")
+            self.assertEqual(row["candidate_contains_component_records_median"], "1.500000")
+            self.assertEqual(row["candidate_contains_component_records_max"], "2.000000")
+            self.assertEqual(row["candidate_contains_extra_component_records_median"], "0.500000")
+            self.assertEqual(row["candidate_contains_extra_component_records_max"], "1.000000")
 
             parsed = {row["candidate_id"]: row for row in read_tsv(records)}
             self.assertEqual(parsed["cand1"]["truth_class_delta"], "improved")

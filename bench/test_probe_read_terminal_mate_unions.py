@@ -71,6 +71,10 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
             self.assertEqual(union["overlap_bases"], "4")
             self.assertEqual(union["added_bases"], "4")
             self.assertEqual(union["candidate_bases"], "12")
+            self.assertEqual(union["candidate_contains_component_records"], "2")
+            self.assertEqual(union["candidate_contains_component_record_ids"], "MinTx_cp10,MinTx_cp11")
+            self.assertEqual(union["candidate_contains_extra_component_records"], "1")
+            self.assertEqual(union["candidate_contains_extra_component_record_ids"], "MinTx_cp11")
             self.assertEqual(union["candidate_sequence"], "AAAACCCCGGGG")
 
             rejected = rows[1]
@@ -104,6 +108,18 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
                     ("sequence_after_max_shared", "union_candidate")
                 ]["fasta_records"],
                 "1",
+            )
+            self.assertEqual(
+                summary_rows[
+                    ("sequence_after_max_shared", "union_candidate")
+                ]["candidate_contains_component_records_max"],
+                "2.000000",
+            )
+            self.assertEqual(
+                summary_rows[
+                    ("sequence_after_max_shared", "union_candidate")
+                ]["candidate_contains_extra_component_records_max"],
+                "1.000000",
             )
             self.assertEqual(
                 summary_rows[
