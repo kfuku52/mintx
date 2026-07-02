@@ -468,7 +468,11 @@ Use `--boundary-join-candidate-sweeps-min-records`,
 `--boundary-join-candidate-sweeps-min-runs`,
 `--boundary-join-candidate-sweeps-min-input-rows`,
 `--boundary-join-candidate-sweeps-min-truth-supported-records`,
-`--boundary-join-candidate-sweeps-min-truth-uncontained-records`, and the
+`--boundary-join-candidate-sweeps-min-truth-uncontained-records`,
+`--boundary-join-candidate-sweeps-min-consolidating-records`,
+`--boundary-join-candidate-sweeps-min-kept-consolidating-records`,
+`--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records`,
+and the
 matching retained-candidate recall floors when a recommendation must prove it
 has enough repeated/labeled evidence before replay or strict-delta validation;
 the defaults (`min-runs=1`, `min-input-rows=0`) preserve one-run smoke

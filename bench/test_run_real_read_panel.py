@@ -704,6 +704,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "1",
                     "--boundary-join-candidate-sweeps-min-truth-uncontained-records",
                     "1",
+                    "--boundary-join-candidate-sweeps-min-consolidating-records",
+                    "2",
+                    "--boundary-join-candidate-sweeps-min-kept-consolidating-records",
+                    "1",
+                    "--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records",
+                    "1",
                     "--boundary-join-candidate-sweeps-recommend",
                     "--boundary-join-candidate-sweeps-fail-on-missing",
                     "--boundary-join-candidate-sweeps-filter-to-partial-completion-plan-recommendations",
@@ -1491,6 +1497,18 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--min-truth-uncontained-records 1",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-consolidating-records 2",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-kept-consolidating-records 1",
+                boundary_join_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-truth-supported-consolidating-records 1",
                 boundary_join_commands[0]["command"],
             )
             self.assertIn("--recommend", boundary_join_commands[0]["command"])

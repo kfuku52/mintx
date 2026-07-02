@@ -1436,6 +1436,24 @@ def main() -> int:
         help="minimum truth-uncontained boundary-join records required for recommendation.",
     )
     parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-consolidating-records",
+        type=float,
+        default=0.0,
+        help="minimum same-component consolidating boundary-join records required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-kept-consolidating-records",
+        type=float,
+        default=0.0,
+        help="minimum retained same-component consolidating records required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records",
+        type=float,
+        default=0.0,
+        help="minimum truth-supported consolidating records required for recommendation.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-out",
         type=Path,
         help=(
@@ -4176,6 +4194,12 @@ def build_boundary_join_candidate_sweeps_cmd(
             f"{args.boundary_join_candidate_sweeps_min_truth_supported_records:.12g}",
             "--min-truth-uncontained-records",
             f"{args.boundary_join_candidate_sweeps_min_truth_uncontained_records:.12g}",
+            "--min-consolidating-records",
+            f"{args.boundary_join_candidate_sweeps_min_consolidating_records:.12g}",
+            "--min-kept-consolidating-records",
+            f"{args.boundary_join_candidate_sweeps_min_kept_consolidating_records:.12g}",
+            "--min-truth-supported-consolidating-records",
+            f"{args.boundary_join_candidate_sweeps_min_truth_supported_consolidating_records:.12g}",
         ]
     )
     if args.boundary_join_candidate_sweeps_recommend:

@@ -361,6 +361,13 @@ Current public quick smoke evidence:
   `--boundary-join-candidate-sweeps-min-input-rows` on either panel runner to
   reject one-off threshold rows while keeping them visible in the aggregate;
   rejected rows do not emit replay fields in the variant plan.
+- The same panel-runner handoff now forwards the consolidating subset floors:
+  `--boundary-join-candidate-sweeps-min-consolidating-records`,
+  `--boundary-join-candidate-sweeps-min-kept-consolidating-records`, and
+  `--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records`.
+  Use these with partial-completion filters when a boundary replay must show
+  retained candidates that absorb already emitted same-component partials, not
+  just generic boundary records.
 
 ### Real RNA-Seq Reads Against GENCODE/Ensembl Truth
 
@@ -1470,5 +1477,9 @@ fields so a bridge/stitch replay can distinguish true partial consolidation
 from generic accepted/rejected boundary movement. The aggregate recommendation
 layer exposes `--min-consolidating-records`,
 `--min-kept-consolidating-records`, and
-`--min-truth-supported-consolidating-records`, and ranks candidate thresholds
-with consolidating truth-uncontained/rejected drops ahead of broad drops.
+`--min-truth-supported-consolidating-records`, and both panel runners forward
+those as `--boundary-join-candidate-sweeps-min-consolidating-records`,
+`--boundary-join-candidate-sweeps-min-kept-consolidating-records`, and
+`--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records`.
+Ranking prefers consolidating truth-uncontained/rejected drops ahead of broad
+drops.
