@@ -919,6 +919,31 @@ def main() -> int:
             "--side; may be repeated or comma-separated"
         ),
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records",
+        type=int,
+        default=None,
+        help=(
+            "minimum boundary-container records passed to "
+            "replay_read_terminal_support_rejected.py; omit to keep the "
+            "calibration replayer default"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
+        action="store_true",
+        help="forward --allow-non-boundary-source to the support-rejected replayer",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary",
+        action="store_true",
+        help="forward --allow-non-exact-boundary to the support-rejected replayer",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary",
+        action="store_true",
+        help="forward --allow-cross-component-boundary to the support-rejected replayer",
+    )
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
         "--mintx-component-read-terminal-applied-summary",
@@ -3358,6 +3383,36 @@ def run_read_terminal_support_rejected_replay(
         args, "mintx_component_read_terminal_support_rejected_replay_side", []
     ):
         cmd.extend(["--side", side])
+    min_boundary_container_records = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records",
+        None,
+    )
+    if min_boundary_container_records is not None:
+        cmd.extend(
+            [
+                "--min-boundary-container-records",
+                str(min_boundary_container_records),
+            ]
+        )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",
+        False,
+    ):
+        cmd.append("--allow-non-boundary-source")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary",
+        False,
+    ):
+        cmd.append("--allow-non-exact-boundary")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary",
+        False,
+    ):
+        cmd.append("--allow-cross-component-boundary")
     result["read_terminal_support_rejected_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:

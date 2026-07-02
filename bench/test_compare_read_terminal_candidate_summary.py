@@ -102,10 +102,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                         "novelty_status": "source_rejected",
                         "status": "novelty_rejected",
                         "candidate_sequence": "GGGAAACCC",
-                        "boundary_container_source": "true",
-                        "boundary_container_records": "1",
-                        "boundary_container_exact_records": "1",
-                        "boundary_container_same_component_records": "1",
+                        "boundary_container_source": "false",
+                        "boundary_container_records": "0",
+                        "boundary_container_exact_records": "0",
+                        "boundary_container_same_component_records": "0",
                         "extension_sequence": "GGG",
                         "overlap": "3",
                     }
@@ -120,10 +120,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                         "novelty_status": "local_pass",
                         "status": "support_rejected",
                         "candidate_sequence": "AAACCCTTT",
-                        "boundary_container_source": "true",
-                        "boundary_container_records": "1",
-                        "boundary_container_exact_records": "1",
-                        "boundary_container_same_component_records": "1",
+                        "boundary_container_source": "false",
+                        "boundary_container_records": "0",
+                        "boundary_container_exact_records": "0",
+                        "boundary_container_same_component_records": "0",
                         "extension_sequence": "TTT",
                         "overlap": "3",
                     }
@@ -140,6 +140,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_support_rejected_replay_side=[
                     "prefix,suffix"
                 ],
+                mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records=0,
+                mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source=True,
+                mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary=False,
+                mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary=False,
                 truth=None,
                 eval_k=3,
                 k=3,
@@ -166,6 +170,14 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(
                 result["read_terminal_support_rejected_replay_added_bases"],
                 "6",
+            )
+            self.assertIn(
+                "--min-boundary-container-records 0",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
+                "--allow-non-boundary-source",
+                result["read_terminal_support_rejected_replay_command"],
             )
             self.assertEqual(result["_assembly_override"], str(replay_fasta))
             self.assertIn("GGGAAACCCTTT", replay_fasta.read_text())

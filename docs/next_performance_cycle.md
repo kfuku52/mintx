@@ -1163,6 +1163,22 @@ and interval-50 counts are unchanged, so this cycle turns a safe local replay
 into a concrete next-stage selector input rather than claiming a native recall
 gain.
 
+The support-rejected loose-boundary calibration cycle is recorded under
+`work/readterm-support-rejected-loose-boundary-cycle/`. This cycle wires the
+replayer's boundary loosening flags through `bench/compare.py` and tests a
+`loose_non_boundary` compare variant on the Arabidopsis degraded 300-transcript
+panel. Allowing non-boundary source rows and lowering the boundary-container
+floor to `0` selects `29` rows, adds `420` bases, improves k-mer coverage for
+`71` transcripts with `0` k-mer worsened transcripts, and improves interval
+coverage for `50` transcripts while worsening `1`. Primary eval remains safe
+but still local: k-mer precision stays `1.0`, uncontained contigs stay `0`,
+k-mer recall moves `0.020804386 -> 0.022234816`, and mean transcript coverage
+moves `0.049741614 -> 0.050564270`; full recall, full-kmer recall,
+interval-75 recall, and interval-50 recall do not move. Treat the loosening as
+a candidate-discovery/calibration handle, not a native replay preset, until a
+follow-up bridge/stitch or iterative terminal pass converts those partial
+coverage gains into 75% interval or full/contained recovery.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
