@@ -1901,6 +1901,12 @@ struct ComponentPathStats {
     singleton_chain_patch_min_length: usize,
     singleton_chain_patch_min_bridge_support_sum: u32,
     singleton_chain_patch_max_patches: usize,
+    boundary_join_components: usize,
+    boundary_join_component_records: usize,
+    boundary_join_pair_median_skipped_components: usize,
+    boundary_join_long_median_skipped_components: usize,
+    boundary_join_prefix_cutpoint_records: usize,
+    boundary_join_suffix_cutpoint_records: usize,
     boundary_join_candidate_pairs: usize,
     boundary_join_cross_supported_pairs: usize,
     boundary_join_rate_supported_pairs: usize,
@@ -7053,6 +7059,36 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_singleton_chain_patch_max_patches\t{}",
             paths.singleton_chain_patch_max_patches
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_components\t{}",
+            paths.boundary_join_components
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_component_records\t{}",
+            paths.boundary_join_component_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_pair_median_skipped_components\t{}",
+            paths.boundary_join_pair_median_skipped_components
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_long_median_skipped_components\t{}",
+            paths.boundary_join_long_median_skipped_components
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_prefix_cutpoint_records\t{}",
+            paths.boundary_join_prefix_cutpoint_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_boundary_join_suffix_cutpoint_records\t{}",
+            paths.boundary_join_suffix_cutpoint_records
         )?;
         writeln!(
             writer,
@@ -13835,6 +13871,12 @@ struct PathSequenceBoundaryJoinPatchConfig {
 
 #[derive(Debug, Clone, Copy)]
 struct PathSequenceBoundaryJoinPatchStats {
+    components: usize,
+    component_records: usize,
+    pair_median_skipped_components: usize,
+    long_median_skipped_components: usize,
+    prefix_cutpoint_records: usize,
+    suffix_cutpoint_records: usize,
     candidate_pairs: usize,
     cross_supported_pairs: usize,
     rate_supported_pairs: usize,
@@ -20477,6 +20519,12 @@ fn boundary_join_patch_records(
     config: PathSequenceBoundaryJoinPatchConfig,
 ) -> BoundaryJoinPatchResult {
     let mut stats = PathSequenceBoundaryJoinPatchStats {
+        components: 0,
+        component_records: 0,
+        pair_median_skipped_components: 0,
+        long_median_skipped_components: 0,
+        prefix_cutpoint_records: 0,
+        suffix_cutpoint_records: 0,
         candidate_pairs: 0,
         cross_supported_pairs: 0,
         rate_supported_pairs: 0,
@@ -20558,6 +20606,18 @@ fn boundary_join_patch_records(
             .or_default()
             .push(idx);
     }
+    stats.components = by_component.len();
+    stats.component_records = by_component.values().map(Vec::len).sum();
+    stats.prefix_cutpoint_records = by_component
+        .values()
+        .flat_map(|indices| indices.iter())
+        .filter(|&&idx| !infos[idx].prefix_cutpoints.is_empty())
+        .count();
+    stats.suffix_cutpoint_records = by_component
+        .values()
+        .flat_map(|indices| indices.iter())
+        .filter(|&&idx| !infos[idx].suffix_cutpoints.is_empty())
+        .count();
     let existing_kmers = path_sequence_record_canonical_kmers(records, k);
     let existing_sequences = records
         .iter()
@@ -20574,7 +20634,14 @@ fn boundary_join_patch_records(
     for indices in by_component.values() {
         let pair_median = boundary_join_component_median_rate(indices, records, pair_links, false);
         let long_median = boundary_join_component_median_rate(indices, records, pair_links, true);
-        if pair_median <= 0.0 || (long_median <= 0.0 && config.min_long_pair_fraction > 0.0) {
+        if pair_median <= 0.0 {
+            stats.pair_median_skipped_components =
+                stats.pair_median_skipped_components.saturating_add(1);
+            continue;
+        }
+        if long_median <= 0.0 && config.min_long_pair_fraction > 0.0 {
+            stats.long_median_skipped_components =
+                stats.long_median_skipped_components.saturating_add(1);
             continue;
         }
         let mut component_candidates = Vec::new();
@@ -26960,6 +27027,12 @@ fn write_component_paths(
         singleton_max_patches: config.singleton_chain_max_patches,
     };
     let mut boundary_join_patch_stats = PathSequenceBoundaryJoinPatchStats {
+        components: 0,
+        component_records: 0,
+        pair_median_skipped_components: 0,
+        long_median_skipped_components: 0,
+        prefix_cutpoint_records: 0,
+        suffix_cutpoint_records: 0,
         candidate_pairs: 0,
         cross_supported_pairs: 0,
         rate_supported_pairs: 0,
@@ -28026,6 +28099,14 @@ fn write_component_paths(
         singleton_chain_patch_min_bridge_support_sum: reciprocal_chain_patch_stats
             .singleton_min_bridge_support_sum,
         singleton_chain_patch_max_patches: reciprocal_chain_patch_stats.singleton_max_patches,
+        boundary_join_components: boundary_join_patch_stats.components,
+        boundary_join_component_records: boundary_join_patch_stats.component_records,
+        boundary_join_pair_median_skipped_components: boundary_join_patch_stats
+            .pair_median_skipped_components,
+        boundary_join_long_median_skipped_components: boundary_join_patch_stats
+            .long_median_skipped_components,
+        boundary_join_prefix_cutpoint_records: boundary_join_patch_stats.prefix_cutpoint_records,
+        boundary_join_suffix_cutpoint_records: boundary_join_patch_stats.suffix_cutpoint_records,
         boundary_join_candidate_pairs: boundary_join_patch_stats.candidate_pairs,
         boundary_join_cross_supported_pairs: boundary_join_patch_stats.cross_supported_pairs,
         boundary_join_rate_supported_pairs: boundary_join_patch_stats.rate_supported_pairs,
@@ -37951,6 +38032,12 @@ mod tests {
         let patches = result.patches;
         let stats = result.stats;
 
+        assert_eq!(stats.components, 1);
+        assert_eq!(stats.component_records, 2);
+        assert_eq!(stats.pair_median_skipped_components, 0);
+        assert_eq!(stats.long_median_skipped_components, 0);
+        assert!(stats.prefix_cutpoint_records > 0);
+        assert!(stats.suffix_cutpoint_records > 0);
         assert!(stats.candidates > 0);
         assert!(result
             .diagnostics

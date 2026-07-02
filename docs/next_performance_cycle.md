@@ -773,6 +773,28 @@ k-mer precision `1.0`, novel-kmer uncontained records `0`, uncontained records
 ten-cycle proxy, full/contained recall remains `+0.02` and full-kmer recall
 remains `+0.03`.
 
+The boundary discovery counter cycle is recorded under
+`work/boundary-discovery-counters-cycle/`. It is another report-only cycle, so
+the behavioral quick table intentionally reuses the previous
+`mintx_read_terminal_selector` snapshot: full/contained recall `0.40`,
+interval-75 recall `0.65`, mean transcript coverage `0.668683655566`,
+full-transcript k-mer recall `0.53`, k-mer precision `1.0`, novel-kmer
+uncontained records `0`, uncontained records `8`, mean wall time `1.375s`, and
+mean RSS `51,611,648` bytes. The new report fields make the zero-candidate
+failure mode concrete on the Arabidopsis component-path probe:
+`component_path_boundary_join_components=20`,
+`component_path_boundary_join_component_records=20`,
+`component_path_boundary_join_prefix_cutpoint_records=20`,
+`component_path_boundary_join_suffix_cutpoint_records=20`,
+`component_path_boundary_join_pair_median_skipped_components=17`,
+`component_path_boundary_join_long_median_skipped_components=3`,
+`component_path_boundary_join_candidate_pairs=0`, and
+`component_path_boundary_join_patch_paths=0`. The next mutating attempt should
+not spend another cycle on candidate-sweep plumbing; it should replay only the
+partial-scoped boundary subset with either `min_long_pair_fraction=0` or a
+component-local pair-evidence fallback, then require actual candidate pairs and
+partial-consolidating patches before strict delta is allowed to pass.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
