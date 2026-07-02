@@ -1330,6 +1330,24 @@ and is not exact-contained. The next mutating cycle should therefore target a
 shared-prefix replacement/branch-extension rule against the existing final
 record, not an exact-container replacement rule.
 
+The source-sink terminal-overhang rescue cycle is recorded under
+`work/source-sink-overhang-rescue-cycle/`. Native MinTx now exposes
+`--component-source-sink-rescue-keep-terminal-overhang`, and `bench/compare.py`
+forwards it as
+`--mintx-component-source-sink-rescue-keep-terminal-overhang`. The flag is
+non-default and only marks `pair_rescued` source-to-sink records so they survive
+the tiny terminal-overhang containment filter; exact-contained removal and
+other final filters still run normally. On the same Arabidopsis degraded focus
+panel, `srcsink_pair90_keepoverhang` emits one protected source-sink record
+(`source_sink_rescue:MinTx_u5,MinTx_u30,MinTx_u853`, `502` bp), raising final
+records `20 -> 21`, bases `6574 -> 7076`, and mean transcript coverage
+`0.049741614 -> 0.052878365` while keeping k-mer recall `0.020804386`,
+k-mer precision `1.0`, contained contig fraction `1.0`, novel-kmer
+uncontained contigs `0`, and all uncontained contigs `0`. Full recall does not
+move on this seed, so the flag should stay opt-in until a broader panel shows
+that the extra partial coverage consistently helps without record inflation
+cost.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

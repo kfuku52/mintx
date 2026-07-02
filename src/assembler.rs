@@ -468,6 +468,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_source_sink_rescue_min_bridge_support: u32,
 
+    /// Keep rescued source-to-sink paths through terminal-overhang containment filtering.
+    #[arg(long)]
+    pub component_source_sink_rescue_keep_terminal_overhang: bool,
+
     /// Split residual extras at seed-novel weak edges below this support. Zero disables.
     #[arg(long, default_value_t = 5)]
     pub component_min_novel_edge_support: u32,
@@ -2046,6 +2050,7 @@ struct ComponentPathStats {
     source_sink_rescue_pair_rejected: bool,
     source_sink_rescue_min_pair_fraction: f64,
     source_sink_rescue_min_bridge_support: u32,
+    source_sink_rescue_keep_terminal_overhang: bool,
     min_novel_edge_support: u32,
     min_extra_edges: usize,
     trim_weak_end_bases: usize,
@@ -2158,6 +2163,7 @@ struct ComponentPathWriteConfig<'a> {
     prune_exact_delete_soft_normal_only: bool,
     stitch_overlap_bases: usize,
     contained_trim_bases: usize,
+    source_sink_rescue_keep_terminal_overhang: bool,
     near_duplicate_max_diffs: usize,
     approx_overlap_compact_min_overlap: usize,
     approx_overlap_compact_max_overlap: usize,
@@ -3006,6 +3012,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_prune_exact_delete_soft_normal_only,
                     stitch_overlap_bases: args.component_stitch_overlap_bases,
                     contained_trim_bases: args.component_contained_trim_bases,
+                    source_sink_rescue_keep_terminal_overhang: args
+                        .component_source_sink_rescue_keep_terminal_overhang,
                     near_duplicate_max_diffs: args.component_near_duplicate_max_diffs,
                     approx_overlap_compact_min_overlap: args
                         .component_approx_overlap_compact_min_overlap,
@@ -7659,6 +7667,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_rescue_min_bridge_support\t{}",
             paths.source_sink_rescue_min_bridge_support
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_keep_terminal_overhang\t{}",
+            paths.source_sink_rescue_keep_terminal_overhang
         )?;
         writeln!(
             writer,
@@ -16750,10 +16763,11 @@ fn filter_contained_path_sequence_records(
     records: Vec<PathSequenceRecord>,
     max_terminal_overhang_bases: usize,
 ) -> (Vec<PathSequenceRecord>, PathSequenceContainmentFilterStats) {
-    filter_contained_path_sequence_records_with_container_gate(
+    filter_contained_path_sequence_records_with_gates(
         records,
         max_terminal_overhang_bases,
         |_| true,
+        |record| !path_sequence_record_terminal_overhang_protected(record),
     )
 }
 
@@ -16764,6 +16778,40 @@ fn filter_contained_path_sequence_records_with_container_gate<F>(
 ) -> (Vec<PathSequenceRecord>, PathSequenceContainmentFilterStats)
 where
     F: Fn(&PathSequenceRecord) -> bool,
+{
+    filter_contained_path_sequence_records_with_gates(
+        records,
+        max_terminal_overhang_bases,
+        can_contain,
+        |record| !path_sequence_record_terminal_overhang_protected(record),
+    )
+}
+
+fn filter_contained_path_sequence_records_with_terminal_overhang_gate<F>(
+    records: Vec<PathSequenceRecord>,
+    max_terminal_overhang_bases: usize,
+    can_filter_terminal_overhang: F,
+) -> (Vec<PathSequenceRecord>, PathSequenceContainmentFilterStats)
+where
+    F: Fn(&PathSequenceRecord) -> bool,
+{
+    filter_contained_path_sequence_records_with_gates(
+        records,
+        max_terminal_overhang_bases,
+        |_| true,
+        can_filter_terminal_overhang,
+    )
+}
+
+fn filter_contained_path_sequence_records_with_gates<C, T>(
+    records: Vec<PathSequenceRecord>,
+    max_terminal_overhang_bases: usize,
+    can_contain: C,
+    can_filter_terminal_overhang: T,
+) -> (Vec<PathSequenceRecord>, PathSequenceContainmentFilterStats)
+where
+    C: Fn(&PathSequenceRecord) -> bool,
+    T: Fn(&PathSequenceRecord) -> bool,
 {
     let mut stats = PathSequenceContainmentFilterStats {
         contained_paths: 0,
@@ -16797,7 +16845,7 @@ where
     }
     if max_terminal_overhang_bases > 0 {
         for (idx, record) in records.iter().enumerate() {
-            if !keep[idx] {
+            if !keep[idx] || !can_filter_terminal_overhang(record) {
                 continue;
             }
             for (other_idx, other) in records.iter().enumerate() {
@@ -16826,6 +16874,10 @@ where
         .filter_map(|(record, keep_record)| keep_record.then_some(record))
         .collect();
     (records, stats)
+}
+
+fn path_sequence_record_terminal_overhang_protected(record: &PathSequenceRecord) -> bool {
+    record.path.starts_with("source_sink_rescue:")
 }
 
 fn filter_contained_path_sequence_records_without_underanchored_recycled_containers(
@@ -27816,6 +27868,44 @@ fn paths_too_similar(left: &TranscriptPath, right: &TranscriptPath) -> bool {
     (shared as f64 / shorter as f64) > 0.92
 }
 
+fn source_sink_pair_rescued_unitig_paths(
+    inference: &ComponentPathInference,
+) -> HashSet<Vec<usize>> {
+    inference
+        .source_sink_candidate_records
+        .iter()
+        .filter(|record| record.status == ComponentSourceSinkCandidateStatus::PairRescued)
+        .map(|record| record.path.unitigs.clone())
+        .collect()
+}
+
+fn source_sink_pair_rescued_sequences(
+    inference: &ComponentPathInference,
+    unitigs: &[Unitig],
+    k: usize,
+) -> HashSet<Vec<u8>> {
+    inference
+        .source_sink_candidate_records
+        .iter()
+        .filter(|record| record.status == ComponentSourceSinkCandidateStatus::PairRescued)
+        .map(|record| build_path_sequence(&record.path, unitigs, k))
+        .collect()
+}
+
+fn mark_source_sink_terminal_overhang_protected_records(
+    records: &mut [PathSequenceRecord],
+    protected_paths: &HashSet<Vec<usize>>,
+    protected_sequences: &HashSet<Vec<u8>>,
+) {
+    for record in records {
+        if protected_paths.contains(&record.unitig_path)
+            || protected_sequences.contains(&record.seq)
+        {
+            record.path = format!("source_sink_rescue:{}", record.path);
+        }
+    }
+}
+
 fn write_component_paths(
     path: Option<&Path>,
     inference: &ComponentPathInference,
@@ -27858,6 +27948,25 @@ fn write_component_paths(
     let (mut records, stitch_stats) =
         stitch_component_path_sequence_records(records, config.stitch_overlap_bases);
     write_timings.overlap_stitch_ms = elapsed_ms(step_start);
+    let source_sink_terminal_overhang_protected_paths =
+        if config.source_sink_rescue_keep_terminal_overhang {
+            source_sink_pair_rescued_unitig_paths(inference)
+        } else {
+            HashSet::new()
+        };
+    let source_sink_terminal_overhang_protected_sequences =
+        if config.source_sink_rescue_keep_terminal_overhang {
+            source_sink_pair_rescued_sequences(inference, unitigs, k)
+        } else {
+            HashSet::new()
+        };
+    if config.source_sink_rescue_keep_terminal_overhang {
+        mark_source_sink_terminal_overhang_protected_records(
+            &mut records,
+            &source_sink_terminal_overhang_protected_paths,
+            &source_sink_terminal_overhang_protected_sequences,
+        );
+    }
     if config.boundary_join_stage == BoundaryJoinStage::PreContainment
         && config.boundary_join_max_patches > 0
     {
@@ -27882,8 +27991,18 @@ fn write_component_paths(
         write_timings.boundary_join_ms = result.total_ms;
     }
     let step_start = Instant::now();
-    let (records, containment_stats) =
-        filter_contained_path_sequence_records(records, config.contained_trim_bases);
+    let (records, containment_stats) = if source_sink_terminal_overhang_protected_paths.is_empty() {
+        filter_contained_path_sequence_records(records, config.contained_trim_bases)
+    } else {
+        filter_contained_path_sequence_records_with_terminal_overhang_gate(
+            records,
+            config.contained_trim_bases,
+            |record| {
+                !source_sink_terminal_overhang_protected_paths.contains(&record.unitig_path)
+                    && !source_sink_terminal_overhang_protected_sequences.contains(&record.seq)
+            },
+        )
+    };
     write_timings.initial_containment_ms = elapsed_ms(step_start);
     let mut junction_stitch_input_paths = 0_usize;
     let mut junction_stitch_stats = PathSequenceStitchStats {
@@ -29007,6 +29126,7 @@ fn write_component_paths(
         source_sink_rescue_pair_rejected: inference.source_sink_rescue_pair_rejected,
         source_sink_rescue_min_pair_fraction: inference.source_sink_rescue_min_pair_fraction,
         source_sink_rescue_min_bridge_support: inference.source_sink_rescue_min_bridge_support,
+        source_sink_rescue_keep_terminal_overhang: config.source_sink_rescue_keep_terminal_overhang,
         min_novel_edge_support: inference.min_novel_edge_support,
         min_extra_edges: inference.min_extra_edges,
         trim_weak_end_bases: inference.trim_weak_end_bases,
@@ -40059,6 +40179,45 @@ mod tests {
     }
 
     #[test]
+    fn component_record_filter_can_keep_terminal_overhang_protected_paths() {
+        let long = test_path_sequence_record(0, b"AAAACCCCGGGGTTTT", "long");
+        let contained = test_path_sequence_record(0, b"CCCCGGGG", "contained");
+        let mut protected = test_path_sequence_record(0, b"AAAACCCCGGGGGTA", "protected");
+        protected.unitig_path = vec![7, 8, 9];
+        let protected_paths = HashSet::from([protected.unitig_path.clone()]);
+
+        let (filtered, stats) = filter_contained_path_sequence_records_with_terminal_overhang_gate(
+            vec![long, contained, protected],
+            3,
+            |record| !protected_paths.contains(&record.unitig_path),
+        );
+
+        assert_eq!(stats.contained_paths, 1);
+        assert_eq!(stats.terminal_overhang_paths, 0);
+        assert_eq!(filtered.len(), 2);
+        assert!(filtered.iter().any(|record| record.path == "long"));
+        assert!(filtered.iter().any(|record| record.path == "protected"));
+        assert!(!filtered.iter().any(|record| record.path == "contained"));
+    }
+
+    #[test]
+    fn component_record_filter_keeps_marked_source_sink_terminal_overhang() {
+        let long = test_path_sequence_record(0, b"AAAACCCCGGGGTTTT", "long");
+        let mut protected =
+            test_path_sequence_record(0, b"AAAACCCCGGGGGTA", "source_sink_rescue:protected");
+        protected.unitig_path = vec![7, 8, 9];
+
+        let (filtered, stats) = filter_contained_path_sequence_records(vec![long, protected], 3);
+
+        assert_eq!(stats.contained_paths, 0);
+        assert_eq!(stats.terminal_overhang_paths, 0);
+        assert_eq!(filtered.len(), 2);
+        assert!(filtered
+            .iter()
+            .any(|record| record.path == "source_sink_rescue:protected"));
+    }
+
+    #[test]
     fn short_single_filter_removes_only_short_single_component_records() {
         let mut short = test_path_sequence_record(0, b"ACGTAC", "short");
         short.bridge_edges = 4;
@@ -41775,6 +41934,7 @@ mod tests {
             component_source_sink_rescue_pair_rejected: false,
             component_source_sink_rescue_min_pair_fraction: 0.90,
             component_source_sink_rescue_min_bridge_support: 0,
+            component_source_sink_rescue_keep_terminal_overhang: false,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42066,6 +42226,7 @@ mod tests {
             component_source_sink_rescue_pair_rejected: false,
             component_source_sink_rescue_min_pair_fraction: 0.90,
             component_source_sink_rescue_min_bridge_support: 0,
+            component_source_sink_rescue_keep_terminal_overhang: false,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42371,6 +42532,7 @@ mod tests {
             component_source_sink_rescue_pair_rejected: false,
             component_source_sink_rescue_min_pair_fraction: 0.90,
             component_source_sink_rescue_min_bridge_support: 0,
+            component_source_sink_rescue_keep_terminal_overhang: false,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,

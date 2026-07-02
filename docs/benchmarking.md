@@ -239,6 +239,12 @@ emitted replayable candidates, whether an opt-in rescue survived into
 component-path output, whether it is exact-contained by a final record, or
 whether the remaining opportunity is a partial shared-prefix/suffix replacement
 rather than another standalone candidate-FASTA replay.
+`--mintx-component-source-sink-rescue-keep-terminal-overhang` forwards MinTx's
+matching opt-in emission guard for these near-contained rescues. It keeps
+`pair_rescued` component records through the tiny terminal-overhang containment
+filter only after the normal near-pair, terminal-support, graph-fill, and
+bridge-support gates have passed; exact-contained records and unrelated
+component paths still use the normal filters.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,

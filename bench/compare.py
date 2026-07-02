@@ -540,6 +540,14 @@ def main() -> int:
         default=0,
     )
     parser.add_argument(
+        "--mintx-component-source-sink-rescue-keep-terminal-overhang",
+        action="store_true",
+        help=(
+            "keep pair-rescued source-to-sink paths through MinTx's "
+            "terminal-overhang containment filter"
+        ),
+    )
+    parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="unitigs",
@@ -1842,6 +1850,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_source_sink_rescue_min_pair_fraction),
                 "--component-source-sink-rescue-min-bridge-support",
                 str(args.mintx_component_source_sink_rescue_min_bridge_support),
+                *(
+                    ["--component-source-sink-rescue-keep-terminal-overhang"]
+                    if args.mintx_component_source_sink_rescue_keep_terminal_overhang
+                    else []
+                ),
                 "--component-min-novel-edge-support",
                 str(args.mintx_component_min_novel_edge_support),
                 "--component-min-extra-edges",
