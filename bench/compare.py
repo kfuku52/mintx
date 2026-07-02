@@ -58,6 +58,15 @@ def mintx_component_source_sink_candidates_args(
     return ["--component-source-sink-candidates", str(path)]
 
 
+def mintx_component_source_sink_candidate_records_args(
+    value: str | None, outdir: Path, stem: str
+) -> list[str]:
+    path = mintx_component_source_sink_candidate_records_path(value, outdir, stem)
+    if path is None:
+        return []
+    return ["--component-source-sink-candidate-records", str(path)]
+
+
 def mintx_component_read_terminal_candidates_args(
     value: str | None, outdir: Path, stem: str
 ) -> list[str]:
@@ -197,6 +206,16 @@ def mintx_component_source_sink_candidates_path(
     return Path(value)
 
 
+def mintx_component_source_sink_candidate_records_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.source_sink_candidates.records.tsv"
+    return Path(value)
+
+
 def mintx_component_source_sink_candidate_output_value(
     args: argparse.Namespace,
 ) -> str | None:
@@ -204,6 +223,17 @@ def mintx_component_source_sink_candidate_output_value(
     if value:
         return value
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
+    return None
+
+
+def mintx_component_source_sink_candidate_records_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_source_sink_candidate_records", None)
+    if value:
+        return value
+    if mintx_component_source_sink_candidate_output_value(args):
         return "auto"
     return None
 
@@ -485,6 +515,13 @@ def main() -> int:
         help=(
             "write and evaluate gated source-to-sink component candidates; "
             "use auto for mintx.source_sink_candidates.fa"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-candidate-records",
+        help=(
+            "write source-to-sink component candidate gate records; "
+            "use auto for mintx.source_sink_candidates.records.tsv"
         ),
     )
     parser.add_argument(
@@ -1589,11 +1626,17 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     if args.mintx_component_paths
                     or getattr(args, "mintx_component_read_terminal_mate_union_summary", None)
                     or mintx_component_source_sink_candidate_output_value(args)
+                    or mintx_component_source_sink_candidate_records_output_value(args)
                     or mintx_component_read_terminal_support_rejected_replay_requested(args)
                     else []
                 ),
                 *mintx_component_source_sink_candidates_args(
                     mintx_component_source_sink_candidate_output_value(args),
+                    outdir,
+                    "mintx",
+                ),
+                *mintx_component_source_sink_candidate_records_args(
+                    mintx_component_source_sink_candidate_records_output_value(args),
                     outdir,
                     "mintx",
                 ),
@@ -2783,6 +2826,11 @@ def run_source_sink_candidate_eval(
     )
     if candidate_path is None:
         return {}
+    records_path = mintx_component_source_sink_candidate_records_path(
+        mintx_component_source_sink_candidate_records_output_value(args),
+        run_dir,
+        "mintx",
+    )
 
     eval_path = run_dir / "mintx.source_sink_candidates.eval.tsv"
     per_transcript_path = run_dir / "mintx.source_sink_candidates.per_transcript.tsv"
@@ -2797,6 +2845,8 @@ def run_source_sink_candidate_eval(
         "source_sink_candidate_per_record": str(per_record_path),
         "source_sink_candidate_eval_log": str(log_path),
         "source_sink_candidate_eval_command": "",
+        "source_sink_candidate_records": str(records_path) if records_path else "",
+        "source_sink_candidate_records_status": "",
     }
     if not candidate_path.exists():
         result["source_sink_candidate_status"] = "missing_candidates"
@@ -2805,6 +2855,12 @@ def run_source_sink_candidate_eval(
 
     result["source_sink_candidate_status"] = "ok"
     result.update(prefix_keys(assembly_stats(candidate_path), "source_sink_candidate_"))
+    if records_path is not None:
+        if records_path.exists():
+            result["source_sink_candidate_records_status"] = "ok"
+            result.update(source_sink_candidate_record_metrics(records_path))
+        else:
+            result["source_sink_candidate_records_status"] = "missing_records"
     if not getattr(args, "truth", None):
         result["source_sink_candidate_eval_status"] = "missing_truth"
         return result
@@ -2835,6 +2891,34 @@ def run_source_sink_candidate_eval(
         log_path.write_text(proc.stdout + proc.stderr)
     result["source_sink_candidate_eval_status"] = "ok"
     result.update(prefix_keys(read_metric_tsv(eval_path), "source_sink_candidate_eval_"))
+    return result
+
+
+def source_sink_candidate_record_metrics(path: Path) -> dict[str, str]:
+    rows = read_tsv_rows(path)
+    statuses = Counter(row.get("status", "") or "missing_status" for row in rows)
+    result = {"source_sink_candidate_records_rows": str(len(rows))}
+    for status in [
+        "selected_similar",
+        "missing_baseline",
+        "pair_rejected",
+        "envelope_rejected",
+        "terminal_supported",
+        "terminal_rejected",
+        "missing_status",
+    ]:
+        result[f"source_sink_candidate_records_{status}"] = str(statuses.get(status, 0))
+    for field in [
+        "source_terminal_supported",
+        "sink_terminal_supported",
+        "terminal_supported",
+        "terminal_graph_fill",
+        "strict_edge_supported",
+        "selected_similar",
+    ]:
+        result[f"source_sink_candidate_records_{field}_true"] = str(
+            sum(1 for row in rows if row.get(field) == "true")
+        )
     return result
 
 

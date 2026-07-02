@@ -1261,6 +1261,31 @@ bridge/stitch implementation target: do not spend another cycle on mate-union
 or emitted source-sink FASTA replay; instrument or relax the source-sink
 pair-consistency/terminal-output gate for source-supported applied seeds.
 
+The support-rejected source-sink records cycle is recorded under
+`work/source-sink-records-support-rejected-cycle/`. Native MinTx now accepts
+`--component-source-sink-candidate-records` and writes a row for every unique
+enumerated source-to-sink candidate before final FASTA emission, including the
+gate status, source/sink/combined terminal support thresholds, pair-consistency
+threshold, long-pair and graph-fill envelope values, strict-edge support, and
+selected-similar flag. `bench/compare.py` forwards this as
+`--mintx-component-source-sink-candidate-records`, auto-enables it whenever the
+source-sink FASTA or support-rejected replay sidecar is requested, and lifts
+`source_sink_candidate_records_*` counts into compare and panel summaries. The
+same Arabidopsis degraded replay still has the safe applied movement from the
+previous cycle (`6` selected rows, `3` applied rows, `108` added bases, k-mer
+recall `0.020804386 -> 0.021169675`, mean transcript coverage
+`0.049741614 -> 0.049995725`, precision `1.0`, uncontained contigs `0`). The
+source-sink FASTA remains empty, but the records TSV explains why:
+`8` records are emitted, with `4` `selected_similar` and `4` `pair_rejected`;
+`5/8` have source-terminal support, `6/8` have sink-terminal support, and
+`6/8` satisfy the combined terminal-support threshold. The next mutating cycle
+should therefore target a source-supported, terminal-supported pair-consistency
+rescue/bridge rule for those pair-rejected rows, not another same-component
+mate-union or candidate-FASTA plumbing pass. The cycle performance table is
+saved as `work/source-sink-records-support-rejected-cycle/performance.md`;
+this is a diagnostic-only cycle, so headline native assembly performance is
+unchanged from the current quick two-species operating point.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

@@ -154,6 +154,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_source_sink_candidates: Option<PathBuf>,
 
+    /// Optional TSV of per-candidate source-to-sink diagnostic gate records.
+    #[arg(long)]
+    pub component_source_sink_candidate_records: Option<PathBuf>,
+
     /// Convenience tuning preset for component-path transcript inference.
     #[arg(long, value_enum, default_value_t = ComponentPreset::Default)]
     pub component_preset: ComponentPreset,
@@ -1667,6 +1671,7 @@ struct PathStats {
 struct ComponentPathInference {
     paths: Vec<TranscriptPath>,
     source_sink_candidate_paths: Vec<TranscriptPath>,
+    source_sink_candidate_records: Vec<ComponentSourceSinkCandidateRecord>,
     component_of: Vec<usize>,
     components: usize,
     branchy_components: usize,
@@ -2304,6 +2309,56 @@ struct ComponentSourceSinkDiagnostics {
 struct ComponentSourceSinkDiagnosticResult {
     diagnostics: ComponentSourceSinkDiagnostics,
     paths: Vec<TranscriptPath>,
+    records: Vec<ComponentSourceSinkCandidateRecord>,
+}
+
+#[derive(Debug, Clone)]
+struct ComponentSourceSinkCandidateRecord {
+    component_id: usize,
+    candidate_idx: usize,
+    status: ComponentSourceSinkCandidateStatus,
+    path: TranscriptPath,
+    pair_consistency: f64,
+    pair_consistency_threshold: Option<f64>,
+    long_pair_rate: f64,
+    long_pair_rate_max: Option<f64>,
+    graph_fill_fraction: f64,
+    graph_fill_fraction_max: Option<f64>,
+    source_terminal_support: u32,
+    source_terminal_threshold: Option<f64>,
+    sink_terminal_support: u32,
+    sink_terminal_threshold: Option<f64>,
+    terminal_support: u32,
+    terminal_support_threshold: Option<f64>,
+    terminal_graph_fill: bool,
+    source_terminal_supported: bool,
+    sink_terminal_supported: bool,
+    terminal_supported: bool,
+    strict_edge_supported: bool,
+    selected_similar: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ComponentSourceSinkCandidateStatus {
+    SelectedSimilar,
+    MissingBaseline,
+    PairRejected,
+    EnvelopeRejected,
+    TerminalSupported,
+    TerminalRejected,
+}
+
+impl ComponentSourceSinkCandidateStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::SelectedSimilar => "selected_similar",
+            Self::MissingBaseline => "missing_baseline",
+            Self::PairRejected => "pair_rejected",
+            Self::EnvelopeRejected => "envelope_rejected",
+            Self::TerminalSupported => "terminal_supported",
+            Self::TerminalRejected => "terminal_rejected",
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2586,8 +2641,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         || args.component_read_terminal_candidates.is_some()
         || args.component_read_terminal_applied.is_some()
         || args.component_boundary_join_candidates.is_some();
-    let component_inference_requested =
-        component_output_requested || args.component_source_sink_candidates.is_some();
+    let component_inference_requested = component_output_requested
+        || args.component_source_sink_candidates.is_some()
+        || args.component_source_sink_candidate_records.is_some();
 
     let mut phase_timings = PhaseTimings::default();
 
@@ -3160,6 +3216,12 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             args.k,
             effective_min_path_len(&args),
         )?;
+    }
+    if let (Some(path), Some(component_inference)) = (
+        &args.component_source_sink_candidate_records,
+        &component_inference,
+    ) {
+        write_component_source_sink_candidate_records(path, component_inference)?;
     }
     phase_timings.write_source_sink_ms = elapsed_ms(phase_start);
     phase_timings.total_ms = elapsed_ms(pipeline_start);
@@ -25056,6 +25118,7 @@ fn infer_component_paths(
     ComponentPathInference {
         paths,
         source_sink_candidate_paths: source_sink.paths,
+        source_sink_candidate_records: source_sink.records,
         component_of: components.component_of,
         components: components.groups.len(),
         branchy_components,
@@ -26045,6 +26108,7 @@ fn diagnose_component_source_sink_candidates(
 
     let mut diagnostics = ComponentSourceSinkDiagnostics::default();
     let mut source_sink_paths = Vec::new();
+    let mut candidate_records = Vec::new();
     let mut seen = HashSet::<Vec<usize>>::new();
     let mut pair_consistency_rates = Vec::new();
     let mut long_pair_rates = Vec::new();
@@ -26121,21 +26185,70 @@ fn diagnose_component_source_sink_candidates(
                 diagnostics.terminal_graph_fill_candidates += 1;
             }
 
-            if selected_by_component[component_id]
+            let baseline = baselines[component_id];
+            let selected_similar = selected_by_component[component_id]
                 .iter()
-                .any(|selected| paths_too_similar(selected, &path))
-            {
+                .any(|selected| paths_too_similar(selected, &path));
+            let candidate_idx = candidate_records.len();
+            if selected_similar {
                 diagnostics.selected_similar_candidates += 1;
+                candidate_records.push(component_source_sink_candidate_record(
+                    component_id,
+                    candidate_idx,
+                    ComponentSourceSinkCandidateStatus::SelectedSimilar,
+                    &path,
+                    baseline,
+                    recycled_pair_fraction,
+                    min_edge_support,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                    selected_similar,
+                ));
                 continue;
             }
 
-            let baseline = baselines[component_id];
             let Some(pair_baseline) = baseline.pair_consistency else {
                 diagnostics.missing_baseline_candidates += 1;
+                candidate_records.push(component_source_sink_candidate_record(
+                    component_id,
+                    candidate_idx,
+                    ComponentSourceSinkCandidateStatus::MissingBaseline,
+                    &path,
+                    baseline,
+                    recycled_pair_fraction,
+                    min_edge_support,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                    selected_similar,
+                ));
                 continue;
             };
             if pair_consistency < pair_baseline * recycled_pair_fraction.max(0.0) {
                 diagnostics.pair_rejected_candidates += 1;
+                candidate_records.push(component_source_sink_candidate_record(
+                    component_id,
+                    candidate_idx,
+                    ComponentSourceSinkCandidateStatus::PairRejected,
+                    &path,
+                    baseline,
+                    recycled_pair_fraction,
+                    min_edge_support,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                    selected_similar,
+                ));
                 continue;
             }
             diagnostics.pair_consistent_candidates += 1;
@@ -26148,6 +26261,22 @@ fn diagnose_component_source_sink_candidates(
                     .is_none_or(|max_fraction| graph_fill_fraction <= max_fraction);
             if !within_envelope {
                 diagnostics.envelope_rejected_candidates += 1;
+                candidate_records.push(component_source_sink_candidate_record(
+                    component_id,
+                    candidate_idx,
+                    ComponentSourceSinkCandidateStatus::EnvelopeRejected,
+                    &path,
+                    baseline,
+                    recycled_pair_fraction,
+                    min_edge_support,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                    selected_similar,
+                ));
                 continue;
             }
             diagnostics.envelope_consistent_candidates += 1;
@@ -26177,9 +26306,41 @@ fn diagnose_component_source_sink_candidates(
                 if min_edge_support > 0 && path.min_bridge_support >= min_edge_support {
                     diagnostics.strict_edge_supported_candidates += 1;
                 }
+                candidate_records.push(component_source_sink_candidate_record(
+                    component_id,
+                    candidate_idx,
+                    ComponentSourceSinkCandidateStatus::TerminalSupported,
+                    &path,
+                    baseline,
+                    recycled_pair_fraction,
+                    min_edge_support,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                    selected_similar,
+                ));
                 source_sink_paths.push(path);
             } else {
                 diagnostics.terminal_rejected_candidates += 1;
+                candidate_records.push(component_source_sink_candidate_record(
+                    component_id,
+                    candidate_idx,
+                    ComponentSourceSinkCandidateStatus::TerminalRejected,
+                    &path,
+                    baseline,
+                    recycled_pair_fraction,
+                    min_edge_support,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                    selected_similar,
+                ));
             }
         }
     }
@@ -26194,6 +26355,69 @@ fn diagnose_component_source_sink_candidates(
     ComponentSourceSinkDiagnosticResult {
         diagnostics,
         paths: source_sink_paths,
+        records: candidate_records,
+    }
+}
+
+fn component_source_sink_candidate_record(
+    component_id: usize,
+    candidate_idx: usize,
+    status: ComponentSourceSinkCandidateStatus,
+    path: &TranscriptPath,
+    baseline: ComponentSourceSinkBaseline,
+    recycled_pair_fraction: f64,
+    min_edge_support: u32,
+    pair_consistency: f64,
+    long_pair_rate: f64,
+    graph_fill_fraction: f64,
+    source_terminal_support: u32,
+    sink_terminal_support: u32,
+    terminal_graph_fill: bool,
+    selected_similar: bool,
+) -> ComponentSourceSinkCandidateRecord {
+    let fraction = recycled_pair_fraction.max(0.0);
+    let pair_consistency_threshold = baseline.pair_consistency.map(|value| value * fraction);
+    let source_terminal_threshold = baseline
+        .source_terminal_support_median
+        .map(|value| value * fraction);
+    let sink_terminal_threshold = baseline
+        .sink_terminal_support_median
+        .map(|value| value * fraction);
+    let terminal_support_threshold = baseline
+        .terminal_support_median
+        .map(|value| value * fraction);
+    let terminal_support = source_terminal_support.min(sink_terminal_support);
+    let source_terminal_supported = source_terminal_threshold
+        .is_some_and(|threshold| f64::from(source_terminal_support) >= threshold);
+    let sink_terminal_supported = sink_terminal_threshold
+        .is_some_and(|threshold| f64::from(sink_terminal_support) >= threshold);
+    let terminal_supported = terminal_support_threshold
+        .is_some_and(|threshold| f64::from(terminal_support) >= threshold);
+    let strict_edge_supported = min_edge_support > 0 && path.min_bridge_support >= min_edge_support;
+
+    ComponentSourceSinkCandidateRecord {
+        component_id,
+        candidate_idx,
+        status,
+        path: path.clone(),
+        pair_consistency,
+        pair_consistency_threshold,
+        long_pair_rate,
+        long_pair_rate_max: baseline.long_pair_rate_max,
+        graph_fill_fraction,
+        graph_fill_fraction_max: baseline.graph_fill_fraction_max,
+        source_terminal_support,
+        source_terminal_threshold,
+        sink_terminal_support,
+        sink_terminal_threshold,
+        terminal_support,
+        terminal_support_threshold,
+        terminal_graph_fill,
+        source_terminal_supported,
+        sink_terminal_supported,
+        terminal_supported,
+        strict_edge_supported,
+        selected_similar,
     }
 }
 
@@ -28692,6 +28916,77 @@ fn write_component_source_sink_candidates(
     );
     write_path_sequence_records_fasta(&mut writer, "MinTx_s2s", &records)?;
     Ok(summarize_path_sequence_records(&records))
+}
+
+fn write_component_source_sink_candidate_records(
+    path: &Path,
+    inference: &ComponentPathInference,
+) -> Result<()> {
+    let file =
+        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
+    let mut writer = BufWriter::new(file);
+    writeln!(
+        writer,
+        "candidate_idx\tcomponent_id\tstatus\tpath\tunitigs\tparts\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tgraph_fill_fraction_max\tmin_bridge_support\tbridge_support_sum\tpair_consistency\tpair_consistency_threshold\tlong_pair_rate\tlong_pair_rate_max\tsource_terminal_support\tsource_terminal_threshold\tsink_terminal_support\tsink_terminal_threshold\tterminal_support\tterminal_support_threshold\tterminal_graph_fill\tsource_terminal_supported\tsink_terminal_supported\tterminal_supported\tstrict_edge_supported\tselected_similar"
+    )?;
+    for record in &inference.source_sink_candidate_records {
+        let fields = vec![
+            record.candidate_idx.to_string(),
+            record.component_id.to_string(),
+            record.status.as_str().to_string(),
+            component_source_sink_path_string(&record.path, true),
+            component_source_sink_path_string(&record.path, false),
+            record.path.unitigs.len().to_string(),
+            record
+                .path
+                .unitigs
+                .len()
+                .saturating_sub(1)
+                .saturating_sub(record.path.graph_fill_edges)
+                .to_string(),
+            record.path.graph_fill_edges.to_string(),
+            format!("{:.6}", record.graph_fill_fraction),
+            format_optional_tsv_f64(record.graph_fill_fraction_max),
+            record.path.min_bridge_support.to_string(),
+            record.path.bridge_support_sum.to_string(),
+            format!("{:.6}", record.pair_consistency),
+            format_optional_tsv_f64(record.pair_consistency_threshold),
+            format!("{:.6}", record.long_pair_rate),
+            format_optional_tsv_f64(record.long_pair_rate_max),
+            record.source_terminal_support.to_string(),
+            format_optional_tsv_f64(record.source_terminal_threshold),
+            record.sink_terminal_support.to_string(),
+            format_optional_tsv_f64(record.sink_terminal_threshold),
+            record.terminal_support.to_string(),
+            format_optional_tsv_f64(record.terminal_support_threshold),
+            record.terminal_graph_fill.to_string(),
+            record.source_terminal_supported.to_string(),
+            record.sink_terminal_supported.to_string(),
+            record.terminal_supported.to_string(),
+            record.strict_edge_supported.to_string(),
+            record.selected_similar.to_string(),
+        ];
+        writeln!(writer, "{}", fields.join("\t"))?;
+    }
+    Ok(())
+}
+
+fn component_source_sink_path_string(path: &TranscriptPath, named: bool) -> String {
+    path.unitigs
+        .iter()
+        .map(|unitig_id| {
+            if named {
+                format!("MinTx_u{}", unitig_id + 1)
+            } else {
+                unitig_id.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn format_optional_tsv_f64(value: Option<f64>) -> String {
+    value.map(|value| format!("{value:.6}")).unwrap_or_default()
 }
 
 fn analyze_path_components(
@@ -40058,6 +40353,15 @@ mod tests {
         assert_eq!(diagnostics.sink_terminal_support.min, 9.0);
         assert_eq!(diagnostics.sink_terminal_support.max, 10.0);
         assert_eq!(diagnostics.min_bridge_support.min, 9.0);
+        assert_eq!(result.records.len(), 2);
+        let statuses = result
+            .records
+            .iter()
+            .map(|record| record.status.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(statuses, vec!["selected_similar", "envelope_rejected"]);
+        assert!(result.records[0].selected_similar);
+        assert_eq!(result.records[1].graph_fill_fraction, 1.0);
         assert!(result.paths.is_empty());
     }
 
@@ -40182,6 +40486,22 @@ mod tests {
         assert_eq!(diagnostics.terminal_rejected_candidates, 1);
         assert_eq!(diagnostics.source_terminal_support.max, 10.0);
         assert_eq!(diagnostics.sink_terminal_support.min, 4.0);
+        assert_eq!(result.records.len(), 2);
+        let statuses = result
+            .records
+            .iter()
+            .map(|record| record.status.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(statuses, vec!["selected_similar", "terminal_rejected"]);
+        let terminal_rejected = result
+            .records
+            .iter()
+            .find(|record| record.status == ComponentSourceSinkCandidateStatus::TerminalRejected)
+            .unwrap();
+        assert!(terminal_rejected.source_terminal_supported);
+        assert!(!terminal_rejected.sink_terminal_supported);
+        assert!(!terminal_rejected.terminal_supported);
+        assert_eq!(terminal_rejected.sink_terminal_support, 4);
         assert!(result.paths.is_empty());
     }
 
@@ -41100,6 +41420,7 @@ mod tests {
             component_read_terminal_applied: None,
             component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
+            component_source_sink_candidate_records: None,
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
@@ -41387,6 +41708,7 @@ mod tests {
             component_read_terminal_applied: None,
             component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
+            component_source_sink_candidate_records: None,
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,
@@ -41688,6 +42010,7 @@ mod tests {
             component_read_terminal_applied: None,
             component_boundary_join_candidates: None,
             component_source_sink_candidates: None,
+            component_source_sink_candidate_records: None,
             component_preset: ComponentPreset::Default,
             component_prune_exact_delete_preset: ComponentExactDeletePrunePreset::None,
             component_terminal_trim_preset: ComponentTerminalTrimPreset::Manual,

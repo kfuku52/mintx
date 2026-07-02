@@ -42,6 +42,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             mintx_component_read_terminal_candidate_summary=None,
             mintx_component_read_terminal_support_rejected_replay="auto",
             mintx_component_source_sink_candidates=None,
+            mintx_component_source_sink_candidate_records=None,
             mintx_component_boundary_join_candidates=None,
             mintx_component_boundary_join_candidate_sweep=None,
         )
@@ -77,16 +78,40 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "out/mintx.source_sink_candidates.fa",
             ],
         )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_records_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_records_args(
+                compare.mintx_component_source_sink_candidate_records_output_value(args),
+                Path("out"),
+                "mintx",
+            ),
+            [
+                "--component-source-sink-candidate-records",
+                "out/mintx.source_sink_candidates.records.tsv",
+            ],
+        )
 
     def test_run_source_sink_candidate_eval_with_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             candidates = root / "mintx.source_sink_candidates.fa"
             candidates.write_text(">cand1\nAAACCC\n")
+            records = root / "mintx.source_sink_candidates.records.tsv"
+            records.write_text(
+                "candidate_idx\tcomponent_id\tstatus\tterminal_supported\t"
+                "source_terminal_supported\tsink_terminal_supported\t"
+                "terminal_graph_fill\tstrict_edge_supported\tselected_similar\n"
+                "0\t0\tselected_similar\ttrue\ttrue\ttrue\tfalse\ttrue\ttrue\n"
+                "1\t0\tpair_rejected\tfalse\ttrue\tfalse\tfalse\tfalse\tfalse\n"
+            )
             truth = root / "truth.fa"
             truth.write_text(">truth1\nAAACCC\n")
             args = argparse.Namespace(
                 mintx_component_source_sink_candidates="auto",
+                mintx_component_source_sink_candidate_records="auto",
                 mintx_component_read_terminal_support_rejected_replay=None,
                 truth=str(truth),
                 eval_k=3,
@@ -96,6 +121,11 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             result = compare.run_source_sink_candidate_eval(args, root)
 
             self.assertEqual(result["source_sink_candidate_status"], "ok")
+            self.assertEqual(result["source_sink_candidate_records_status"], "ok")
+            self.assertEqual(result["source_sink_candidate_records_rows"], "2")
+            self.assertEqual(result["source_sink_candidate_records_selected_similar"], "1")
+            self.assertEqual(result["source_sink_candidate_records_pair_rejected"], "1")
+            self.assertEqual(result["source_sink_candidate_records_selected_similar_true"], "1")
             self.assertEqual(result["source_sink_candidate_eval_status"], "ok")
             self.assertEqual(result["source_sink_candidate_assembly_records"], "1")
             self.assertEqual(result["source_sink_candidate_eval_full_transcript_recall"], "1.0")
