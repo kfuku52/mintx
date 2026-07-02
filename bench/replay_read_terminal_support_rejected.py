@@ -17,6 +17,7 @@ SUMMARY_FIELDS = [
     "candidate_rows",
     "eligible_rows",
     "selected_rows",
+    "applied_rows",
     "patched_records",
     "prefix_patches",
     "suffix_patches",
@@ -85,6 +86,13 @@ def main() -> int:
     parser.add_argument(
         "--selected-out",
         help="optional TSV of selected replay rows plus added bases",
+    )
+    parser.add_argument(
+        "--applied-out",
+        help=(
+            "optional applied-like TSV with one final patched row per record; "
+            "intended as a mate-union/bridge-stitch handoff"
+        ),
     )
     parser.add_argument(
         "--status",
@@ -191,6 +199,8 @@ def main() -> int:
     write_fasta(Path(args.out), patched_records)
     if args.selected_out:
         write_selected(Path(args.selected_out), selected)
+    if args.applied_out:
+        write_applied(Path(args.applied_out), records, selected)
     write_summary(
         Path(args.summary_out),
         records,
@@ -362,6 +372,16 @@ def apply_candidates(
     return out
 
 
+def patched_sequence(record: FastaRecord, sides: dict[str, ReplayCandidate]) -> str:
+    prefix = sides.get("prefix")
+    suffix = sides.get("suffix")
+    return (
+        (prefix.added if prefix else "")
+        + record.seq
+        + (suffix.added if suffix else "")
+    )
+
+
 def update_header(
     header: str,
     seq_len: int,
@@ -458,6 +478,300 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
             )
 
 
+APPLIED_FIELDS = [
+    "record_idx",
+    "record_path",
+    "component_id",
+    "step",
+    "side",
+    "overlap",
+    "compatible_support",
+    "conflicts",
+    "source_bases",
+    "extension_bases",
+    "raw_trimmed_bases",
+    "raw_status",
+    "novel_kmer_fraction",
+    "introduced_kmers",
+    "introduced_novel_kmers",
+    "introduced_novel_kmer_fraction",
+    "novelty_status",
+    "applied_prefix_bases_before",
+    "applied_suffix_bases_before",
+    "source_unitigs",
+    "source_parts",
+    "source_component_anchor_parts",
+    "source_junction_parts",
+    "source_bridge_edges",
+    "source_graph_fill_edges",
+    "source_graph_fill_fraction",
+    "source_min_bridge_support",
+    "source_bridge_support_sum",
+    "source_mean_cov",
+    "component_novel_kmer_fraction",
+    "component_introduced_kmers",
+    "component_introduced_novel_kmers",
+    "component_introduced_novel_kmer_fraction",
+    "same_component_records",
+    "sequence_after_contains_same_component_records",
+    "sequence_after_contains_same_component_bases",
+    "sequence_after_contains_same_component_best_record_idx",
+    "sequence_after_contains_same_component_best_record_path",
+    "sequence_after_contains_same_component_best_record_bases",
+    "sequence_after_contained_by_same_component_records",
+    "sequence_after_contained_by_same_component_bases",
+    "sequence_after_contained_by_same_component_best_record_idx",
+    "sequence_after_contained_by_same_component_best_record_path",
+    "sequence_after_contained_by_same_component_best_record_bases",
+    "sequence_after_max_same_component_shared_record_idx",
+    "sequence_after_max_same_component_shared_record_path",
+    "sequence_after_max_same_component_shared_bases",
+    "sequence_after_max_same_component_shared_fraction",
+    "sequence_after_terminal_same_component_shared_record_idx",
+    "sequence_after_terminal_same_component_shared_record_path",
+    "sequence_after_terminal_same_component_shared_bases",
+    "sequence_after_terminal_same_component_shared_fraction",
+    "extension_same_component_shared_record_idx",
+    "extension_same_component_shared_record_path",
+    "extension_same_component_shared_bases",
+    "extension_same_component_shared_fraction",
+    "extension_sequence",
+    "sequence_after",
+]
+
+
+def write_applied(
+    path: Path,
+    records: list[FastaRecord],
+    selected: list[ReplayCandidate],
+) -> None:
+    by_record: dict[int, dict[str, ReplayCandidate]] = {}
+    for candidate in selected:
+        by_record.setdefault(candidate.record_idx, {})[candidate.side] = candidate
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=APPLIED_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for record_idx in sorted(by_record):
+            sides = by_record[record_idx]
+            candidates = [sides[side] for side in sorted(sides)]
+            source = records[record_idx]
+            row = applied_row(record_idx, source, sides, candidates)
+            writer.writerow({field: row.get(field, "") for field in APPLIED_FIELDS})
+
+
+def applied_row(
+    record_idx: int,
+    source: FastaRecord,
+    sides: dict[str, ReplayCandidate],
+    candidates: list[ReplayCandidate],
+) -> dict[str, str]:
+    representative = max(candidates, key=candidate_rank)
+    row = representative.row
+    sequence = patched_sequence(source, sides)
+    prefix_added = sides.get("prefix").added_bases if sides.get("prefix") else 0
+    suffix_added = sides.get("suffix").added_bases if sides.get("suffix") else 0
+    side = ",".join(sorted(sides))
+    return {
+        "record_idx": str(record_idx),
+        "record_path": row.get("record_path", ""),
+        "component_id": row.get("component_id", ""),
+        "step": "1",
+        "side": side,
+        "overlap": aggregate_numeric(candidates, "overlap", "min"),
+        "compatible_support": aggregate_numeric(candidates, "compatible_support", "min"),
+        "conflicts": aggregate_numeric(candidates, "conflicts", "max"),
+        "source_bases": str(len(source.seq)),
+        "extension_bases": str(prefix_added + suffix_added),
+        "raw_trimmed_bases": aggregate_numeric(candidates, "raw_trimmed_bases", "sum"),
+        "raw_status": aggregate_join(candidates, "raw_status"),
+        "novel_kmer_fraction": aggregate_numeric(candidates, "novel_kmer_fraction", "max"),
+        "introduced_kmers": aggregate_numeric(candidates, "introduced_kmers", "sum"),
+        "introduced_novel_kmers": aggregate_numeric(
+            candidates, "introduced_novel_kmers", "sum"
+        ),
+        "introduced_novel_kmer_fraction": aggregate_numeric(
+            candidates, "introduced_novel_kmer_fraction", "min"
+        ),
+        "novelty_status": aggregate_join(candidates, "novelty_status"),
+        "applied_prefix_bases_before": "0",
+        "applied_suffix_bases_before": "0",
+        "source_unitigs": row.get("source_unitigs", ""),
+        "source_parts": row.get("source_parts", ""),
+        "source_component_anchor_parts": row.get("source_component_anchor_parts", ""),
+        "source_junction_parts": row.get("source_junction_parts", ""),
+        "source_bridge_edges": row.get("source_bridge_edges", ""),
+        "source_graph_fill_edges": row.get("source_graph_fill_edges", ""),
+        "source_graph_fill_fraction": row.get("source_graph_fill_fraction", ""),
+        "source_min_bridge_support": row.get("source_min_bridge_support", ""),
+        "source_bridge_support_sum": row.get("source_bridge_support_sum", ""),
+        "source_mean_cov": row.get("source_mean_cov", ""),
+        "component_novel_kmer_fraction": aggregate_numeric(
+            candidates, "component_novel_kmer_fraction", "max"
+        ),
+        "component_introduced_kmers": aggregate_numeric(
+            candidates, "component_introduced_kmers", "sum"
+        ),
+        "component_introduced_novel_kmers": aggregate_numeric(
+            candidates, "component_introduced_novel_kmers", "sum"
+        ),
+        "component_introduced_novel_kmer_fraction": aggregate_numeric(
+            candidates, "component_introduced_novel_kmer_fraction", "min"
+        ),
+        "same_component_records": row.get("same_component_records", ""),
+        "sequence_after_contains_same_component_records": aggregate_numeric(
+            candidates, "candidate_contains_same_component_records", "max"
+        ),
+        "sequence_after_contains_same_component_bases": aggregate_numeric(
+            candidates, "candidate_contains_same_component_bases", "max"
+        ),
+        "sequence_after_contains_same_component_best_record_idx": best_by_numeric(
+            candidates,
+            "candidate_contains_same_component_best_record_idx",
+            "candidate_contains_same_component_best_record_bases",
+        ),
+        "sequence_after_contains_same_component_best_record_path": best_by_numeric(
+            candidates,
+            "candidate_contains_same_component_best_record_path",
+            "candidate_contains_same_component_best_record_bases",
+        ),
+        "sequence_after_contains_same_component_best_record_bases": aggregate_numeric(
+            candidates, "candidate_contains_same_component_best_record_bases", "max"
+        ),
+        "sequence_after_contained_by_same_component_records": aggregate_numeric(
+            candidates, "candidate_contained_by_same_component_records", "max"
+        ),
+        "sequence_after_contained_by_same_component_bases": aggregate_numeric(
+            candidates, "candidate_contained_by_same_component_bases", "max"
+        ),
+        "sequence_after_contained_by_same_component_best_record_idx": best_by_numeric(
+            candidates,
+            "candidate_contained_by_same_component_best_record_idx",
+            "candidate_contained_by_same_component_best_record_bases",
+        ),
+        "sequence_after_contained_by_same_component_best_record_path": best_by_numeric(
+            candidates,
+            "candidate_contained_by_same_component_best_record_path",
+            "candidate_contained_by_same_component_best_record_bases",
+        ),
+        "sequence_after_contained_by_same_component_best_record_bases": aggregate_numeric(
+            candidates, "candidate_contained_by_same_component_best_record_bases", "max"
+        ),
+        "sequence_after_max_same_component_shared_record_idx": best_by_numeric(
+            candidates,
+            "candidate_max_same_component_shared_record_idx",
+            "candidate_max_same_component_shared_bases",
+        ),
+        "sequence_after_max_same_component_shared_record_path": best_by_numeric(
+            candidates,
+            "candidate_max_same_component_shared_record_path",
+            "candidate_max_same_component_shared_bases",
+        ),
+        "sequence_after_max_same_component_shared_bases": aggregate_numeric(
+            candidates, "candidate_max_same_component_shared_bases", "max"
+        ),
+        "sequence_after_max_same_component_shared_fraction": aggregate_numeric(
+            candidates, "candidate_max_same_component_shared_fraction", "max"
+        ),
+        "sequence_after_terminal_same_component_shared_record_idx": best_by_numeric(
+            candidates,
+            "candidate_terminal_same_component_shared_record_idx",
+            "candidate_terminal_same_component_shared_bases",
+        ),
+        "sequence_after_terminal_same_component_shared_record_path": best_by_numeric(
+            candidates,
+            "candidate_terminal_same_component_shared_record_path",
+            "candidate_terminal_same_component_shared_bases",
+        ),
+        "sequence_after_terminal_same_component_shared_bases": aggregate_numeric(
+            candidates, "candidate_terminal_same_component_shared_bases", "max"
+        ),
+        "sequence_after_terminal_same_component_shared_fraction": aggregate_numeric(
+            candidates, "candidate_terminal_same_component_shared_fraction", "max"
+        ),
+        "extension_same_component_shared_record_idx": best_by_numeric(
+            candidates,
+            "extension_same_component_shared_record_idx",
+            "extension_same_component_shared_bases",
+        ),
+        "extension_same_component_shared_record_path": best_by_numeric(
+            candidates,
+            "extension_same_component_shared_record_path",
+            "extension_same_component_shared_bases",
+        ),
+        "extension_same_component_shared_bases": aggregate_numeric(
+            candidates, "extension_same_component_shared_bases", "max"
+        ),
+        "extension_same_component_shared_fraction": aggregate_numeric(
+            candidates, "extension_same_component_shared_fraction", "max"
+        ),
+        "extension_sequence": replay_extension_sequence(sides),
+        "sequence_after": sequence,
+    }
+
+
+def replay_extension_sequence(sides: dict[str, ReplayCandidate]) -> str:
+    pieces = []
+    if "prefix" in sides:
+        pieces.append(f"prefix:{sides['prefix'].added}")
+    if "suffix" in sides:
+        pieces.append(f"suffix:{sides['suffix'].added}")
+    return ";".join(pieces)
+
+
+def aggregate_join(candidates: list[ReplayCandidate], field: str) -> str:
+    seen = []
+    for candidate in candidates:
+        value = candidate.row.get(field, "")
+        if value and value not in seen:
+            seen.append(value)
+    return ",".join(seen)
+
+
+def aggregate_numeric(
+    candidates: list[ReplayCandidate],
+    field: str,
+    mode: str,
+) -> str:
+    values = [
+        parse_float(candidate.row.get(field, ""))
+        for candidate in candidates
+        if is_number(candidate.row.get(field, ""))
+    ]
+    if not values:
+        return ""
+    if mode == "min":
+        value = min(values)
+    elif mode == "max":
+        value = max(values)
+    elif mode == "sum":
+        value = sum(values)
+    else:
+        raise ValueError(f"unknown aggregate mode: {mode}")
+    return format_number(value)
+
+
+def best_by_numeric(
+    candidates: list[ReplayCandidate],
+    value_field: str,
+    score_field: str,
+) -> str:
+    best_value = ""
+    best_score = float("-inf")
+    for candidate in candidates:
+        value = candidate.row.get(value_field, "")
+        if not value:
+            continue
+        score = parse_float(candidate.row.get(score_field, ""))
+        if score > best_score:
+            best_score = score
+            best_value = value
+    return best_value
+
+
 def write_summary(
     path: Path,
     records: list[FastaRecord],
@@ -479,6 +793,7 @@ def write_summary(
         "candidate_rows": str(len(candidate_rows)),
         "eligible_rows": str(len(eligible)),
         "selected_rows": str(len(selected)),
+        "applied_rows": str(len({candidate.record_idx for candidate in selected})),
         "patched_records": str(len({candidate.record_idx for candidate in selected})),
         "prefix_patches": str(len(prefix_patches)),
         "suffix_patches": str(len(suffix_patches)),
@@ -520,6 +835,27 @@ def parse_int(text: str) -> int:
     if not text:
         return 0
     return int(float(text))
+
+
+def parse_float(text: str) -> float:
+    text = str(text).strip()
+    if not text:
+        return 0.0
+    return float(text)
+
+
+def is_number(text: str) -> bool:
+    try:
+        float(str(text).strip())
+    except ValueError:
+        return False
+    return bool(str(text).strip())
+
+
+def format_number(value: float) -> str:
+    if value.is_integer():
+        return str(int(value))
+    return f"{value:.6f}"
 
 
 if __name__ == "__main__":

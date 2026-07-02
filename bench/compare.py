@@ -3307,6 +3307,7 @@ def run_read_terminal_support_rejected_replay(
     records_path = Path(records_raw) if records_raw else None
     summary_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.summary.tsv"
     selected_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.selected.tsv"
+    applied_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.applied.tsv"
     baseline_eval_path = (
         run_dir / "mintx.component_read_terminal_support_rejected_replay.baseline.eval.tsv"
     )
@@ -3342,6 +3343,7 @@ def run_read_terminal_support_rejected_replay(
         "read_terminal_support_rejected_replay_records": str(records_path or ""),
         "read_terminal_support_rejected_replay_summary": str(summary_path),
         "read_terminal_support_rejected_replay_selected": str(selected_path),
+        "read_terminal_support_rejected_replay_applied": str(applied_path),
         "read_terminal_support_rejected_replay_baseline_eval": str(
             baseline_eval_path
         ),
@@ -3386,6 +3388,8 @@ def run_read_terminal_support_rejected_replay(
         str(summary_path),
         "--selected-out",
         str(selected_path),
+        "--applied-out",
+        str(applied_path),
     ]
     for status in getattr(
         args, "mintx_component_read_terminal_support_rejected_replay_status", []

@@ -196,6 +196,9 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 result["read_terminal_support_rejected_replay_pre_side_filter_selected_rows"],
                 "2",
             )
+            self.assertTrue(
+                Path(result["read_terminal_support_rejected_replay_applied"]).exists()
+            )
             self.assertEqual(result["_assembly_override"], str(replay_fasta))
             self.assertIn("GGGAAACCCTTT", replay_fasta.read_text())
 

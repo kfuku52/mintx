@@ -213,7 +213,14 @@ The same guarded replay can be exercised inside `bench/compare.py` with
 `--mintx-component-read-terminal-support-rejected-replay auto`. Compare will
 auto-write the required read-terminal candidate and boundary-container sidecars,
 run the replay, evaluate both baseline and replay FASTAs when `--truth` is
-present, and lift replay summary/eval/delta fields into `summary.tsv`.
+present, and lift replay summary/eval/delta fields into `summary.tsv`. It also
+writes `mintx.component_read_terminal_support_rejected_replay.applied.tsv`,
+an applied-like handoff with one final patched `sequence_after` row per record
+plus source/support/sharing fields. That TSV can be passed directly to
+`bench/probe_read_terminal_mate_unions.py` to check whether newly safe terminal
+extensions already have same-component mate records for an extend-then-stitch
+follow-up; a `missing_mate` summary is still useful evidence that the next
+attempt should route the seed into boundary/graph bridge calibration instead.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,

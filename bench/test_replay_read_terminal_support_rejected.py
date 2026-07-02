@@ -47,6 +47,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            applied = root / "applied.tsv"
 
             subprocess.run(
                 [
@@ -61,6 +62,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--applied-out",
+                    str(applied),
                 ],
                 check=True,
             )
@@ -85,6 +88,13 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(selected_row["candidate_id"], "rt2")
             self.assertEqual(selected_row["added_bases"], "5")
             self.assertEqual(selected_row["compatible_support"], "1")
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["record_idx"], "0")
+            self.assertEqual(applied_row["side"], "suffix")
+            self.assertEqual(applied_row["extension_bases"], "5")
+            self.assertEqual(applied_row["source_bridge_support_sum"], "5")
+            self.assertEqual(applied_row["sequence_after"], "AAACCCTTTTT")
 
     def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,6 +124,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            applied = root / "applied.tsv"
 
             subprocess.run(
                 [
@@ -128,6 +139,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--applied-out",
+                    str(applied),
                     "--novelty-status",
                     "local_pass,source_rejected",
                     "--min-selected-sides-per-record",
@@ -149,6 +162,10 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
 
             selected_rows = read_tsv(selected)
             self.assertEqual([row["candidate_id"] for row in selected_rows], ["rt1", "rt2"])
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["side"], "prefix,suffix")
+            self.assertEqual(applied_row["extension_bases"], "6")
+            self.assertEqual(applied_row["sequence_after"], "GGGAAACCCTTT")
 
     def test_min_source_bridge_support_sum_filters_weak_source_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -176,6 +193,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            applied = root / "applied.tsv"
 
             subprocess.run(
                 [
@@ -190,6 +208,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--applied-out",
+                    str(applied),
                     "--min-source-bridge-support-sum",
                     "1",
                 ],
@@ -208,6 +228,9 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             selected_row = read_tsv(selected)[0]
             self.assertEqual(selected_row["candidate_id"], "rt1")
             self.assertEqual(selected_row["source_bridge_support_sum"], "4")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["source_bridge_support_sum"], "4")
+            self.assertEqual(applied_row["sequence_after"], "AAACCCTTT")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

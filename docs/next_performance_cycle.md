@@ -1218,6 +1218,28 @@ interval-75, and interval-50 recall are still unchanged, so this is the first
 safe source-supported seed for the next bridge/stitch replay rather than a
 standalone full-recall improvement.
 
+The support-rejected applied-handoff cycle is recorded under
+`work/readterm-support-rejected-applied-handoff-cycle/`. The replayer now
+accepts `--applied-out`, and `bench/compare.py` writes
+`mintx.component_read_terminal_support_rejected_replay.applied.tsv` for every
+support-rejected replay, lifting the path as
+`read_terminal_support_rejected_replay_applied`. The TSV has one final patched
+row per selected record, including `sequence_after`, the combined prefix/suffix
+extension sequence, source bridge evidence, and same-component sharing fields so
+existing mate-union/bridge-stitch probes can consume the safe replay seed
+without rerunning the selector. On the same Arabidopsis degraded panel,
+`paired_srcbridge1` still selects `6` rows across `3` applied records and adds
+`108` bases, with k-mer recall `0.020804386 -> 0.021169675`, mean transcript
+coverage `0.049741614 -> 0.049995725`, k-mer precision `1.0`, uncontained
+contigs `0`, `15` k-mer-improved transcripts, `4` interval-improved
+transcripts, and `0` interval-worsened transcripts. The applied handoff probe
+produces `12` mate-union audit rows but `0` candidate FASTA records: all four
+mate kinds (`source_max_shared`, `sequence_after_max_shared`,
+`sequence_after_terminal_shared`, and `extension_shared`) are
+`candidate_status=missing_mate` for each of the `3` applied records. That makes
+this seed a clean boundary/graph bridge input, not an immediate same-component
+mate-union stitch target.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
