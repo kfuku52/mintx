@@ -30,6 +30,10 @@ RECORD_FIELDS = [
     "component_id",
     "side",
     "mate_record_id",
+    "path_relation",
+    "path_shared_units",
+    "path_source_unique_units",
+    "path_mate_unique_units",
     "source_bases",
     "mate_bases",
     "anchor_bases",
@@ -93,6 +97,19 @@ SUMMARY_FIELDS = [
     "candidate_truth_uncontained",
     "candidate_uncontained_truth_kmer_supported",
     "candidate_uncontained_novel",
+    "extra_candidate_rows",
+    "extra_candidate_truth_evaluated",
+    "extra_candidate_truth_supported",
+    "extra_candidate_contains_truth",
+    "extra_candidate_truth_uncontained",
+    "extra_candidate_uncontained_novel",
+    "extra_truth_class_improved",
+    "extra_truth_class_worsened",
+    "extra_truth_class_unchanged",
+    "extra_terminal_gap_improved",
+    "extra_terminal_gap_worsened",
+    "extra_terminal_gap_unchanged",
+    "extra_terminal_gap_delta_evaluated",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -627,6 +644,16 @@ def summarize_group(
     gap_delta_counts = Counter(
         row.get("terminal_gap_delta_class", "") for row in rows
     )
+    extra_rows = extra_contained_rows(rows)
+    extra_candidate_counts = Counter(
+        row.get("candidate_truth_class", "") for row in extra_rows
+    )
+    extra_delta_counts = Counter(
+        row.get("truth_class_delta", "") for row in extra_rows
+    )
+    extra_gap_delta_counts = Counter(
+        row.get("terminal_gap_delta_class", "") for row in extra_rows
+    )
     sequences = {row.get("candidate_sequence_key", "") for row in rows}
     sequences.discard("")
     return {
@@ -670,6 +697,35 @@ def summarize_group(
                 and parse_int(row.get("candidate_novel_kmers", "0")) > 0
                 for row in rows
             )
+        ),
+        "extra_candidate_rows": str(len(extra_rows)),
+        "extra_candidate_truth_evaluated": str(
+            sum(1 for row in extra_rows if row.get("candidate_truth_status"))
+        ),
+        "extra_candidate_truth_supported": str(
+            extra_candidate_counts.get("truth_supported", 0)
+        ),
+        "extra_candidate_contains_truth": str(
+            sum(row.get("candidate_contains_truth") == "1" for row in extra_rows)
+        ),
+        "extra_candidate_truth_uncontained": str(
+            extra_candidate_counts.get("truth_uncontained", 0)
+        ),
+        "extra_candidate_uncontained_novel": str(
+            sum(
+                row.get("candidate_truth_class") == "truth_uncontained"
+                and parse_int(row.get("candidate_novel_kmers", "0")) > 0
+                for row in extra_rows
+            )
+        ),
+        "extra_truth_class_improved": str(extra_delta_counts.get("improved", 0)),
+        "extra_truth_class_worsened": str(extra_delta_counts.get("worsened", 0)),
+        "extra_truth_class_unchanged": str(extra_delta_counts.get("unchanged", 0)),
+        "extra_terminal_gap_improved": str(extra_gap_delta_counts.get("improved", 0)),
+        "extra_terminal_gap_worsened": str(extra_gap_delta_counts.get("worsened", 0)),
+        "extra_terminal_gap_unchanged": str(extra_gap_delta_counts.get("unchanged", 0)),
+        "extra_terminal_gap_delta_evaluated": str(
+            sum(1 for row in extra_rows if row.get("terminal_gap_delta"))
         ),
         "truth_class_improved": str(delta_counts.get("improved", 0)),
         "truth_class_worsened": str(delta_counts.get("worsened", 0)),
@@ -932,10 +988,14 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("candidate_contains_truth", "")),
         number(row.get("terminal_gap_improved", "")),
         number(row.get("truth_class_improved", "")),
+        number(row.get("extra_truth_class_improved", "")),
         number(row.get("candidate_truth_supported", "")),
+        number(row.get("extra_candidate_truth_supported", "")),
         number(row.get("coverage_delta_median", "")),
         number(row.get("candidate_contains_extra_component_records_max", "")),
         number(row.get("candidate_contains_extra_component_records_median", "")),
+        -number(row.get("extra_truth_class_worsened", "")),
+        -number(row.get("extra_candidate_truth_uncontained", "")),
         -number(row.get("truth_class_worsened", "")),
         -number(row.get("terminal_gap_worsened", "")),
         -number(row.get("candidate_truth_uncontained", "")),
@@ -954,6 +1014,14 @@ def write_records(path: Path, rows: list[dict[str, str]]) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow({field: row.get(field, "") for field in RECORD_FIELDS})
+
+
+def extra_contained_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        row
+        for row in rows
+        if number(row.get("candidate_contains_extra_component_records", "")) > 0
+    ]
 
 
 def sum_bool(rows: list[dict[str, str]], field: str) -> int:

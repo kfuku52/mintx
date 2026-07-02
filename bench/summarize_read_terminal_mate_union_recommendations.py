@@ -28,6 +28,19 @@ SUM_FIELDS = [
     "candidate_truth_uncontained",
     "candidate_uncontained_truth_kmer_supported",
     "candidate_uncontained_novel",
+    "extra_candidate_rows",
+    "extra_candidate_truth_evaluated",
+    "extra_candidate_truth_supported",
+    "extra_candidate_contains_truth",
+    "extra_candidate_truth_uncontained",
+    "extra_candidate_uncontained_novel",
+    "extra_truth_class_improved",
+    "extra_truth_class_worsened",
+    "extra_truth_class_unchanged",
+    "extra_terminal_gap_improved",
+    "extra_terminal_gap_worsened",
+    "extra_terminal_gap_unchanged",
+    "extra_terminal_gap_delta_evaluated",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -74,6 +87,10 @@ DERIVED_FIELDS = [
     "candidate_truth_support_rate",
     "candidate_contains_truth_rate",
     "candidate_uncontained_novel_rate",
+    "extra_candidate_truth_support_rate",
+    "extra_candidate_uncontained_novel_rate",
+    "extra_truth_class_improvement_rate",
+    "extra_terminal_gap_improvement_rate",
     "truth_class_improvement_rate",
     "terminal_gap_improvement_rate",
 ]
@@ -532,6 +549,27 @@ def add_derived_fields(result: dict[str, str], totals: dict[str, float]) -> None
         totals["candidate_uncontained_novel"],
         totals["candidate_truth_uncontained"],
     )
+    result["extra_candidate_truth_support_rate"] = format_optional_ratio(
+        totals["extra_candidate_truth_supported"],
+        totals["extra_candidate_truth_evaluated"],
+    )
+    result["extra_candidate_uncontained_novel_rate"] = format_optional_ratio(
+        totals["extra_candidate_uncontained_novel"],
+        totals["extra_candidate_truth_uncontained"],
+    )
+    extra_truth_class_delta = (
+        totals["extra_truth_class_improved"]
+        + totals["extra_truth_class_worsened"]
+        + totals["extra_truth_class_unchanged"]
+    )
+    result["extra_truth_class_improvement_rate"] = format_optional_ratio(
+        totals["extra_truth_class_improved"],
+        extra_truth_class_delta,
+    )
+    result["extra_terminal_gap_improvement_rate"] = format_optional_ratio(
+        totals["extra_terminal_gap_improved"],
+        totals["extra_terminal_gap_delta_evaluated"],
+    )
     truth_class_delta = (
         totals["truth_class_improved"]
         + totals["truth_class_worsened"]
@@ -759,6 +797,8 @@ def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         -parse_float(row.get("candidate_contains_truth", "")),
         -parse_float(row.get("candidate_contains_extra_component_records_max", "")),
         -parse_float(row.get("candidate_contains_component_records_max", "")),
+        -parse_float(row.get("extra_truth_class_improved", "")),
+        parse_float(row.get("extra_truth_class_worsened", "")),
         -parse_float(row.get("terminal_gap_improved", "")),
         -parse_float(row.get("truth_class_improved", "")),
         parse_float(row.get("truth_class_worsened", "")),
@@ -775,10 +815,15 @@ def recommendation_score(row: dict[str, str]) -> float:
         + parse_float(row.get("terminal_gap_improved", "")) * 5.0
         + parse_float(row.get("truth_class_improved", "")) * 4.0
         + parse_float(row.get("candidate_truth_supported", ""))
+        + parse_float(row.get("extra_truth_class_improved", "")) * 2.0
+        + parse_float(row.get("extra_candidate_truth_supported", "")) / 2.0
         + parse_float(row.get("candidate_contains_extra_component_records_max", "")) / 2.0
         + parse_float(row.get("candidate_contains_component_records_max", "")) / 10.0
         + parse_float(row.get("recommended_runs", ""))
         + parse_float(row.get("candidate_truth_support_rate", "")) / 10.0
+        + parse_float(row.get("extra_candidate_truth_support_rate", "")) / 10.0
+        - parse_float(row.get("extra_truth_class_worsened", "")) * 4.0
+        - parse_float(row.get("extra_candidate_truth_uncontained", "")) / 2.0
         - parse_float(row.get("truth_class_worsened", "")) * 8.0
         - parse_float(row.get("terminal_gap_worsened", "")) * 6.0
         - parse_float(row.get("candidate_truth_uncontained", "")) * 2.0

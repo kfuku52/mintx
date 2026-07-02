@@ -532,6 +532,19 @@ Read-terminal candidate/applied TSVs now include production-facing unitig-path r
 
 Mate-union candidate rows now also carry a truth-free consolidation signal: `candidate_contains_component_records` / `candidate_contains_component_bases` / `candidate_contains_component_record_ids` count same-component records contained by the candidate sequence, and the matching `candidate_contains_extra_*` fields exclude the source and mate records. Probe summaries, candidate summaries, recommendations, and compare `summary.tsv` lift median/max contained-record counts so a future stitch replay can prefer candidates that actually consolidate already recovered partials instead of only adding sequence around an anchor. Use `bench/summarize_read_terminal_mate_union_candidates.py --min-candidate-contains-extra-component-records N`, or the compare/panel forwarding flags with the same suffix, when a recommendation should require source/mate unions to absorb at least one additional already recovered partial before becoming runnable. The panel aggregator preserves max/mean contained-count evidence and uses it in rank-1 scoring after closure/support positives and before safety penalties.
 
+The extra-contained subset now has its own safety counters in per-run, aggregate,
+and compare summaries. In `work/readterm-mate-union-extra-subset-cycle/`, the
+two-species quick degraded replay keeps headline metrics unchanged from the
+previous mate-union gate cycle (`0.40` mean full/contained recall, `0.65`
+interval-75 recall, `0.53` full-transcript k-mer recall, `1.0` k-mer precision,
+and `0` novel-kmer uncontained records), but the new subset split shows the
+Arabidopsis extra-contained rows are not safe promotion evidence: `3` candidates
+absorb an additional same-component partial, yet all `3` are truth-uncontained,
+with `0` truth-supported rows, `0` truth-class improvements, and `0` terminal-gap
+delta evaluations. Treat extra containment as an opportunity filter only; a
+stitch replay still needs independent terminal-gap closure, true terminal path
+relation, or partial-scoped strict-delta evidence before native behavior changes.
+
 Panel-runner guard-effect aggregation now follows the same strict-delta handoff
 shape as the partial-completion, candidate, boundary-join, and mate-union
 recommendation paths. Requesting `--read-terminal-guard-effects-out` auto-enables

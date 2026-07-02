@@ -33,6 +33,11 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         candidate_contains_extra_component_records_max="1",
                         candidate_contains_component_records_median="1.5",
                         candidate_contains_extra_component_records_median="0.5",
+                        extra_candidate_rows="1",
+                        extra_candidate_truth_evaluated="1",
+                        extra_candidate_truth_supported="1",
+                        extra_candidate_truth_uncontained="0",
+                        extra_truth_class_improved="1",
                         truth_class_improved="1",
                         terminal_gap_improved="1",
                         terminal_gap_delta_evaluated="2",
@@ -57,6 +62,11 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         candidate_contains_extra_component_records_max="2",
                         candidate_contains_component_records_median="2.5",
                         candidate_contains_extra_component_records_median="1.5",
+                        extra_candidate_rows="2",
+                        extra_candidate_truth_evaluated="2",
+                        extra_candidate_truth_supported="2",
+                        extra_candidate_truth_uncontained="0",
+                        extra_truth_class_improved="2",
                         truth_class_improved="2",
                         terminal_gap_improved="2",
                         terminal_gap_delta_evaluated="3",
@@ -140,6 +150,13 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(row["candidate_contains_extra_component_records_max"], "2")
             self.assertEqual(row["candidate_contains_component_records_median_mean"], "2")
             self.assertEqual(row["candidate_contains_extra_component_records_median_mean"], "1")
+            self.assertEqual(row["extra_candidate_rows"], "3")
+            self.assertEqual(row["extra_candidate_truth_evaluated"], "3")
+            self.assertEqual(row["extra_candidate_truth_supported"], "3")
+            self.assertEqual(row["extra_candidate_truth_uncontained"], "0")
+            self.assertEqual(row["extra_truth_class_improved"], "3")
+            self.assertEqual(row["extra_candidate_truth_support_rate"], "1")
+            self.assertEqual(row["extra_truth_class_improvement_rate"], "1")
             self.assertEqual(row["truth_class_improved"], "3")
             self.assertEqual(row["terminal_gap_improved"], "3")
             self.assertEqual(row["candidate_truth_support_rate"], "1")
@@ -493,6 +510,19 @@ def recommendation_row(
     candidate_contains_extra_component_records_max: str = "1",
     candidate_contains_component_records_median: str = "1",
     candidate_contains_extra_component_records_median: str = "1",
+    extra_candidate_rows: str = "1",
+    extra_candidate_truth_evaluated: str = "1",
+    extra_candidate_truth_supported: str = "1",
+    extra_candidate_contains_truth: str = "0",
+    extra_candidate_truth_uncontained: str = "0",
+    extra_candidate_uncontained_novel: str = "0",
+    extra_truth_class_improved: str = "0",
+    extra_truth_class_worsened: str = "0",
+    extra_truth_class_unchanged: str = "0",
+    extra_terminal_gap_improved: str = "0",
+    extra_terminal_gap_worsened: str = "0",
+    extra_terminal_gap_unchanged: str = "0",
+    extra_terminal_gap_delta_evaluated: str = "0",
     truth_class_improved: str = "0",
     terminal_gap_improved: str = "1",
     terminal_gap_delta_evaluated: str = "1",
@@ -530,6 +560,19 @@ def recommendation_row(
         "candidate_truth_uncontained": "0",
         "candidate_uncontained_truth_kmer_supported": "0",
         "candidate_uncontained_novel": "0",
+        "extra_candidate_rows": extra_candidate_rows,
+        "extra_candidate_truth_evaluated": extra_candidate_truth_evaluated,
+        "extra_candidate_truth_supported": extra_candidate_truth_supported,
+        "extra_candidate_contains_truth": extra_candidate_contains_truth,
+        "extra_candidate_truth_uncontained": extra_candidate_truth_uncontained,
+        "extra_candidate_uncontained_novel": extra_candidate_uncontained_novel,
+        "extra_truth_class_improved": extra_truth_class_improved,
+        "extra_truth_class_worsened": extra_truth_class_worsened,
+        "extra_truth_class_unchanged": extra_truth_class_unchanged,
+        "extra_terminal_gap_improved": extra_terminal_gap_improved,
+        "extra_terminal_gap_worsened": extra_terminal_gap_worsened,
+        "extra_terminal_gap_unchanged": extra_terminal_gap_unchanged,
+        "extra_terminal_gap_delta_evaluated": extra_terminal_gap_delta_evaluated,
         "truth_class_improved": truth_class_improved,
         "truth_class_worsened": "0",
         "truth_class_unchanged": "0",
