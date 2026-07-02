@@ -2871,6 +2871,12 @@ def run_source_sink_candidate_eval(
         "source_sink_candidate_eval_command": "",
         "source_sink_candidate_records": str(records_path) if records_path else "",
         "source_sink_candidate_records_status": "",
+        "source_sink_candidate_records_component_relation": str(
+            run_dir / "mintx.source_sink_candidates.component_relation.tsv"
+        )
+        if records_path
+        else "",
+        "source_sink_candidate_records_component_relation_status": "",
     }
     if not candidate_path.exists():
         result["source_sink_candidate_status"] = "missing_candidates"
@@ -2882,7 +2888,13 @@ def run_source_sink_candidate_eval(
     if records_path is not None:
         if records_path.exists():
             result["source_sink_candidate_records_status"] = "ok"
-            result.update(source_sink_candidate_record_metrics(records_path))
+            result.update(
+                source_sink_candidate_record_metrics(
+                    records_path,
+                    run_dir / "mintx.component_paths.fa",
+                    run_dir / "mintx.source_sink_candidates.component_relation.tsv",
+                )
+            )
         else:
             result["source_sink_candidate_records_status"] = "missing_records"
     if not getattr(args, "truth", None):
@@ -2918,7 +2930,11 @@ def run_source_sink_candidate_eval(
     return result
 
 
-def source_sink_candidate_record_metrics(path: Path) -> dict[str, str]:
+def source_sink_candidate_record_metrics(
+    path: Path,
+    component_fasta_path: Path | None = None,
+    relation_out: Path | None = None,
+) -> dict[str, str]:
     rows = read_tsv_rows(path)
     statuses = Counter(row.get("status", "") or "missing_status" for row in rows)
     result = {"source_sink_candidate_records_rows": str(len(rows))}
@@ -2944,7 +2960,280 @@ def source_sink_candidate_record_metrics(path: Path) -> dict[str, str]:
         result[f"source_sink_candidate_records_{field}_true"] = str(
             sum(1 for row in rows if row.get(field) == "true")
         )
+    if component_fasta_path is not None:
+        result.update(
+            source_sink_candidate_component_relation_metrics(
+                rows, component_fasta_path, relation_out
+            )
+        )
     return result
+
+
+def source_sink_candidate_component_relation_metrics(
+    rows: list[dict[str, str]],
+    component_fasta_path: Path,
+    relation_out: Path | None,
+) -> dict[str, str]:
+    result = {
+        "source_sink_candidate_records_component_relation_status": "",
+        "source_sink_candidate_records_with_sequence": str(
+            sum(1 for row in rows if row.get("sequence"))
+        ),
+    }
+    if not any(row.get("sequence") for row in rows):
+        result["source_sink_candidate_records_component_relation_status"] = "missing_sequence"
+        return result
+    if not component_fasta_path.exists():
+        result["source_sink_candidate_records_component_relation_status"] = (
+            "missing_component_fasta"
+        )
+        return result
+
+    component_records = read_fasta_records(component_fasta_path)
+    relation_rows: list[dict[str, str]] = []
+    contained = 0
+    uncontained = 0
+    max_shared_fraction = 0.0
+    by_status: dict[str, dict[str, float | int]] = {}
+    relation_counts: Counter[str] = Counter()
+    status_relation_counts: dict[str, Counter[str]] = {}
+    for row in rows:
+        status = row.get("status", "") or "missing_status"
+        sequence = (row.get("sequence") or "").upper()
+        relation = best_component_relation(sequence, component_records)
+        relation_name = str(relation["relation"])
+        relation_counts[relation_name] += 1
+        status_relation_counts.setdefault(status, Counter())[relation_name] += 1
+        relation_rows.append(
+            {
+                "candidate_idx": row.get("candidate_idx", ""),
+                "status": status,
+                "component_id": row.get("component_id", ""),
+                "path": row.get("path", ""),
+                "sequence_bases": str(len(sequence)),
+                "best_component_record_idx": relation["record_idx"],
+                "best_component_name": relation["name"],
+                "relation": relation_name,
+                "shared_bases": str(relation["shared_bases"]),
+                "shared_fraction": format_number(relation["shared_fraction"]),
+                "component_bases": str(relation["component_bases"]),
+                "component_header": relation["header"],
+            }
+        )
+        status_summary = by_status.setdefault(
+            status, {"contained": 0, "uncontained": 0, "max_shared_fraction": 0.0}
+        )
+        max_shared_fraction = max(max_shared_fraction, relation["shared_fraction"])
+        status_summary["max_shared_fraction"] = max(
+            float(status_summary["max_shared_fraction"]), relation["shared_fraction"]
+        )
+        if relation_name in {"equal", "contained"}:
+            contained += 1
+            status_summary["contained"] = int(status_summary["contained"]) + 1
+        else:
+            uncontained += 1
+            status_summary["uncontained"] = int(status_summary["uncontained"]) + 1
+
+    if relation_out is not None:
+        relation_out.parent.mkdir(parents=True, exist_ok=True)
+        with relation_out.open("w", newline="") as handle:
+            fieldnames = [
+                "candidate_idx",
+                "status",
+                "component_id",
+                "path",
+                "sequence_bases",
+                "best_component_record_idx",
+                "best_component_name",
+                "relation",
+                "shared_bases",
+                "shared_fraction",
+                "component_bases",
+                "component_header",
+            ]
+            writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+            writer.writeheader()
+            writer.writerows(relation_rows)
+
+    result["source_sink_candidate_records_component_relation_status"] = "ok"
+    result["source_sink_candidate_records_contained_by_component_records"] = str(contained)
+    result["source_sink_candidate_records_uncontained_by_component_records"] = str(uncontained)
+    result["source_sink_candidate_records_max_component_shared_fraction"] = format_number(
+        max_shared_fraction
+    )
+    for relation in [
+        "equal",
+        "contained",
+        "contains_component",
+        "shared_prefix",
+        "shared_suffix",
+        "terminal_overlap",
+        "none",
+        "missing_sequence",
+    ]:
+        result[f"source_sink_candidate_records_{relation}_component_records"] = str(
+            relation_counts.get(relation, 0)
+        )
+    for status in [
+        "selected_similar",
+        "pair_rejected",
+        "pair_rescued",
+        "terminal_supported",
+        "terminal_rejected",
+    ]:
+        summary = by_status.get(status, {})
+        result[
+            f"source_sink_candidate_records_{status}_contained_by_component_records"
+        ] = str(int(summary.get("contained", 0)))
+        result[
+            f"source_sink_candidate_records_{status}_uncontained_by_component_records"
+        ] = str(int(summary.get("uncontained", 0)))
+        result[
+            f"source_sink_candidate_records_{status}_max_component_shared_fraction"
+        ] = format_number(float(summary.get("max_shared_fraction", 0.0)))
+        for relation in [
+            "equal",
+            "contained",
+            "contains_component",
+            "shared_prefix",
+            "shared_suffix",
+            "terminal_overlap",
+            "none",
+            "missing_sequence",
+        ]:
+            result[
+                f"source_sink_candidate_records_{status}_{relation}_component_records"
+            ] = str(status_relation_counts.get(status, Counter()).get(relation, 0))
+    return result
+
+
+def read_fasta_records(path: Path) -> list[tuple[str, str, str]]:
+    records: list[tuple[str, str, str]] = []
+    header = ""
+    parts: list[str] = []
+
+    def finish_record() -> None:
+        nonlocal header, parts
+        if not header:
+            return
+        name = header.split()[0] if header.split() else header
+        records.append((name, header, "".join(parts).upper()))
+        header = ""
+        parts = []
+
+    with path.open() as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                finish_record()
+                header = line[1:]
+            else:
+                parts.append(line)
+    finish_record()
+    return records
+
+
+def best_component_relation(
+    sequence: str,
+    component_records: list[tuple[str, str, str]],
+) -> dict[str, str | int | float]:
+    if not sequence:
+        return empty_component_relation("missing_sequence")
+    best = empty_component_relation("none")
+    best_score = (-1, -1.0, -1, -1)
+    relation_rank = {
+        "equal": 5,
+        "contained": 4,
+        "contains_component": 3,
+        "shared_prefix": 2,
+        "shared_suffix": 2,
+        "terminal_overlap": 2,
+        "none": 1,
+    }
+    for index, (name, header, component_sequence) in enumerate(component_records, start=1):
+        relation = "none"
+        shared_bases = 0
+        if sequence == component_sequence:
+            relation = "equal"
+            shared_bases = len(sequence)
+        elif sequence in component_sequence:
+            relation = "contained"
+            shared_bases = len(sequence)
+        elif component_sequence and component_sequence in sequence:
+            relation = "contains_component"
+            shared_bases = len(component_sequence)
+        else:
+            relation, shared_bases = best_partial_shared_relation(sequence, component_sequence)
+        shared_fraction = shared_bases / len(sequence) if sequence else 0.0
+        score = (
+            relation_rank[relation],
+            shared_fraction,
+            shared_bases,
+            len(component_sequence),
+        )
+        if score > best_score:
+            best_score = score
+            best = {
+                "record_idx": str(index),
+                "name": name,
+                "header": header,
+                "relation": relation,
+                "shared_bases": shared_bases,
+                "shared_fraction": shared_fraction,
+                "component_bases": len(component_sequence),
+            }
+    return best
+
+
+def empty_component_relation(relation: str) -> dict[str, str | int | float]:
+    return {
+        "record_idx": "",
+        "name": "",
+        "header": "",
+        "relation": relation,
+        "shared_bases": 0,
+        "shared_fraction": 0.0,
+        "component_bases": 0,
+    }
+
+
+def terminal_overlap_len(left: str, right: str) -> int:
+    max_len = min(len(left), len(right))
+    for length in range(max_len, 0, -1):
+        if left.endswith(right[:length]):
+            return length
+    return 0
+
+
+def best_partial_shared_relation(left: str, right: str) -> tuple[str, int]:
+    candidates = [
+        ("terminal_overlap", terminal_overlap_len(left, right)),
+        ("terminal_overlap", terminal_overlap_len(right, left)),
+        ("shared_prefix", common_prefix_len(left, right)),
+        ("shared_suffix", common_suffix_len(left, right)),
+    ]
+    relation, bases = max(candidates, key=lambda item: item[1])
+    if bases == 0:
+        return "none", 0
+    return relation, bases
+
+
+def common_prefix_len(left: str, right: str) -> int:
+    limit = min(len(left), len(right))
+    for index in range(limit):
+        if left[index] != right[index]:
+            return index
+    return limit
+
+
+def common_suffix_len(left: str, right: str) -> int:
+    limit = min(len(left), len(right))
+    for index in range(1, limit + 1):
+        if left[-index] != right[-index]:
+            return index - 1
+    return limit
 
 
 def boundary_join_candidate_sweep_gate_metrics(
@@ -6562,6 +6851,7 @@ def tool_output_roots(tool: str, outdir: Path) -> list[Path]:
             "mintx.component_paths.fa",
             "mintx.source_sink_candidates.fa",
             "mintx.source_sink_candidates.records.tsv",
+            "mintx.source_sink_candidates.component_relation.tsv",
             "mintx-buckets",
         ]
         return [outdir / name for name in names]

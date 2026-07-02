@@ -3254,7 +3254,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         &args.component_source_sink_candidate_records,
         &component_inference,
     ) {
-        write_component_source_sink_candidate_records(path, component_inference)?;
+        write_component_source_sink_candidate_records(path, component_inference, &unitigs, args.k)?;
     }
     phase_timings.write_source_sink_ms = elapsed_ms(phase_start);
     phase_timings.total_ms = elapsed_ms(pipeline_start);
@@ -29101,15 +29101,19 @@ fn write_component_source_sink_candidates(
 fn write_component_source_sink_candidate_records(
     path: &Path,
     inference: &ComponentPathInference,
+    unitigs: &[Unitig],
+    k: usize,
 ) -> Result<()> {
     let file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     let mut writer = BufWriter::new(file);
     writeln!(
         writer,
-        "candidate_idx\tcomponent_id\tstatus\tpath\tunitigs\tparts\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tgraph_fill_fraction_max\tmin_bridge_support\tbridge_support_sum\tpair_consistency\tpair_consistency_threshold\tlong_pair_rate\tlong_pair_rate_max\tsource_terminal_support\tsource_terminal_threshold\tsink_terminal_support\tsink_terminal_threshold\tterminal_support\tterminal_support_threshold\tterminal_graph_fill\tsource_terminal_supported\tsink_terminal_supported\tterminal_supported\tstrict_edge_supported\tselected_similar"
+        "candidate_idx\tcomponent_id\tstatus\tpath\tunitigs\tparts\tbridge_edges\tgraph_fill_edges\tgraph_fill_fraction\tgraph_fill_fraction_max\tmin_bridge_support\tbridge_support_sum\tpair_consistency\tpair_consistency_threshold\tlong_pair_rate\tlong_pair_rate_max\tsource_terminal_support\tsource_terminal_threshold\tsink_terminal_support\tsink_terminal_threshold\tterminal_support\tterminal_support_threshold\tterminal_graph_fill\tsource_terminal_supported\tsink_terminal_supported\tterminal_supported\tstrict_edge_supported\tselected_similar\tsequence_bases\tsequence"
     )?;
     for record in &inference.source_sink_candidate_records {
+        let sequence = build_path_sequence(&record.path, unitigs, k);
+        let sequence_string = String::from_utf8_lossy(&sequence);
         let fields = vec![
             record.candidate_idx.to_string(),
             record.component_id.to_string(),
@@ -29145,6 +29149,8 @@ fn write_component_source_sink_candidate_records(
             record.terminal_supported.to_string(),
             record.strict_edge_supported.to_string(),
             record.selected_similar.to_string(),
+            sequence.len().to_string(),
+            sequence_string.into_owned(),
         ];
         writeln!(writer, "{}", fields.join("\t"))?;
     }

@@ -1303,13 +1303,32 @@ threshold `10.45`, terminal support pass, min edge support `4`), but final
 assembly records, bases, k-mer recall, mean transcript coverage, precision, and
 uncontained contigs are unchanged versus default; the report shows
 `component_path_contained_filtered_paths=1`, so this near-pair rescue is
-absorbed by existing component containment. The paired read-terminal replay
-combination also rescues one row but leaves the replay assembly unchanged
-(`20` records, `6682` bases, k-mer recall `0.021169675`, precision `1.0`,
-uncontained contigs `0`). Keep the rescue non-default: the next mutating cycle
-should use the pair-rescued-contained signal to drive a replacement/extension
-operation on the containing component record rather than adding a standalone
-source-to-sink path.
+absorbed somewhere in the final component-path filtering path. The paired
+read-terminal replay combination also rescues one row but leaves the replay
+assembly unchanged (`20` records, `6682` bases, k-mer recall `0.021169675`,
+precision `1.0`, uncontained contigs `0`). Keep the rescue non-default: the
+next mutating cycle should use the pair-rescued-contained signal to drive a
+replacement/extension operation on the containing component record rather than
+adding a standalone source-to-sink path.
+
+The source-sink component-relation cycle is recorded under
+`work/source-sink-contained-relation-cycle/`. Candidate-record TSVs now carry
+`sequence_bases` and `sequence`, and `bench/compare.py` writes
+`mintx.source_sink_candidates.component_relation.tsv` by comparing those
+candidates with `mintx.component_paths.fa`. Summary columns now count exact
+containment, candidate-contains-component, shared-prefix, shared-suffix, and
+terminal-overlap relations overall and by source-sink status. Re-running the
+same Arabidopsis degraded `srcsink_pair90` focus panel keeps final assembly
+performance unchanged versus default (`20` records, `6574` bases, k-mer recall
+`0.020804386`, mean transcript coverage `0.049741614`, uncontained contigs
+`0`), but it clarifies the rescued row: `pair_rescued=1`,
+`pair_rescued_contained_by_component_records=0`, and
+`pair_rescued_shared_prefix_component_records=1` with max shared fraction
+`0.99419729207`. The rescued path `MinTx_u5,MinTx_u30,MinTx_u853` shares
+`514/517` bp with final `MinTx_cp1` (`MinTx_u5,MinTx_u30,MinTx_u448,MinTx_u20`)
+and is not exact-contained. The next mutating cycle should therefore target a
+shared-prefix replacement/branch-extension rule against the existing final
+record, not an exact-container replacement rule.
 
 ## Engineering Constraints
 

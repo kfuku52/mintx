@@ -229,12 +229,16 @@ when `--truth` is present. It now also auto-enables
 `mintx.source_sink_candidates.records.tsv`, including row totals, status
 counts, `pair_rescued` rows from the opt-in near-pair source-to-sink rescue,
 terminal-support booleans, terminal-graph-fill, strict-edge support, and
-selected-similar counts. Together, the `source_sink_candidate_*` and
-`source_sink_candidate_records_*` columns make it clear whether the current
-graph-side source-to-sink gates emitted replayable candidates, whether an
-opt-in rescue survived into component-path output, or whether the remaining
-opportunity is still stuck before the terminal/pair-consistency candidate-output
-gate.
+selected-similar counts. Candidate-record TSVs now include the reconstructed
+candidate sequence; when `mintx.component_paths.fa` is present, compare also
+writes `mintx.source_sink_candidates.component_relation.tsv` and lifts exact
+containment plus shared-prefix/shared-suffix/terminal-overlap counts by status.
+Together, the `source_sink_candidate_*` and `source_sink_candidate_records_*`
+columns make it clear whether the current graph-side source-to-sink gates
+emitted replayable candidates, whether an opt-in rescue survived into
+component-path output, whether it is exact-contained by a final record, or
+whether the remaining opportunity is a partial shared-prefix/suffix replacement
+rather than another standalone candidate-FASTA replay.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,

@@ -99,14 +99,17 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             root = Path(tmp)
             candidates = root / "mintx.source_sink_candidates.fa"
             candidates.write_text(">cand1\nAAACCC\n")
+            component_fasta = root / "mintx.component_paths.fa"
+            component_fasta.write_text(">comp1 len=10\nTTAAACCCGG\n>comp2 len=10\nTTCCCGGGAA\n")
             records = root / "mintx.source_sink_candidates.records.tsv"
             records.write_text(
                 "candidate_idx\tcomponent_id\tstatus\tterminal_supported\t"
                 "source_terminal_supported\tsink_terminal_supported\t"
-                "terminal_graph_fill\tstrict_edge_supported\tselected_similar\n"
-                "0\t0\tselected_similar\ttrue\ttrue\ttrue\tfalse\ttrue\ttrue\n"
-                "1\t0\tpair_rejected\tfalse\ttrue\tfalse\tfalse\tfalse\tfalse\n"
-                "2\t0\tpair_rescued\ttrue\ttrue\ttrue\tfalse\ttrue\tfalse\n"
+                "terminal_graph_fill\tstrict_edge_supported\tselected_similar\t"
+                "sequence_bases\tsequence\n"
+                "0\t0\tselected_similar\ttrue\ttrue\ttrue\tfalse\ttrue\ttrue\t6\tAAACCC\n"
+                "1\t0\tpair_rejected\tfalse\ttrue\tfalse\tfalse\tfalse\tfalse\t6\tGGGTTT\n"
+                "2\t0\tpair_rescued\ttrue\ttrue\ttrue\tfalse\ttrue\tfalse\t6\tCCCGGG\n"
             )
             truth = root / "truth.fa"
             truth.write_text(">truth1\nAAACCC\n")
@@ -128,10 +131,26 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(result["source_sink_candidate_records_pair_rejected"], "1")
             self.assertEqual(result["source_sink_candidate_records_pair_rescued"], "1")
             self.assertEqual(result["source_sink_candidate_records_selected_similar_true"], "1")
+            self.assertEqual(
+                result["source_sink_candidate_records_component_relation_status"], "ok"
+            )
+            self.assertEqual(result["source_sink_candidate_records_with_sequence"], "3")
+            self.assertEqual(
+                result["source_sink_candidate_records_contained_by_component_records"], "2"
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_pair_rescued_contained_by_component_records"
+                ],
+                "1",
+            )
             self.assertEqual(result["source_sink_candidate_eval_status"], "ok")
             self.assertEqual(result["source_sink_candidate_assembly_records"], "1")
             self.assertEqual(result["source_sink_candidate_eval_full_transcript_recall"], "1.0")
             self.assertTrue(Path(result["source_sink_candidate_per_record"]).exists())
+            self.assertTrue(
+                Path(result["source_sink_candidate_records_component_relation"]).exists()
+            )
 
     def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
