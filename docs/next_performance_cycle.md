@@ -949,6 +949,23 @@ recall `0.40`, interval-75 recall `0.65`, mean transcript coverage `0.6687`,
 full-transcript k-mer recall `0.53`, k-mer precision `1.0`, and `0`
 novel-kmer uncontained records.
 
+The boundary-container terminal-read diagnosis cycle is recorded under
+`work/readterm-boundary-terminal-read-diagnosis-cycle/`. The new
+`bench/diagnose_boundary_container_terminal_reads.py` script scans oriented
+reads against unmatched exact-container records using the read-terminal
+preflight overlap rule and reports prefix/suffix read matches, compatible
+support, supported overlap counts, and a generation hint. On the same
+Arabidopsis exact-container backlog, the native-like support floor `2` sees
+terminal read evidence but no supported preflight group: each row has `2`
+prefix read matches, `3` suffix read matches, max compatible support `1` on
+both sides, and `terminal_reads_seen_but_min_support_filtered`. Repeating the
+diagnostic with `--min-support 1` yields `2` prefix supported overlaps and `3`
+suffix supported overlaps. This is still non-mutating and leaves the behavioral
+performance table unchanged, but it turns the next implementation into a
+specific selector experiment: candidate-generate singleton terminal evidence
+only for exact boundary-container backlog records, then gate it through the
+existing raw/novelty/partial-container safety checks.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
