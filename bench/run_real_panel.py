@@ -25,6 +25,9 @@ PARTIAL_COMPLETION_PLAN_SUMMARY_SCRIPT = SCRIPT_DIR / "summarize_partial_complet
 READ_TERMINAL_CANDIDATE_RECOMMENDATIONS_SCRIPT = (
     SCRIPT_DIR / "summarize_read_terminal_candidate_recommendations.py"
 )
+READ_TERMINAL_SUPPORT_REJECTED_REPLAY_RECOMMENDATIONS_SCRIPT = (
+    SCRIPT_DIR / "summarize_support_rejected_replay_panel.py"
+)
 READ_TERMINAL_MATE_UNION_RECOMMENDATIONS_SCRIPT = (
     SCRIPT_DIR / "summarize_read_terminal_mate_union_recommendations.py"
 )
@@ -73,6 +76,9 @@ READ_TERMINAL_CANDIDATE_SUMMARY_RELATION_GUARDS = [
 DEFAULT_NEXT_BRANCH_READ_TERMINAL_CANDIDATE_RELATION_GUARD = (
     "terminal-extension-or-overlap"
 )
+DEFAULT_SUPPORT_REJECTED_REPLAY_STATUS = "support_rejected,novelty_rejected"
+DEFAULT_SUPPORT_REJECTED_REPLAY_NOVELTY_STATUS = "local_pass,source_rejected"
+DEFAULT_SUPPORT_REJECTED_REPLAY_SIDE = "prefix,suffix"
 
 
 @dataclass
@@ -1079,6 +1085,145 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-out",
+        type=Path,
+        help=(
+            "After panel_summary.tsv is written, aggregate support-rejected "
+            "read-terminal replay results here."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-per-run-out",
+        type=Path,
+        help="Optional normalized per-run support-rejected replay rows.",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-recommendation-out",
+        type=Path,
+        help="Optional one-row-per-group rank-1 support-rejected replay recommendations.",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-variant-plan-out",
+        type=Path,
+        help="Optional replay-ready compare-variant plan for support-rejected replay.",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-tool",
+        default="mintx",
+        help=(
+            "tool row filter forwarded to "
+            "summarize_support_rejected_replay_panel.py."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-group-by",
+        choices=["all", "summary_label", "columns"],
+        default="all",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-group-column",
+        action="append",
+        default=[],
+        help=(
+            "summary column used when "
+            "--read-terminal-support-rejected-replay-recommendations-group-by "
+            "columns."
+        ),
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-fail-on-missing",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-require-recommendation",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-no-variant-plan-as-assembly",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-runs",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-input-rows",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-selected-rows",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-selected-added-bases",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-kmer-precision",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-max-uncontained-delta",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-max-uncontained-novel-kmer-contigs",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-kmer-recall-delta",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-mean-transcript-coverage-delta",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-kmer-improved-transcripts",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-interval-improved-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-terminal-gap-improved-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-required-eval-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra required_eval_sum_delta value for emitted replay rows.",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-candidate-delta-gate",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra candidate_delta_gate value for emitted replay rows.",
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-required-summary-sum-delta",
+        action="append",
+        default=[],
+        metavar="KEY>=VALUE",
+        help="extra required_summary_sum_delta value for emitted replay rows.",
+    )
+    parser.add_argument(
         "--read-terminal-extend-calibration-filter-to-partial-completion-plan-recommendations",
         action="store_true",
         help=(
@@ -2005,6 +2150,11 @@ def main() -> int:
         run_partial_completion_plan_summary(outdir, args, command_rows)
         run_post_prefix_graft_variant_plan(outdir, args, command_rows)
         run_read_terminal_candidate_recommendations(outdir, args, command_rows)
+        run_read_terminal_support_rejected_replay_recommendations(
+            outdir,
+            args,
+            command_rows,
+        )
         run_read_terminal_mate_union_recommendations(outdir, args, command_rows)
         run_read_terminal_applied_replacement_signals(outdir, args, command_rows)
         run_boundary_join_candidate_sweeps(outdir, args, command_rows)
@@ -2438,6 +2588,38 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--read-terminal-candidate-recommendations-require-recommendation requires "
             "--read-terminal-candidate-recommendations-out"
+        )
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_per_run_out
+        and not args.read_terminal_support_rejected_replay_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-support-rejected-replay-recommendations-per-run-out "
+            "requires --read-terminal-support-rejected-replay-recommendations-out"
+        )
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_recommendation_out
+        and not args.read_terminal_support_rejected_replay_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-support-rejected-replay-recommendations-recommendation-out "
+            "requires --read-terminal-support-rejected-replay-recommendations-out"
+        )
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_variant_plan_out
+        and not args.read_terminal_support_rejected_replay_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-support-rejected-replay-recommendations-variant-plan-out "
+            "requires --read-terminal-support-rejected-replay-recommendations-out"
+        )
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_require_recommendation
+        and not args.read_terminal_support_rejected_replay_recommendations_out
+    ):
+        parser.error(
+            "--read-terminal-support-rejected-replay-recommendations-require-recommendation "
+            "requires --read-terminal-support-rejected-replay-recommendations-out"
         )
     if (
         args.read_terminal_mate_union_recommendations_per_run_out
@@ -2968,32 +3150,31 @@ def build_compare_cmd(
                     relation_guard,
                 ]
             )
-    if args.mintx_component_read_terminal_support_rejected_replay:
+    support_rejected_replay = read_terminal_support_rejected_replay_value(args)
+    if support_rejected_replay:
         cmd.extend(
             [
                 "--mintx-component-read-terminal-support-rejected-replay",
-                args.mintx_component_read_terminal_support_rejected_replay,
+                support_rejected_replay,
             ]
         )
     if args.mintx_component_read_terminal_support_rejected_replay_as_assembly:
         cmd.append("--mintx-component-read-terminal-support-rejected-replay-as-assembly")
-    for status in args.mintx_component_read_terminal_support_rejected_replay_status:
+    for status in read_terminal_support_rejected_replay_status_values(args):
         cmd.extend(
             [
                 "--mintx-component-read-terminal-support-rejected-replay-status",
                 status,
             ]
         )
-    for novelty_status in (
-        args.mintx_component_read_terminal_support_rejected_replay_novelty_status
-    ):
+    for novelty_status in read_terminal_support_rejected_replay_novelty_status_values(args):
         cmd.extend(
             [
                 "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
                 novelty_status,
             ]
         )
-    for side in args.mintx_component_read_terminal_support_rejected_replay_side:
+    for side in read_terminal_support_rejected_replay_side_values(args):
         cmd.extend(
             [
                 "--mintx-component-read-terminal-support-rejected-replay-side",
@@ -3246,6 +3427,44 @@ def read_terminal_candidate_summary_value(args: argparse.Namespace) -> str:
     ):
         return "auto"
     return ""
+
+
+def read_terminal_support_rejected_replay_value(args: argparse.Namespace) -> str:
+    if args.mintx_component_read_terminal_support_rejected_replay:
+        return args.mintx_component_read_terminal_support_rejected_replay
+    if args.read_terminal_support_rejected_replay_recommendations_out:
+        return "auto"
+    return ""
+
+
+def read_terminal_support_rejected_replay_status_values(
+    args: argparse.Namespace,
+) -> list[str]:
+    if args.mintx_component_read_terminal_support_rejected_replay_status:
+        return args.mintx_component_read_terminal_support_rejected_replay_status
+    if args.read_terminal_support_rejected_replay_recommendations_out:
+        return [DEFAULT_SUPPORT_REJECTED_REPLAY_STATUS]
+    return []
+
+
+def read_terminal_support_rejected_replay_novelty_status_values(
+    args: argparse.Namespace,
+) -> list[str]:
+    if args.mintx_component_read_terminal_support_rejected_replay_novelty_status:
+        return args.mintx_component_read_terminal_support_rejected_replay_novelty_status
+    if args.read_terminal_support_rejected_replay_recommendations_out:
+        return [DEFAULT_SUPPORT_REJECTED_REPLAY_NOVELTY_STATUS]
+    return []
+
+
+def read_terminal_support_rejected_replay_side_values(
+    args: argparse.Namespace,
+) -> list[str]:
+    if args.mintx_component_read_terminal_support_rejected_replay_side:
+        return args.mintx_component_read_terminal_support_rejected_replay_side
+    if args.read_terminal_support_rejected_replay_recommendations_out:
+        return [DEFAULT_SUPPORT_REJECTED_REPLAY_SIDE]
+    return []
 
 
 def read_terminal_applied_summary_value(args: argparse.Namespace) -> str:
@@ -3885,6 +4104,129 @@ def build_read_terminal_candidate_recommendations_cmd(
         args.read_terminal_candidate_recommendations_require_recommendation
         or variant_delta_filter_to_read_terminal_candidate_recommendations(args)
     ):
+        cmd.append("--require-recommendation")
+    return cmd
+
+
+def run_read_terminal_support_rejected_replay_recommendations(
+    outdir: Path,
+    args: argparse.Namespace,
+    command_rows: list[dict[str, str]],
+) -> None:
+    if not args.read_terminal_support_rejected_replay_recommendations_out:
+        return
+    cmd = build_read_terminal_support_rejected_replay_recommendations_cmd(outdir, args)
+    skip = args.prepare_only or args.simulate_only
+    row = {
+        "stage": "read_terminal_support_rejected_replay_recommendations",
+        "panel_id": "",
+        "provider": "",
+        "division": "",
+        "species": "",
+        "scenario": "",
+        "seed": "",
+        "compare_variant": "",
+        "cwd": str(outdir),
+        "status": "skipped" if skip else "dry_run" if args.dry_run else "pending",
+        "command": shlex.join(cmd),
+    }
+    command_rows.append(row)
+    if skip or args.dry_run:
+        return
+    result = subprocess.run(cmd)
+    row["returncode"] = str(result.returncode)
+    row["status"] = "ok" if result.returncode == 0 else "failed"
+    if result.returncode != 0:
+        raise SystemExit(
+            "support-rejected replay recommendation aggregation failed: "
+            f"{args.read_terminal_support_rejected_replay_recommendations_out}"
+        )
+
+
+def build_read_terminal_support_rejected_replay_recommendations_cmd(
+    outdir: Path,
+    args: argparse.Namespace,
+) -> list[str]:
+    cmd = [
+        sys.executable,
+        str(READ_TERMINAL_SUPPORT_REJECTED_REPLAY_RECOMMENDATIONS_SCRIPT),
+        "--summary",
+        str(outdir / "panel_summary.tsv"),
+        "--out",
+        str(args.read_terminal_support_rejected_replay_recommendations_out),
+        "--tool",
+        args.read_terminal_support_rejected_replay_recommendations_tool,
+        "--group-by",
+        args.read_terminal_support_rejected_replay_recommendations_group_by,
+        "--min-runs",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_runs:.12g}",
+        "--min-input-rows",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_input_rows:.12g}",
+        "--min-selected-rows",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_selected_rows:.12g}",
+        "--min-selected-added-bases",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_selected_added_bases:.12g}",
+        "--min-kmer-precision",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_kmer_precision:.12g}",
+        "--max-uncontained-delta",
+        f"{args.read_terminal_support_rejected_replay_recommendations_max_uncontained_delta:.12g}",
+        "--max-uncontained-novel-kmer-contigs",
+        f"{args.read_terminal_support_rejected_replay_recommendations_max_uncontained_novel_kmer_contigs:.12g}",
+        "--min-kmer-recall-delta",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_kmer_recall_delta:.12g}",
+        "--min-mean-transcript-coverage-delta",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_mean_transcript_coverage_delta:.12g}",
+        "--min-kmer-improved-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_kmer_improved_transcripts:.12g}",
+        "--min-interval-improved-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_interval_improved_transcripts:.12g}",
+        "--min-terminal-gap-improved-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_terminal_gap_improved_transcripts:.12g}",
+    ]
+    if args.read_terminal_support_rejected_replay_recommendations_per_run_out:
+        cmd.extend(
+            [
+                "--per-run-out",
+                str(args.read_terminal_support_rejected_replay_recommendations_per_run_out),
+            ]
+        )
+    if args.read_terminal_support_rejected_replay_recommendations_recommendation_out:
+        cmd.extend(
+            [
+                "--recommendation-out",
+                str(
+                    args.read_terminal_support_rejected_replay_recommendations_recommendation_out
+                ),
+            ]
+        )
+    if args.read_terminal_support_rejected_replay_recommendations_variant_plan_out:
+        cmd.extend(
+            [
+                "--variant-plan-out",
+                str(
+                    args.read_terminal_support_rejected_replay_recommendations_variant_plan_out
+                ),
+            ]
+        )
+    for column in args.read_terminal_support_rejected_replay_recommendations_group_column:
+        cmd.extend(["--group-column", column])
+    for value in (
+        args.read_terminal_support_rejected_replay_recommendations_required_eval_sum_delta
+    ):
+        cmd.extend(["--required-eval-sum-delta", value])
+    for value in (
+        args.read_terminal_support_rejected_replay_recommendations_candidate_delta_gate
+    ):
+        cmd.extend(["--candidate-delta-gate", value])
+    for value in (
+        args.read_terminal_support_rejected_replay_recommendations_required_summary_sum_delta
+    ):
+        cmd.extend(["--required-summary-sum-delta", value])
+    if args.read_terminal_support_rejected_replay_recommendations_no_variant_plan_as_assembly:
+        cmd.append("--no-variant-plan-as-assembly")
+    if args.read_terminal_support_rejected_replay_recommendations_fail_on_missing:
+        cmd.append("--fail-on-missing")
+    if args.read_terminal_support_rejected_replay_recommendations_require_recommendation:
         cmd.append("--require-recommendation")
     return cmd
 

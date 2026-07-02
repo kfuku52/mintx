@@ -232,6 +232,13 @@ rank-1 `--variant-plan-out`. Emitted compare args include
 so strict delta can judge the patched FASTA through the primary eval metrics;
 the rows also carry summary-delta gates requiring k-mer-improved replay rows and
 no k-mer/interval worsened replay rows.
+Both panel runners expose this as
+`--read-terminal-support-rejected-replay-recommendations-out`, plus optional
+per-run, rank-1 recommendation, and variant-plan outputs. Requesting the
+aggregate auto-forwards per-run replay sidecars when needed, defaulting to the
+current guarded `both_source_local` filter:
+`support_rejected,novelty_rejected`, `local_pass,source_rejected`, and
+`prefix,suffix`.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,

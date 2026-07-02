@@ -59,6 +59,18 @@ The local smoke dataset still shows the intended engineering profile:
   plus strict eval gates for nonnegative k-mer/coverage movement and no
   uncontained increase, so the next panel run can test whether this singleton
   rescue generalizes beyond the focused Arabidopsis probe;
+- Both panel runners now run that support-rejected replay aggregate directly
+  with `--read-terminal-support-rejected-replay-recommendations-out`. Optional
+  per-run, rank-1, and variant-plan outputs are forwarded to
+  `bench/summarize_support_rejected_replay_panel.py`, and requesting the
+  aggregate auto-enables compare-level replay sidecars with the calibrated
+  `both_source_local` filter when no explicit replay filters were supplied.
+  The simulated and real-read dry-run tests verify that compare commands now
+  include `--mintx-component-read-terminal-support-rejected-replay auto` plus
+  `support_rejected,novelty_rejected`, `local_pass,source_rejected`, and
+  `prefix,suffix`, and that the new
+  `read_terminal_support_rejected_replay_recommendations` stage emits panel
+  rank-1 and variant-plan paths before strict delta validation;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,

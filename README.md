@@ -350,7 +350,13 @@ focused Arabidopsis probe into multi-species simulated or real-read validation.
 panel `summary.tsv` rows, recomputes replay-vs-baseline k-mer/coverage and
 uncontained deltas from the lifted sidecars, and emits rank-1 recommendations
 plus `compare_variant` plan rows that include replay-as-assembly and strict
-summary/eval delta gates. The Arabidopsis smoke in
+summary/eval delta gates. Both panel runners expose that aggregation directly
+as `--read-terminal-support-rejected-replay-recommendations-out`, with optional
+per-run, rank-1, and variant-plan outputs. Requesting the aggregate auto-enables
+per-run `--mintx-component-read-terminal-support-rejected-replay auto` when the
+replay sidecar was not already requested, using the calibrated
+`support_rejected,novelty_rejected` / `local_pass,source_rejected` /
+`prefix,suffix` guard by default. The Arabidopsis smoke in
 `work/readterm-support-rejected-panel-aggregate-cycle/` recovers the guarded
 prefix/suffix replay as rank 1: `2` selected rows, `60` added bases,
 k-mer recall `+0.0002048348`, mean transcript coverage `+0.0001219512`,
@@ -1043,6 +1049,11 @@ Important options:
   replay the guarded singleton FASTA as the primary assembly and whose strict
   gates require nonnegative k-mer/coverage movement, no uncontained increase,
   k-mer-improved replay rows, and no k-mer/interval worsened replay rows.
+  `bench/run_real_panel.py` and `bench/run_real_read_panel.py` call the same
+  tool with `--read-terminal-support-rejected-replay-recommendations-out`; the
+  matching `--*-per-run-out`, `--*-recommendation-out`, and
+  `--*-variant-plan-out` options close the handoff from a panel run to the next
+  replay-as-assembly strict-delta probe.
 - `--component-read-terminal-extend-select partial-shared`: opt-in read-terminal selector for the next partial bridge/extend/stitch sweeps. It keeps `partial-containing`'s exact-containment priority, then prefers candidates with stronger same-component terminal/shared context before falling back to the `longest` tie-breaks. The quick degraded component-path smoke in `work/readterm-partial-shared-select-cycle/` is quality-neutral versus `partial-containing` (`0.38` mean full/contained recall, `0.66` interval-covered-75 recall, `0.680` mean transcript coverage, `1.0` k-mer precision, `0` novel-kmer uncontained records), so this is a diagnostic selector rather than a default promotion.
 - `--component-read-terminal-post-prefix-graft-min-contained-records`: optional companion gate for the disabled post-read-terminal prefix-graft probe. It requires each retained graft to newly contain at least this many same-component records, counted across all source records rather than only the prefix/suffix pair. Combine `--component-read-terminal-post-prefix-graft-min-replaced-sources 2` with `--component-read-terminal-post-prefix-graft-min-contained-records 3` when a replay should prefer candidates that contain the two graft sources plus at least one additional already-recovered partial. Reports include `component_path_read_terminal_post_prefix_graft_contained_record_filtered_candidates`, `*_contained_source_records`, `*_one_contained_record_patch_paths`, `*_multi_contained_record_patch_paths`, and `*_min_contained_records`.
 - Both panel runners expose the same post-prefix graft replay-plan handoff through `--post-prefix-graft-variant-plan-out PATH`, optional `--post-prefix-graft-base-compare-arg "..."`, and optional `--post-prefix-graft-variant-plan-recommendation-in PATH` or `--post-prefix-graft-variant-plan-filter-to-partial-completion-plan-recommendations`. The base compare arg now defaults to `--mintx-component-read-terminal-extend-preset degraded-prefix1-longest-terminal-contained-source`, so terminal-extend partial queues get the contained-record guarded read-terminal replay plus the terminal-extension/overlap path-relation guard without another hand-written flag list. The runner stage writes `bench/write_post_prefix_graft_variant_plan.py` commands after partial-completion recommendation generation, can require a passing recommendation with `--post-prefix-graft-variant-plan-require-recommendation`, stage-filters recommendation input to `read_terminal_candidate_recommendations`, and forwards the min-anchor/min-added/max-patches/min-replaced/min-contained knobs plus any explicit strict-delta gate columns into the emitted compare-variant plan. Plan rows also retain stage and replay phase/order metadata from the selected partial or branch recommendation. Strict replays can pass that plan again as `--variant-delta-summary-filter-groups` and, when candidate gates should be enforced, add `--variant-delta-require-summary-filter-group-candidate-delta-gates`.

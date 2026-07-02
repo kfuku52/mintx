@@ -596,6 +596,42 @@ class RunRealPanelTest(unittest.TestCase):
                     "--read-terminal-candidate-recommendations-fail-on-missing",
                     "--read-terminal-candidate-recommendations-require-recommendation",
                     "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+                    "--read-terminal-support-rejected-replay-recommendations-out",
+                    str(outdir / "readterm_support_rejected_replay.tsv"),
+                    "--read-terminal-support-rejected-replay-recommendations-per-run-out",
+                    str(outdir / "readterm_support_rejected_replay.per_run.tsv"),
+                    "--read-terminal-support-rejected-replay-recommendations-recommendation-out",
+                    str(outdir / "readterm_support_rejected_replay.rank1.tsv"),
+                    "--read-terminal-support-rejected-replay-recommendations-variant-plan-out",
+                    str(outdir / "readterm_support_rejected_replay.variant_plan.tsv"),
+                    "--read-terminal-support-rejected-replay-recommendations-group-by",
+                    "columns",
+                    "--read-terminal-support-rejected-replay-recommendations-group-column",
+                    "species",
+                    "--read-terminal-support-rejected-replay-recommendations-min-runs",
+                    "2",
+                    "--read-terminal-support-rejected-replay-recommendations-min-input-rows",
+                    "3",
+                    "--read-terminal-support-rejected-replay-recommendations-min-selected-rows",
+                    "2",
+                    "--read-terminal-support-rejected-replay-recommendations-min-selected-added-bases",
+                    "60",
+                    "--read-terminal-support-rejected-replay-recommendations-min-kmer-recall-delta",
+                    "0.0001",
+                    "--read-terminal-support-rejected-replay-recommendations-min-mean-transcript-coverage-delta",
+                    "0.00001",
+                    "--read-terminal-support-rejected-replay-recommendations-min-kmer-improved-transcripts",
+                    "2",
+                    "--read-terminal-support-rejected-replay-recommendations-min-terminal-gap-improved-transcripts",
+                    "1",
+                    "--read-terminal-support-rejected-replay-recommendations-required-eval-sum-delta",
+                    "interval_covered_75_recall>=0",
+                    "--read-terminal-support-rejected-replay-recommendations-candidate-delta-gate",
+                    "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
+                    "--read-terminal-support-rejected-replay-recommendations-required-summary-sum-delta",
+                    "read_terminal_support_rejected_replay_delta_interval_worsened_transcripts<=0",
+                    "--read-terminal-support-rejected-replay-recommendations-fail-on-missing",
+                    "--read-terminal-support-rejected-replay-recommendations-require-recommendation",
                     "--read-terminal-mate-union-recommendations-out",
                     str(outdir / "readterm_mate_union_recommendations.tsv"),
                     "--read-terminal-mate-union-recommendations-per-run-out",
@@ -811,6 +847,24 @@ class RunRealPanelTest(unittest.TestCase):
                 )
                 self.assertIn(
                     "--mintx-component-read-terminal-mate-union-summary auto",
+                    row["command"],
+                )
+                self.assertIn(
+                    "--mintx-component-read-terminal-support-rejected-replay auto",
+                    row["command"],
+                )
+                self.assertIn(
+                    "--mintx-component-read-terminal-support-rejected-replay-status "
+                    "support_rejected,novelty_rejected",
+                    row["command"],
+                )
+                self.assertIn(
+                    "--mintx-component-read-terminal-support-rejected-replay-novelty-status "
+                    "local_pass,source_rejected",
+                    row["command"],
+                )
+                self.assertIn(
+                    "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
                     row["command"],
                 )
 
@@ -1272,6 +1326,74 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn("--fail-on-missing", candidate_recommendation_commands[0]["command"])
             self.assertIn("--require-recommendation", candidate_recommendation_commands[0]["command"])
+
+            support_rejected_replay_commands = [
+                row
+                for row in commands
+                if row["stage"]
+                == "read_terminal_support_rejected_replay_recommendations"
+            ]
+            self.assertEqual(len(support_rejected_replay_commands), 1)
+            self.assertEqual(support_rejected_replay_commands[0]["status"], "dry_run")
+            self.assertLess(
+                commands.index(support_rejected_replay_commands[0]),
+                commands.index(delta_commands[0]),
+            )
+            support_rejected_command = support_rejected_replay_commands[0]["command"]
+            self.assertIn(
+                "summarize_support_rejected_replay_panel.py",
+                support_rejected_command,
+            )
+            self.assertIn("panel_summary.tsv", support_rejected_command)
+            self.assertIn(
+                f"--out {outdir / 'readterm_support_rejected_replay.tsv'}",
+                support_rejected_command,
+            )
+            self.assertIn(
+                f"--per-run-out {outdir / 'readterm_support_rejected_replay.per_run.tsv'}",
+                support_rejected_command,
+            )
+            self.assertIn(
+                f"--recommendation-out {outdir / 'readterm_support_rejected_replay.rank1.tsv'}",
+                support_rejected_command,
+            )
+            self.assertIn(
+                f"--variant-plan-out {outdir / 'readterm_support_rejected_replay.variant_plan.tsv'}",
+                support_rejected_command,
+            )
+            self.assertIn("--tool mintx", support_rejected_command)
+            self.assertIn("--group-by columns", support_rejected_command)
+            self.assertIn("--group-column species", support_rejected_command)
+            self.assertIn("--min-runs 2", support_rejected_command)
+            self.assertIn("--min-input-rows 3", support_rejected_command)
+            self.assertIn("--min-selected-rows 2", support_rejected_command)
+            self.assertIn("--min-selected-added-bases 60", support_rejected_command)
+            self.assertIn("--min-kmer-recall-delta 0.0001", support_rejected_command)
+            self.assertIn(
+                "--min-mean-transcript-coverage-delta 1e-05",
+                support_rejected_command,
+            )
+            self.assertIn("--min-kmer-improved-transcripts 2", support_rejected_command)
+            self.assertIn(
+                "--min-terminal-gap-improved-transcripts 1",
+                support_rejected_command,
+            )
+            self.assertIn(
+                "--required-eval-sum-delta 'interval_covered_75_recall>=0'",
+                support_rejected_command,
+            )
+            self.assertIn(
+                "--candidate-delta-gate "
+                "'read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1'",
+                support_rejected_command,
+            )
+            self.assertIn(
+                "--required-summary-sum-delta "
+                "'read_terminal_support_rejected_replay_delta_interval_worsened_transcripts<=0'",
+                support_rejected_command,
+            )
+            self.assertIn("--fail-on-missing", support_rejected_command)
+            self.assertIn("--require-recommendation", support_rejected_command)
 
             mate_union_recommendation_commands = [
                 row
