@@ -106,6 +106,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "terminal_graph_fill\tstrict_edge_supported\tselected_similar\n"
                 "0\t0\tselected_similar\ttrue\ttrue\ttrue\tfalse\ttrue\ttrue\n"
                 "1\t0\tpair_rejected\tfalse\ttrue\tfalse\tfalse\tfalse\tfalse\n"
+                "2\t0\tpair_rescued\ttrue\ttrue\ttrue\tfalse\ttrue\tfalse\n"
             )
             truth = root / "truth.fa"
             truth.write_text(">truth1\nAAACCC\n")
@@ -122,9 +123,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
 
             self.assertEqual(result["source_sink_candidate_status"], "ok")
             self.assertEqual(result["source_sink_candidate_records_status"], "ok")
-            self.assertEqual(result["source_sink_candidate_records_rows"], "2")
+            self.assertEqual(result["source_sink_candidate_records_rows"], "3")
             self.assertEqual(result["source_sink_candidate_records_selected_similar"], "1")
             self.assertEqual(result["source_sink_candidate_records_pair_rejected"], "1")
+            self.assertEqual(result["source_sink_candidate_records_pair_rescued"], "1")
             self.assertEqual(result["source_sink_candidate_records_selected_similar_true"], "1")
             self.assertEqual(result["source_sink_candidate_eval_status"], "ok")
             self.assertEqual(result["source_sink_candidate_assembly_records"], "1")

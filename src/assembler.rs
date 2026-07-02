@@ -456,6 +456,18 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0.95)]
     pub component_recycled_pair_fraction: f64,
 
+    /// Opt-in rescue for source-to-sink candidates just below the pair-consistency gate.
+    #[arg(long)]
+    pub component_source_sink_rescue_pair_rejected: bool,
+
+    /// Minimum seed pair-consistency fraction for rescued source-to-sink pair-rejected candidates.
+    #[arg(long, default_value_t = 0.90)]
+    pub component_source_sink_rescue_min_pair_fraction: f64,
+
+    /// Minimum bridge support on every rescued source-to-sink edge. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_source_sink_rescue_min_bridge_support: u32,
+
     /// Split residual extras at seed-novel weak edges below this support. Zero disables.
     #[arg(long, default_value_t = 5)]
     pub component_min_novel_edge_support: u32,
@@ -1702,6 +1714,10 @@ struct ComponentPathInference {
     expand_branch_points: usize,
     max_long_pair_rate: f64,
     recycled_pair_fraction: f64,
+    source_sink_rescued_paths: usize,
+    source_sink_rescue_pair_rejected: bool,
+    source_sink_rescue_min_pair_fraction: f64,
+    source_sink_rescue_min_bridge_support: u32,
     min_novel_edge_support: u32,
     min_extra_edges: usize,
     trim_weak_end_bases: usize,
@@ -2026,6 +2042,10 @@ struct ComponentPathStats {
     expand_branch_points: usize,
     max_long_pair_rate: f64,
     recycled_pair_fraction: f64,
+    source_sink_rescued_paths: usize,
+    source_sink_rescue_pair_rejected: bool,
+    source_sink_rescue_min_pair_fraction: f64,
+    source_sink_rescue_min_bridge_support: u32,
     min_novel_edge_support: u32,
     min_extra_edges: usize,
     trim_weak_end_bases: usize,
@@ -2098,6 +2118,9 @@ struct ComponentPathConfig {
     min_seed_len: usize,
     max_long_pair_rate: f64,
     recycled_pair_fraction: f64,
+    source_sink_rescue_pair_rejected: bool,
+    source_sink_rescue_min_pair_fraction: f64,
+    source_sink_rescue_min_bridge_support: u32,
     min_novel_edge_support: u32,
     min_extra_edges: usize,
     trim_weak_end_bases: usize,
@@ -2285,6 +2308,7 @@ struct ComponentSourceSinkDiagnostics {
     selected_similar_candidates: usize,
     pair_consistent_candidates: usize,
     pair_rejected_candidates: usize,
+    pair_rescued_candidates: usize,
     envelope_consistent_candidates: usize,
     envelope_rejected_candidates: usize,
     terminal_supported_candidates: usize,
@@ -2309,6 +2333,7 @@ struct ComponentSourceSinkDiagnostics {
 struct ComponentSourceSinkDiagnosticResult {
     diagnostics: ComponentSourceSinkDiagnostics,
     paths: Vec<TranscriptPath>,
+    rescued_paths: Vec<TranscriptPath>,
     records: Vec<ComponentSourceSinkCandidateRecord>,
 }
 
@@ -2343,6 +2368,7 @@ enum ComponentSourceSinkCandidateStatus {
     SelectedSimilar,
     MissingBaseline,
     PairRejected,
+    PairRescued,
     EnvelopeRejected,
     TerminalSupported,
     TerminalRejected,
@@ -2354,6 +2380,7 @@ impl ComponentSourceSinkCandidateStatus {
             Self::SelectedSimilar => "selected_similar",
             Self::MissingBaseline => "missing_baseline",
             Self::PairRejected => "pair_rejected",
+            Self::PairRescued => "pair_rescued",
             Self::EnvelopeRejected => "envelope_rejected",
             Self::TerminalSupported => "terminal_supported",
             Self::TerminalRejected => "terminal_rejected",
@@ -2877,6 +2904,12 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         args.k,
                     ),
                     recycled_pair_fraction: args.component_recycled_pair_fraction,
+                    source_sink_rescue_pair_rejected: args
+                        .component_source_sink_rescue_pair_rejected,
+                    source_sink_rescue_min_pair_fraction: args
+                        .component_source_sink_rescue_min_pair_fraction,
+                    source_sink_rescue_min_bridge_support: args
+                        .component_source_sink_rescue_min_bridge_support,
                     min_novel_edge_support: args.component_min_novel_edge_support,
                     min_extra_edges: args.component_min_extra_edges,
                     trim_weak_end_bases: args.component_trim_weak_end_bases,
@@ -3799,6 +3832,15 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
         || args.component_prune_high_fit_residual_fraction < 0.0
     {
         bail!("--component-prune-high-fit-residual-fraction must be finite and non-negative");
+    }
+    if !args
+        .component_source_sink_rescue_min_pair_fraction
+        .is_finite()
+        || !(0.0..=1.0).contains(&args.component_source_sink_rescue_min_pair_fraction)
+    {
+        bail!(
+            "--component-source-sink-rescue-min-pair-fraction must be a finite value in 0.0..=1.0"
+        );
     }
     if !args
         .component_prune_exact_delete_max_abundance_fraction_ratio
@@ -7600,6 +7642,26 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_source_sink_rescued_paths\t{}",
+            paths.source_sink_rescued_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_pair_rejected\t{}",
+            paths.source_sink_rescue_pair_rejected
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_min_pair_fraction\t{:.3}",
+            paths.source_sink_rescue_min_pair_fraction
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_min_bridge_support\t{}",
+            paths.source_sink_rescue_min_bridge_support
+        )?;
+        writeln!(
+            writer,
             "component_path_min_novel_edge_support\t{}",
             paths.min_novel_edge_support
         )?;
@@ -7752,6 +7814,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_pair_rejected_candidates\t{}",
             paths.source_sink_diagnostics.pair_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_pair_rescued_candidates\t{}",
+            paths.source_sink_diagnostics.pair_rescued_candidates
         )?;
         writeln!(
             writer,
@@ -25096,11 +25163,6 @@ fn infer_component_paths(
             .then_with(|| a.unitigs.cmp(&b.unitigs))
     });
 
-    let selected_paths = paths.len();
-    let (selected_pair_consistency, selected_long_pair_rate) =
-        summarize_component_path_pair_evidence(&paths, pair_links);
-    let selected_graph_fill_fraction =
-        summarize_component_path_rates(&paths, component_path_graph_fill_fraction);
     let source_sink = diagnose_component_source_sink_candidates(
         ComponentSourceSinkDiagnosticContext {
             components: &components,
@@ -25114,7 +25176,27 @@ fn infer_component_paths(
         max_edges_used,
         config.recycled_pair_fraction,
         config.min_novel_edge_support,
+        ComponentSourceSinkRescueConfig {
+            pair_rejected: config.source_sink_rescue_pair_rejected,
+            min_pair_fraction: config.source_sink_rescue_min_pair_fraction,
+            min_bridge_support: config.source_sink_rescue_min_bridge_support,
+        },
     );
+    let source_sink_rescued_paths = source_sink.rescued_paths.len();
+    if source_sink_rescued_paths > 0 {
+        paths.extend(source_sink.rescued_paths.iter().cloned());
+        paths.sort_by(|a, b| {
+            path_bases(b, unitigs)
+                .cmp(&path_bases(a, unitigs))
+                .then_with(|| b.bridge_support_sum.cmp(&a.bridge_support_sum))
+                .then_with(|| a.unitigs.cmp(&b.unitigs))
+        });
+    }
+    let selected_paths = paths.len();
+    let (selected_pair_consistency, selected_long_pair_rate) =
+        summarize_component_path_pair_evidence(&paths, pair_links);
+    let selected_graph_fill_fraction =
+        summarize_component_path_rates(&paths, component_path_graph_fill_fraction);
     ComponentPathInference {
         paths,
         source_sink_candidate_paths: source_sink.paths,
@@ -25149,6 +25231,10 @@ fn infer_component_paths(
         expand_branch_points: config.expand_branch_points,
         max_long_pair_rate: config.max_long_pair_rate,
         recycled_pair_fraction: config.recycled_pair_fraction,
+        source_sink_rescued_paths,
+        source_sink_rescue_pair_rejected: config.source_sink_rescue_pair_rejected,
+        source_sink_rescue_min_pair_fraction: config.source_sink_rescue_min_pair_fraction,
+        source_sink_rescue_min_bridge_support: config.source_sink_rescue_min_bridge_support,
         min_extra_edges: config.min_extra_edges,
         min_novel_edge_support: config.min_novel_edge_support,
         trim_weak_end_bases: config.trim_weak_end_bases,
@@ -26079,6 +26165,13 @@ struct ComponentSourceSinkBaseline {
 }
 
 #[derive(Clone, Copy, Default)]
+struct ComponentSourceSinkRescueConfig {
+    pair_rejected: bool,
+    min_pair_fraction: f64,
+    min_bridge_support: u32,
+}
+
+#[derive(Clone, Copy, Default)]
 struct ComponentTerminalSupportSummaries {
     terminal: ComponentRateSummary,
     source: ComponentRateSummary,
@@ -26091,6 +26184,7 @@ fn diagnose_component_source_sink_candidates(
     max_edges: usize,
     recycled_pair_fraction: f64,
     min_edge_support: u32,
+    rescue_config: ComponentSourceSinkRescueConfig,
 ) -> ComponentSourceSinkDiagnosticResult {
     if max_edges == 0 || context.components.groups.is_empty() {
         return ComponentSourceSinkDiagnosticResult::default();
@@ -26108,6 +26202,7 @@ fn diagnose_component_source_sink_candidates(
 
     let mut diagnostics = ComponentSourceSinkDiagnostics::default();
     let mut source_sink_paths = Vec::new();
+    let mut source_sink_rescued_paths = Vec::new();
     let mut candidate_records = Vec::new();
     let mut seen = HashSet::<Vec<usize>>::new();
     let mut pair_consistency_rates = Vec::new();
@@ -26233,6 +26328,38 @@ fn diagnose_component_source_sink_candidates(
             };
             if pair_consistency < pair_baseline * recycled_pair_fraction.max(0.0) {
                 diagnostics.pair_rejected_candidates += 1;
+                if source_sink_pair_rejected_rescue_supported(
+                    &path,
+                    baseline,
+                    rescue_config,
+                    recycled_pair_fraction,
+                    pair_consistency,
+                    long_pair_rate,
+                    graph_fill_fraction,
+                    source_terminal_support,
+                    sink_terminal_support,
+                    terminal_graph_fill,
+                ) {
+                    diagnostics.pair_rescued_candidates += 1;
+                    candidate_records.push(component_source_sink_candidate_record(
+                        component_id,
+                        candidate_idx,
+                        ComponentSourceSinkCandidateStatus::PairRescued,
+                        &path,
+                        baseline,
+                        recycled_pair_fraction,
+                        min_edge_support,
+                        pair_consistency,
+                        long_pair_rate,
+                        graph_fill_fraction,
+                        source_terminal_support,
+                        sink_terminal_support,
+                        terminal_graph_fill,
+                        selected_similar,
+                    ));
+                    source_sink_rescued_paths.push(path);
+                    continue;
+                }
                 candidate_records.push(component_source_sink_candidate_record(
                     component_id,
                     candidate_idx,
@@ -26355,8 +26482,57 @@ fn diagnose_component_source_sink_candidates(
     ComponentSourceSinkDiagnosticResult {
         diagnostics,
         paths: source_sink_paths,
+        rescued_paths: source_sink_rescued_paths,
         records: candidate_records,
     }
+}
+
+fn source_sink_pair_rejected_rescue_supported(
+    path: &TranscriptPath,
+    baseline: ComponentSourceSinkBaseline,
+    rescue_config: ComponentSourceSinkRescueConfig,
+    recycled_pair_fraction: f64,
+    pair_consistency: f64,
+    long_pair_rate: f64,
+    graph_fill_fraction: f64,
+    source_terminal_support: u32,
+    sink_terminal_support: u32,
+    terminal_graph_fill: bool,
+) -> bool {
+    if !rescue_config.pair_rejected || terminal_graph_fill || path.graph_fill_edges > 0 {
+        return false;
+    }
+    if rescue_config.min_bridge_support > 0
+        && path.min_bridge_support < rescue_config.min_bridge_support
+    {
+        return false;
+    }
+    let Some(pair_baseline) = baseline.pair_consistency else {
+        return false;
+    };
+    if pair_consistency < pair_baseline * rescue_config.min_pair_fraction.max(0.0) {
+        return false;
+    }
+    if baseline
+        .long_pair_rate_max
+        .is_some_and(|max_rate| long_pair_rate > max_rate)
+        || baseline
+            .graph_fill_fraction_max
+            .is_some_and(|max_fraction| graph_fill_fraction > max_fraction)
+    {
+        return false;
+    }
+    let fraction = recycled_pair_fraction.max(0.0);
+    let terminal_support = source_terminal_support.min(sink_terminal_support);
+    baseline
+        .source_terminal_support_median
+        .is_some_and(|median| f64::from(source_terminal_support) >= median * fraction)
+        && baseline
+            .sink_terminal_support_median
+            .is_some_and(|median| f64::from(sink_terminal_support) >= median * fraction)
+        && baseline
+            .terminal_support_median
+            .is_some_and(|median| f64::from(terminal_support) >= median * fraction)
 }
 
 fn component_source_sink_candidate_record(
@@ -28827,6 +29003,10 @@ fn write_component_paths(
         expand_branch_points: inference.expand_branch_points,
         max_long_pair_rate: inference.max_long_pair_rate,
         recycled_pair_fraction: inference.recycled_pair_fraction,
+        source_sink_rescued_paths: inference.source_sink_rescued_paths,
+        source_sink_rescue_pair_rejected: inference.source_sink_rescue_pair_rejected,
+        source_sink_rescue_min_pair_fraction: inference.source_sink_rescue_min_pair_fraction,
+        source_sink_rescue_min_bridge_support: inference.source_sink_rescue_min_bridge_support,
         min_novel_edge_support: inference.min_novel_edge_support,
         min_extra_edges: inference.min_extra_edges,
         trim_weak_end_bases: inference.trim_weak_end_bases,
@@ -37009,6 +37189,9 @@ mod tests {
                 min_seed_len: 1,
                 max_long_pair_rate: 9.5,
                 recycled_pair_fraction: 0.95,
+                source_sink_rescue_pair_rejected: false,
+                source_sink_rescue_min_pair_fraction: 0.90,
+                source_sink_rescue_min_bridge_support: 0,
                 min_novel_edge_support: 0,
                 min_extra_edges: 0,
                 trim_weak_end_bases: 0,
@@ -40334,6 +40517,7 @@ mod tests {
             4,
             0.95,
             5,
+            ComponentSourceSinkRescueConfig::default(),
         );
         let diagnostics = result.diagnostics;
 
@@ -40472,6 +40656,7 @@ mod tests {
             4,
             0.95,
             5,
+            ComponentSourceSinkRescueConfig::default(),
         );
         let diagnostics = result.diagnostics;
 
@@ -40503,6 +40688,93 @@ mod tests {
         assert!(!terminal_rejected.terminal_supported);
         assert_eq!(terminal_rejected.sink_terminal_support, 4);
         assert!(result.paths.is_empty());
+    }
+
+    #[test]
+    fn source_sink_pair_rejected_rescue_requires_near_pair_and_terminal_support() {
+        let unitigs = (0..4).map(|_| test_unitig(10.0)).collect::<Vec<_>>();
+        let candidates = vec![
+            PathCandidate {
+                from: 0,
+                to: 1,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+            PathCandidate {
+                from: 1,
+                to: 3,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+            PathCandidate {
+                from: 0,
+                to: 2,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+            PathCandidate {
+                from: 2,
+                to: 3,
+                support: 10,
+                pair_support: 0,
+                score: 10000,
+                coverage_penalty_millis: 0,
+                graph_fill: false,
+            },
+        ];
+        let components = build_candidate_components(unitigs.len(), &candidates);
+        let (out_degree, in_degree) = candidate_degrees(unitigs.len(), &candidates);
+        let adjacency = component_adjacency(unitigs.len(), &candidates);
+        let selected_paths = vec![TranscriptPath {
+            unitigs: vec![0, 1, 3],
+            min_bridge_support: 10,
+            bridge_support_sum: 20,
+            graph_fill_edges: 0,
+        }];
+        let pair_links = HashMap::from([((0, 1), 10), ((1, 3), 10), ((0, 2), 9), ((2, 3), 9)]);
+
+        let result = diagnose_component_source_sink_candidates(
+            ComponentSourceSinkDiagnosticContext {
+                components: &components,
+                adjacency: &adjacency,
+                in_degree: &in_degree,
+                out_degree: &out_degree,
+                selected_paths: &selected_paths,
+                pair_links: &pair_links,
+            },
+            8,
+            4,
+            0.95,
+            5,
+            ComponentSourceSinkRescueConfig {
+                pair_rejected: true,
+                min_pair_fraction: 0.90,
+                min_bridge_support: 5,
+            },
+        );
+
+        assert_eq!(result.diagnostics.pair_rejected_candidates, 1);
+        assert_eq!(result.diagnostics.pair_rescued_candidates, 1);
+        assert_eq!(result.rescued_paths.len(), 1);
+        assert_eq!(result.rescued_paths[0].unitigs, vec![0, 2, 3]);
+        let rescued = result
+            .records
+            .iter()
+            .find(|record| record.status == ComponentSourceSinkCandidateStatus::PairRescued)
+            .unwrap();
+        assert!(rescued.source_terminal_supported);
+        assert!(rescued.sink_terminal_supported);
+        assert!(rescued.terminal_supported);
+        assert_eq!(rescued.path.min_bridge_support, 10);
     }
 
     #[test]
@@ -41494,6 +41766,9 @@ mod tests {
             component_expand_branch_points: 16,
             component_max_long_pair_rate: 9.5,
             component_recycled_pair_fraction: 0.95,
+            component_source_sink_rescue_pair_rejected: false,
+            component_source_sink_rescue_min_pair_fraction: 0.90,
+            component_source_sink_rescue_min_bridge_support: 0,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -41782,6 +42057,9 @@ mod tests {
             component_expand_branch_points: 16,
             component_max_long_pair_rate: 9.5,
             component_recycled_pair_fraction: 0.95,
+            component_source_sink_rescue_pair_rejected: false,
+            component_source_sink_rescue_min_pair_fraction: 0.90,
+            component_source_sink_rescue_min_bridge_support: 0,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42084,6 +42362,9 @@ mod tests {
             component_expand_branch_points: 16,
             component_max_long_pair_rate: 9.5,
             component_recycled_pair_fraction: 0.95,
+            component_source_sink_rescue_pair_rejected: false,
+            component_source_sink_rescue_min_pair_fraction: 0.90,
+            component_source_sink_rescue_min_bridge_support: 0,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,

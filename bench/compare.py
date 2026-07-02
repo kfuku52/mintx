@@ -525,6 +525,21 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-source-sink-rescue-pair-rejected",
+        action="store_true",
+        help="opt in to near-threshold pair-rejected source-to-sink rescue",
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-rescue-min-pair-fraction",
+        type=float,
+        default=0.90,
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-rescue-min-bridge-support",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="unitigs",
@@ -1818,6 +1833,15 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 f"--component-max-long-pair-rate={args.mintx_component_max_long_pair_rate}",
                 "--component-recycled-pair-fraction",
                 str(args.mintx_component_recycled_pair_fraction),
+                *(
+                    ["--component-source-sink-rescue-pair-rejected"]
+                    if args.mintx_component_source_sink_rescue_pair_rejected
+                    else []
+                ),
+                "--component-source-sink-rescue-min-pair-fraction",
+                str(args.mintx_component_source_sink_rescue_min_pair_fraction),
+                "--component-source-sink-rescue-min-bridge-support",
+                str(args.mintx_component_source_sink_rescue_min_bridge_support),
                 "--component-min-novel-edge-support",
                 str(args.mintx_component_min_novel_edge_support),
                 "--component-min-extra-edges",
@@ -2902,6 +2926,7 @@ def source_sink_candidate_record_metrics(path: Path) -> dict[str, str]:
         "selected_similar",
         "missing_baseline",
         "pair_rejected",
+        "pair_rescued",
         "envelope_rejected",
         "terminal_supported",
         "terminal_rejected",
@@ -6536,6 +6561,7 @@ def tool_output_roots(tool: str, outdir: Path) -> list[Path]:
             "mintx.junction_contigs.fa",
             "mintx.component_paths.fa",
             "mintx.source_sink_candidates.fa",
+            "mintx.source_sink_candidates.records.tsv",
             "mintx-buckets",
         ]
         return [outdir / name for name in names]

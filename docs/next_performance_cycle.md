@@ -1286,6 +1286,31 @@ saved as `work/source-sink-records-support-rejected-cycle/performance.md`;
 this is a diagnostic-only cycle, so headline native assembly performance is
 unchanged from the current quick two-species operating point.
 
+The source-sink near-pair rescue cycle is recorded under
+`work/source-sink-pair-rescue-cycle/`, with the read-terminal replay combination
+check under `work/source-sink-pair-rescue-combo-cycle/`. Native MinTx now has an
+opt-in `--component-source-sink-rescue-pair-rejected` path that can promote a
+source-to-sink candidate marked `pair_rejected` when it still passes source,
+sink, and combined terminal support, the long-pair and graph-fill envelopes,
+has no graph-fill edge, and reaches `--component-source-sink-rescue-min-pair-fraction`
+of the selected-path pair baseline plus the optional
+`--component-source-sink-rescue-min-bridge-support` floor. Candidate records use
+status `pair_rescued`, and reports lift `component_path_source_sink_rescued_paths`
+and `component_path_source_sink_pair_rescued_candidates`. On the same
+Arabidopsis degraded focus panel, `srcsink_pair90` rescues exactly one row
+(`MinTx_u5,MinTx_u30,MinTx_u853`, pair consistency `10.0` versus normal
+threshold `10.45`, terminal support pass, min edge support `4`), but final
+assembly records, bases, k-mer recall, mean transcript coverage, precision, and
+uncontained contigs are unchanged versus default; the report shows
+`component_path_contained_filtered_paths=1`, so this near-pair rescue is
+absorbed by existing component containment. The paired read-terminal replay
+combination also rescues one row but leaves the replay assembly unchanged
+(`20` records, `6682` bases, k-mer recall `0.021169675`, precision `1.0`,
+uncontained contigs `0`). Keep the rescue non-default: the next mutating cycle
+should use the pair-rescued-contained signal to drive a replacement/extension
+operation on the containing component record rather than adding a standalone
+source-to-sink path.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
