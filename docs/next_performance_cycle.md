@@ -892,6 +892,24 @@ exact rows as evidence to protect or prioritize the container under a partial
 backlog gate, and reserve terminal extension or bridge/stitch attempts for
 future non-exact relation rows.
 
+The boundary existing-container gate cycle is recorded under
+`work/boundary-existing-container-gate-cycle/`. It lifts existing-container
+relation counts from boundary candidate sweeps into compare/matrix summaries
+and aggregate recommendations, then adds aggregate floors for existing
+container, same-component existing container, and exact existing-container
+evidence. The refreshed Arabidopsis probe reports
+`boundary_join_candidate_sweep_gate_existing_container_exact_records=3`,
+`boundary_join_candidate_sweep_gate_existing_container_same_component_records=3`,
+and `0` prefix/suffix/internal or overhang rows. Aggregating the probe with
+`--min-existing-container-exact-records 1` selects threshold `0` and writes
+`required_report_sum=boundary_join_candidate_sweep_gate_existing_container_exact_records>=1`
+to the recommendation and variant-plan rows. This means downstream strict
+validation can now prove that exact partial-container evidence was present
+without requiring `component_path_boundary_join_patch_paths>=1`, which would be
+wrong for exact rediscoveries. The next mutating cycle can consume this gate to
+protect/prioritize the exact partial container while looking for non-exact
+prefix/suffix/internal rows or read-terminal evidence that actually extends it.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

@@ -58,6 +58,14 @@ COUNT_FIELDS = [
     "truth_uncontained_consolidating_records",
     "kept_truth_uncontained_consolidating_records",
     "dropped_truth_uncontained_consolidating_records",
+    "existing_container_records",
+    "existing_container_same_component_records",
+    "existing_container_exact_records",
+    "existing_container_prefix_records",
+    "existing_container_suffix_records",
+    "existing_container_internal_records",
+    "existing_container_left_overhang_records",
+    "existing_container_right_overhang_records",
     "accepted_records",
     "accepted_kept",
     "accepted_dropped",
@@ -144,6 +152,9 @@ BASE_FIELDS = [
 
 OUTPUT_FIELDS = BASE_FIELDS + COUNT_FIELDS + RATE_FIELD_NAMES
 BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM = "component_path_boundary_join_patch_paths>=1"
+BOUNDARY_JOIN_EXISTING_CONTAINER_EXACT_REQUIRED_REPORT_SUM = (
+    "boundary_join_candidate_sweep_gate_existing_container_exact_records>=1"
+)
 BOUNDARY_JOIN_CANDIDATE_DELTA_GATE = (
     "recall_failure_completion_stitch_bridge_transcripts<=-1"
 )
@@ -333,6 +344,24 @@ def main() -> int:
         type=float,
         default=0.0,
         help="minimum truth-supported consolidating records required for recommendation",
+    )
+    parser.add_argument(
+        "--min-existing-container-records",
+        type=float,
+        default=0.0,
+        help="minimum existing-contained container evidence rows required for recommendation",
+    )
+    parser.add_argument(
+        "--min-existing-container-same-component-records",
+        type=float,
+        default=0.0,
+        help="minimum same-component existing-container evidence rows required for recommendation",
+    )
+    parser.add_argument(
+        "--min-existing-container-exact-records",
+        type=float,
+        default=0.0,
+        help="minimum exact same-container rediscovery rows required for recommendation",
     )
     args = parser.parse_args()
     if args.variant_plan_out and not args.base_compare_arg.strip():
@@ -696,7 +725,7 @@ def add_replay_fields(row: dict[str, str], args: argparse.Namespace) -> None:
     row["summary_filter_args"] = summary_filter_args(row.get("group", ""))
     row["required_report_sum"] = (
         row.get("required_report_sum", "")
-        or BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM
+        or default_required_report_sum(row, args)
     )
     row["required_eval_sum_delta"] = (
         row.get("required_eval_sum_delta", "")
@@ -735,6 +764,21 @@ def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tupl
         < args.min_truth_supported_consolidating_records
     ):
         reasons.append("truth_supported_consolidating_records_below_min")
+    if (
+        (parse_float(row.get("existing_container_records")) or 0.0)
+        < args.min_existing_container_records
+    ):
+        reasons.append("existing_container_records_below_min")
+    if (
+        (parse_float(row.get("existing_container_same_component_records")) or 0.0)
+        < args.min_existing_container_same_component_records
+    ):
+        reasons.append("existing_container_same_component_records_below_min")
+    if (
+        (parse_float(row.get("existing_container_exact_records")) or 0.0)
+        < args.min_existing_container_exact_records
+    ):
+        reasons.append("existing_container_exact_records_below_min")
     if not rate_at_least(row, "kept_positive_records", "positive_records", args.min_positive_recall):
         reasons.append("positive_recall_below_min")
     if not rate_at_least(
@@ -754,6 +798,36 @@ def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tupl
     if reasons:
         return "rejected", reasons
     return "candidate", ["passes_constraints"]
+
+
+def default_required_report_sum(row: dict[str, str], args: argparse.Namespace) -> str:
+    if args.min_existing_container_exact_records > 0:
+        if math.isclose(
+            args.min_existing_container_exact_records,
+            1.0,
+            rel_tol=0.0,
+            abs_tol=1e-12,
+        ):
+            return BOUNDARY_JOIN_EXISTING_CONTAINER_EXACT_REQUIRED_REPORT_SUM
+        return required_report_sum_min(
+            "boundary_join_candidate_sweep_gate_existing_container_exact_records",
+            args.min_existing_container_exact_records,
+        )
+    if args.min_existing_container_same_component_records > 0:
+        return required_report_sum_min(
+            "boundary_join_candidate_sweep_gate_existing_container_same_component_records",
+            args.min_existing_container_same_component_records,
+        )
+    if args.min_existing_container_records > 0:
+        return required_report_sum_min(
+            "boundary_join_candidate_sweep_gate_existing_container_records",
+            args.min_existing_container_records,
+        )
+    return BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM
+
+
+def required_report_sum_min(field: str, minimum: float) -> str:
+    return f"{field}>={format_number(minimum)}"
 
 
 def recommendation_score(

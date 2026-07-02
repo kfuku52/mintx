@@ -677,6 +677,8 @@ Existing-contained boundary diagnostics now also identify the containing compone
 
 Existing-container boundary records now also classify the containment relation. Headers and parsed records include `container_left_overhang`, `container_right_overhang`, and `container_relation` (`exact`, `prefix`, `suffix`, or `internal`), while the abundance sweep summary counts each relation. The refreshed replay in `work/boundary-existing-container-relation-cycle/probe-arabidopsis-precontainment-cross0/` again reports `3` existing-contained truth-supported rows, but all `3/3` are `container_relation=exact` with both overhangs `0`, matching `container_idx=0`, `container_len=716`, and `container_fraction=1.0`. This confirms the current Arabidopsis cross-floor signal should not emit or stitch a new sequence; it should become an exact-container evidence/protection row, while future `prefix`, `suffix`, or `internal` rows can be routed to terminal extension or bridge/stitch planning.
 
+Exact-container boundary evidence can now pass through compare/matrix summaries and aggregate recommendations as a strict-delta activity gate. The `work/boundary-existing-container-gate-cycle/probe-arabidopsis-precontainment-cross0/` replay copies the relation counts into `summary.tsv`: `boundary_join_candidate_sweep_gate_existing_container_records=3`, `*_same_component_records=3`, `*_exact_records=3`, and all non-exact/overhang counts are `0`, with `3` truth-supported and `0` truth-uncontained rows. Aggregating that run with `--min-existing-container-exact-records 1` selects threshold `0` and writes `required_report_sum=boundary_join_candidate_sweep_gate_existing_container_exact_records>=1` into both `work/boundary-existing-container-gate-cycle/recommendations.tsv` and `variant_plan.tsv`. This keeps exact partial-container rediscovery visible to downstream strict validation without pretending that a boundary patch was emitted.
+
 A fixed-buffer KMP suffix-prefix overlap probe was rejected after `work/rust-boundary-score45-overlapkmp-seed*/` preserved component FASTA SHA256 but worsened the boundary-join aggregate to `5619ms` and candidate generation to `5317ms`; for the default `max_exact_overlap=80`, the existing descending slice comparison wins through early mismatch. Pre-filtering prefix/suffix cutpoint lists by `min_prefix_bases` and `min_suffix_bases` was also rejected: `work/rust-boundary-score45-cutfilter-seed*/` kept SHA256 and counters unchanged but worsened the normal boundary-join aggregate to `4251ms`. A stricter no-overlap min-output precheck likewise stayed out of source: `work/check-boundary-minlen-ab-{old,new}-seed37` and `seed53` kept component FASTA SHA256 identical, but boundary-join time changed from `398 -> 512ms` and `415 -> 438ms`, respectively.
 
 The accepted overlap follow-up keeps the descending length order but skips lengths whose right-prefix terminal base cannot match the left suffix terminal base. `work/rust-boundary-score45-overlaplastbyte-seed*/` preserves component FASTA SHA256 on all six seeds and lowers the normal boundary-join aggregate from `3860ms` to `3540ms`, with candidate generation falling from `3578ms` to `3250ms`. The diagnostic rerun keeps the same cutpoint/top-bound/novel-marker counters and reports `3623ms` boundary-join aggregate.
@@ -1493,3 +1495,17 @@ those as `--boundary-join-candidate-sweeps-min-consolidating-records`,
 `--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records`.
 Ranking prefers consolidating truth-uncontained/rejected drops ahead of broad
 drops.
+
+Existing-container boundary evidence follows the same aggregate path. Compare
+and matrix summaries now lift `existing_container_*` relation counts from the
+active sweep threshold, and `bench/aggregate_boundary_join_candidate_sweeps.py`
+adds `--min-existing-container-records`,
+`--min-existing-container-same-component-records`, and
+`--min-existing-container-exact-records`. The panel runners forward these as
+`--boundary-join-candidate-sweeps-min-existing-container-*` options. When exact
+evidence is required, rank-1 recommendation and variant-plan rows default their
+activity proof to
+`required_report_sum=boundary_join_candidate_sweep_gate_existing_container_exact_records>=1`
+instead of the patch-emission gate, because exact rediscoveries should protect
+or prioritize an existing partial container rather than inflate output with a
+duplicate patch.

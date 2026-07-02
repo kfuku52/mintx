@@ -1433,6 +1433,24 @@ def main() -> int:
         help="minimum truth-supported consolidating records required for recommendation.",
     )
     parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-existing-container-records",
+        type=float,
+        default=0.0,
+        help="minimum existing-container evidence rows required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-existing-container-same-component-records",
+        type=float,
+        default=0.0,
+        help="minimum same-component existing-container evidence rows required for recommendation.",
+    )
+    parser.add_argument(
+        "--boundary-join-candidate-sweeps-min-existing-container-exact-records",
+        type=float,
+        default=0.0,
+        help="minimum exact existing-container rediscovery rows required for recommendation.",
+    )
+    parser.add_argument(
         "--read-terminal-guard-effects-out",
         type=Path,
         help=(
@@ -4126,6 +4144,12 @@ def build_boundary_join_candidate_sweeps_cmd(
             f"{args.boundary_join_candidate_sweeps_min_kept_consolidating_records:.12g}",
             "--min-truth-supported-consolidating-records",
             f"{args.boundary_join_candidate_sweeps_min_truth_supported_consolidating_records:.12g}",
+            "--min-existing-container-records",
+            f"{args.boundary_join_candidate_sweeps_min_existing_container_records:.12g}",
+            "--min-existing-container-same-component-records",
+            f"{args.boundary_join_candidate_sweeps_min_existing_container_same_component_records:.12g}",
+            "--min-existing-container-exact-records",
+            f"{args.boundary_join_candidate_sweeps_min_existing_container_exact_records:.12g}",
         ]
     )
     if args.boundary_join_candidate_sweeps_recommend:

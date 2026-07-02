@@ -867,6 +867,23 @@ def boundary_join_candidate_sweep_gate_metrics(path: Path, threshold: float) -> 
             "truth_uncontained_consolidating_drop_rate",
             "gate_truth_uncontained_consolidating_drop_rate",
         ),
+        ("existing_container_records", "gate_existing_container_records"),
+        (
+            "existing_container_same_component_records",
+            "gate_existing_container_same_component_records",
+        ),
+        ("existing_container_exact_records", "gate_existing_container_exact_records"),
+        ("existing_container_prefix_records", "gate_existing_container_prefix_records"),
+        ("existing_container_suffix_records", "gate_existing_container_suffix_records"),
+        ("existing_container_internal_records", "gate_existing_container_internal_records"),
+        (
+            "existing_container_left_overhang_records",
+            "gate_existing_container_left_overhang_records",
+        ),
+        (
+            "existing_container_right_overhang_records",
+            "gate_existing_container_right_overhang_records",
+        ),
     ]:
         result[f"boundary_join_candidate_sweep_{target_key}"] = gate_row.get(source_key, "")
     return result
@@ -1832,6 +1849,14 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "boundary_join_candidate_sweep_gate_truth_uncontained_consolidating_records",
         "boundary_join_candidate_sweep_gate_dropped_truth_uncontained_consolidating_records",
         "boundary_join_candidate_sweep_gate_truth_uncontained_consolidating_drop_rate",
+        "boundary_join_candidate_sweep_gate_existing_container_records",
+        "boundary_join_candidate_sweep_gate_existing_container_same_component_records",
+        "boundary_join_candidate_sweep_gate_existing_container_exact_records",
+        "boundary_join_candidate_sweep_gate_existing_container_prefix_records",
+        "boundary_join_candidate_sweep_gate_existing_container_suffix_records",
+        "boundary_join_candidate_sweep_gate_existing_container_internal_records",
+        "boundary_join_candidate_sweep_gate_existing_container_left_overhang_records",
+        "boundary_join_candidate_sweep_gate_existing_container_right_overhang_records",
         "boundary_join_candidate_sweep_truth_log",
         "boundary_join_candidate_sweep_truth_command",
         "boundary_join_candidate_sweep_log",

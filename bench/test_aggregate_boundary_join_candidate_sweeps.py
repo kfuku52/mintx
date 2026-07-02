@@ -687,6 +687,89 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 "1",
             )
 
+    def test_recommendation_can_require_exact_existing_container_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweep = root / "sweep.tsv"
+            write_tsv(
+                sweep,
+                [
+                    recommendation_row(
+                        "0",
+                        "3",
+                        "3",
+                        "3",
+                        "3",
+                        "0",
+                        "0",
+                        "0",
+                        existing_container="3",
+                        existing_container_same_component="3",
+                        existing_container_exact="3",
+                    ),
+                    recommendation_row(
+                        "0.1",
+                        "3",
+                        "0",
+                        "3",
+                        "0",
+                        "0",
+                        "0",
+                        "0",
+                        existing_container="3",
+                        existing_container_same_component="3",
+                        existing_container_exact="3",
+                    ),
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            recommendation_out = root / "recommendations.tsv"
+            variant_plan_out = root / "variant_plan.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--sweep",
+                    f"exact={sweep}",
+                    "--group-by",
+                    "all",
+                    "--recommend",
+                    "--min-existing-container-exact-records",
+                    "1",
+                    "--base-compare-arg",
+                    "--mintx-component-boundary-join-max-patches 8",
+                    "--recommendation-out",
+                    str(recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["threshold"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["0"]["recommended"], "true")
+            self.assertEqual(rows["0"]["existing_container_exact_records"], "3")
+            self.assertEqual(rows["0.1"]["recommendation_status"], "rejected")
+            self.assertIn(
+                "truth_supported_recall_below_min",
+                rows["0.1"]["recommendation_reason"],
+            )
+
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(recommendations[0]["recommended"], "true")
+            self.assertEqual(
+                recommendations[0]["required_report_sum"],
+                "boundary_join_candidate_sweep_gate_existing_container_exact_records>=1",
+            )
+            plan_rows = read_tsv(variant_plan_out)
+            self.assertEqual(
+                plan_rows[0]["required_report_sum"],
+                "boundary_join_candidate_sweep_gate_existing_container_exact_records>=1",
+            )
+
 
 def write_run(
     root: Path,
@@ -802,6 +885,12 @@ def recommendation_row(
     truth_uncontained_consolidating: str = "0",
     kept_truth_uncontained_consolidating: str = "0",
     dropped_truth_uncontained_consolidating: str = "0",
+    existing_container: str = "0",
+    existing_container_same_component: str = "0",
+    existing_container_exact: str = "0",
+    existing_container_prefix: str = "0",
+    existing_container_suffix: str = "0",
+    existing_container_internal: str = "0",
 ) -> dict[str, str]:
     truth_supported_count = int(truth_supported)
     kept_truth_supported_count = int(kept_truth_supported)
@@ -861,6 +950,14 @@ def recommendation_row(
         "dropped_truth_uncontained_consolidating_records": (
             dropped_truth_uncontained_consolidating
         ),
+        "existing_container_records": existing_container,
+        "existing_container_same_component_records": (
+            existing_container_same_component
+        ),
+        "existing_container_exact_records": existing_container_exact,
+        "existing_container_prefix_records": existing_container_prefix,
+        "existing_container_suffix_records": existing_container_suffix,
+        "existing_container_internal_records": existing_container_internal,
     }
 
 
