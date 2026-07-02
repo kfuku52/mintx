@@ -1,0 +1,429 @@
+#!/usr/bin/env python3
+"""Replay guarded support-rejected read-terminal candidates onto a FASTA."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+
+DEFAULT_NOVELTY_STATUSES = {"local_pass", "source_local_pass", "global_pass"}
+SUMMARY_FIELDS = [
+    "input_records",
+    "candidate_rows",
+    "eligible_rows",
+    "selected_rows",
+    "patched_records",
+    "prefix_patches",
+    "suffix_patches",
+    "prefix_added_bases",
+    "suffix_added_bases",
+    "added_bases",
+    "boundary_container_records_sum",
+    "rejected_rows",
+    "rejected_status",
+    "rejected_boundary_source",
+    "rejected_boundary_records",
+    "rejected_boundary_exact",
+    "rejected_boundary_same_component",
+    "rejected_novelty_status",
+    "rejected_side",
+    "rejected_extension_bases",
+    "rejected_support",
+    "rejected_record_idx",
+    "rejected_sequence_relation",
+]
+
+
+@dataclass(frozen=True)
+class FastaRecord:
+    header: str
+    seq: str
+
+
+@dataclass(frozen=True)
+class ReplayCandidate:
+    row: dict[str, str]
+    record_idx: int
+    side: str
+    added: str
+
+    @property
+    def added_bases(self) -> int:
+        return len(self.added)
+
+    @property
+    def boundary_records(self) -> int:
+        return parse_int(self.row.get("boundary_container_records", "0"))
+
+    @property
+    def candidate_id(self) -> str:
+        return self.row.get("candidate_id", "")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Apply only guarded support_rejected read-terminal candidate rows to "
+            "a component FASTA. The script is a calibration replay; it does not "
+            "relax MinTx's native apply-time support threshold."
+        )
+    )
+    parser.add_argument("records_tsv", help="annotated read-terminal records TSV")
+    parser.add_argument("--component-fasta", required=True, help="input FASTA")
+    parser.add_argument("--out", required=True, help="patched FASTA output")
+    parser.add_argument("--summary-out", required=True, help="summary TSV output")
+    parser.add_argument(
+        "--selected-out",
+        help="optional TSV of selected replay rows plus added bases",
+    )
+    parser.add_argument(
+        "--status",
+        action="append",
+        default=[],
+        help="eligible candidate status; defaults to support_rejected",
+    )
+    parser.add_argument(
+        "--novelty-status",
+        action="append",
+        default=[],
+        help=(
+            "eligible novelty_status; may be repeated or comma-separated. "
+            "Defaults to local_pass,source_local_pass,global_pass"
+        ),
+    )
+    parser.add_argument(
+        "--side",
+        action="append",
+        default=[],
+        help="eligible side; may be repeated or comma-separated. Defaults to both",
+    )
+    parser.add_argument(
+        "--min-trimmed-extension-bases",
+        type=int,
+        default=1,
+        help="minimum trimmed_extension_bases required for replay",
+    )
+    parser.add_argument(
+        "--min-boundary-container-records",
+        type=int,
+        default=1,
+        help="minimum exact boundary-container records required",
+    )
+    parser.add_argument(
+        "--min-compatible-support",
+        type=int,
+        default=1,
+        help="minimum compatible_support required",
+    )
+    parser.add_argument(
+        "--max-compatible-support",
+        type=int,
+        default=1,
+        help="maximum compatible_support allowed; zero disables this ceiling",
+    )
+    parser.add_argument(
+        "--allow-non-boundary-source",
+        action="store_true",
+        help="do not require boundary_container_source=true",
+    )
+    parser.add_argument(
+        "--allow-non-exact-boundary",
+        action="store_true",
+        help="do not require every joined boundary container to be exact",
+    )
+    parser.add_argument(
+        "--allow-cross-component-boundary",
+        action="store_true",
+        help="do not require every joined boundary container to be same-component",
+    )
+    args = parser.parse_args()
+
+    records = read_fasta(Path(args.component_fasta))
+    candidate_rows = read_tsv(Path(args.records_tsv))
+    statuses = parse_csv_options(args.status) or {"support_rejected"}
+    novelty_statuses = parse_csv_options(args.novelty_status) or DEFAULT_NOVELTY_STATUSES
+    sides = parse_csv_options(args.side) or {"prefix", "suffix"}
+
+    eligible: list[ReplayCandidate] = []
+    rejected = Counter()
+    for row in candidate_rows:
+        candidate, reason = candidate_from_row(row, records, args, statuses, novelty_statuses, sides)
+        if candidate is None:
+            rejected[reason] += 1
+        else:
+            eligible.append(candidate)
+
+    selected = select_candidates(eligible)
+    patched_records = apply_candidates(records, selected)
+    write_fasta(Path(args.out), patched_records)
+    if args.selected_out:
+        write_selected(Path(args.selected_out), selected)
+    write_summary(
+        Path(args.summary_out),
+        records,
+        candidate_rows,
+        eligible,
+        selected,
+        rejected,
+    )
+    return 0
+
+
+def parse_csv_options(values: list[str]) -> set[str]:
+    return {
+        item.strip()
+        for value in values
+        for item in value.split(",")
+        if item.strip()
+    }
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fasta(path: Path) -> list[FastaRecord]:
+    records: list[FastaRecord] = []
+    header: str | None = None
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    records.append(FastaRecord(header, "".join(parts).upper()))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header is not None:
+        records.append(FastaRecord(header, "".join(parts).upper()))
+    return records
+
+
+def candidate_from_row(
+    row: dict[str, str],
+    records: list[FastaRecord],
+    args: argparse.Namespace,
+    statuses: set[str],
+    novelty_statuses: set[str],
+    sides: set[str],
+) -> tuple[ReplayCandidate | None, str]:
+    if row.get("status", "") not in statuses:
+        return None, "status"
+    if not args.allow_non_boundary_source and not parse_bool(
+        row.get("boundary_container_source", "")
+    ):
+        return None, "boundary_source"
+    boundary_records = parse_int(row.get("boundary_container_records", "0"))
+    if boundary_records < args.min_boundary_container_records:
+        return None, "boundary_records"
+    if not args.allow_non_exact_boundary and parse_int(
+        row.get("boundary_container_exact_records", "0")
+    ) < boundary_records:
+        return None, "boundary_exact"
+    if not args.allow_cross_component_boundary and parse_int(
+        row.get("boundary_container_same_component_records", "0")
+    ) < boundary_records:
+        return None, "boundary_same_component"
+    if row.get("novelty_status", "") not in novelty_statuses:
+        return None, "novelty_status"
+    side = row.get("side", "")
+    if side not in sides:
+        return None, "side"
+    if parse_int(row.get("trimmed_extension_bases", "0")) < args.min_trimmed_extension_bases:
+        return None, "extension_bases"
+    support = parse_int(row.get("compatible_support", "0"))
+    if support < args.min_compatible_support:
+        return None, "support"
+    if args.max_compatible_support > 0 and support > args.max_compatible_support:
+        return None, "support"
+    record_idx = parse_int(row.get("record_idx", "-1"))
+    if record_idx < 0 or record_idx >= len(records):
+        return None, "record_idx"
+    candidate_sequence = row.get("candidate_sequence", "").upper()
+    source = records[record_idx].seq
+    if side == "prefix" and candidate_sequence.endswith(source):
+        added = candidate_sequence[: -len(source)] if source else candidate_sequence
+    elif side == "suffix" and candidate_sequence.startswith(source):
+        added = candidate_sequence[len(source) :]
+    else:
+        return None, "sequence_relation"
+    if len(added) != parse_int(row.get("trimmed_extension_bases", "0")):
+        return None, "sequence_relation"
+    return ReplayCandidate(row=row, record_idx=record_idx, side=side, added=added), ""
+
+
+def select_candidates(candidates: list[ReplayCandidate]) -> list[ReplayCandidate]:
+    best: dict[tuple[int, str], ReplayCandidate] = {}
+    for candidate in candidates:
+        key = (candidate.record_idx, candidate.side)
+        current = best.get(key)
+        if current is None or candidate_rank(candidate) > candidate_rank(current):
+            best[key] = candidate
+    return sorted(best.values(), key=lambda item: (item.record_idx, item.side))
+
+
+def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, str]:
+    row = candidate.row
+    novelty_priority = {
+        "source_local_pass": 3,
+        "local_pass": 2,
+        "global_pass": 1,
+    }.get(row.get("novelty_status", ""), 0)
+    return (
+        candidate.boundary_records,
+        novelty_priority,
+        candidate.added_bases,
+        parse_int(row.get("overlap", "0")),
+        candidate.candidate_id,
+    )
+
+
+def apply_candidates(
+    records: list[FastaRecord],
+    selected: list[ReplayCandidate],
+) -> list[FastaRecord]:
+    by_record: dict[int, dict[str, ReplayCandidate]] = {}
+    for candidate in selected:
+        by_record.setdefault(candidate.record_idx, {})[candidate.side] = candidate
+
+    out: list[FastaRecord] = []
+    for idx, record in enumerate(records):
+        sides = by_record.get(idx, {})
+        prefix = sides.get("prefix")
+        suffix = sides.get("suffix")
+        seq = (
+            (prefix.added if prefix else "")
+            + record.seq
+            + (suffix.added if suffix else "")
+        )
+        header = update_header(record.header, len(seq), prefix, suffix)
+        out.append(FastaRecord(header, seq))
+    return out
+
+
+def update_header(
+    header: str,
+    seq_len: int,
+    prefix: ReplayCandidate | None,
+    suffix: ReplayCandidate | None,
+) -> str:
+    if re.search(r"\blen=\d+", header):
+        header = re.sub(r"\blen=\d+", f"len={seq_len}", header, count=1)
+    else:
+        header = f"{header} len={seq_len}"
+    fields = []
+    if prefix is not None:
+        fields.append(f"support_rejected_replay_prefix={prefix.added_bases}")
+        fields.append(f"support_rejected_replay_prefix_candidate={prefix.candidate_id}")
+    if suffix is not None:
+        fields.append(f"support_rejected_replay_suffix={suffix.added_bases}")
+        fields.append(f"support_rejected_replay_suffix_candidate={suffix.candidate_id}")
+    if fields:
+        header = f"{header}|" + "|".join(fields)
+    return header
+
+
+def write_fasta(path: Path, records: list[FastaRecord]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in records:
+            handle.write(f">{record.header}\n")
+            for idx in range(0, len(record.seq), 80):
+                handle.write(record.seq[idx : idx + 80] + "\n")
+
+
+def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
+    fields = [
+        "candidate_id",
+        "record_idx",
+        "side",
+        "added_bases",
+        "boundary_container_records",
+        "novelty_status",
+        "status",
+        "extension_sequence",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        for candidate in selected:
+            row = candidate.row
+            writer.writerow(
+                {
+                    "candidate_id": candidate.candidate_id,
+                    "record_idx": candidate.record_idx,
+                    "side": candidate.side,
+                    "added_bases": candidate.added_bases,
+                    "boundary_container_records": candidate.boundary_records,
+                    "novelty_status": row.get("novelty_status", ""),
+                    "status": row.get("status", ""),
+                    "extension_sequence": row.get("extension_sequence", ""),
+                }
+            )
+
+
+def write_summary(
+    path: Path,
+    records: list[FastaRecord],
+    candidate_rows: list[dict[str, str]],
+    eligible: list[ReplayCandidate],
+    selected: list[ReplayCandidate],
+    rejected: Counter[str],
+) -> None:
+    prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
+    suffix_patches = [candidate for candidate in selected if candidate.side == "suffix"]
+    row = {
+        "input_records": str(len(records)),
+        "candidate_rows": str(len(candidate_rows)),
+        "eligible_rows": str(len(eligible)),
+        "selected_rows": str(len(selected)),
+        "patched_records": str(len({candidate.record_idx for candidate in selected})),
+        "prefix_patches": str(len(prefix_patches)),
+        "suffix_patches": str(len(suffix_patches)),
+        "prefix_added_bases": str(sum(candidate.added_bases for candidate in prefix_patches)),
+        "suffix_added_bases": str(sum(candidate.added_bases for candidate in suffix_patches)),
+        "added_bases": str(sum(candidate.added_bases for candidate in selected)),
+        "boundary_container_records_sum": str(
+            sum(candidate.boundary_records for candidate in selected)
+        ),
+        "rejected_rows": str(sum(rejected.values())),
+    }
+    for reason in SUMMARY_FIELDS:
+        if reason.startswith("rejected_") and reason != "rejected_rows":
+            row[reason] = str(rejected.get(reason.removeprefix("rejected_"), 0))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=SUMMARY_FIELDS,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        writer.writerow(row)
+
+
+def parse_bool(text: str) -> bool:
+    return text.strip().lower() in {"1", "true", "yes", "y"}
+
+
+def parse_int(text: str) -> int:
+    text = str(text).strip()
+    if not text:
+        return 0
+    return int(float(text))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -989,6 +989,27 @@ explicit singleton-support queue. This is still non-mutating and keeps the
 behavioral performance table unchanged, but the next cycle can gate/apply this
 queue instead of first rediscovering it.
 
+The support-rejected guarded replay cycle is recorded under
+`work/readterm-support-rejected-replay-cycle/`. The new
+`bench/replay_read_terminal_support_rejected.py` script consumes annotated
+read-terminal records and applies only guarded singleton terminal rows to a
+FASTA: by default rows must be `status=support_rejected`, boundary-container
+source rows, exact same-component boundary matches, local/source/global novelty
+passes, and compatible support `1`. The script writes a patched FASTA plus
+summary and selected-candidate TSVs without changing native MinTx apply-time
+support thresholds. On the Arabidopsis exact-container probe it finds `3`
+eligible rows, selects the longest suffix candidate for `MinTx_cp1`, and adds
+`34` bp (`arabidopsis_rt3`). Evaluation against the same 300-transcript truth
+set keeps k-mer precision at `1.0`, uncontained contigs at `0`, and full recall
+at `0.0`, while nudging component-path k-mer recall `0.020804 -> 0.020920`
+and mean transcript coverage `0.049742 -> 0.049811`. One partial transcript
+(`AT2G16970.2`) improves interval coverage `0.428049 -> 0.448780`, and four
+related isoforms improve k-mer coverage without becoming interval-covered.
+This confirms the queue is safe but too local to complete the transcript on
+its own; the next mutating attempt needs either iterative singleton replay
+around the same boundary or a stitch/bridge step that uses the newly extended
+end.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
