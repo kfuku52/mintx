@@ -242,7 +242,10 @@ current guarded `both_source_local` filter:
 `summary_filter_group_paths` and
 `summary_filter_group_next_stage=read_terminal_support_rejected_replay_recommendations`,
 so strict-delta `summary_filter_group` audit rows keep the source summary path
-and mixed recommendation TSVs can be stage-scoped. Add
+and mixed recommendation TSVs can be stage-scoped. Rank-1 rows also include
+`next_strict_delta_filter_args`, `next_replay_strict_delta_out`, and
+`next_replay_panel_args`; use the last of those as the ready-to-copy panel
+handoff for replay-as-assembly strict delta. Add
 `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`
 beside `--variant-delta-out` and the rank-1 recommendation path to make strict
 delta consume those selected groups as `--summary-filter-groups`. The same flag

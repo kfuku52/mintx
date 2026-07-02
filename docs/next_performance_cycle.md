@@ -86,6 +86,20 @@ The local smoke dataset still shows the intended engineering profile:
   `read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1`
   gate fails there; the important check is that the stage-scoped reader accepts
   and reports the support-rejected replay group metadata;
+- The same support-rejected replay recommendation rows now include
+  `next_strict_delta_filter_args`, `next_replay_strict_delta_out`, and
+  `next_replay_panel_args`. The handoff smoke in
+  `work/readterm-support-rejected-handoff-cycle/` regenerates the Arabidopsis
+  rank-1 row, derives `variant_plan.strict_delta.tsv`, and runs
+  `bench/run_real_panel.py --dry-run` from `next_replay_panel_args`. The command
+  log shows the expected default baseline compare, replay-as-assembly candidate
+  compare, and strict-delta stage with the rank-1 TSV forwarded as
+  `--summary-filter-groups`, stage-scoped to
+  `read_terminal_support_rejected_replay_recommendations`, and compare-variant
+  scoped to the generated replay label. This makes the next validation step a
+  TSV-carried replay command rather than a hand-built flag list. It is still
+  handoff-only plumbing, so the native quick performance row remains unchanged
+  from the current comparison snapshot;
 - Both panel runners can now feed that rank-1 support-rejected replay
   recommendation into strict delta with
   `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`.

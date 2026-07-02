@@ -23,6 +23,12 @@ PLAN_GATE_FIELDS = [
     "required_summary_sum_delta",
 ]
 
+HANDOFF_FIELDS = [
+    "next_strict_delta_filter_args",
+    "next_replay_strict_delta_out",
+    "next_replay_panel_args",
+]
+
 DEFAULT_REQUIRED_EVAL_SUM_DELTA = (
     "kmer_recall>=0;"
     "mean_transcript_coverage>=0;"
@@ -87,6 +93,7 @@ OUTPUT_FIELDS = [
     "summary_filter_args",
     "summary_filter_group_paths",
     "summary_filter_group_next_stage",
+    *HANDOFF_FIELDS,
     "compare_arg",
     "panel_arg",
     "required_report_sum",
@@ -386,6 +393,8 @@ def aggregate_rows_by_replay(
         for (group, compare_arg), group_rows in groups.items()
     ]
     annotate_ranks(out)
+    for row in out:
+        add_handoff_fields(row, args)
     out.sort(key=aggregate_sort_key)
     return out
 
@@ -416,6 +425,7 @@ def summarize_group(
         "summary_filter_args": summary_filter_args(group),
         "summary_filter_group_paths": source_paths(rows),
         "summary_filter_group_next_stage": SUMMARY_FILTER_GROUP_NEXT_STAGE,
+        **empty_handoff_fields(),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
         "required_report_sum": "",
@@ -610,6 +620,7 @@ def empty_recommendation_row(
             [row for row in rows if (row.get("group", "all") or "all") == group]
         ),
         "summary_filter_group_next_stage": SUMMARY_FILTER_GROUP_NEXT_STAGE,
+        **empty_handoff_fields(),
         "required_eval_sum_delta": combined_required_values(
             args.required_eval_sum_delta,
             [DEFAULT_REQUIRED_EVAL_SUM_DELTA],
@@ -647,10 +658,86 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 "panel_arg",
                 "required_report_sum",
                 *PLAN_GATE_FIELDS,
+                *HANDOFF_FIELDS,
             ]:
                 plan_row[field] = ""
         out.append(plan_row)
     return out
+
+
+def add_handoff_fields(row: dict[str, str], args: argparse.Namespace) -> None:
+    row.update(empty_handoff_fields())
+    if row.get("recommended") != "true":
+        return
+    row["next_strict_delta_filter_args"] = strict_delta_filter_args(
+        args.recommendation_out
+    )
+    row["next_replay_strict_delta_out"] = replay_strict_delta_output(
+        args.recommendation_out,
+        args.variant_plan_out,
+    )
+    row["next_replay_panel_args"] = replay_panel_args(
+        row,
+        args.recommendation_out,
+        args.variant_plan_out,
+    )
+
+
+def empty_handoff_fields() -> dict[str, str]:
+    return {field: "" for field in HANDOFF_FIELDS}
+
+
+def strict_delta_filter_args(recommendation_out: Path | None) -> str:
+    if not recommendation_out:
+        return ""
+    return shlex.join(
+        [
+            "--summary-filter-groups",
+            str(recommendation_out),
+            "--summary-filter-group-next-stage",
+            SUMMARY_FILTER_GROUP_NEXT_STAGE,
+        ]
+    )
+
+
+def replay_strict_delta_output(
+    recommendation_out: Path | None,
+    variant_plan_out: Path | None,
+) -> str:
+    if variant_plan_out:
+        return f"{variant_plan_out.with_suffix('')}.strict_delta.tsv"
+    if recommendation_out:
+        return f"{recommendation_out.with_suffix('')}.strict_delta.tsv"
+    return ""
+
+
+def replay_panel_args(
+    row: dict[str, str],
+    recommendation_out: Path | None,
+    variant_plan_out: Path | None,
+) -> str:
+    strict_delta_out = replay_strict_delta_output(recommendation_out, variant_plan_out)
+    compare_variant = row.get("compare_variant", "")
+    if not recommendation_out or not variant_plan_out or not strict_delta_out:
+        return ""
+    if not compare_variant:
+        return ""
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            str(variant_plan_out),
+            "--variant-delta-new",
+            compare_variant,
+            "--read-terminal-support-rejected-replay-recommendations-recommendation-out",
+            str(recommendation_out),
+            "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations",
+            "--variant-delta-out",
+            strict_delta_out,
+        ]
+    )
 
 
 def support_rejected_compare_arg(command: str, *, as_assembly: bool) -> str:

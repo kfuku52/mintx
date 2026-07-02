@@ -369,7 +369,10 @@ recommendation TSVs can be scoped to this replay branch. Add
 `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`
 with the matching rank-1 recommendation path to pass those groups into strict
 delta as `--summary-filter-groups`; the same flag can reuse an existing rank-1
-TSV without rerunning the aggregate stage.
+TSV without rerunning the aggregate stage. The rank-1 rows also expose
+`next_strict_delta_filter_args`, `next_replay_strict_delta_out`, and
+`next_replay_panel_args`, so the replay-as-assembly strict-delta follow-up can
+be copied directly from the recommendation TSV.
 For the post-read-terminal prefix-graft branch, both panel runners can now
 write the replay plan directly with `--post-prefix-graft-variant-plan-out PATH`
 using the default relation-guarded contained read-terminal base
@@ -1065,7 +1068,9 @@ Important options:
   variant-plan rows also carry `summary_filter_group_paths` and
   `summary_filter_group_next_stage=read_terminal_support_rejected_replay_recommendations`,
   making the files directly usable as stage-scoped strict-delta group filters.
-  Add
+  The rank-1 rows also expose `next_strict_delta_filter_args`,
+  `next_replay_strict_delta_out`, and `next_replay_panel_args` for the next
+  replay-as-assembly strict-delta panel. Add
   `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`
   with that rank-1 output to forward the selected groups into strict delta; if
   only an existing recommendation TSV is supplied, the runners skip the

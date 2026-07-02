@@ -149,6 +149,39 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 row["summary_filter_group_next_stage"],
                 "read_terminal_support_rejected_replay_recommendations",
             )
+            self.assertIn(
+                f"--summary-filter-groups {rank1}",
+                row["next_strict_delta_filter_args"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage "
+                "read_terminal_support_rejected_replay_recommendations",
+                row["next_strict_delta_filter_args"],
+            )
+            self.assertEqual(
+                row["next_replay_strict_delta_out"],
+                str(variant_plan.with_suffix("")) + ".strict_delta.tsv",
+            )
+            self.assertIn(
+                "--compare-variant default ''",
+                row["next_replay_panel_args"],
+            )
+            self.assertIn(
+                f"--compare-variant-plan {variant_plan}",
+                row["next_replay_panel_args"],
+            )
+            self.assertIn(
+                f"--variant-delta-new {row['compare_variant']}",
+                row["next_replay_panel_args"],
+            )
+            self.assertIn(
+                "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations",
+                row["next_replay_panel_args"],
+            )
+            self.assertIn(
+                f"--read-terminal-support-rejected-replay-recommendations-recommendation-out {rank1}",
+                row["next_replay_panel_args"],
+            )
             self.assertIn("--compare-variant", row["compare_variant_arg"])
             self.assertIn(
                 "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
@@ -163,6 +196,10 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 rank1_row["summary_filter_group_next_stage"],
                 "read_terminal_support_rejected_replay_recommendations",
             )
+            self.assertEqual(
+                rank1_row["next_replay_panel_args"],
+                row["next_replay_panel_args"],
+            )
             plan = read_tsv(variant_plan)
             self.assertEqual(len(plan), 1)
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
@@ -170,6 +207,10 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             self.assertEqual(
                 plan[0]["summary_filter_group_next_stage"],
                 "read_terminal_support_rejected_replay_recommendations",
+            )
+            self.assertEqual(
+                plan[0]["next_strict_delta_filter_args"],
+                row["next_strict_delta_filter_args"],
             )
 
     def test_rejects_uncontained_delta(self) -> None:
@@ -228,6 +269,8 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 rank1_row["summary_filter_group_next_stage"],
                 "read_terminal_support_rejected_replay_recommendations",
             )
+            self.assertEqual(rank1_row["next_strict_delta_filter_args"], "")
+            self.assertEqual(rank1_row["next_replay_panel_args"], "")
 
 
 def summary_row(
