@@ -3010,12 +3010,20 @@ def run_read_terminal_candidate_summary(
     )
     eval_path = run_dir / "mintx.component_read_terminal_candidates.eval.tsv"
     per_record_path = run_dir / "mintx.component_read_terminal_candidates.per_record.tsv"
+    boundary_container_records_path = (
+        run_dir / "mintx.component_boundary_join_candidate_records.tsv"
+    )
     log_path = run_dir / "mintx.component_read_terminal_candidates.summary.log"
     result = {
         "read_terminal_candidate_summary_status": "",
         "read_terminal_candidate_summary": str(summary_path),
         "read_terminal_candidate_summary_candidates": str(candidates_path or ""),
         "read_terminal_candidate_summary_records": str(records_path),
+        "read_terminal_candidate_summary_boundary_container_records": (
+            str(boundary_container_records_path)
+            if boundary_container_records_path.exists()
+            else ""
+        ),
         "read_terminal_candidate_summary_fasta": str(fasta_path),
         "read_terminal_candidate_summary_strata": str(strata_path),
         "read_terminal_candidate_summary_gates": str(gates_path),
@@ -3046,6 +3054,11 @@ def run_read_terminal_candidate_summary(
         compound_gates_path,
         recommendation_path,
         variant_plan_path,
+        boundary_container_records_path=(
+            boundary_container_records_path
+            if boundary_container_records_path.exists()
+            else None
+        ),
     )
     result["read_terminal_candidate_summary_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -3091,6 +3104,11 @@ def run_read_terminal_candidate_summary(
             recommendation_path,
             variant_plan_path,
             truth_per_record_path,
+            boundary_container_records_path=(
+                boundary_container_records_path
+                if boundary_container_records_path.exists()
+                else None
+            ),
         )
         result["read_terminal_candidate_summary_command"] = " ".join(cmd)
         proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -3194,6 +3212,7 @@ def read_terminal_candidate_summary_command(
     recommendation_path: Path,
     variant_plan_path: Path,
     per_record_path: Path | None = None,
+    boundary_container_records_path: Path | None = None,
 ) -> list[str]:
     cmd = [
         sys.executable,
@@ -3235,6 +3254,13 @@ def read_terminal_candidate_summary_command(
         )
     if per_record_path is not None:
         cmd.extend(["--per-record", f"mintx={per_record_path}"])
+    if boundary_container_records_path is not None:
+        cmd.extend(
+            [
+                "--boundary-container-records",
+                f"mintx={boundary_container_records_path}",
+            ]
+        )
     return cmd
 
 
@@ -3289,6 +3315,25 @@ def read_terminal_candidate_summary_metrics(
             ("rows", "rows"),
             ("accepted", "accepted"),
             ("novelty_rejected", "novelty_rejected"),
+            ("boundary_container_source_rows", "boundary_container_source_rows"),
+            ("boundary_container_source_accepted", "boundary_container_source_accepted"),
+            (
+                "boundary_container_source_novelty_rejected",
+                "boundary_container_source_novelty_rejected",
+            ),
+            (
+                "boundary_container_source_extension_bases_sum",
+                "boundary_container_source_extension_bases_sum",
+            ),
+            ("boundary_container_records_sum", "boundary_container_records_sum"),
+            (
+                "boundary_container_truth_supported_records_sum",
+                "boundary_container_truth_supported_records_sum",
+            ),
+            (
+                "boundary_container_truth_uncontained_records_sum",
+                "boundary_container_truth_uncontained_records_sum",
+            ),
             ("truth_evaluated_records", "truth_evaluated_records"),
             ("truth_supported_records", "truth_supported_records"),
             ("truth_uncontained_records", "truth_uncontained_records"),
@@ -4163,6 +4208,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_candidate_summary",
             "read_terminal_candidate_summary_candidates",
             "read_terminal_candidate_summary_records",
+            "read_terminal_candidate_summary_boundary_container_records",
             "read_terminal_candidate_summary_fasta",
             "read_terminal_candidate_summary_gates",
             "read_terminal_candidate_summary_compound_gates",
@@ -4174,6 +4220,13 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_candidate_summary_rows",
             "read_terminal_candidate_summary_accepted",
             "read_terminal_candidate_summary_novelty_rejected",
+            "read_terminal_candidate_summary_boundary_container_source_rows",
+            "read_terminal_candidate_summary_boundary_container_source_accepted",
+            "read_terminal_candidate_summary_boundary_container_source_novelty_rejected",
+            "read_terminal_candidate_summary_boundary_container_source_extension_bases_sum",
+            "read_terminal_candidate_summary_boundary_container_records_sum",
+            "read_terminal_candidate_summary_boundary_container_truth_supported_records_sum",
+            "read_terminal_candidate_summary_boundary_container_truth_uncontained_records_sum",
             "read_terminal_candidate_summary_truth_evaluated_records",
             "read_terminal_candidate_summary_truth_supported_records",
             "read_terminal_candidate_summary_truth_uncontained_records",
@@ -5204,6 +5257,13 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "read_terminal_candidate_summary_rows",
         "read_terminal_candidate_summary_accepted",
         "read_terminal_candidate_summary_novelty_rejected",
+        "read_terminal_candidate_summary_boundary_container_source_rows",
+        "read_terminal_candidate_summary_boundary_container_source_accepted",
+        "read_terminal_candidate_summary_boundary_container_source_novelty_rejected",
+        "read_terminal_candidate_summary_boundary_container_source_extension_bases_sum",
+        "read_terminal_candidate_summary_boundary_container_records_sum",
+        "read_terminal_candidate_summary_boundary_container_truth_supported_records_sum",
+        "read_terminal_candidate_summary_boundary_container_truth_uncontained_records_sum",
         "read_terminal_candidate_summary_truth_evaluated_records",
         "read_terminal_candidate_summary_truth_supported_records",
         "read_terminal_candidate_summary_truth_uncontained_records",

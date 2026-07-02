@@ -910,6 +910,26 @@ wrong for exact rediscoveries. The next mutating cycle can consume this gate to
 protect/prioritize the exact partial container while looking for non-exact
 prefix/suffix/internal rows or read-terminal evidence that actually extends it.
 
+The read-terminal boundary-container source cycle is recorded under
+`work/readterm-boundary-container-source-cycle/`. `bench/summarize_read_terminal_candidates.py`
+now accepts repeated `--boundary-container-records LABEL=records.tsv`, filters
+boundary candidate records to exact same-component containers by default, and
+annotates read-terminal candidates whose `record_idx` matches a boundary
+`container_idx`. The same fields are lifted through `bench/compare.py` whenever
+`--mintx-component-read-terminal-candidate-summary auto` runs in a directory
+that already has `mintx.component_boundary_join_candidate_records.tsv`. The
+focused unit and compare smokes cover a positive match. On the current
+Arabidopsis source-context probe, the read-terminal side has `6` candidates
+with `1` accepted row and `180` extension bases, but the exact-container
+boundary side contributes `0` matched source rows and `0` boundary-container
+extension bases. This keeps the cycle non-mutating: the behavioral performance
+table remains unchanged from the previous quick baseline (full/contained recall
+`0.40`, interval-75 recall `0.65`, mean transcript coverage `0.6687`,
+full-transcript k-mer recall `0.53`, k-mer precision `1.0`, and `0`
+novel-kmer uncontained records). The next implementation should widen terminal
+candidate generation or add a boundary-to-terminal handoff for exact partial
+containers before attempting a guarded bridge/extend/stitch replay.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

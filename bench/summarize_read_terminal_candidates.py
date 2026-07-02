@@ -88,6 +88,19 @@ SUMMARY_FIELDS = [
     "source_mean_cov_min",
     "source_mean_cov_median",
     "source_mean_cov_max",
+    "boundary_container_source_rows",
+    "boundary_container_source_accepted",
+    "boundary_container_source_novelty_rejected",
+    "boundary_container_source_local_pass",
+    "boundary_container_source_source_local_pass",
+    "boundary_container_source_extension_bases_sum",
+    "boundary_container_records_sum",
+    "boundary_container_exact_records_sum",
+    "boundary_container_same_component_records_sum",
+    "boundary_container_truth_supported_records_sum",
+    "boundary_container_truth_uncontained_records_sum",
+    "boundary_container_source_candidate_truth_supported_records",
+    "boundary_container_source_candidate_truth_uncontained_records",
     "truth_evaluated_records",
     "truth_supported_records",
     "truth_contained_records",
@@ -113,6 +126,19 @@ TRUTH_FIELDS = [
     "truth_best_truth_kmer_coverage",
     "truth_best_truth_record_kmer_fraction",
     "truth_uncontained_truth_kmer_supported",
+]
+
+BOUNDARY_CONTAINER_FIELDS = [
+    "boundary_container_source",
+    "boundary_container_records",
+    "boundary_container_exact_records",
+    "boundary_container_same_component_records",
+    "boundary_container_truth_supported_records",
+    "boundary_container_truth_uncontained_records",
+    "boundary_container_truth_contained_records",
+    "boundary_container_contains_truth_records",
+    "boundary_container_uncontained_records",
+    "boundary_container_ids",
 ]
 
 GATE_SUMMARY_FIELDS = [
@@ -344,6 +370,33 @@ def main() -> int:
             "use LABEL=PATH for label-specific joins"
         ),
     )
+    parser.add_argument(
+        "--boundary-container-records",
+        action="append",
+        default=[],
+        help=(
+            "optional boundary-join candidate records TSV; may be repeated and may "
+            "use LABEL=PATH. Read-terminal rows whose record_idx matches a filtered "
+            "container_idx are annotated as boundary-container source rows."
+        ),
+    )
+    parser.add_argument(
+        "--boundary-container-relation",
+        action="append",
+        default=[],
+        help=(
+            "container_relation accepted from --boundary-container-records; may be "
+            "repeated or comma-separated. Defaults to exact."
+        ),
+    )
+    parser.add_argument(
+        "--boundary-container-allow-cross-component",
+        action="store_true",
+        help=(
+            "include boundary container rows even when container_component_match is "
+            "not true"
+        ),
+    )
     args = parser.parse_args()
 
     grouped: list[tuple[str, Path, list[dict[str, str]]]] = []
@@ -356,6 +409,15 @@ def main() -> int:
 
     if args.per_record:
         annotate_truth_records(all_rows, read_per_record_truth_specs(args.per_record))
+    if args.boundary_container_records:
+        annotate_boundary_container_records(
+            all_rows,
+            read_boundary_container_record_specs(
+                args.boundary_container_records,
+                parse_boundary_container_relations(args.boundary_container_relation),
+                require_same_component=not args.boundary_container_allow_cross_component,
+            ),
+        )
 
     write_summary(Path(args.out), grouped)
     if args.records_out:
@@ -446,6 +508,7 @@ def read_candidate_tsv(path: Path, label: str) -> list[dict[str, str]]:
             row["truth_class"] = "unknown"
             for field in TRUTH_FIELDS[2:]:
                 row[field] = ""
+            row.update(default_boundary_container_fields())
             rows.append(row)
     return rows
 
@@ -499,6 +562,142 @@ def annotate_truth_records(
         row["truth_uncontained_truth_kmer_supported"] = truth.get(
             "uncontained_truth_kmer_supported", ""
         )
+
+
+def default_boundary_container_fields() -> dict[str, str]:
+    values = {field: "0" for field in BOUNDARY_CONTAINER_FIELDS}
+    values["boundary_container_source"] = "false"
+    values["boundary_container_ids"] = ""
+    return values
+
+
+def parse_boundary_container_relations(values: list[str]) -> set[str]:
+    relations = {
+        relation.strip().lower()
+        for value in values
+        for relation in value.split(",")
+        if relation.strip()
+    }
+    return relations or {"exact"}
+
+
+def read_boundary_container_record_specs(
+    specs: list[str],
+    relations: set[str],
+    *,
+    require_same_component: bool,
+) -> tuple[
+    dict[tuple[str, str], list[dict[str, str]]],
+    dict[str, list[dict[str, str]] | None],
+]:
+    label_index: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+    record_rows: dict[str, list[dict[str, str]]] = defaultdict(list)
+    record_labels: dict[str, set[str]] = defaultdict(set)
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                container_idx = record_index_key(row.get("container_idx", ""))
+                if not container_idx:
+                    continue
+                relation = row.get("container_relation", "").strip().lower()
+                if relation not in relations:
+                    continue
+                if (
+                    require_same_component
+                    and not parse_bool(row.get("container_component_match", ""))
+                ):
+                    continue
+                record = dict(row)
+                record["_boundary_container_label"] = label
+                label_index[(label, container_idx)].append(record)
+                record_rows[container_idx].append(record)
+                record_labels[container_idx].add(label)
+
+    record_index: dict[str, list[dict[str, str]] | None] = {}
+    for record_idx, records in record_rows.items():
+        record_index[record_idx] = (
+            records if len(record_labels.get(record_idx, set())) == 1 else None
+        )
+    return dict(label_index), record_index
+
+
+def annotate_boundary_container_records(
+    rows: list[dict[str, str]],
+    boundary_rows: tuple[
+        dict[tuple[str, str], list[dict[str, str]]],
+        dict[str, list[dict[str, str]] | None],
+    ],
+) -> None:
+    label_index, record_index = boundary_rows
+    for row in rows:
+        row.update(default_boundary_container_fields())
+        record_idx = record_index_key(row.get("record_idx", ""))
+        if not record_idx:
+            continue
+        matches = label_index.get((row["label"], record_idx))
+        if matches is None:
+            matches = record_index.get(record_idx)
+        if not matches:
+            continue
+        truth_class_counts = Counter(boundary_truth_class(match) for match in matches)
+        truth_status_counts = Counter(match.get("truth_status", "") for match in matches)
+        ids = [
+            record_id
+            for match in matches
+            if (record_id := match.get("record", "") or match.get("candidate_id", ""))
+        ]
+        row.update(
+            {
+                "boundary_container_source": "true",
+                "boundary_container_records": str(len(matches)),
+                "boundary_container_exact_records": str(
+                    sum(
+                        match.get("container_relation", "").strip().lower() == "exact"
+                        for match in matches
+                    )
+                ),
+                "boundary_container_same_component_records": str(
+                    sum(
+                        parse_bool(match.get("container_component_match", ""))
+                        for match in matches
+                    )
+                ),
+                "boundary_container_truth_supported_records": str(
+                    truth_class_counts.get("truth_supported", 0)
+                ),
+                "boundary_container_truth_uncontained_records": str(
+                    truth_class_counts.get("truth_uncontained", 0)
+                ),
+                "boundary_container_truth_contained_records": str(
+                    truth_status_counts.get("truth_contained", 0)
+                ),
+                "boundary_container_contains_truth_records": str(
+                    truth_status_counts.get("contains_truth", 0)
+                ),
+                "boundary_container_uncontained_records": str(
+                    truth_status_counts.get("uncontained", 0)
+                ),
+                "boundary_container_ids": ",".join(ids),
+            }
+        )
+
+
+def record_index_key(text: str) -> str:
+    text = text.strip()
+    if not text:
+        return ""
+    try:
+        return str(parse_int(text))
+    except ValueError:
+        return text
+
+
+def boundary_truth_class(row: dict[str, str]) -> str:
+    value = row.get("truth_class", "")
+    if value:
+        return value
+    return truth_class(row.get("truth_status", ""))
 
 
 def truth_class(status: str) -> str:
@@ -1248,6 +1447,9 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
     source_local_pass = [
         row for row in rows if row.get("novelty_status") == "source_local_pass"
     ]
+    boundary_container_source = [
+        row for row in rows if parse_bool(row.get("boundary_container_source", ""))
+    ]
     return {
         "label": label,
         "source": str(source),
@@ -1390,6 +1592,58 @@ def summarize_rows(label: str, source: Path, rows: list[dict[str, str]]) -> dict
             median_float(rows, "source_mean_cov")
         ),
         "source_mean_cov_max": format_optional_float(max_float(rows, "source_mean_cov")),
+        "boundary_container_source_rows": str(len(boundary_container_source)),
+        "boundary_container_source_accepted": str(
+            sum(row.get("status") == "accepted" for row in boundary_container_source)
+        ),
+        "boundary_container_source_novelty_rejected": str(
+            sum(
+                row.get("status") == "novelty_rejected"
+                for row in boundary_container_source
+            )
+        ),
+        "boundary_container_source_local_pass": str(
+            sum(
+                row.get("novelty_status") in local_rescue_statuses
+                for row in boundary_container_source
+            )
+        ),
+        "boundary_container_source_source_local_pass": str(
+            sum(
+                row.get("novelty_status") == "source_local_pass"
+                for row in boundary_container_source
+            )
+        ),
+        "boundary_container_source_extension_bases_sum": str(
+            sum_int(boundary_container_source, "extension_bases")
+        ),
+        "boundary_container_records_sum": str(
+            sum_int(rows, "boundary_container_records")
+        ),
+        "boundary_container_exact_records_sum": str(
+            sum_int(rows, "boundary_container_exact_records")
+        ),
+        "boundary_container_same_component_records_sum": str(
+            sum_int(rows, "boundary_container_same_component_records")
+        ),
+        "boundary_container_truth_supported_records_sum": str(
+            sum_int(rows, "boundary_container_truth_supported_records")
+        ),
+        "boundary_container_truth_uncontained_records_sum": str(
+            sum_int(rows, "boundary_container_truth_uncontained_records")
+        ),
+        "boundary_container_source_candidate_truth_supported_records": str(
+            sum(
+                row.get("truth_class") == "truth_supported"
+                for row in boundary_container_source
+            )
+        ),
+        "boundary_container_source_candidate_truth_uncontained_records": str(
+            sum(
+                row.get("truth_class") == "truth_uncontained"
+                for row in boundary_container_source
+            )
+        ),
         "truth_evaluated_records": str(len(truth_rows)),
         "truth_supported_records": str(truth_class_counts.get("truth_supported", 0)),
         "truth_contained_records": str(truth_status_counts.get("truth_contained", 0)),

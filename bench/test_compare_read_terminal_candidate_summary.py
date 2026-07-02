@@ -100,6 +100,13 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 )
             truth = root / "truth.fa"
             truth.write_text(">truthA\nAAAAAA\n")
+            boundary_records = root / "mintx.component_boundary_join_candidate_records.tsv"
+            boundary_records.write_text(
+                "label\tsource\trecord\tstatus\ttruth_status\ttruth_class\t"
+                "container_idx\tcontainer_relation\tcontainer_component_match\n"
+                "mintx\tboundary.fa\tMinTx_bj1\texisting_contained_rejected\t"
+                "truth_contained\ttruth_supported\t1\texact\ttrue\n"
+            )
             args = argparse.Namespace(
                 mintx_component_read_terminal_candidates=None,
                 mintx_component_read_terminal_candidate_summary="auto",
@@ -122,6 +129,34 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(result["read_terminal_candidate_summary_status"], "ok")
             self.assertEqual(result["read_terminal_candidate_summary_truth_status"], "ok")
             self.assertEqual(result["read_terminal_candidate_summary_rows"], "2")
+            self.assertEqual(
+                result["read_terminal_candidate_summary_boundary_container_records"],
+                str(boundary_records),
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_source_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_source_accepted"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_records_sum"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_candidate_summary_boundary_container_truth_supported_records_sum"
+                ],
+                "1",
+            )
             self.assertEqual(
                 result["read_terminal_candidate_summary_truth_supported_records"],
                 "1",
