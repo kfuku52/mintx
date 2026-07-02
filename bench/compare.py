@@ -49,6 +49,15 @@ def mintx_component_boundary_join_candidates_args(
     return ["--component-boundary-join-candidates", str(path)]
 
 
+def mintx_component_source_sink_candidates_args(
+    value: str | None, outdir: Path, stem: str
+) -> list[str]:
+    path = mintx_component_source_sink_candidates_path(value, outdir, stem)
+    if path is None:
+        return []
+    return ["--component-source-sink-candidates", str(path)]
+
+
 def mintx_component_read_terminal_candidates_args(
     value: str | None, outdir: Path, stem: str
 ) -> list[str]:
@@ -176,6 +185,27 @@ def mintx_component_boundary_join_candidates_path(
     if value == "auto":
         return outdir / f"{stem}.component_boundary_join_candidates.fa"
     return Path(value)
+
+
+def mintx_component_source_sink_candidates_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.source_sink_candidates.fa"
+    return Path(value)
+
+
+def mintx_component_source_sink_candidate_output_value(
+    args: argparse.Namespace,
+) -> str | None:
+    value = getattr(args, "mintx_component_source_sink_candidates", None)
+    if value:
+        return value
+    if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
+    return None
 
 
 def mintx_component_boundary_join_candidate_output_value(args: argparse.Namespace) -> str | None:
@@ -450,6 +480,13 @@ def main() -> int:
     parser.add_argument("--mintx-paths", action="store_true", help="write MinTx sparse path output to mintx.paths.fa")
     parser.add_argument("--mintx-junction-contigs", action="store_true", help="write MinTx high-confidence junction contig output")
     parser.add_argument("--mintx-component-paths", action="store_true", help="write MinTx component-solver path output to mintx.component_paths.fa")
+    parser.add_argument(
+        "--mintx-component-source-sink-candidates",
+        help=(
+            "write and evaluate gated source-to-sink component candidates; "
+            "use auto for mintx.source_sink_candidates.fa"
+        ),
+    )
     parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
@@ -1363,6 +1400,7 @@ def main() -> int:
             if result.returncode == 0:
                 if name == "mintx":
                     row.update(run_boundary_join_candidate_sweep(args, run_dir))
+                    row.update(run_source_sink_candidate_eval(args, run_dir))
                 assembly = find_assembly_output(name, run_dir, args)
                 component_per_record_path = None
                 if name == "mintx":
@@ -1550,8 +1588,14 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     ["--component-paths", str(outdir / "mintx.component_paths.fa")]
                     if args.mintx_component_paths
                     or getattr(args, "mintx_component_read_terminal_mate_union_summary", None)
+                    or mintx_component_source_sink_candidate_output_value(args)
                     or mintx_component_read_terminal_support_rejected_replay_requested(args)
                     else []
+                ),
+                *mintx_component_source_sink_candidates_args(
+                    mintx_component_source_sink_candidate_output_value(args),
+                    outdir,
+                    "mintx",
                 ),
                 "--component-preset",
                 args.mintx_component_preset,
@@ -2725,6 +2769,72 @@ def run_boundary_join_candidate_truth_eval(
     if proc.stdout or proc.stderr:
         log_path.write_text(proc.stdout + proc.stderr)
     result["boundary_join_candidate_sweep_truth_status"] = "ok"
+    return result
+
+
+def run_source_sink_candidate_eval(
+    args: argparse.Namespace,
+    run_dir: Path,
+) -> dict[str, str]:
+    candidate_path = mintx_component_source_sink_candidates_path(
+        mintx_component_source_sink_candidate_output_value(args),
+        run_dir,
+        "mintx",
+    )
+    if candidate_path is None:
+        return {}
+
+    eval_path = run_dir / "mintx.source_sink_candidates.eval.tsv"
+    per_transcript_path = run_dir / "mintx.source_sink_candidates.per_transcript.tsv"
+    per_record_path = run_dir / "mintx.source_sink_candidates.per_record.tsv"
+    log_path = run_dir / "mintx.source_sink_candidates.evaluate_sim.log"
+    result = {
+        "source_sink_candidate_status": "",
+        "source_sink_candidates": str(candidate_path),
+        "source_sink_candidate_eval_status": "",
+        "source_sink_candidate_eval": str(eval_path),
+        "source_sink_candidate_per_transcript": str(per_transcript_path),
+        "source_sink_candidate_per_record": str(per_record_path),
+        "source_sink_candidate_eval_log": str(log_path),
+        "source_sink_candidate_eval_command": "",
+    }
+    if not candidate_path.exists():
+        result["source_sink_candidate_status"] = "missing_candidates"
+        log_path.write_text(f"missing source-sink candidate FASTA: {candidate_path}\n")
+        return result
+
+    result["source_sink_candidate_status"] = "ok"
+    result.update(prefix_keys(assembly_stats(candidate_path), "source_sink_candidate_"))
+    if not getattr(args, "truth", None):
+        result["source_sink_candidate_eval_status"] = "missing_truth"
+        return result
+
+    cmd = [
+        "python3",
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(candidate_path),
+        "--out",
+        str(eval_path),
+        "--per-transcript-out",
+        str(per_transcript_path),
+        "--per-record-out",
+        str(per_record_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    result["source_sink_candidate_eval_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["source_sink_candidate_eval_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["source_sink_candidate_eval_status"] = "ok"
+    result.update(prefix_keys(read_metric_tsv(eval_path), "source_sink_candidate_eval_"))
     return result
 
 

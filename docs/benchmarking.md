@@ -221,6 +221,12 @@ plus source/support/sharing fields. That TSV can be passed directly to
 extensions already have same-component mate records for an extend-then-stitch
 follow-up; a `missing_mate` summary is still useful evidence that the next
 attempt should route the seed into boundary/graph bridge calibration instead.
+Support-rejected replay also auto-enables `--component-source-sink-candidates`
+inside MinTx and evaluates the resulting `mintx.source_sink_candidates.fa`
+when `--truth` is present. The lifted `source_sink_candidate_*` columns make it
+clear whether the current graph-side source-to-sink gates emitted replayable
+candidates, or whether the remaining opportunity is still stuck before the
+terminal/pair-consistency candidate-output gate.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,

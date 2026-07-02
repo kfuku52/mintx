@@ -41,6 +41,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             mintx_component_read_terminal_candidates=None,
             mintx_component_read_terminal_candidate_summary=None,
             mintx_component_read_terminal_support_rejected_replay="auto",
+            mintx_component_source_sink_candidates=None,
             mintx_component_boundary_join_candidates=None,
             mintx_component_boundary_join_candidate_sweep=None,
         )
@@ -61,6 +62,44 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             compare.mintx_component_boundary_join_candidate_sweep_output_value(args),
             "auto",
         )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidates_args(
+                compare.mintx_component_source_sink_candidate_output_value(args),
+                Path("out"),
+                "mintx",
+            ),
+            [
+                "--component-source-sink-candidates",
+                "out/mintx.source_sink_candidates.fa",
+            ],
+        )
+
+    def test_run_source_sink_candidate_eval_with_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "mintx.source_sink_candidates.fa"
+            candidates.write_text(">cand1\nAAACCC\n")
+            truth = root / "truth.fa"
+            truth.write_text(">truth1\nAAACCC\n")
+            args = argparse.Namespace(
+                mintx_component_source_sink_candidates="auto",
+                mintx_component_read_terminal_support_rejected_replay=None,
+                truth=str(truth),
+                eval_k=3,
+                k=3,
+            )
+
+            result = compare.run_source_sink_candidate_eval(args, root)
+
+            self.assertEqual(result["source_sink_candidate_status"], "ok")
+            self.assertEqual(result["source_sink_candidate_eval_status"], "ok")
+            self.assertEqual(result["source_sink_candidate_assembly_records"], "1")
+            self.assertEqual(result["source_sink_candidate_eval_full_transcript_recall"], "1.0")
+            self.assertTrue(Path(result["source_sink_candidate_per_record"]).exists())
 
     def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

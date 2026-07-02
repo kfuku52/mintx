@@ -1240,6 +1240,27 @@ mate kinds (`source_max_shared`, `sequence_after_max_shared`,
 this seed a clean boundary/graph bridge input, not an immediate same-component
 mate-union stitch target.
 
+The support-rejected source-sink handoff cycle is recorded under
+`work/source-sink-support-rejected-handoff-cycle/`. `bench/compare.py` now has
+`--mintx-component-source-sink-candidates`, forwards it to native MinTx as
+`--component-source-sink-candidates`, evaluates the resulting FASTA when truth
+is available, and auto-enables that sidecar whenever support-rejected replay is
+requested. On the same Arabidopsis degraded panel, `paired_srcbridge1` keeps the
+same safe replay movement as the applied handoff cycle (`6` selected rows,
+`3` applied records, `108` added bases, k-mer recall
+`0.020804386 -> 0.021169675`, mean transcript coverage
+`0.049741614 -> 0.049995725`, precision `1.0`, uncontained contigs `0`, and
+`0` interval-worsened transcripts). The new source-sink sidecar is collected
+and evaluated, but it emits `0` FASTA records: the report still has
+`8` raw/unique source-sink candidates and `4` selected-similar candidates, all
+`4` are rejected before pair-consistent candidate output
+(`component_path_source_sink_pair_consistent_candidates=0`,
+`component_path_source_sink_pair_rejected_candidates=4`), and
+`source_sink_candidate_assembly_records=0`. This narrows the next
+bridge/stitch implementation target: do not spend another cycle on mate-union
+or emitted source-sink FASTA replay; instrument or relax the source-sink
+pair-consistency/terminal-output gate for source-supported applied seeds.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

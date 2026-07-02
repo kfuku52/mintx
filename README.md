@@ -347,6 +347,10 @@ The compare sidecar also writes
 applied-like one-row-per-patched-record handoff with final `sequence_after`,
 combined prefix/suffix extension sequence, source evidence, and same-component
 sharing fields for mate-union or boundary/graph bridge probes.
+When this replay is requested, compare also auto-requests and truth-evaluates
+`mintx.source_sink_candidates.fa`, so a safe singleton terminal seed can be
+checked against the current source-to-sink graph diagnostic without a separate
+rerun.
 Both `bench/run_real_panel.py` and `bench/run_real_read_panel.py` now forward
 the same replay, as-assembly, status, novelty-status, and side filters, so a
 single panel dry-run can promote the calibrated singleton replay from the
