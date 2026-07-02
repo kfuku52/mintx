@@ -187,6 +187,14 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
                 row["required_summary_sum_delta"],
             )
+            self.assertIn(
+                "read_terminal_support_rejected_replay_selected_rows>=1",
+                row["required_report_sum"],
+            )
+            self.assertIn(
+                "read_terminal_support_rejected_replay_added_bases>=1",
+                row["required_report_sum"],
+            )
             self.assertIn("kmer_recall>=0", row["required_eval_sum_delta"])
 
             self.assertEqual(len(read_tsv(per_run)), 2)
@@ -203,6 +211,7 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             plan = read_tsv(variant_plan)
             self.assertEqual(len(plan), 1)
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
+            self.assertEqual(plan[0]["required_report_sum"], row["required_report_sum"])
             self.assertEqual(plan[0]["required_eval_sum_delta"], row["required_eval_sum_delta"])
             self.assertEqual(
                 plan[0]["summary_filter_group_next_stage"],

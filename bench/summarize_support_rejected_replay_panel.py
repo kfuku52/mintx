@@ -34,6 +34,10 @@ DEFAULT_REQUIRED_EVAL_SUM_DELTA = (
     "mean_transcript_coverage>=0;"
     "uncontained_contigs<=0"
 )
+DEFAULT_REQUIRED_REPORT_SUM = (
+    f"{BASE_PREFIX}_selected_rows>=1;"
+    f"{BASE_PREFIX}_added_bases>=1"
+)
 DEFAULT_REQUIRED_SUMMARY_SUM_DELTA = (
     f"{DELTA_PREFIX}kmer_improved_transcripts>=1;"
     f"{DELTA_PREFIX}kmer_worsened_transcripts<=0;"
@@ -428,7 +432,7 @@ def summarize_group(
         **empty_handoff_fields(),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
-        "required_report_sum": "",
+        "required_report_sum": DEFAULT_REQUIRED_REPORT_SUM,
         "required_eval_sum_delta": combined_required_values(
             args.required_eval_sum_delta,
             [DEFAULT_REQUIRED_EVAL_SUM_DELTA],
@@ -621,6 +625,7 @@ def empty_recommendation_row(
         ),
         "summary_filter_group_next_stage": SUMMARY_FILTER_GROUP_NEXT_STAGE,
         **empty_handoff_fields(),
+        "required_report_sum": DEFAULT_REQUIRED_REPORT_SUM,
         "required_eval_sum_delta": combined_required_values(
             args.required_eval_sum_delta,
             [DEFAULT_REQUIRED_EVAL_SUM_DELTA],

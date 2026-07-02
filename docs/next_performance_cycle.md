@@ -123,6 +123,27 @@ The local smoke dataset still shows the intended engineering profile:
   k-mer precision `1.0`, novel-kmer uncontained records `0`, mean wall time
   `1.425s`, and peak RSS `52,353,024` bytes. Versus the ten-cycle proxy,
   full/contained recall remains `+0.02` and full-kmer recall remains `+0.03`;
+- Real-panel reference reuse now handles Ensembl-style FASTA metadata written
+  as `key=value` as well as `key:value`, so prepared local transcript FASTAs
+  with headers such as `transcript_biotype=protein_coding` still satisfy
+  `--include-biotype protein_coding`. The real strict replay smoke in
+  `work/readterm-support-rejected-real-strict-cycle/panel/` now reaches
+  prepare, simulation, both compare variants, and strict-delta. The copied
+  Arabidopsis support-rejected replay does not generalize on this freshly
+  sampled 300-transcript degraded panel: the replay row has `105` candidate
+  records but `0` eligible/selected rows because all candidate records have
+  `boundary_container_source=false`, so default and replay-as-assembly metrics
+  are identical (`kmer_recall=0.0208043861955`,
+  `mean_transcript_coverage=0.0497416136825`, `uncontained_contigs=0`).
+  `bench/summarize_support_rejected_replay_panel.py` therefore now emits
+  `required_report_sum=read_terminal_support_rejected_replay_selected_rows>=1;read_terminal_support_rejected_replay_added_bases>=1`
+  on aggregate, rank-1, and variant-plan rows. The activity-gate smoke in
+  `work/readterm-support-rejected-activity-gate-cycle/noop.strict_delta.tsv`
+  confirms no-op replays fail with explicit
+  `summary_filter_group_report_sum_requirement` rows for selected rows and
+  added bases, before a replay can be mistaken for a useful full/partial recall
+  candidate. This is still validation hardening, so the native quick
+  performance snapshot remains unchanged;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,

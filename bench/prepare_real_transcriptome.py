@@ -501,9 +501,10 @@ def parse_ensembl_record(header: str, seq: str) -> TranscriptRecord:
 def parse_colon_metadata(header: str) -> dict[str, str]:
     meta: dict[str, str] = {}
     for field in header.split()[1:]:
-        if ":" not in field:
+        delimiter = ":" if ":" in field else "=" if "=" in field else ""
+        if not delimiter:
             continue
-        key, value = field.split(":", 1)
+        key, value = field.split(delimiter, 1)
         if key and value:
             meta[key] = value
     return meta

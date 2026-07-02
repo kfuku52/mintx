@@ -256,7 +256,16 @@ runner validates the TSV exists instead of rerunning the aggregate. Copied
 handoffs may also pass
 `--variant-delta-summary-filter-group-next-stage read_terminal_support_rejected_replay_recommendations`
 explicitly; the simulated and real-read panel runners accept that stage name
-the same way they infer it from support-rejected recommendation rows.
+the same way they infer it from support-rejected recommendation rows. The
+support-rejected aggregate now also writes
+`required_report_sum=read_terminal_support_rejected_replay_selected_rows>=1;read_terminal_support_rejected_replay_added_bases>=1`,
+so strict-delta rejects copied replay plans that select no boundary-container
+candidate rows before treating them as recall-improving candidates.
+
+`bench/prepare_real_transcriptome.py` accepts Ensembl metadata fields written
+with either `key:value` or `key=value` separators. This keeps local prepared
+FASTA files whose headers contain `transcript_biotype=protein_coding`
+compatible with the panel runners' `include_biotype` filters.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,

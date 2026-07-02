@@ -128,6 +128,49 @@ class PrepareRealTranscriptomeTest(unittest.TestCase):
             self.assertEqual(float(expression["AT5G16970.1"]), 8.0)
             self.assertEqual(float(expression["AT4G32100.1"]), 5.0)
 
+    def test_ensembl_equals_metadata_supports_biotype_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "ensembl_equals.fa"
+            fasta.write_text(
+                "\n".join(
+                    [
+                        ">AT5G16970.1 gene_id=AT5G16970 gene_symbol=AER transcript_biotype=protein_coding",
+                        "AGATGACTCTAT",
+                        ">AT4G32100.1 gene_id=AT4G32100 gene_symbol=BETA transcript_biotype=lncRNA",
+                        "TTTTCCCCAAAA",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "out"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--provider",
+                    "ensembl",
+                    "--species",
+                    "arabidopsis_thaliana",
+                    "--division",
+                    "plants",
+                    "--transcript-fasta",
+                    str(fasta),
+                    "--include-biotype",
+                    "protein_coding",
+                    "--outdir",
+                    str(outdir),
+                ],
+                check=True,
+            )
+
+            gene_map = read_tsv(outdir / "gene_map.tsv")
+            self.assertEqual(len(gene_map), 2)
+            self.assertEqual(gene_map[1], ["AT5G16970.1", "AT5G16970", "."])
+            metadata = json.loads((outdir / "metadata.json").read_text())
+            self.assertEqual(metadata["records_written"], 1)
+            self.assertEqual(metadata["records_skipped_biotype"], 1)
+
 
 def read_tsv(path: Path) -> list[list[str]]:
     with path.open(newline="") as handle:
