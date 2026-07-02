@@ -22745,7 +22745,7 @@ where
     let mut contained_source_indices = HashSet::<usize>::new();
     let mut patches = Vec::new();
     for candidate in candidates {
-        if !seen.insert(candidate.record.seq.clone()) {
+        if seen.contains(&candidate.record.seq) {
             continue;
         }
         let replaceable_sources = prefix_graft_candidate_replaced_source_indices(
@@ -22779,6 +22779,7 @@ where
                 continue;
             }
         }
+        seen.insert(candidate.record.seq.clone());
         let newly_replaced_sources = replaceable_sources
             .iter()
             .filter(|idx| !replaced_source_indices.contains(idx))
@@ -38606,6 +38607,37 @@ mod tests {
         assert_eq!(patch_stats.two_source_patch_paths, 0);
         assert_eq!(containment_stats.filtered_paths(), 0);
         assert_eq!(records.len(), 2);
+    }
+
+    #[test]
+    fn post_prefix_graft_duplicate_rejected_sequence_can_pass_with_better_sources() {
+        let bad_prefix = test_path_sequence_record(0, b"AAAACCCCGGGG", "bad_prefix");
+        let good_prefix = test_path_sequence_record(0, b"AAAACCCC", "good_prefix");
+        let suffix = test_path_sequence_record(0, b"CCCCTTTT", "suffix|read_terminal_prefix=4");
+
+        let (records, patch_stats, containment_stats) = apply_prefix_graft_patches_with_containment(
+            vec![bad_prefix, good_prefix, suffix],
+            PathSequencePrefixGraftPatchConfig {
+                min_anchor_bases: 4,
+                min_added_bases: 4,
+                max_patches: 4,
+                min_replaced_source_records: 2,
+                min_contained_source_records: 0,
+                replacement_contained_trim_bases: 0,
+            },
+            0,
+            0,
+        );
+
+        assert_eq!(patch_stats.candidates, 2);
+        assert_eq!(patch_stats.patch_paths, 1);
+        assert_eq!(patch_stats.replacement_filtered_candidates, 1);
+        assert_eq!(patch_stats.replaced_source_records, 2);
+        assert_eq!(patch_stats.two_source_patch_paths, 1);
+        assert_eq!(containment_stats.contained_paths, 2);
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().any(|record| record.seq == b"AAAACCCCGGGG"));
+        assert!(records.iter().any(|record| record.seq == b"AAAACCCCTTTT"));
     }
 
     #[test]
