@@ -17164,6 +17164,7 @@ struct ReadTerminalPreflightCandidate {
     record_idx: usize,
     prefix: bool,
     overlap: usize,
+    support_passes_min: bool,
     support: usize,
     conflicts: usize,
     extension: Vec<u8>,
@@ -17827,12 +17828,29 @@ fn summarize_read_terminal_preflight_candidates(
     let mut stats = PathSequenceReadTerminalExtendStats::default();
     let mut candidate_extensions = Vec::<ReadTerminalPreflightCandidate>::new();
     let mut target_kmers = HashSet::<u64>::new();
+    let include_support_rejected_singletons = config.candidate_path.is_some();
     for (&(record_idx, overlap), candidates) in prefix_candidates {
-        let Some(extension) = choose_compatible_prefix_extension(candidates, config.min_support)
-        else {
+        let (extension, support_passes_min) = if let Some(extension) =
+            choose_compatible_prefix_extension(candidates, config.min_support)
+        {
+            (extension, true)
+        } else if include_support_rejected_singletons {
+            let Some(extension) = choose_compatible_prefix_extension(candidates, 1) else {
+                continue;
+            };
+            let (support, _conflicts) =
+                read_terminal_extension_support_conflicts(candidates, &extension, true);
+            if support == 1 && support < config.min_support {
+                (extension, false)
+            } else {
+                continue;
+            }
+        } else {
             continue;
         };
-        stats.preflight_prefix_candidates += 1;
+        if support_passes_min {
+            stats.preflight_prefix_candidates += 1;
+        };
         let record = &records[record_idx];
         let (support, conflicts) =
             read_terminal_extension_support_conflicts(candidates, &extension, true);
@@ -17852,6 +17870,7 @@ fn summarize_read_terminal_preflight_candidates(
             record_idx,
             prefix: true,
             overlap,
+            support_passes_min,
             support,
             conflicts,
             extension,
@@ -17859,12 +17878,28 @@ fn summarize_read_terminal_preflight_candidates(
         });
     }
     for (&(record_idx, overlap), candidates) in suffix_candidates {
-        let Some(extension) =
-            choose_compatible_suffix_extension(candidates, config.effective_suffix_min_support())
-        else {
+        let suffix_min_support = config.effective_suffix_min_support();
+        let (extension, support_passes_min) = if let Some(extension) =
+            choose_compatible_suffix_extension(candidates, suffix_min_support)
+        {
+            (extension, true)
+        } else if include_support_rejected_singletons {
+            let Some(extension) = choose_compatible_suffix_extension(candidates, 1) else {
+                continue;
+            };
+            let (support, _conflicts) =
+                read_terminal_extension_support_conflicts(candidates, &extension, false);
+            if support == 1 && support < suffix_min_support {
+                (extension, false)
+            } else {
+                continue;
+            }
+        } else {
             continue;
         };
-        stats.preflight_suffix_candidates += 1;
+        if support_passes_min {
+            stats.preflight_suffix_candidates += 1;
+        };
         let record = &records[record_idx];
         let (support, conflicts) =
             read_terminal_extension_support_conflicts(candidates, &extension, false);
@@ -17884,6 +17919,7 @@ fn summarize_read_terminal_preflight_candidates(
             record_idx,
             prefix: false,
             overlap,
+            support_passes_min,
             support,
             conflicts,
             extension,
@@ -17956,10 +17992,12 @@ fn summarize_read_terminal_preflight_candidates(
             )
         };
         if trimmed.is_empty() {
-            if candidate.prefix {
-                stats.preflight_prefix_raw_rejected_candidates += 1;
-            } else {
-                stats.preflight_suffix_raw_rejected_candidates += 1;
+            if candidate.support_passes_min {
+                if candidate.prefix {
+                    stats.preflight_prefix_raw_rejected_candidates += 1;
+                } else {
+                    stats.preflight_suffix_raw_rejected_candidates += 1;
+                }
             }
             candidate_rows.push(ReadTerminalCandidateTsvRow {
                 candidate,
@@ -17971,10 +18009,12 @@ fn summarize_read_terminal_preflight_candidates(
             });
             continue;
         }
-        if candidate.prefix {
-            stats.preflight_prefix_raw_supported_candidates += 1;
-        } else {
-            stats.preflight_suffix_raw_supported_candidates += 1;
+        if candidate.support_passes_min {
+            if candidate.prefix {
+                stats.preflight_prefix_raw_supported_candidates += 1;
+            } else {
+                stats.preflight_suffix_raw_supported_candidates += 1;
+            }
         }
         let novelty =
             terminal_extension_novelty_stats(&record.seq, &trimmed, config.k, candidate.prefix);
@@ -17993,7 +18033,16 @@ fn summarize_read_terminal_preflight_candidates(
             && candidate.support == 1
             && config.singleton_require_source_local
             && !(source_local_rescue_enabled && source_local_rescue_passes);
-        if novelty_decision.passes && !singleton_source_rejected {
+        if !candidate.support_passes_min {
+            candidate_rows.push(ReadTerminalCandidateTsvRow {
+                candidate,
+                trimmed_extension: trimmed,
+                raw_status,
+                novelty_status: novelty_decision.status,
+                status: "support_rejected",
+                novelty,
+            });
+        } else if novelty_decision.passes && !singleton_source_rejected {
             if candidate.prefix {
                 stats.preflight_prefix_accepted_candidates += 1;
                 if novelty_decision.local_rescue {
@@ -30893,6 +30942,83 @@ mod tests {
         assert_eq!(fields[5], "1");
         assert_eq!(fields[15], "not_required");
         assert_eq!(fields[16], "singleton_source_rejected");
+    }
+
+    #[test]
+    fn read_terminal_preflight_candidate_tsv_keeps_support_rejected_singleton() {
+        let fastq = write_test_fastq(
+            "read-terminal-preflight-support-rejected",
+            &[&b"AAACCC"[..]],
+        );
+        let mut candidates_path = std::env::temp_dir();
+        candidates_path.push(format!(
+            "mintx-read-terminal-support-rejected-{}-{}.tsv",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let records = vec![test_path_sequence_record(0, b"CCCGGG", "record")];
+        let config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 2,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 0.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
+            max_iters: 4,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            prefix_max_same_component_shared_fraction: 0.0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
+            prefix_max_terminal_same_component_shared_fraction: 0.0,
+            suffix_max_terminal_same_component_shared_fraction: 0.0,
+            prefix_min_contained_records: 0,
+            suffix_min_contained_records: 0,
+            require_max_shared_path_relation: ReadTerminalPathRelationGuard::Any,
+            direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
+            apply_extensions: true,
+            candidate_path: Some(candidates_path.as_path()),
+            applied_path: None,
+        };
+
+        let stats = read_terminal_extension_preflight(&records, config).unwrap();
+        let candidate_tsv = std::fs::read_to_string(&candidates_path).unwrap();
+
+        remove_file(fastq).unwrap();
+        remove_file(candidates_path).unwrap();
+        assert_eq!(stats.preflight_prefix_candidates, 0);
+        assert_eq!(stats.preflight_prefix_raw_supported_candidates, 0);
+        assert_eq!(stats.preflight_prefix_accepted_candidates, 0);
+        assert_eq!(stats.preflight_prefix_novelty_rejected_candidates, 0);
+        let rows = candidate_tsv.lines().collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2);
+        let header = rows[0].split('\t').collect::<Vec<_>>();
+        let fields = rows[1].split('\t').collect::<Vec<_>>();
+        let field = |name: &str| {
+            let idx = header.iter().position(|field| *field == name).unwrap();
+            fields[idx]
+        };
+        assert_eq!(field("compatible_support"), "1");
+        assert_eq!(field("novelty_status"), "not_required");
+        assert_eq!(field("status"), "support_rejected");
+        assert_eq!(field("extension_sequence"), "AAA");
     }
 
     #[test]

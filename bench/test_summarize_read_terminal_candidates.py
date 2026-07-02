@@ -115,6 +115,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(row["suffix_rows"], "1")
             self.assertEqual(row["accepted"], "1")
             self.assertEqual(row["novelty_rejected"], "1")
+            self.assertEqual(row["support_rejected"], "0")
             self.assertEqual(row["raw_guaranteed"], "1")
             self.assertEqual(row["raw_recounted"], "1")
             self.assertEqual(row["novelty_local_pass"], "0")
@@ -174,6 +175,7 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertEqual(row["boundary_container_source_rows"], "1")
             self.assertEqual(row["boundary_container_source_accepted"], "1")
             self.assertEqual(row["boundary_container_source_novelty_rejected"], "0")
+            self.assertEqual(row["boundary_container_source_support_rejected"], "0")
             self.assertEqual(row["boundary_container_source_local_pass"], "1")
             self.assertEqual(row["boundary_container_source_source_local_pass"], "1")
             self.assertEqual(row["boundary_container_source_extension_bases_sum"], "9")
@@ -288,6 +290,50 @@ class SummarizeReadTerminalCandidatesTest(unittest.TestCase):
             self.assertIn("AAACCCGG\n", text)
             self.assertIn(">sample_rt2 ", text)
             self.assertIn("CCAATT\n", text)
+
+    def test_counts_support_rejected_boundary_container_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "record_idx\trecord_path\tcomponent_id\tside\textension_bases\t"
+                "trimmed_extension_bases\traw_status\tnovelty_status\tstatus\t"
+                "candidate_sequence\n"
+                "1\t0,1,2\t7\tprefix\t9\t9\tguaranteed\tglobal_pass\t"
+                "support_rejected\tAAACCCGG\n"
+            )
+            boundary_records = root / "boundary_records.tsv"
+            boundary_records.write_text(
+                "label\tsource\trecord\tstatus\ttruth_status\ttruth_class\t"
+                "container_idx\tcontainer_relation\tcontainer_component_match\n"
+                "sample\tboundary.fa\tMinTx_bj1\texisting_contained_rejected\t"
+                "truth_contained\ttruth_supported\t1\texact\ttrue\n"
+            )
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--out",
+                    str(summary),
+                    "--boundary-container-records",
+                    f"sample={boundary_records}",
+                ],
+                check=True,
+            )
+
+            row = read_tsv(summary)[0]
+            self.assertEqual(row["rows"], "1")
+            self.assertEqual(row["accepted"], "0")
+            self.assertEqual(row["novelty_rejected"], "0")
+            self.assertEqual(row["support_rejected"], "1")
+            self.assertEqual(row["boundary_container_source_rows"], "1")
+            self.assertEqual(row["boundary_container_source_support_rejected"], "1")
+            self.assertEqual(row["boundary_container_matched_records"], "1")
+            self.assertEqual(row["boundary_container_unmatched_records"], "0")
+            self.assertEqual(row["boundary_container_truth_supported_records_sum"], "1")
 
     def test_label_specific_truth_join(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

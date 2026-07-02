@@ -966,6 +966,29 @@ specific selector experiment: candidate-generate singleton terminal evidence
 only for exact boundary-container backlog records, then gate it through the
 existing raw/novelty/partial-container safety checks.
 
+The read-terminal support-rejected boundary cycle is recorded under
+`work/readterm-support-rejected-boundary-cycle/`. Native read-terminal candidate
+TSV generation now keeps support-1 compatible overlaps as
+`status=support_rejected` whenever `--component-read-terminal-candidates` is
+requested, while leaving the apply path and accepted preflight counters
+unchanged. `bench/summarize_read_terminal_candidates.py` and `bench/compare.py`
+now report `support_rejected` plus
+`boundary_container_source_support_rejected`. Replaying the Arabidopsis
+exact-container probe with the refreshed binary changes the boundary-container
+handoff from `0/3` matched rows in
+`work/readterm-boundary-container-backlog-cycle/summary.tsv` to `3/3` matched
+rows in
+`work/readterm-support-rejected-boundary-cycle/probe-arabidopsis-release/read_terminal_boundary_summary.tsv`.
+The current candidate TSV has `105` rows, `5` accepted rows, `35`
+novelty-rejected rows, and `63` support-rejected singleton rows; the exact
+boundary container contributes `5` source rows, including `3`
+support-rejected suffix rows with `3`, `14`, and `34` added bases. The
+unmatched exact-container sidecar is now header-only, so the previously hidden
+truth-supported partial container has moved from "no terminal candidate" to an
+explicit singleton-support queue. This is still non-mutating and keeps the
+behavioral performance table unchanged, but the next cycle can gate/apply this
+queue instead of first rediscovering it.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

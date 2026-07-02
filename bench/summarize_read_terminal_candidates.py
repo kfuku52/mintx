@@ -37,6 +37,7 @@ SUMMARY_FIELDS = [
     "accepted",
     "novelty_rejected",
     "raw_rejected",
+    "support_rejected",
     "raw_guaranteed",
     "raw_recounted",
     "raw_not_required",
@@ -91,6 +92,7 @@ SUMMARY_FIELDS = [
     "boundary_container_source_rows",
     "boundary_container_source_accepted",
     "boundary_container_source_novelty_rejected",
+    "boundary_container_source_support_rejected",
     "boundary_container_source_local_pass",
     "boundary_container_source_source_local_pass",
     "boundary_container_source_extension_bases_sum",
@@ -1648,6 +1650,7 @@ def summarize_rows(
         "accepted": str(status_counts.get("accepted", 0)),
         "novelty_rejected": str(status_counts.get("novelty_rejected", 0)),
         "raw_rejected": str(status_counts.get("raw_rejected", 0)),
+        "support_rejected": str(status_counts.get("support_rejected", 0)),
         "raw_guaranteed": str(raw_counts.get("guaranteed", 0)),
         "raw_recounted": str(raw_counts.get("recounted", 0)),
         "raw_not_required": str(raw_counts.get("not_required", 0)),
@@ -1788,6 +1791,12 @@ def summarize_rows(
         "boundary_container_source_novelty_rejected": str(
             sum(
                 row.get("status") == "novelty_rejected"
+                for row in boundary_container_source
+            )
+        ),
+        "boundary_container_source_support_rejected": str(
+            sum(
+                row.get("status") == "support_rejected"
                 for row in boundary_container_source
             )
         ),
