@@ -513,6 +513,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--variant-delta-filter-to-read-terminal-mate-union-recommendations",
                     "--variant-delta-filter-to-read-terminal-applied-replacement-signal-recommendations",
                     "--variant-delta-filter-to-read-terminal-guard-effects-recommendations",
+                    "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations",
                     "--partial-completion-plan-summary-out",
                     str(outdir / "partial_completion_plan_summary.tsv"),
                     "--partial-completion-plan-summary-per-run-out",
@@ -1069,6 +1070,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 f"--summary-filter-groups "
                 f"{outdir / 'readterm_guard_effects.recommendations.tsv'}",
+                delta_commands[0]["command"],
+            )
+            self.assertIn(
+                f"--summary-filter-groups "
+                f"{outdir / 'readterm_support_rejected_replay.rank1.tsv'}",
                 delta_commands[0]["command"],
             )
 
@@ -2821,6 +2827,68 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 f"--summary-filter-groups {existing_branch_recommendations}",
                 branch_reuse_delta[0]["command"],
+            )
+
+            existing_support_replay_recommendations = (
+                root / "existing_support_rejected_replay_rank1.tsv"
+            )
+            existing_support_replay_recommendations.write_text(
+                "group\trecommended\tnext_recommendation_stage\n"
+                "all\ttrue\tread_terminal_support_rejected_replay_recommendations\n"
+            )
+            support_replay_reuse_outdir = (
+                root / "panel_reuse_support_rejected_replay_delta"
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--sample-tsv",
+                    str(samples),
+                    "--outdir",
+                    str(support_replay_reuse_outdir),
+                    "--tools",
+                    "mintx",
+                    "--variant-delta-out",
+                    str(support_replay_reuse_outdir / "strict_delta.tsv"),
+                    "--variant-delta-base",
+                    "base",
+                    "--variant-delta-new",
+                    "candidate",
+                    "--read-terminal-support-rejected-replay-recommendations-recommendation-out",
+                    str(existing_support_replay_recommendations),
+                    "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations",
+                    "--dry-run",
+                ],
+                check=True,
+            )
+            support_replay_reuse_commands = read_tsv(
+                support_replay_reuse_outdir / "real_read_commands.tsv"
+            )
+            self.assertFalse(
+                [
+                    row
+                    for row in support_replay_reuse_commands
+                    if row["stage"]
+                    == "read_terminal_support_rejected_replay_recommendations"
+                ]
+            )
+            support_replay_reuse_delta = [
+                row
+                for row in support_replay_reuse_commands
+                if row["stage"] == "variant_delta"
+            ]
+            self.assertEqual(len(support_replay_reuse_delta), 1)
+            self.assertIn(
+                f"--summary-filter-groups {existing_support_replay_recommendations}",
+                support_replay_reuse_delta[0]["command"],
+            )
+            self.assertIn(
+                "--summary-filter-group-next-stage "
+                "read_terminal_support_rejected_replay_recommendations",
+                support_replay_reuse_delta[0]["command"],
             )
 
             stage_metadata_recommendations = root / "stage_metadata_partial.tsv"

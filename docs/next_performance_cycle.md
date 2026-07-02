@@ -71,6 +71,25 @@ The local smoke dataset still shows the intended engineering profile:
   `prefix,suffix`, and that the new
   `read_terminal_support_rejected_replay_recommendations` stage emits panel
   rank-1 and variant-plan paths before strict delta validation;
+- Both panel runners can now feed that rank-1 support-rejected replay
+  recommendation into strict delta with
+  `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`.
+  The flag requires
+  `--read-terminal-support-rejected-replay-recommendations-recommendation-out`,
+  accepts either a runner-produced aggregate or a pre-existing rank-1 TSV,
+  forwards it as `bench/summarize_mintx_run_deltas.py --summary-filter-groups`,
+  and makes the aggregate stage fail fast with `--require-recommendation` when
+  the stage is being run in the same panel. This keeps the guarded singleton
+  replay coupled to its selected species/sample group, strict eval gates, and
+  no-worsening replay-delta gates before any replay-as-assembly result can be
+  treated as a candidate improvement. This is a validation-plumbing cycle, so
+  native quick performance remains the latest
+  `work/readterm-prefix1-partial-shared-prefixshared-preset-cycle/comparison.tsv`
+  row: current full/contained recall `0.40`, interval-75 recall `0.65`, mean
+  transcript coverage `0.668492419051`, full-transcript k-mer recall `0.53`,
+  k-mer precision `1.0`, novel-kmer uncontained records `0`, mean wall time
+  `1.425s`, and peak RSS `52,353,024` bytes. Versus the ten-cycle proxy,
+  full/contained recall remains `+0.02` and full-kmer recall remains `+0.03`;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,
@@ -645,7 +664,7 @@ Guard-effect recommendations now accept `--min-input-rows`, forwarded by both pa
 
 Boundary-join candidate sweep recommendations now accept `--min-runs` and `--min-input-rows`, forwarded by both panel runners as `--boundary-join-candidate-sweeps-min-runs` and `--boundary-join-candidate-sweeps-min-input-rows`. The same runner handoff now forwards `--boundary-join-candidate-sweeps-min-consolidating-records`, `--boundary-join-candidate-sweeps-min-kept-consolidating-records`, and `--boundary-join-candidate-sweeps-min-truth-supported-consolidating-records` into the aggregate's consolidating subset floors. This lets internal `stitch_bridge` follow-up require repeated threshold evidence and retained same-component partial-consolidation evidence before emitting a bridge/stitch replay plan; one-off or non-consolidating rejected rows stay visible in the aggregate, but their recommendation and variant-plan rows do not carry runnable replay fields.
 
-Strict delta can now use the same stage-aware partial recommendation filter. `bench/summarize_mintx_run_deltas.py --summary-filter-group-next-stage STAGE` keeps summary-filter rows whose `next_recommendation_stage` or `summary_filter_group_next_stage` is empty or matches the requested stage, preserving older report-sum/candidate recommendation TSVs while letting mixed partial-completion, branch recommendation, or post-prefix plan files be scoped to one replay branch. Rows that carry both stage columns with different values are rejected before summary pairing, so a manually merged recommendation TSV cannot satisfy one branch filter through conflicting provenance. Both panel runners forward this as `--variant-delta-summary-filter-group-next-stage`, and now infer the matching stage when strict delta filters to exactly one read-terminal, applied-diagnostic, mate-union, or boundary-join recommendation source. A guarded extend replay can therefore enforce the `terminal_extend` partial subset without also requiring mate-union or boundary-join partial groups from the same recommendation TSV.
+Strict delta can now use the same stage-aware partial recommendation filter. `bench/summarize_mintx_run_deltas.py --summary-filter-group-next-stage STAGE` keeps summary-filter rows whose `next_recommendation_stage` or `summary_filter_group_next_stage` is empty or matches the requested stage, preserving older report-sum/candidate recommendation TSVs while letting mixed partial-completion, branch recommendation, or post-prefix plan files be scoped to one replay branch. Rows that carry both stage columns with different values are rejected before summary pairing, so a manually merged recommendation TSV cannot satisfy one branch filter through conflicting provenance. Both panel runners forward this as `--variant-delta-summary-filter-group-next-stage`, and now infer the matching stage when strict delta filters to exactly one read-terminal, applied-diagnostic, support-rejected replay, mate-union, or boundary-join recommendation source. A guarded extend replay can therefore enforce the `terminal_extend` partial subset without also requiring mate-union or boundary-join partial groups from the same recommendation TSV.
 
 Strict delta now also preserves source-path and replay-order provenance on its
 `summary_filter_group` audit rows. It reads `summary_filter_group_paths` from

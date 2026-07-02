@@ -2024,6 +2024,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations",
+        action="store_true",
+        help=(
+            "restrict strict delta validation to groups recommended by "
+            "--read-terminal-support-rejected-replay-recommendations-recommendation-out"
+        ),
+    )
+    parser.add_argument(
         "--variant-delta-filter-to-read-terminal-extend-calibration-recommendations",
         action="store_true",
         help=(
@@ -2516,6 +2524,34 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             recommendation_out=args.read_terminal_guard_effects_recommendation_out,
             option="--read-terminal-guard-effects-recommendation-out",
         )
+    if variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+        args
+    ):
+        if not args.variant_delta_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations "
+                "requires --variant-delta-out"
+            )
+        if not args.read_terminal_support_rejected_replay_recommendations_recommendation_out:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations "
+                "requires --read-terminal-support-rejected-replay-recommendations-recommendation-out"
+            )
+        if args.read_terminal_support_rejected_replay_recommendations_group_by not in {
+            "all",
+            "columns",
+        }:
+            parser.error(
+                "--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations "
+                "requires --read-terminal-support-rejected-replay-recommendations-group-by all or columns"
+            )
+        validate_reused_recommendation_input(
+            parser,
+            active=True,
+            producer_out=args.read_terminal_support_rejected_replay_recommendations_out,
+            recommendation_out=args.read_terminal_support_rejected_replay_recommendations_recommendation_out,
+            option="--read-terminal-support-rejected-replay-recommendations-recommendation-out",
+        )
     if (
         args.read_terminal_candidate_recommendations_per_run_out
         and not args.read_terminal_candidate_recommendations_out
@@ -2560,6 +2596,9 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if (
         args.read_terminal_support_rejected_replay_recommendations_recommendation_out
         and not args.read_terminal_support_rejected_replay_recommendations_out
+        and not variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+            args
+        )
     ):
         parser.error(
             "--read-terminal-support-rejected-replay-recommendations-recommendation-out "
@@ -4154,7 +4193,12 @@ def build_read_terminal_support_rejected_replay_recommendations_cmd(
         cmd.append("--no-variant-plan-as-assembly")
     if args.read_terminal_support_rejected_replay_recommendations_fail_on_missing:
         cmd.append("--fail-on-missing")
-    if args.read_terminal_support_rejected_replay_recommendations_require_recommendation:
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_require_recommendation
+        or variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+            args
+        )
+    ):
         cmd.append("--require-recommendation")
     return cmd
 
@@ -4999,6 +5043,17 @@ def build_variant_delta_cmd(outdir: Path, args: argparse.Namespace) -> list[str]
                 str(args.read_terminal_guard_effects_recommendation_out),
             ]
         )
+    if variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+        args
+    ):
+        cmd.extend(
+            [
+                "--summary-filter-groups",
+                str(
+                    args.read_terminal_support_rejected_replay_recommendations_recommendation_out
+                ),
+            ]
+        )
     return cmd
 
 
@@ -5139,6 +5194,10 @@ def variant_delta_recommendation_filter_next_stages(args: argparse.Namespace) ->
         or variant_delta_filter_to_read_terminal_guard_effects_recommendations(args)
     ):
         stages.add("read_terminal_candidate_recommendations")
+    if variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+        args
+    ):
+        stages.add("read_terminal_support_rejected_replay_recommendations")
     return stages
 
 
@@ -5166,6 +5225,14 @@ def variant_delta_filter_to_read_terminal_guard_effects_recommendations(
     return bool(
         args.variant_delta_filter_to_read_terminal_guard_effects_recommendations
         or args.variant_delta_filter_to_read_terminal_extend_calibration_recommendations
+    )
+
+
+def variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        args.variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations
     )
 
 
@@ -5381,6 +5448,12 @@ def variant_delta_summary_filter_group_paths(args: argparse.Namespace) -> list[P
             paths.append(path)
     if variant_delta_filter_to_read_terminal_guard_effects_recommendations(args):
         path = args.read_terminal_guard_effects_recommendation_out
+        if path is not None:
+            paths.append(path)
+    if variant_delta_filter_to_read_terminal_support_rejected_replay_recommendations(
+        args
+    ):
+        path = args.read_terminal_support_rejected_replay_recommendations_recommendation_out
         if path is not None:
             paths.append(path)
     return unique_paths(paths)
