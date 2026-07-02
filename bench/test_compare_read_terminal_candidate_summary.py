@@ -81,6 +81,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "boundary_container_records",
                 "boundary_container_exact_records",
                 "boundary_container_same_component_records",
+                "source_bridge_support_sum",
                 "extension_sequence",
                 "overlap",
             ]
@@ -106,6 +107,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                         "boundary_container_records": "0",
                         "boundary_container_exact_records": "0",
                         "boundary_container_same_component_records": "0",
+                        "source_bridge_support_sum": "2",
                         "extension_sequence": "GGG",
                         "overlap": "3",
                     }
@@ -124,6 +126,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                         "boundary_container_records": "0",
                         "boundary_container_exact_records": "0",
                         "boundary_container_same_component_records": "0",
+                        "source_bridge_support_sum": "2",
                         "extension_sequence": "TTT",
                         "overlap": "3",
                     }
@@ -142,6 +145,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 ],
                 mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records=0,
                 mintx_component_read_terminal_support_rejected_replay_min_selected_sides_per_record=2,
+                mintx_component_read_terminal_support_rejected_replay_min_source_bridge_support_sum=1,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source=True,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary=False,
                 mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary=False,
@@ -178,6 +182,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 "--min-selected-sides-per-record 2",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
+                "--min-source-bridge-support-sum 1",
                 result["read_terminal_support_rejected_replay_command"],
             )
             self.assertIn(

@@ -38,6 +38,7 @@ SUMMARY_FIELDS = [
     "rejected_side",
     "rejected_extension_bases",
     "rejected_support",
+    "rejected_source_bridge_support",
     "rejected_record_idx",
     "rejected_sequence_relation",
 ]
@@ -129,6 +130,15 @@ def main() -> int:
         type=int,
         default=1,
         help="maximum compatible_support allowed; zero disables this ceiling",
+    )
+    parser.add_argument(
+        "--min-source-bridge-support-sum",
+        type=int,
+        default=0,
+        help=(
+            "minimum source_bridge_support_sum required for a replay row; "
+            "zero keeps rows without source bridge evidence"
+        ),
     )
     parser.add_argument(
         "--allow-non-boundary-source",
@@ -266,6 +276,11 @@ def candidate_from_row(
         return None, "support"
     if args.max_compatible_support > 0 and support > args.max_compatible_support:
         return None, "support"
+    if (
+        parse_int(row.get("source_bridge_support_sum", "0"))
+        < args.min_source_bridge_support_sum
+    ):
+        return None, "source_bridge_support"
     record_idx = parse_int(row.get("record_idx", "-1"))
     if record_idx < 0 or record_idx >= len(records):
         return None, "record_idx"

@@ -1199,6 +1199,25 @@ gate; the next recall-moving replay should target the retained
 `AT4G10925.5` interval-worsening row with source/coverage or transcript-gap
 evidence before broad loose replay can graduate.
 
+The support-rejected source-bridge guard cycle is recorded under
+`work/readterm-support-rejected-srcbridge-cycle/`. `bench/replay_read_terminal_support_rejected.py`
+now accepts `--min-source-bridge-support-sum`, forwards it through
+`bench/compare.py`, and reports `rejected_source_bridge_support`, giving loose
+non-boundary replay a truth-free source-structure filter. On the same
+Arabidopsis degraded 300-transcript panel, `paired_srcbridge1` keeps only the
+three paired records with source bridge support (`6` selected rows, `108`
+added bases) and rejects `79` rows by the source-bridge floor. This is much
+stricter than paired loose replay (`26` rows / `386` bases), but it removes the
+previous `AT4G10925.5` interval/status regression: interval-worsened,
+k-mer-worsened, terminal-gap-worsened, and uncontained deltas are all `0`,
+while k-mer precision stays `1.0`. The remaining gain is smaller but clean:
+`kmer_recall 0.020804386 -> 0.021169675`,
+`mean_transcript_coverage 0.049741614 -> 0.049995725`, `15` k-mer-improved
+transcripts, and `4` interval/terminal-gap-improved transcripts. Full,
+interval-75, and interval-50 recall are still unchanged, so this is the first
+safe source-supported seed for the next bridge/stitch replay rather than a
+standalone full-recall improvement.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

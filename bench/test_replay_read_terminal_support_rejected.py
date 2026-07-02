@@ -32,17 +32,17 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                 "candidate_sequence\tboundary_container_source\t"
                 "boundary_container_records\tboundary_container_exact_records\t"
                 "boundary_container_same_component_records\t"
-                "extension_sequence\toverlap\n"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
                 "rt1\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
-                "AAACCCGGG\ttrue\t1\t1\t1\tGGG\t35\n"
+                "AAACCCGGG\ttrue\t1\t1\t1\t5\tGGG\t35\n"
                 "rt2\t0\tsuffix\t1\t5\tlocal_pass\tsupport_rejected\t"
-                "AAACCCTTTTT\ttrue\t1\t1\t1\tTTTTT\t36\n"
+                "AAACCCTTTTT\ttrue\t1\t1\t1\t5\tTTTTT\t36\n"
                 "rt3\t0\tprefix\t1\t3\tsource_rejected\tsupport_rejected\t"
-                "GGGAAACCC\ttrue\t1\t1\t1\tGGG\t35\n"
+                "GGGAAACCC\ttrue\t1\t1\t1\t5\tGGG\t35\n"
                 "rt4\t1\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
-                "GGGTTTAAA\tfalse\t0\t0\t0\tAAA\t35\n"
+                "GGGTTTAAA\tfalse\t0\t0\t0\t0\tAAA\t35\n"
                 "rt5\t1\tsuffix\t2\t3\tlocal_pass\taccepted\t"
-                "GGGTTTCCC\ttrue\t1\t1\t1\tCCC\t35\n"
+                "GGGTTTCCC\ttrue\t1\t1\t1\t5\tCCC\t35\n"
             )
             out = root / "patched.fa"
             summary = root / "summary.tsv"
@@ -149,6 +149,65 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
 
             selected_rows = read_tsv(selected)
             self.assertEqual([row["candidate_id"] for row in selected_rows], ["rt1", "rt2"])
+
+    def test_min_source_bridge_support_sum_filters_weak_source_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=6 path=a\n"
+                "AAACCC\n"
+                ">rec2 len=6 path=b\n"
+                "GGGTTT\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\tsource_bridge_support_sum\t"
+                "extension_sequence\toverlap\n"
+                "rt1\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCTTT\ttrue\t1\t1\t1\t4\tTTT\t35\n"
+                "rt2\t1\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "GGGTTTAAA\ttrue\t1\t1\t1\t0\tAAA\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--min-source-bridge-support-sum",
+                    "1",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCTTT")
+            self.assertEqual(parsed[1][1], "GGGTTT")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["eligible_rows"], "1")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["rejected_source_bridge_support"], "1")
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt1")
+            self.assertEqual(selected_row["source_bridge_support_sum"], "4")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

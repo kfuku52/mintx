@@ -217,6 +217,7 @@ present, and lift replay summary/eval/delta fields into `summary.tsv`.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,
+`--mintx-component-read-terminal-support-rejected-replay-min-source-bridge-support-sum`,
 `--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source`,
 `--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary`,
 and
@@ -228,6 +229,11 @@ evidence. `--mintx-component-read-terminal-support-rejected-replay-min-selected-
 is a truth-free way to split two-ended terminal replay records from single-ended
 tail probes; it should be interpreted as a diagnostic selector unless it also
 removes interval/status worsening in strict delta.
+`--mintx-component-read-terminal-support-rejected-replay-min-source-bridge-support-sum 1`
+is a stricter source-structure guard for loose non-boundary replays: it keeps
+only candidates whose source record is supported by at least one native bridge
+edge, usually trading away broad partial-coverage lift to remove weak singleton
+tails before a bridge/stitch follow-up.
 Use `--mintx-component-read-terminal-support-rejected-replay-as-assembly` for a
 candidate compare variant that should report the patched replay FASTA as the
 primary MinTx assembly while still retaining the replay sidecar paths. Both

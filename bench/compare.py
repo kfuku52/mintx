@@ -939,6 +939,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-source-bridge-support-sum",
+        type=int,
+        default=None,
+        help=(
+            "forward --min-source-bridge-support-sum to the support-rejected "
+            "replayer"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -3414,6 +3423,18 @@ def run_read_terminal_support_rejected_replay(
             [
                 "--min-selected-sides-per-record",
                 str(min_selected_sides_per_record),
+            ]
+        )
+    min_source_bridge_support_sum = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_min_source_bridge_support_sum",
+        None,
+    )
+    if min_source_bridge_support_sum is not None:
+        cmd.extend(
+            [
+                "--min-source-bridge-support-sum",
+                str(min_source_bridge_support_sum),
             ]
         )
     if getattr(
