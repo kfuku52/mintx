@@ -361,8 +361,11 @@ replay sidecar was not already requested, using the calibrated
 prefix/suffix replay as rank 1: `2` selected rows, `60` added bases,
 k-mer recall `+0.0002048348`, mean transcript coverage `+0.0001219512`,
 `8` k-mer-improved transcripts, terminal gap `-60`, k-mer precision `1.0`,
-and uncontained delta `0`.
-Add
+and uncontained delta `0`. The emitted aggregate, rank-1, and variant-plan rows
+now carry `summary_filter_group_paths` plus
+`summary_filter_group_next_stage=read_terminal_support_rejected_replay_recommendations`,
+so strict-delta audit rows preserve the source summary provenance and mixed
+recommendation TSVs can be scoped to this replay branch. Add
 `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`
 with the matching rank-1 recommendation path to pass those groups into strict
 delta as `--summary-filter-groups`; the same flag can reuse an existing rank-1
@@ -1058,7 +1061,11 @@ Important options:
   tool with `--read-terminal-support-rejected-replay-recommendations-out`; the
   matching `--*-per-run-out`, `--*-recommendation-out`, and
   `--*-variant-plan-out` options close the handoff from a panel run to the next
-  replay-as-assembly strict-delta probe. Add
+  replay-as-assembly strict-delta probe. The emitted aggregate, rank-1, and
+  variant-plan rows also carry `summary_filter_group_paths` and
+  `summary_filter_group_next_stage=read_terminal_support_rejected_replay_recommendations`,
+  making the files directly usable as stage-scoped strict-delta group filters.
+  Add
   `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`
   with that rank-1 output to forward the selected groups into strict delta; if
   only an existing recommendation TSV is supplied, the runners skip the

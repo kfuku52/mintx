@@ -144,6 +144,11 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
                 row["compare_arg"],
             )
+            self.assertIn(str(summary), row["summary_filter_group_paths"])
+            self.assertEqual(
+                row["summary_filter_group_next_stage"],
+                "read_terminal_support_rejected_replay_recommendations",
+            )
             self.assertIn("--compare-variant", row["compare_variant_arg"])
             self.assertIn(
                 "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
@@ -152,11 +157,20 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             self.assertIn("kmer_recall>=0", row["required_eval_sum_delta"])
 
             self.assertEqual(len(read_tsv(per_run)), 2)
-            self.assertEqual(read_tsv(rank1)[0]["recommended"], "true")
+            rank1_row = read_tsv(rank1)[0]
+            self.assertEqual(rank1_row["recommended"], "true")
+            self.assertEqual(
+                rank1_row["summary_filter_group_next_stage"],
+                "read_terminal_support_rejected_replay_recommendations",
+            )
             plan = read_tsv(variant_plan)
             self.assertEqual(len(plan), 1)
             self.assertEqual(plan[0]["compare_arg"], row["compare_arg"])
             self.assertEqual(plan[0]["required_eval_sum_delta"], row["required_eval_sum_delta"])
+            self.assertEqual(
+                plan[0]["summary_filter_group_next_stage"],
+                "read_terminal_support_rejected_replay_recommendations",
+            )
 
     def test_rejects_uncontained_delta(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -208,7 +222,12 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             self.assertEqual(row["recommended"], "false")
             self.assertEqual(row["recommendation_status"], "rejected")
             self.assertIn("uncontained_delta_above_max", row["recommendation_reason"])
-            self.assertEqual(read_tsv(rank1)[0]["recommendation_status"], "no_recommendation")
+            rank1_row = read_tsv(rank1)[0]
+            self.assertEqual(rank1_row["recommendation_status"], "no_recommendation")
+            self.assertEqual(
+                rank1_row["summary_filter_group_next_stage"],
+                "read_terminal_support_rejected_replay_recommendations",
+            )
 
 
 def summary_row(

@@ -15,6 +15,7 @@ from pathlib import Path
 BASE_PREFIX = "read_terminal_support_rejected_replay"
 EVAL_PREFIX = f"{BASE_PREFIX}_eval_"
 DELTA_PREFIX = f"{BASE_PREFIX}_delta_"
+SUMMARY_FILTER_GROUP_NEXT_STAGE = "read_terminal_support_rejected_replay_recommendations"
 
 PLAN_GATE_FIELDS = [
     "required_eval_sum_delta",
@@ -84,6 +85,8 @@ OUTPUT_FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "summary_filter_args",
+    "summary_filter_group_paths",
+    "summary_filter_group_next_stage",
     "compare_arg",
     "panel_arg",
     "required_report_sum",
@@ -411,6 +414,8 @@ def summarize_group(
         "compare_variant": compare_variant,
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": source_paths(rows),
+        "summary_filter_group_next_stage": SUMMARY_FILTER_GROUP_NEXT_STAGE,
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
         "required_report_sum": "",
@@ -601,6 +606,10 @@ def empty_recommendation_row(
         "recommendation_status": "no_recommendation",
         "recommendation_reason": "no_safe_support_rejected_replay",
         "summary_filter_args": summary_filter_args(group),
+        "summary_filter_group_paths": source_paths(
+            [row for row in rows if (row.get("group", "all") or "all") == group]
+        ),
+        "summary_filter_group_next_stage": SUMMARY_FILTER_GROUP_NEXT_STAGE,
         "required_eval_sum_delta": combined_required_values(
             args.required_eval_sum_delta,
             [DEFAULT_REQUIRED_EVAL_SUM_DELTA],
@@ -747,6 +756,10 @@ def group_key(
     for column in columns:
         parts.append(f"{column}={row.get(column, '')}")
     return ",".join(parts) if parts else "all"
+
+
+def source_paths(rows: list[dict[str, str]]) -> str:
+    return ";".join(sorted({row.get("summary_path", "") for row in rows}))
 
 
 def summary_filter_args(group: str) -> str:

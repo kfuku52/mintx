@@ -238,7 +238,11 @@ per-run, rank-1 recommendation, and variant-plan outputs. Requesting the
 aggregate auto-forwards per-run replay sidecars when needed, defaulting to the
 current guarded `both_source_local` filter:
 `support_rejected,novelty_rejected`, `local_pass,source_rejected`, and
-`prefix,suffix`. Add
+`prefix,suffix`. The emitted aggregate, rank-1, and variant-plan rows include
+`summary_filter_group_paths` and
+`summary_filter_group_next_stage=read_terminal_support_rejected_replay_recommendations`,
+so strict-delta `summary_filter_group` audit rows keep the source summary path
+and mixed recommendation TSVs can be stage-scoped. Add
 `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`
 beside `--variant-delta-out` and the rank-1 recommendation path to make strict
 delta consume those selected groups as `--summary-filter-groups`. The same flag

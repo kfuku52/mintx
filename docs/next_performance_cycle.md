@@ -71,6 +71,21 @@ The local smoke dataset still shows the intended engineering profile:
   `prefix,suffix`, and that the new
   `read_terminal_support_rejected_replay_recommendations` stage emits panel
   rank-1 and variant-plan paths before strict delta validation;
+- `bench/summarize_support_rejected_replay_panel.py` now marks its aggregate,
+  rank-1, and variant-plan rows as strict-delta group metadata by writing
+  `summary_filter_group_paths` plus
+  `summary_filter_group_next_stage=read_terminal_support_rejected_replay_recommendations`.
+  The focused smoke in
+  `work/readterm-support-rejected-stage-metadata-cycle/` regenerates the
+  Arabidopsis rank-1 support-rejected replay with `2` selected rows and `60`
+  added bases, preserves the source summary path on the rank-1 row, and shows
+  `bench/summarize_mintx_run_deltas.py --summary-filter-group-next-stage
+  read_terminal_support_rejected_replay_recommendations` consuming that row in
+  its `summary_filter_group` audit output. The smoke intentionally compares
+  the same summary on both sides, so the carried
+  `read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1`
+  gate fails there; the important check is that the stage-scoped reader accepts
+  and reports the support-rejected replay group metadata;
 - Both panel runners can now feed that rank-1 support-rejected replay
   recommendation into strict delta with
   `--variant-delta-filter-to-read-terminal-support-rejected-replay-recommendations`.
