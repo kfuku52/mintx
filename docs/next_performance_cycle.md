@@ -35,6 +35,16 @@ The local smoke dataset still shows the intended engineering profile:
   terminal gap `-60` bases. The `probe-arabidopsis-as-assembly` run confirms the
   patched FASTA can be evaluated as the primary assembly with the same replay
   metrics;
+- Both panel runners now forward the compare-level support-rejected replay
+  switches: `--mintx-component-read-terminal-support-rejected-replay`,
+  `--mintx-component-read-terminal-support-rejected-replay-as-assembly`, and the
+  repeated status, novelty-status, and side filters. The dry-run unit coverage
+  verifies that simulated and real-read panels preserve the `both_source_local`
+  replay guard (`support_rejected,novelty_rejected` plus
+  `local_pass,source_rejected` on both sides) in their generated
+  `bench/compare.py` commands. This does not change default MinTx assemblies,
+  but it moves the singleton replay from focused compare probes into panel-scale
+  validation where strict full/partial recall deltas can be judged safely;
 - Panel-runner read-terminal guard-effect aggregation now forwards
   `--read-terminal-guard-effects-min-contains-truth-retention` to
   `bench/summarize_read_terminal_guard_effects.py --min-contains-truth-retention`,

@@ -342,6 +342,10 @@ component FASTA, read-terminal candidate summary, boundary-join candidate
 records, replay evaluation, and per-transcript delta summary. Add
 `--mintx-component-read-terminal-support-rejected-replay-as-assembly` when a
 compare variant should evaluate the patched replay FASTA as the MinTx assembly.
+Both `bench/run_real_panel.py` and `bench/run_real_read_panel.py` now forward
+the same replay, as-assembly, status, novelty-status, and side filters, so a
+single panel dry-run can promote the calibrated singleton replay from the
+focused Arabidopsis probe into multi-species simulated or real-read validation.
 For the post-read-terminal prefix-graft branch, both panel runners can now
 write the replay plan directly with `--post-prefix-graft-variant-plan-out PATH`
 using the default relation-guarded contained read-terminal base

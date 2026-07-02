@@ -484,6 +484,41 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay",
+        nargs="?",
+        const="auto",
+        help=(
+            "Forward guarded support-rejected read-terminal replay generation to "
+            "bench/compare.py; use auto for a per-run replay FASTA"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-as-assembly",
+        action="store_true",
+        help="Forward evaluation of the support-rejected replay FASTA as the mintx assembly.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-status",
+        action="append",
+        default=[],
+        help="Forward a replay candidate status filter; may be repeated or comma-separated.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
+        action="append",
+        default=[],
+        help=(
+            "Forward a replay candidate novelty_status filter; may be repeated "
+            "or comma-separated."
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-side",
+        action="append",
+        default=[],
+        help="Forward a replay candidate side filter; may be repeated or comma-separated.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary",
         nargs="?",
         const="auto",
@@ -2933,6 +2968,38 @@ def build_compare_cmd(
                     relation_guard,
                 ]
             )
+    if args.mintx_component_read_terminal_support_rejected_replay:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay",
+                args.mintx_component_read_terminal_support_rejected_replay,
+            ]
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_as_assembly:
+        cmd.append("--mintx-component-read-terminal-support-rejected-replay-as-assembly")
+    for status in args.mintx_component_read_terminal_support_rejected_replay_status:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-status",
+                status,
+            ]
+        )
+    for novelty_status in (
+        args.mintx_component_read_terminal_support_rejected_replay_novelty_status
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
+                novelty_status,
+            ]
+        )
+    for side in args.mintx_component_read_terminal_support_rejected_replay_side:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-side",
+                side,
+            ]
+        )
     mate_union_summary = read_terminal_mate_union_summary_value(args)
     if mate_union_summary:
         cmd.extend(

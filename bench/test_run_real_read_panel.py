@@ -122,6 +122,15 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "source_mean_cov>=44+candidate_terminal_same_component_shared_fraction<=0.2",
                     "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation",
                     "terminal-extension-or-overlap",
+                    "--mintx-component-read-terminal-support-rejected-replay",
+                    "auto",
+                    "--mintx-component-read-terminal-support-rejected-replay-as-assembly",
+                    "--mintx-component-read-terminal-support-rejected-replay-status",
+                    "support_rejected,novelty_rejected",
+                    "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
+                    "local_pass,source_rejected",
+                    "--mintx-component-read-terminal-support-rejected-replay-side",
+                    "prefix,suffix",
                     "--mintx-component-read-terminal-mate-union-summary",
                     "auto",
                     "--mintx-component-read-terminal-mate-union-min-overlap",
@@ -247,6 +256,28 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 "--mintx-component-read-terminal-candidate-summary-recommendation-require-max-shared-path-relation "
                 "terminal-extension-or-overlap",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay auto",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-as-assembly",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-status "
+                "support_rejected,novelty_rejected",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-novelty-status "
+                "local_pass,source_rejected",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
                 commands[2]["command"],
             )
             self.assertIn(

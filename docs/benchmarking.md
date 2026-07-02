@@ -216,7 +216,11 @@ run the replay, evaluate both baseline and replay FASTAs when `--truth` is
 present, and lift replay summary/eval/delta fields into `summary.tsv`.
 Use `--mintx-component-read-terminal-support-rejected-replay-as-assembly` for a
 candidate compare variant that should report the patched replay FASTA as the
-primary MinTx assembly while still retaining the replay sidecar paths.
+primary MinTx assembly while still retaining the replay sidecar paths. Both
+panel runners forward the replay path/`auto`, as-assembly switch, and repeated
+status, novelty-status, and side filters, which lets a guarded singleton replay
+be validated through the same panel dry-run, compare-variant, and strict-delta
+handoffs as native read-terminal extension probes.
 
 `bench/summarize_recall_failures.py --opportunity-plan-out` now groups
 unresolved partials by bridge/extend/stitch family, completion bucket, action,
