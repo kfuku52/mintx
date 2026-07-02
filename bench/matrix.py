@@ -121,9 +121,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--component-read-terminal-extend-select",
-        choices=["overlap", "longest", "partial-containing"],
+        choices=["overlap", "longest", "partial-containing", "partial-shared"],
         default="overlap",
-        help="select accepted read-terminal extensions by maximum overlap, longest extension, or same-component partial containment",
+        help="select accepted read-terminal extensions by maximum overlap, longest extension, same-component partial containment, or partial shared context",
     )
     parser.add_argument(
         "--component-read-terminal-extend-prefix-max-same-component-shared-fraction",

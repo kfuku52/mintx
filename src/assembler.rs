@@ -1263,6 +1263,8 @@ pub enum ReadTerminalExtendSelectMode {
     Longest,
     /// Among accepted candidates, prefer extensions that exact-contain same-component partials.
     PartialContaining,
+    /// Prefer same-component partial containment, then terminal/shared partial context.
+    PartialShared,
 }
 
 impl ReadTerminalExtendSelectMode {
@@ -1271,11 +1273,16 @@ impl ReadTerminalExtendSelectMode {
             ReadTerminalExtendSelectMode::Overlap => "overlap",
             ReadTerminalExtendSelectMode::Longest => "longest",
             ReadTerminalExtendSelectMode::PartialContaining => "partial-containing",
+            ReadTerminalExtendSelectMode::PartialShared => "partial-shared",
         }
     }
 
     fn needs_same_component_context(self) -> bool {
-        matches!(self, ReadTerminalExtendSelectMode::PartialContaining)
+        matches!(
+            self,
+            ReadTerminalExtendSelectMode::PartialContaining
+                | ReadTerminalExtendSelectMode::PartialShared
+        )
     }
 }
 
@@ -16972,6 +16979,9 @@ struct ReadTerminalExtensionSelectionStats {
     contains_same_component_bases: usize,
     contained_by_same_component_records: usize,
     contained_by_same_component_bases: usize,
+    terminal_shared_bases: usize,
+    extension_shared_bases: usize,
+    max_shared_bases: usize,
 }
 
 #[derive(Clone, Default)]
@@ -18850,14 +18860,34 @@ fn read_terminal_extension_candidate_is_better(
             .then_with(|| current.conflicts.cmp(&candidate.conflicts))
             .then_with(|| candidate.overlap.cmp(&current.overlap))
     };
-    let ordering = if select_mode == ReadTerminalExtendSelectMode::PartialContaining {
-        candidate_selection
+    let ordering = match select_mode {
+        ReadTerminalExtendSelectMode::PartialContaining
+        | ReadTerminalExtendSelectMode::PartialShared => candidate_selection
             .contains_same_component_records
             .cmp(&current_selection.contains_same_component_records)
             .then_with(|| {
                 candidate_selection
                     .contains_same_component_bases
                     .cmp(&current_selection.contains_same_component_bases)
+            })
+            .then_with(|| {
+                if select_mode == ReadTerminalExtendSelectMode::PartialShared {
+                    candidate_selection
+                        .terminal_shared_bases
+                        .cmp(&current_selection.terminal_shared_bases)
+                        .then_with(|| {
+                            candidate_selection
+                                .extension_shared_bases
+                                .cmp(&current_selection.extension_shared_bases)
+                        })
+                        .then_with(|| {
+                            candidate_selection
+                                .max_shared_bases
+                                .cmp(&current_selection.max_shared_bases)
+                        })
+                } else {
+                    Ordering::Equal
+                }
             })
             .then_with(|| {
                 current_selection
@@ -18869,9 +18899,8 @@ fn read_terminal_extension_candidate_is_better(
                     .contained_by_same_component_bases
                     .cmp(&candidate_selection.contained_by_same_component_bases)
             })
-            .then_with(base_order)
-    } else {
-        base_order()
+            .then_with(base_order),
+        _ => base_order(),
     };
     ordering.is_gt()
 }
@@ -18907,6 +18936,9 @@ fn read_terminal_extension_selection_stats(
         contains_same_component_bases: context.contains_same_component_bases,
         contained_by_same_component_records: context.contained_by_same_component_records,
         contained_by_same_component_bases: context.contained_by_same_component_bases,
+        terminal_shared_bases: context.terminal_shared_bases,
+        extension_shared_bases: context.extension_shared_bases,
+        max_shared_bases: context.max_shared_bases,
     }
 }
 
@@ -29813,6 +29845,75 @@ mod tests {
         assert_eq!(longest_records[0].seq, b"TTTGGGCCCGGGTTT");
         assert_eq!(partial_stats.prefix_added_bases, 3);
         assert_eq!(partial_records[0].seq, b"AAACCCGGGTTT");
+    }
+
+    #[test]
+    fn read_terminal_partial_shared_selector_prefers_terminal_partial_context() {
+        let fastq = write_test_fastq(
+            "read-terminal-partial-shared-selector",
+            &[
+                &b"AAACCCGGG"[..],
+                &b"AAACCCGGG"[..],
+                &b"TTTGGGCCC"[..],
+                &b"TTTGGGCCC"[..],
+            ],
+        );
+        let records = vec![
+            test_path_sequence_record(0, b"CCCGGGTTT", "record"),
+            test_path_sequence_record(0, b"AAACCG", "same_component_near_partial"),
+        ];
+        let base_config = ReadTerminalExtendConfig {
+            left: fastq.as_path(),
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 2,
+            suffix_min_support: 0,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 0.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+
+            max_iters: 1,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            prefix_max_same_component_shared_fraction: 0.0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
+            prefix_max_terminal_same_component_shared_fraction: 0.0,
+            suffix_max_terminal_same_component_shared_fraction: 0.0,
+            prefix_min_contained_records: 0,
+            suffix_min_contained_records: 0,
+            require_max_shared_path_relation: ReadTerminalPathRelationGuard::Any,
+            direction: ReadTerminalExtendDirection::Prefix,
+            select_mode: ReadTerminalExtendSelectMode::PartialContaining,
+            apply_extensions: true,
+            candidate_path: None,
+            applied_path: None,
+        };
+
+        let (containing_records, containing_stats) =
+            extend_path_sequence_prefixes_with_reads(records.clone(), base_config).unwrap();
+        let partial_shared_config = ReadTerminalExtendConfig {
+            select_mode: ReadTerminalExtendSelectMode::PartialShared,
+            ..base_config
+        };
+        let (partial_shared_records, partial_shared_stats) =
+            extend_path_sequence_prefixes_with_reads(records, partial_shared_config).unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(containing_stats.prefix_added_bases, 6);
+        assert_eq!(containing_records[0].seq, b"TTTGGGCCCGGGTTT");
+        assert_eq!(partial_shared_stats.prefix_added_bases, 3);
+        assert_eq!(partial_shared_records[0].seq, b"AAACCCGGGTTT");
     }
 
     #[test]
