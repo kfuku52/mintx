@@ -20373,11 +20373,42 @@ struct BoundaryJoinExistingRecordEffect {
     prefix_suffix_overlap_bases: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BoundaryJoinExistingContainerRelation {
+    Exact,
+    Prefix,
+    Suffix,
+    Internal,
+}
+
+impl BoundaryJoinExistingContainerRelation {
+    fn from_overhangs(left_overhang: usize, right_overhang: usize) -> Self {
+        match (left_overhang == 0, right_overhang == 0) {
+            (true, true) => BoundaryJoinExistingContainerRelation::Exact,
+            (true, false) => BoundaryJoinExistingContainerRelation::Prefix,
+            (false, true) => BoundaryJoinExistingContainerRelation::Suffix,
+            (false, false) => BoundaryJoinExistingContainerRelation::Internal,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            BoundaryJoinExistingContainerRelation::Exact => "exact",
+            BoundaryJoinExistingContainerRelation::Prefix => "prefix",
+            BoundaryJoinExistingContainerRelation::Suffix => "suffix",
+            BoundaryJoinExistingContainerRelation::Internal => "internal",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct BoundaryJoinExistingContainer {
     record_idx: usize,
     start: usize,
     record_len: usize,
+    left_overhang: usize,
+    right_overhang: usize,
+    relation: BoundaryJoinExistingContainerRelation,
     candidate_fraction: f64,
     component_match: bool,
     bridge_support_sum: u32,
@@ -20857,10 +20888,17 @@ fn boundary_join_existing_container(
             continue;
         };
         let component_match = record.component_id == component_id;
+        let right_overhang = record
+            .seq
+            .len()
+            .saturating_sub(start.saturating_add(candidate_seq.len()));
         let candidate = BoundaryJoinExistingContainer {
             record_idx,
             start,
             record_len: record.seq.len(),
+            left_overhang: start,
+            right_overhang,
+            relation: BoundaryJoinExistingContainerRelation::from_overhangs(start, right_overhang),
             candidate_fraction: safe_rate_fraction(
                 candidate_seq.len() as f64,
                 record.seq.len() as f64,
@@ -20901,11 +20939,14 @@ fn annotate_boundary_join_existing_container(
     container: BoundaryJoinExistingContainer,
 ) {
     record.path = format!(
-        "{}|boundary_join_existing_container:container_idx={},container_start={},container_len={},container_fraction={:.6},container_component_match={},container_bridge_support_sum={},container_graph_fill_fraction={:.6},container_mean_cov={:.6}",
+        "{}|boundary_join_existing_container:container_idx={},container_start={},container_len={},container_left_overhang={},container_right_overhang={},container_relation={},container_fraction={:.6},container_component_match={},container_bridge_support_sum={},container_graph_fill_fraction={:.6},container_mean_cov={:.6}",
         record.path,
         container.record_idx,
         container.start,
         container.record_len,
+        container.left_overhang,
+        container.right_overhang,
+        container.relation.as_str(),
         container.candidate_fraction,
         container.component_match,
         container.bridge_support_sum,
@@ -38245,16 +38286,31 @@ mod tests {
         assert_eq!(container.record_idx, 1);
         assert_eq!(container.start, 2);
         assert_eq!(container.record_len, 10);
+        assert_eq!(container.left_overhang, 2);
+        assert_eq!(container.right_overhang, 4);
+        assert_eq!(
+            container.relation,
+            BoundaryJoinExistingContainerRelation::Internal
+        );
         assert!(container.component_match);
         assert!((container.candidate_fraction - 0.4).abs() < 1e-12);
         assert_eq!(container.bridge_support_sum, 33);
         assert!((container.mean_cov - 9.5).abs() < 1e-12);
+
+        let exact_container = boundary_join_existing_container(b"AACCCCGGTT", &records, 0).unwrap();
+        assert_eq!(
+            exact_container.relation,
+            BoundaryJoinExistingContainerRelation::Exact
+        );
+        assert_eq!(exact_container.left_overhang, 0);
+        assert_eq!(exact_container.right_overhang, 0);
 
         let mut record = test_path_sequence_record(0, b"CCCC", "candidate");
         annotate_boundary_join_existing_container(&mut record, container);
         assert!(record
             .path
             .contains("boundary_join_existing_container:container_idx=1"));
+        assert!(record.path.contains("container_relation=internal"));
         assert!(record.path.contains("container_component_match=true"));
     }
 

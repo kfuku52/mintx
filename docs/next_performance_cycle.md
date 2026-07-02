@@ -876,6 +876,22 @@ extension of the container, cross-component bridge search from the container
 ends, or a partial-completion report gate that preserves these records until a
 real extension/bridge can improve interval coverage.
 
+The boundary existing-container relation cycle is recorded under
+`work/boundary-existing-container-relation-cycle/`. It extends those diagnostics
+with `container_left_overhang`, `container_right_overhang`, and
+`container_relation` (`exact`, `prefix`, `suffix`, or `internal`), and the
+candidate sweep summary now counts relation classes for existing-container
+rows. The refreshed Arabidopsis pre-containment cross-floor probe keeps the
+same native behavior and the same `3` truth-supported existing-contained
+records, but all three are now explicitly `container_relation=exact` with
+`container_left_overhang=0` and `container_right_overhang=0`. This closes the
+ambiguity from the previous cycle: the currently visible boundary signal is an
+exact same-component partial-container rediscovery, not an extendable
+prefix/suffix/internal containment event. The next mutating cycle should treat
+exact rows as evidence to protect or prioritize the container under a partial
+backlog gate, and reserve terminal extension or bridge/stitch attempts for
+future non-exact relation rows.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

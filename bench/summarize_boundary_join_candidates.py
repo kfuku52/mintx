@@ -97,6 +97,14 @@ SUMMARY_FIELDS = [
     "kept_truth_uncontained_consolidating_records",
     "dropped_truth_uncontained_consolidating_records",
     "truth_uncontained_consolidating_drop_rate",
+    "existing_container_records",
+    "existing_container_same_component_records",
+    "existing_container_exact_records",
+    "existing_container_prefix_records",
+    "existing_container_suffix_records",
+    "existing_container_internal_records",
+    "existing_container_left_overhang_records",
+    "existing_container_right_overhang_records",
 ] + [
     f"{status}_{suffix}"
     for status in STATUS_COUNT_STATUSES
@@ -136,6 +144,9 @@ RECORD_FIELDS = [
     "container_idx",
     "container_start",
     "container_len",
+    "container_left_overhang",
+    "container_right_overhang",
+    "container_relation",
     "container_fraction",
     "container_component_match",
     "container_bridge_support_sum",
@@ -412,6 +423,7 @@ def summary_row(
         for record in dropped
         if is_consolidating(record) and record.get("truth_class") == "truth_uncontained"
     ]
+    existing_container = [record for record in records if record.get("container_idx")]
     abundance_values = [float_field(record, "abundance_fraction") for record in records]
     row = {
         "label": label,
@@ -518,6 +530,40 @@ def summary_row(
             len(dropped_truth_uncontained_consolidating),
             len(truth_uncontained_consolidating),
         ),
+        "existing_container_records": str(len(existing_container)),
+        "existing_container_same_component_records": str(
+            sum(
+                1
+                for record in existing_container
+                if record.get("container_component_match") == "true"
+            )
+        ),
+        "existing_container_exact_records": str(
+            count_container_relation(existing_container, "exact")
+        ),
+        "existing_container_prefix_records": str(
+            count_container_relation(existing_container, "prefix")
+        ),
+        "existing_container_suffix_records": str(
+            count_container_relation(existing_container, "suffix")
+        ),
+        "existing_container_internal_records": str(
+            count_container_relation(existing_container, "internal")
+        ),
+        "existing_container_left_overhang_records": str(
+            sum(
+                1
+                for record in existing_container
+                if float_field(record, "container_left_overhang") > 0
+            )
+        ),
+        "existing_container_right_overhang_records": str(
+            sum(
+                1
+                for record in existing_container
+                if float_field(record, "container_right_overhang") > 0
+            )
+        ),
     }
     status_totals = Counter(record["status"] for record in records)
     kept_totals = Counter(record["status"] for record in kept)
@@ -555,6 +601,10 @@ def float_field(row: dict[str, str], field: str) -> float:
 
 def is_consolidating(record: dict[str, str]) -> bool:
     return float_field(record, "effect_same_component_records") > 0
+
+
+def count_container_relation(records: list[dict[str, str]], relation: str) -> int:
+    return sum(1 for record in records if record.get("container_relation") == relation)
 
 
 def format_ratio(numerator: int, denominator: int) -> str:
