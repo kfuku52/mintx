@@ -1195,6 +1195,10 @@ pub enum ReadTerminalExtendPreset {
     DegradedPrefix1LongestSource,
     /// Partial-shared version of the source-gated singleton prefix rescue probe.
     DegradedPrefix1PartialSharedSource,
+    /// Contained-record guarded version of degraded-prefix1-partial-shared-source.
+    DegradedPrefix1PartialSharedContainedSource,
+    /// Prefix-shared guarded version of degraded-prefix1-partial-shared-source.
+    DegradedPrefix1PartialSharedPrefixSharedSource,
     /// Contained-record guarded version of degraded-prefix1-longest-source.
     DegradedPrefix1LongestContainedSource,
     /// Contained-record guarded probe that also requires terminal path relation evidence.
@@ -3469,6 +3473,62 @@ fn read_terminal_extend_preset_values(
                 max_add_per_side: 1000,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedContainedSource => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: Some(1),
+                suffix_min_contained_records: Some(1),
+            })
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedSource => {
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: Some(0.60),
                 suffix_max_same_component_shared_fraction: 0.90,
                 require_max_shared_path_relation: None,
                 prefix_min_contained_records: None,
@@ -9109,6 +9169,12 @@ fn read_terminal_extend_preset_name(preset: ReadTerminalExtendPreset) -> &'stati
         ReadTerminalExtendPreset::DegradedPrefix1LongestSource => "degraded-prefix1-longest-source",
         ReadTerminalExtendPreset::DegradedPrefix1PartialSharedSource => {
             "degraded-prefix1-partial-shared-source"
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedContainedSource => {
+            "degraded-prefix1-partial-shared-contained-source"
+        }
+        ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedSource => {
+            "degraded-prefix1-partial-shared-prefix-shared-source"
         }
         ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource => {
             "degraded-prefix1-longest-contained-source"
@@ -29007,6 +29073,18 @@ mod tests {
         );
         assert_eq!(
             read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedContainedSource
+            ),
+            "degraded-prefix1-partial-shared-contained-source"
+        );
+        assert_eq!(
+            read_terminal_extend_preset_name(
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedSource
+            ),
+            "degraded-prefix1-partial-shared-prefix-shared-source"
+        );
+        assert_eq!(
+            read_terminal_extend_preset_name(
                 ReadTerminalExtendPreset::DegradedPrefix1LongestContainedSource
             ),
             "degraded-prefix1-longest-contained-source"
@@ -29109,6 +29187,70 @@ mod tests {
                 max_add_per_side: 1000,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: None,
+                suffix_min_contained_records: None,
+            })
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedContainedSource
+            ),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: None,
+                suffix_max_same_component_shared_fraction: 0.90,
+                require_max_shared_path_relation: None,
+                prefix_min_contained_records: Some(1),
+                suffix_min_contained_records: Some(1),
+            })
+        );
+        assert_eq!(
+            read_terminal_extend_preset_values(
+                ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedSource
+            ),
+            Some(ReadTerminalExtendPresetValues {
+                extend: true,
+                direction: ReadTerminalExtendDirection::Both,
+                select: Some(ReadTerminalExtendSelectMode::PartialShared),
+                k: 25,
+                min_anchor: 35,
+                max_overlap: 140,
+                min_support: 1,
+                suffix_min_support: 2,
+                min_raw_kmer_count: 2,
+                min_novel_kmer_fraction: 0.12,
+                min_local_novel_kmer_fraction: 0.55,
+                min_source_bridge_support_sum: 0,
+                min_source_mean_cov: 44.0,
+                suffix_min_source_bridge_support_sum: -1,
+                suffix_min_source_mean_cov: 0.0,
+                singleton_require_source_local: true,
+
+                max_iters: 20,
+                max_add_per_side: 1000,
+                suffix_max_add_per_side: 16,
+                prefix_max_same_component_shared_fraction: Some(0.60),
                 suffix_max_same_component_shared_fraction: 0.90,
                 require_max_shared_path_relation: None,
                 prefix_min_contained_records: None,
