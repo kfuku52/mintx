@@ -69,6 +69,26 @@ SUMMARY_FIELDS = [
     "truth_unknown_records",
     "kept_truth_unknown_records",
     "dropped_truth_unknown_records",
+    "consolidating_records",
+    "kept_consolidating_records",
+    "dropped_consolidating_records",
+    "consolidating_recall",
+    "positive_consolidating_records",
+    "kept_positive_consolidating_records",
+    "dropped_positive_consolidating_records",
+    "positive_consolidating_recall",
+    "rejected_consolidating_records",
+    "kept_rejected_consolidating_records",
+    "dropped_rejected_consolidating_records",
+    "rejected_consolidating_drop_rate",
+    "truth_supported_consolidating_records",
+    "kept_truth_supported_consolidating_records",
+    "dropped_truth_supported_consolidating_records",
+    "truth_supported_consolidating_recall",
+    "truth_uncontained_consolidating_records",
+    "kept_truth_uncontained_consolidating_records",
+    "dropped_truth_uncontained_consolidating_records",
+    "truth_uncontained_consolidating_drop_rate",
 ] + [
     f"{status}_{suffix}"
     for status in STATUS_COUNT_STATUSES
@@ -340,6 +360,42 @@ def summary_row(
     ]
     truth_unknown = [record for record in records if record.get("truth_class") == "unknown"]
     kept_truth_unknown = [record for record in kept if record.get("truth_class") == "unknown"]
+    consolidating = [record for record in records if is_consolidating(record)]
+    kept_consolidating = [record for record in kept if is_consolidating(record)]
+    positive_consolidating = [
+        record for record in consolidating if record["status_class"] == "positive"
+    ]
+    kept_positive_consolidating = [
+        record for record in kept_consolidating if record["status_class"] == "positive"
+    ]
+    rejected_consolidating = [
+        record for record in consolidating if record["status_class"] == "rejected"
+    ]
+    dropped_rejected_consolidating = [
+        record
+        for record in dropped
+        if is_consolidating(record) and record["status_class"] == "rejected"
+    ]
+    truth_supported_consolidating = [
+        record
+        for record in consolidating
+        if record.get("truth_class") == "truth_supported"
+    ]
+    kept_truth_supported_consolidating = [
+        record
+        for record in kept_consolidating
+        if record.get("truth_class") == "truth_supported"
+    ]
+    truth_uncontained_consolidating = [
+        record
+        for record in consolidating
+        if record.get("truth_class") == "truth_uncontained"
+    ]
+    dropped_truth_uncontained_consolidating = [
+        record
+        for record in dropped
+        if is_consolidating(record) and record.get("truth_class") == "truth_uncontained"
+    ]
     abundance_values = [float_field(record, "abundance_fraction") for record in records]
     row = {
         "label": label,
@@ -390,6 +446,62 @@ def summary_row(
         "truth_unknown_records": str(len(truth_unknown)),
         "kept_truth_unknown_records": str(len(kept_truth_unknown)),
         "dropped_truth_unknown_records": str(len(truth_unknown) - len(kept_truth_unknown)),
+        "consolidating_records": str(len(consolidating)),
+        "kept_consolidating_records": str(len(kept_consolidating)),
+        "dropped_consolidating_records": str(
+            len(consolidating) - len(kept_consolidating)
+        ),
+        "consolidating_recall": format_ratio(
+            len(kept_consolidating), len(consolidating)
+        ),
+        "positive_consolidating_records": str(len(positive_consolidating)),
+        "kept_positive_consolidating_records": str(
+            len(kept_positive_consolidating)
+        ),
+        "dropped_positive_consolidating_records": str(
+            len(positive_consolidating) - len(kept_positive_consolidating)
+        ),
+        "positive_consolidating_recall": format_ratio(
+            len(kept_positive_consolidating), len(positive_consolidating)
+        ),
+        "rejected_consolidating_records": str(len(rejected_consolidating)),
+        "kept_rejected_consolidating_records": str(
+            len(rejected_consolidating) - len(dropped_rejected_consolidating)
+        ),
+        "dropped_rejected_consolidating_records": str(
+            len(dropped_rejected_consolidating)
+        ),
+        "rejected_consolidating_drop_rate": format_ratio(
+            len(dropped_rejected_consolidating), len(rejected_consolidating)
+        ),
+        "truth_supported_consolidating_records": str(
+            len(truth_supported_consolidating)
+        ),
+        "kept_truth_supported_consolidating_records": str(
+            len(kept_truth_supported_consolidating)
+        ),
+        "dropped_truth_supported_consolidating_records": str(
+            len(truth_supported_consolidating)
+            - len(kept_truth_supported_consolidating)
+        ),
+        "truth_supported_consolidating_recall": format_ratio(
+            len(kept_truth_supported_consolidating),
+            len(truth_supported_consolidating),
+        ),
+        "truth_uncontained_consolidating_records": str(
+            len(truth_uncontained_consolidating)
+        ),
+        "kept_truth_uncontained_consolidating_records": str(
+            len(truth_uncontained_consolidating)
+            - len(dropped_truth_uncontained_consolidating)
+        ),
+        "dropped_truth_uncontained_consolidating_records": str(
+            len(dropped_truth_uncontained_consolidating)
+        ),
+        "truth_uncontained_consolidating_drop_rate": format_ratio(
+            len(dropped_truth_uncontained_consolidating),
+            len(truth_uncontained_consolidating),
+        ),
     }
     status_totals = Counter(record["status"] for record in records)
     kept_totals = Counter(record["status"] for record in kept)
@@ -423,6 +535,10 @@ def float_field(row: dict[str, str], field: str) -> float:
     if not math.isfinite(value):
         return 0.0
     return value
+
+
+def is_consolidating(record: dict[str, str]) -> bool:
+    return float_field(record, "effect_same_component_records") > 0
 
 
 def format_ratio(numerator: int, denominator: int) -> str:

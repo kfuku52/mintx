@@ -833,6 +833,35 @@ def boundary_join_candidate_sweep_gate_metrics(path: Path, threshold: float) -> 
         ("kept_truth_uncontained_records", "gate_kept_truth_uncontained_records"),
         ("dropped_truth_uncontained_records", "gate_dropped_truth_uncontained_records"),
         ("truth_uncontained_drop_rate", "gate_truth_uncontained_drop_rate"),
+        ("consolidating_records", "gate_consolidating_records"),
+        ("kept_consolidating_records", "gate_kept_consolidating_records"),
+        ("dropped_consolidating_records", "gate_dropped_consolidating_records"),
+        ("consolidating_recall", "gate_consolidating_recall"),
+        ("positive_consolidating_records", "gate_positive_consolidating_records"),
+        (
+            "kept_positive_consolidating_records",
+            "gate_kept_positive_consolidating_records",
+        ),
+        (
+            "truth_supported_consolidating_records",
+            "gate_truth_supported_consolidating_records",
+        ),
+        (
+            "kept_truth_supported_consolidating_records",
+            "gate_kept_truth_supported_consolidating_records",
+        ),
+        (
+            "truth_uncontained_consolidating_records",
+            "gate_truth_uncontained_consolidating_records",
+        ),
+        (
+            "dropped_truth_uncontained_consolidating_records",
+            "gate_dropped_truth_uncontained_consolidating_records",
+        ),
+        (
+            "truth_uncontained_consolidating_drop_rate",
+            "gate_truth_uncontained_consolidating_drop_rate",
+        ),
     ]:
         result[f"boundary_join_candidate_sweep_{target_key}"] = gate_row.get(source_key, "")
     return result
@@ -1773,6 +1802,17 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "boundary_join_candidate_sweep_gate_kept_truth_uncontained_records",
         "boundary_join_candidate_sweep_gate_dropped_truth_uncontained_records",
         "boundary_join_candidate_sweep_gate_truth_uncontained_drop_rate",
+        "boundary_join_candidate_sweep_gate_consolidating_records",
+        "boundary_join_candidate_sweep_gate_kept_consolidating_records",
+        "boundary_join_candidate_sweep_gate_dropped_consolidating_records",
+        "boundary_join_candidate_sweep_gate_consolidating_recall",
+        "boundary_join_candidate_sweep_gate_positive_consolidating_records",
+        "boundary_join_candidate_sweep_gate_kept_positive_consolidating_records",
+        "boundary_join_candidate_sweep_gate_truth_supported_consolidating_records",
+        "boundary_join_candidate_sweep_gate_kept_truth_supported_consolidating_records",
+        "boundary_join_candidate_sweep_gate_truth_uncontained_consolidating_records",
+        "boundary_join_candidate_sweep_gate_dropped_truth_uncontained_consolidating_records",
+        "boundary_join_candidate_sweep_gate_truth_uncontained_consolidating_drop_rate",
         "boundary_join_candidate_sweep_truth_log",
         "boundary_join_candidate_sweep_truth_command",
         "boundary_join_candidate_sweep_log",

@@ -43,6 +43,21 @@ COUNT_FIELDS = [
     "truth_unknown_records",
     "kept_truth_unknown_records",
     "dropped_truth_unknown_records",
+    "consolidating_records",
+    "kept_consolidating_records",
+    "dropped_consolidating_records",
+    "positive_consolidating_records",
+    "kept_positive_consolidating_records",
+    "dropped_positive_consolidating_records",
+    "rejected_consolidating_records",
+    "kept_rejected_consolidating_records",
+    "dropped_rejected_consolidating_records",
+    "truth_supported_consolidating_records",
+    "kept_truth_supported_consolidating_records",
+    "dropped_truth_supported_consolidating_records",
+    "truth_uncontained_consolidating_records",
+    "kept_truth_uncontained_consolidating_records",
+    "dropped_truth_uncontained_consolidating_records",
     "accepted_records",
     "accepted_kept",
     "accepted_dropped",
@@ -72,6 +87,27 @@ RATE_FIELDS = [
     ("truth_supported_recall", "kept_truth_supported_records", "truth_supported_records"),
     ("truth_contained_recall", "kept_truth_contained_records", "truth_contained_records"),
     ("truth_uncontained_drop_rate", "dropped_truth_uncontained_records", "truth_uncontained_records"),
+    ("consolidating_recall", "kept_consolidating_records", "consolidating_records"),
+    (
+        "positive_consolidating_recall",
+        "kept_positive_consolidating_records",
+        "positive_consolidating_records",
+    ),
+    (
+        "rejected_consolidating_drop_rate",
+        "dropped_rejected_consolidating_records",
+        "rejected_consolidating_records",
+    ),
+    (
+        "truth_supported_consolidating_recall",
+        "kept_truth_supported_consolidating_records",
+        "truth_supported_consolidating_records",
+    ),
+    (
+        "truth_uncontained_consolidating_drop_rate",
+        "dropped_truth_uncontained_consolidating_records",
+        "truth_uncontained_consolidating_records",
+    ),
 ]
 
 RATE_FIELD_NAMES = [field for field, _numerator, _denominator in RATE_FIELDS]
@@ -279,6 +315,24 @@ def main() -> int:
         type=float,
         default=0.0,
         help="minimum truth-uncontained candidate records required for recommendation",
+    )
+    parser.add_argument(
+        "--min-consolidating-records",
+        type=float,
+        default=0.0,
+        help="minimum same-component consolidating candidate records required for recommendation",
+    )
+    parser.add_argument(
+        "--min-kept-consolidating-records",
+        type=float,
+        default=0.0,
+        help="minimum retained same-component consolidating records required for recommendation",
+    )
+    parser.add_argument(
+        "--min-truth-supported-consolidating-records",
+        type=float,
+        default=0.0,
+        help="minimum truth-supported consolidating records required for recommendation",
     )
     args = parser.parse_args()
     if args.variant_plan_out and not args.base_compare_arg.strip():
@@ -672,6 +726,15 @@ def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tupl
         reasons.append("truth_supported_below_min")
     if (parse_float(row.get("truth_uncontained_records")) or 0.0) < args.min_truth_uncontained_records:
         reasons.append("truth_uncontained_below_min")
+    if (parse_float(row.get("consolidating_records")) or 0.0) < args.min_consolidating_records:
+        reasons.append("consolidating_records_below_min")
+    if (parse_float(row.get("kept_consolidating_records")) or 0.0) < args.min_kept_consolidating_records:
+        reasons.append("kept_consolidating_records_below_min")
+    if (
+        (parse_float(row.get("truth_supported_consolidating_records")) or 0.0)
+        < args.min_truth_supported_consolidating_records
+    ):
+        reasons.append("truth_supported_consolidating_records_below_min")
     if not rate_at_least(row, "kept_positive_records", "positive_records", args.min_positive_recall):
         reasons.append("positive_recall_below_min")
     if not rate_at_least(
@@ -693,12 +756,29 @@ def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tupl
     return "candidate", ["passes_constraints"]
 
 
-def recommendation_score(row: dict[str, str]) -> tuple[float, float, float, float]:
+def recommendation_score(
+    row: dict[str, str],
+) -> tuple[float, float, float, float, float, float, float]:
     truth_uncontained_drop = parse_float(row.get("truth_uncontained_drop_rate")) or 0.0
+    truth_uncontained_consolidating_drop = (
+        parse_float(row.get("truth_uncontained_consolidating_drop_rate")) or 0.0
+    )
     rejected_drop = parse_float(row.get("rejected_drop_rate")) or 0.0
+    rejected_consolidating_drop = (
+        parse_float(row.get("rejected_consolidating_drop_rate")) or 0.0
+    )
     dropped_records = parse_float(row.get("dropped_records")) or 0.0
+    kept_consolidating = parse_float(row.get("kept_consolidating_records")) or 0.0
     threshold = parse_float(row.get("threshold")) or 0.0
-    return (truth_uncontained_drop, rejected_drop, dropped_records, -threshold)
+    return (
+        truth_uncontained_consolidating_drop,
+        truth_uncontained_drop,
+        rejected_consolidating_drop,
+        rejected_drop,
+        kept_consolidating,
+        dropped_records,
+        -threshold,
+    )
 
 
 def rate_at_least(row: dict[str, str], numerator_key: str, denominator_key: str, minimum: float) -> bool:

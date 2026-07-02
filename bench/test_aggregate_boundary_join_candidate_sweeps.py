@@ -616,6 +616,77 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
             self.assertIn("truth_supported_recall_below_min", rows["0.5"]["recommendation_reason"])
             self.assertEqual(rows["0.5"]["truth_uncontained_drop_rate"], "1")
 
+    def test_recommendation_can_require_retained_consolidating_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweep = root / "sweep.tsv"
+            write_tsv(
+                sweep,
+                [
+                    recommendation_row(
+                        "0",
+                        "4",
+                        "4",
+                        "1",
+                        "1",
+                        "3",
+                        "3",
+                        "0",
+                        consolidating="2",
+                        kept_consolidating="2",
+                        truth_uncontained_consolidating="1",
+                        kept_truth_uncontained_consolidating="1",
+                        dropped_truth_uncontained_consolidating="0",
+                    ),
+                    recommendation_row(
+                        "0.5",
+                        "4",
+                        "1",
+                        "1",
+                        "1",
+                        "3",
+                        "0",
+                        "3",
+                        consolidating="2",
+                        kept_consolidating="0",
+                        truth_uncontained_consolidating="1",
+                        kept_truth_uncontained_consolidating="0",
+                        dropped_truth_uncontained_consolidating="1",
+                    ),
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--sweep",
+                    f"consolidating={sweep}",
+                    "--group-by",
+                    "all",
+                    "--recommend",
+                    "--min-kept-consolidating-records",
+                    "1",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["threshold"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["0"]["recommended"], "true")
+            self.assertEqual(rows["0"]["kept_consolidating_records"], "2")
+            self.assertEqual(rows["0.5"]["recommendation_status"], "rejected")
+            self.assertIn(
+                "kept_consolidating_records_below_min",
+                rows["0.5"]["recommendation_reason"],
+            )
+            self.assertEqual(
+                rows["0.5"]["truth_uncontained_consolidating_drop_rate"],
+                "1",
+            )
+
 
 def write_run(
     root: Path,
@@ -724,6 +795,13 @@ def recommendation_row(
     truth_uncontained: str,
     kept_truth_uncontained: str,
     dropped_truth_uncontained: str,
+    consolidating: str = "0",
+    kept_consolidating: str = "0",
+    truth_supported_consolidating: str = "0",
+    kept_truth_supported_consolidating: str = "0",
+    truth_uncontained_consolidating: str = "0",
+    kept_truth_uncontained_consolidating: str = "0",
+    dropped_truth_uncontained_consolidating: str = "0",
 ) -> dict[str, str]:
     truth_supported_count = int(truth_supported)
     kept_truth_supported_count = int(kept_truth_supported)
@@ -731,6 +809,16 @@ def recommendation_row(
     kept_records_count = int(kept_records)
     truth_uncontained_count = int(truth_uncontained)
     kept_truth_uncontained_count = int(kept_truth_uncontained)
+    consolidating_count = int(consolidating)
+    kept_consolidating_count = int(kept_consolidating)
+    truth_supported_consolidating_count = int(truth_supported_consolidating)
+    kept_truth_supported_consolidating_count = int(
+        kept_truth_supported_consolidating
+    )
+    truth_uncontained_consolidating_count = int(truth_uncontained_consolidating)
+    kept_truth_uncontained_consolidating_count = int(
+        kept_truth_uncontained_consolidating
+    )
     return {
         "label": "mintx",
         "source": "candidates.fa",
@@ -753,6 +841,26 @@ def recommendation_row(
         "truth_uncontained_records": truth_uncontained,
         "kept_truth_uncontained_records": kept_truth_uncontained,
         "dropped_truth_uncontained_records": dropped_truth_uncontained,
+        "consolidating_records": consolidating,
+        "kept_consolidating_records": kept_consolidating,
+        "dropped_consolidating_records": str(
+            consolidating_count - kept_consolidating_count
+        ),
+        "truth_supported_consolidating_records": truth_supported_consolidating,
+        "kept_truth_supported_consolidating_records": (
+            kept_truth_supported_consolidating
+        ),
+        "dropped_truth_supported_consolidating_records": str(
+            truth_supported_consolidating_count
+            - kept_truth_supported_consolidating_count
+        ),
+        "truth_uncontained_consolidating_records": truth_uncontained_consolidating,
+        "kept_truth_uncontained_consolidating_records": (
+            kept_truth_uncontained_consolidating
+        ),
+        "dropped_truth_uncontained_consolidating_records": (
+            dropped_truth_uncontained_consolidating
+        ),
     }
 
 
