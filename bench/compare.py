@@ -3007,6 +3007,7 @@ def source_sink_candidate_component_relation_metrics(
     contained = 0
     uncontained = 0
     max_shared_fraction = 0.0
+    max_component_shared_fraction = 0.0
     by_status: dict[str, dict[str, float | int]] = {}
     relation_counts: Counter[str] = Counter()
     status_relation_counts: dict[str, Counter[str]] = {}
@@ -3017,6 +3018,9 @@ def source_sink_candidate_component_relation_metrics(
         relation_name = str(relation["relation"])
         relation_counts[relation_name] += 1
         status_relation_counts.setdefault(status, Counter())[relation_name] += 1
+        candidate_only_bases = int(relation["candidate_only_bases"])
+        component_only_bases = int(relation["component_only_bases"])
+        candidate_length_delta_bases = int(relation["candidate_length_delta_bases"])
         relation_rows.append(
             {
                 "candidate_idx": row.get("candidate_idx", ""),
@@ -3029,17 +3033,54 @@ def source_sink_candidate_component_relation_metrics(
                 "relation": relation_name,
                 "shared_bases": str(relation["shared_bases"]),
                 "shared_fraction": format_number(relation["shared_fraction"]),
+                "component_shared_fraction": format_number(
+                    relation["component_shared_fraction"]
+                ),
+                "candidate_only_bases": str(candidate_only_bases),
+                "component_only_bases": str(component_only_bases),
+                "candidate_length_delta_bases": str(candidate_length_delta_bases),
                 "component_bases": str(relation["component_bases"]),
                 "component_header": relation["header"],
             }
         )
         status_summary = by_status.setdefault(
-            status, {"contained": 0, "uncontained": 0, "max_shared_fraction": 0.0}
+            status,
+            {
+                "contained": 0,
+                "uncontained": 0,
+                "max_shared_fraction": 0.0,
+                "max_component_shared_fraction": 0.0,
+                "candidate_only_bases": 0,
+                "component_only_bases": 0,
+                "candidate_longer_records": 0,
+                "component_longer_records": 0,
+            },
         )
         max_shared_fraction = max(max_shared_fraction, relation["shared_fraction"])
+        max_component_shared_fraction = max(
+            max_component_shared_fraction, relation["component_shared_fraction"]
+        )
         status_summary["max_shared_fraction"] = max(
             float(status_summary["max_shared_fraction"]), relation["shared_fraction"]
         )
+        status_summary["max_component_shared_fraction"] = max(
+            float(status_summary["max_component_shared_fraction"]),
+            relation["component_shared_fraction"],
+        )
+        status_summary["candidate_only_bases"] = (
+            int(status_summary["candidate_only_bases"]) + candidate_only_bases
+        )
+        status_summary["component_only_bases"] = (
+            int(status_summary["component_only_bases"]) + component_only_bases
+        )
+        if candidate_length_delta_bases > 0:
+            status_summary["candidate_longer_records"] = (
+                int(status_summary["candidate_longer_records"]) + 1
+            )
+        elif candidate_length_delta_bases < 0:
+            status_summary["component_longer_records"] = (
+                int(status_summary["component_longer_records"]) + 1
+            )
         if relation_name in {"equal", "contained"}:
             contained += 1
             status_summary["contained"] = int(status_summary["contained"]) + 1
@@ -3061,6 +3102,10 @@ def source_sink_candidate_component_relation_metrics(
                 "relation",
                 "shared_bases",
                 "shared_fraction",
+                "component_shared_fraction",
+                "candidate_only_bases",
+                "component_only_bases",
+                "candidate_length_delta_bases",
                 "component_bases",
                 "component_header",
             ]
@@ -3074,6 +3119,9 @@ def source_sink_candidate_component_relation_metrics(
     result["source_sink_candidate_records_max_component_shared_fraction"] = format_number(
         max_shared_fraction
     )
+    result[
+        "source_sink_candidate_records_max_component_record_shared_fraction"
+    ] = format_number(max_component_shared_fraction)
     for relation in [
         "equal",
         "contained",
@@ -3104,6 +3152,21 @@ def source_sink_candidate_component_relation_metrics(
         result[
             f"source_sink_candidate_records_{status}_max_component_shared_fraction"
         ] = format_number(float(summary.get("max_shared_fraction", 0.0)))
+        result[
+            f"source_sink_candidate_records_{status}_max_component_record_shared_fraction"
+        ] = format_number(float(summary.get("max_component_shared_fraction", 0.0)))
+        result[f"source_sink_candidate_records_{status}_candidate_only_bases"] = str(
+            int(summary.get("candidate_only_bases", 0))
+        )
+        result[f"source_sink_candidate_records_{status}_component_only_bases"] = str(
+            int(summary.get("component_only_bases", 0))
+        )
+        result[
+            f"source_sink_candidate_records_{status}_candidate_longer_component_records"
+        ] = str(int(summary.get("candidate_longer_records", 0)))
+        result[
+            f"source_sink_candidate_records_{status}_component_longer_candidate_records"
+        ] = str(int(summary.get("component_longer_records", 0)))
         for relation in [
             "equal",
             "contained",
@@ -3195,6 +3258,12 @@ def best_component_relation(
                 "relation": relation,
                 "shared_bases": shared_bases,
                 "shared_fraction": shared_fraction,
+                "component_shared_fraction": (
+                    shared_bases / len(component_sequence) if component_sequence else 0.0
+                ),
+                "candidate_only_bases": len(sequence) - shared_bases,
+                "component_only_bases": len(component_sequence) - shared_bases,
+                "candidate_length_delta_bases": len(sequence) - len(component_sequence),
                 "component_bases": len(component_sequence),
             }
     return best
@@ -3208,6 +3277,10 @@ def empty_component_relation(relation: str) -> dict[str, str | int | float]:
         "relation": relation,
         "shared_bases": 0,
         "shared_fraction": 0.0,
+        "component_shared_fraction": 0.0,
+        "candidate_only_bases": 0,
+        "component_only_bases": 0,
+        "candidate_length_delta_bases": 0,
         "component_bases": 0,
     }
 

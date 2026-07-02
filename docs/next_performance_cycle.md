@@ -1366,6 +1366,25 @@ because this counter does not promote the opt-in rescue, but future reports
 should show `Cycle 28`, `Cycle 37`, and `Cycle 38` columns explicitly rather
 than relative labels.
 
+Cycle 39 is recorded under `work/source-sink-relation-length-cycle/`. The
+compare-lifted source-sink component relation sidecar now records
+`component_shared_fraction`, `candidate_only_bases`, `component_only_bases`, and
+`candidate_length_delta_bases`, and summary rows aggregate those values by
+candidate status. The same three-seed Arabidopsis degraded focus panel confirms
+the Cycle 38 behavior while explaining its shape: in seed 1, base
+`srcsink_pair90` has one `pair_rescued` shared-prefix candidate with only `3`
+candidate-only bases but `188` component-only bases against `MinTx_cp1`
+(`514/517` candidate bases shared, but only `514/702` component bases shared).
+After `srcsink_pair90_keepoverhang`, the emitted protected record becomes the
+best relation and the still-missing tail is explicit as `15` candidate-only
+bases with `0` component-only bases. Seeds 2 and 3 remain no-ops. The opt-in
+rescue therefore still adds one record and `502` bp, raises mean transcript
+coverage `0.042973913 -> 0.044019497` across the three seeds, preserves
+k-mer recall `0.018506823`, precision `1.0`, and uncontained contigs `0`, but
+the next mutating target is no longer "replace the longer shared-prefix record":
+it is preserving or extending the remaining `15` candidate-only bases from the
+rescued source-to-sink sequence without inflating unsafe records.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

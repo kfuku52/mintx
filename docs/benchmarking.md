@@ -44,6 +44,13 @@ If a historical cycle number is only recoverable approximately, pick the
 traceable number used by the saved artifact or commit history and keep it
 consistent across the table, docs, and commit message.
 
+Source-to-sink bridge/extend/stitch probes should inspect the compare-lifted
+`mintx.source_sink_candidates.component_relation.tsv` before treating a rescue
+as a replacement candidate. Candidate-only bases, component-only bases,
+component-shared fraction, and length delta show whether the new sequence
+extends an existing final record, is shorter than an already-emitted component
+record, or is an alternate partial branch that should remain opt-in.
+
 ## Suggested Smoke Benchmark
 
 ```bash

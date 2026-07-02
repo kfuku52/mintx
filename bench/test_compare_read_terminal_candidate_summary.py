@@ -144,6 +144,20 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                result["source_sink_candidate_records_pair_rescued_candidate_only_bases"],
+                "0",
+            )
+            self.assertEqual(
+                result["source_sink_candidate_records_pair_rescued_component_only_bases"],
+                "4",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_pair_rescued_component_longer_candidate_records"
+                ],
+                "1",
+            )
             self.assertEqual(result["source_sink_candidate_eval_status"], "ok")
             self.assertEqual(result["source_sink_candidate_assembly_records"], "1")
             self.assertEqual(result["source_sink_candidate_eval_full_transcript_recall"], "1.0")
@@ -151,6 +165,16 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertTrue(
                 Path(result["source_sink_candidate_records_component_relation"]).exists()
             )
+            relation_rows = list(
+                csv.DictReader(
+                    Path(result["source_sink_candidate_records_component_relation"]).open(),
+                    delimiter="\t",
+                )
+            )
+            pair_rescued = next(row for row in relation_rows if row["status"] == "pair_rescued")
+            self.assertEqual(pair_rescued["candidate_only_bases"], "0")
+            self.assertEqual(pair_rescued["component_only_bases"], "4")
+            self.assertEqual(pair_rescued["candidate_length_delta_bases"], "-4")
 
     def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
