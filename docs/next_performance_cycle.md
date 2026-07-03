@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 75 adds target-aware partial-completion accounting to
+  `bench/summarize_support_rejected_replay_deltas.py` and forwards those fields
+  through `bench/summarize_support_rejected_replay_panel.py`. Replay delta
+  summaries now classify each baseline hit-partial transcript into the same
+  extend/stitch/kmer-ordering/low-coverage buckets used by recall-failure
+  summaries, then report whether replay changed target interval/k-mer coverage,
+  terminal/largest gaps, recovered/full flags, completion buckets, and residual
+  uncovered bases. The panel aggregate can now require target-specific movement
+  such as `--min-target-terminal-gap-improved-transcripts` and
+  `--max-target-terminal-gap-worsened-transcripts`. The accepted Arabidopsis
+  degraded three-seed panel in
+  `work/degraded-recall-target-delta-cycle75/` keeps the Cycle 74 assembly
+  behavior unchanged: full transcript recall `0.00111111111111111`,
+  full/contained recall `0.00111111111111111`, partial interval recall
+  `0.637777777777778`, mean transcript coverage `0.159992708082545`, k-mer
+  recall `0.0863867940739021`, k-mer precision `1`, and novel-kmer uncontained
+  contigs `0`. The new target diagnostics show the current safe replay touches
+  `574` baseline hit-partial targets, improves interval/k-mer coverage on `39`
+  targets, reduces terminal gap on `28`, worsens terminal gap on `0`, and lowers
+  target uncovered bases by `250`, but resolves `0` completion buckets. The
+  next mutating cycle should use these fields as promotion gates: keep the
+  current safe replay/stitch fallback, but admit broader rescue rows only when
+  they reduce a measured target gap and preferably move at least one transcript
+  out of its completion bucket without interval-50/75, precision, or
+  uncontained regressions;
 - Cycle 74 adds a secondary same-component rescue class to
   `bench/replay_read_terminal_support_rejected.py` and forwards the controls
   through compare plus both panel runners. Primary support-rejected replay rows

@@ -80,6 +80,22 @@ PER_RUN_FIELDS = [
     "terminal_gap_improved_transcripts",
     "terminal_gap_worsened_transcripts",
     "terminal_gap_delta_sum",
+    "target_transcripts",
+    "target_changed_transcripts",
+    "target_interval_improved_transcripts",
+    "target_interval_worsened_transcripts",
+    "target_terminal_gap_improved_transcripts",
+    "target_terminal_gap_worsened_transcripts",
+    "target_recovered_converted_transcripts",
+    "target_completion_bucket_resolved_transcripts",
+    "target_terminal_gap_delta_sum",
+    "target_uncovered_delta_sum",
+    "completion_extend_transcripts_delta",
+    "completion_extend_then_stitch_transcripts_delta",
+    "completion_stitch_bridge_transcripts_delta",
+    "completion_kmer_ordering_transcripts_delta",
+    "completion_terminal_gap_bases_delta",
+    "completion_uncovered_bases_delta",
     "replay_summary",
     "replay_eval",
     "replay_delta_summary",
@@ -128,6 +144,22 @@ OUTPUT_FIELDS = [
     "terminal_gap_improved_transcripts_sum",
     "terminal_gap_worsened_transcripts_sum",
     "terminal_gap_delta_sum",
+    "target_transcripts_sum",
+    "target_changed_transcripts_sum",
+    "target_interval_improved_transcripts_sum",
+    "target_interval_worsened_transcripts_sum",
+    "target_terminal_gap_improved_transcripts_sum",
+    "target_terminal_gap_worsened_transcripts_sum",
+    "target_recovered_converted_transcripts_sum",
+    "target_completion_bucket_resolved_transcripts_sum",
+    "target_terminal_gap_delta_sum",
+    "target_uncovered_delta_sum",
+    "completion_extend_transcripts_delta_sum",
+    "completion_extend_then_stitch_transcripts_delta_sum",
+    "completion_stitch_bridge_transcripts_delta_sum",
+    "completion_kmer_ordering_transcripts_delta_sum",
+    "completion_terminal_gap_bases_delta_sum",
+    "completion_uncovered_bases_delta_sum",
 ]
 
 
@@ -170,6 +202,12 @@ def main() -> int:
     parser.add_argument("--max-kmer-worsened-transcripts", type=float, default=0.0)
     parser.add_argument("--max-interval-worsened-transcripts", type=float, default=0.0)
     parser.add_argument("--max-terminal-gap-worsened-transcripts", type=float, default=0.0)
+    parser.add_argument("--min-target-interval-improved-transcripts", type=float, default=0.0)
+    parser.add_argument("--min-target-terminal-gap-improved-transcripts", type=float, default=0.0)
+    parser.add_argument("--min-target-recovered-converted-transcripts", type=float, default=0.0)
+    parser.add_argument("--min-target-completion-bucket-resolved-transcripts", type=float, default=0.0)
+    parser.add_argument("--max-target-interval-worsened-transcripts", type=float)
+    parser.add_argument("--max-target-terminal-gap-worsened-transcripts", type=float)
     parser.add_argument(
         "--no-variant-plan-as-assembly",
         action="store_true",
@@ -350,6 +388,67 @@ def normalize_summary_row(
             f"{DELTA_PREFIX}terminal_gap_delta_sum",
             "",
         ),
+        "target_transcripts": summary_row.get(f"{DELTA_PREFIX}target_transcripts", ""),
+        "target_changed_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_changed_transcripts",
+            "",
+        ),
+        "target_interval_improved_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_interval_improved_transcripts",
+            "",
+        ),
+        "target_interval_worsened_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_interval_worsened_transcripts",
+            "",
+        ),
+        "target_terminal_gap_improved_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_terminal_gap_improved_transcripts",
+            "",
+        ),
+        "target_terminal_gap_worsened_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_terminal_gap_worsened_transcripts",
+            "",
+        ),
+        "target_recovered_converted_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_recovered_converted_transcripts",
+            "",
+        ),
+        "target_completion_bucket_resolved_transcripts": summary_row.get(
+            f"{DELTA_PREFIX}target_completion_bucket_resolved_transcripts",
+            "",
+        ),
+        "target_terminal_gap_delta_sum": summary_row.get(
+            f"{DELTA_PREFIX}target_terminal_gap_delta_sum",
+            "",
+        ),
+        "target_uncovered_delta_sum": summary_row.get(
+            f"{DELTA_PREFIX}target_uncovered_delta_sum",
+            "",
+        ),
+        "completion_extend_transcripts_delta": summary_row.get(
+            f"{DELTA_PREFIX}completion_extend_transcripts_delta",
+            "",
+        ),
+        "completion_extend_then_stitch_transcripts_delta": summary_row.get(
+            f"{DELTA_PREFIX}completion_extend_then_stitch_transcripts_delta",
+            "",
+        ),
+        "completion_stitch_bridge_transcripts_delta": summary_row.get(
+            f"{DELTA_PREFIX}completion_stitch_bridge_transcripts_delta",
+            "",
+        ),
+        "completion_kmer_ordering_transcripts_delta": summary_row.get(
+            f"{DELTA_PREFIX}completion_kmer_ordering_transcripts_delta",
+            "",
+        ),
+        "completion_terminal_gap_bases_delta": summary_row.get(
+            f"{DELTA_PREFIX}completion_terminal_gap_bases_delta",
+            "",
+        ),
+        "completion_uncovered_bases_delta": summary_row.get(
+            f"{DELTA_PREFIX}completion_uncovered_bases_delta",
+            "",
+        ),
         "replay_summary": summary_row.get(f"{BASE_PREFIX}_summary", ""),
         "replay_eval": summary_row.get(f"{BASE_PREFIX}_eval", ""),
         "replay_delta_summary": summary_row.get(f"{BASE_PREFIX}_delta_summary", ""),
@@ -490,6 +589,52 @@ def summarize_group(
             sum_field(rows, "terminal_gap_worsened_transcripts")
         ),
         "terminal_gap_delta_sum": format_number(sum_field(rows, "terminal_gap_delta_sum")),
+        "target_transcripts_sum": format_number(sum_field(rows, "target_transcripts")),
+        "target_changed_transcripts_sum": format_number(
+            sum_field(rows, "target_changed_transcripts")
+        ),
+        "target_interval_improved_transcripts_sum": format_number(
+            sum_field(rows, "target_interval_improved_transcripts")
+        ),
+        "target_interval_worsened_transcripts_sum": format_number(
+            sum_field(rows, "target_interval_worsened_transcripts")
+        ),
+        "target_terminal_gap_improved_transcripts_sum": format_number(
+            sum_field(rows, "target_terminal_gap_improved_transcripts")
+        ),
+        "target_terminal_gap_worsened_transcripts_sum": format_number(
+            sum_field(rows, "target_terminal_gap_worsened_transcripts")
+        ),
+        "target_recovered_converted_transcripts_sum": format_number(
+            sum_field(rows, "target_recovered_converted_transcripts")
+        ),
+        "target_completion_bucket_resolved_transcripts_sum": format_number(
+            sum_field(rows, "target_completion_bucket_resolved_transcripts")
+        ),
+        "target_terminal_gap_delta_sum": format_number(
+            sum_field(rows, "target_terminal_gap_delta_sum")
+        ),
+        "target_uncovered_delta_sum": format_number(
+            sum_field(rows, "target_uncovered_delta_sum")
+        ),
+        "completion_extend_transcripts_delta_sum": format_number(
+            sum_field(rows, "completion_extend_transcripts_delta")
+        ),
+        "completion_extend_then_stitch_transcripts_delta_sum": format_number(
+            sum_field(rows, "completion_extend_then_stitch_transcripts_delta")
+        ),
+        "completion_stitch_bridge_transcripts_delta_sum": format_number(
+            sum_field(rows, "completion_stitch_bridge_transcripts_delta")
+        ),
+        "completion_kmer_ordering_transcripts_delta_sum": format_number(
+            sum_field(rows, "completion_kmer_ordering_transcripts_delta")
+        ),
+        "completion_terminal_gap_bases_delta_sum": format_number(
+            sum_field(rows, "completion_terminal_gap_bases_delta")
+        ),
+        "completion_uncovered_bases_delta_sum": format_number(
+            sum_field(rows, "completion_uncovered_bases_delta")
+        ),
     }
     status, reasons = recommendation_state(result, args)
     if status != "passing":
@@ -566,7 +711,43 @@ def recommendation_state(
             <= args.max_terminal_gap_worsened_transcripts,
             "terminal_gap_worsened_transcripts_above_max",
         ),
+        (
+            parse_float(row["target_interval_improved_transcripts_sum"])
+            >= args.min_target_interval_improved_transcripts,
+            "target_interval_improved_transcripts_below_min",
+        ),
+        (
+            parse_float(row["target_terminal_gap_improved_transcripts_sum"])
+            >= args.min_target_terminal_gap_improved_transcripts,
+            "target_terminal_gap_improved_transcripts_below_min",
+        ),
+        (
+            parse_float(row["target_recovered_converted_transcripts_sum"])
+            >= args.min_target_recovered_converted_transcripts,
+            "target_recovered_converted_transcripts_below_min",
+        ),
+        (
+            parse_float(row["target_completion_bucket_resolved_transcripts_sum"])
+            >= args.min_target_completion_bucket_resolved_transcripts,
+            "target_completion_bucket_resolved_transcripts_below_min",
+        ),
     ]
+    if args.max_target_interval_worsened_transcripts is not None:
+        checks.append(
+            (
+                parse_float(row["target_interval_worsened_transcripts_sum"])
+                <= args.max_target_interval_worsened_transcripts,
+                "target_interval_worsened_transcripts_above_max",
+            )
+        )
+    if args.max_target_terminal_gap_worsened_transcripts is not None:
+        checks.append(
+            (
+                parse_float(row["target_terminal_gap_worsened_transcripts_sum"])
+                <= args.max_target_terminal_gap_worsened_transcripts,
+                "target_terminal_gap_worsened_transcripts_above_max",
+            )
+        )
     reasons = [reason for passed, reason in checks if not passed]
     return ("passing", []) if not reasons else ("rejected", reasons)
 

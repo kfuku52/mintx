@@ -104,6 +104,10 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                     "2",
                     "--min-kmer-improved-transcripts",
                     "8",
+                    "--min-target-terminal-gap-improved-transcripts",
+                    "2",
+                    "--max-target-terminal-gap-worsened-transcripts",
+                    "0",
                 ],
                 check=True,
             )
@@ -119,6 +123,12 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             self.assertEqual(row["selected_added_bases_sum"], "94")
             self.assertEqual(row["kmer_improved_transcripts_sum"], "8")
             self.assertEqual(row["kmer_worsened_transcripts_sum"], "0")
+            self.assertEqual(row["target_changed_transcripts_sum"], "8")
+            self.assertEqual(row["target_interval_improved_transcripts_sum"], "8")
+            self.assertEqual(row["target_terminal_gap_improved_transcripts_sum"], "2")
+            self.assertEqual(row["target_terminal_gap_worsened_transcripts_sum"], "0")
+            self.assertEqual(row["target_terminal_gap_delta_sum"], "-94")
+            self.assertEqual(row["completion_extend_transcripts_delta_sum"], "-2")
             self.assertEqual(row["uncontained_contigs_delta_max"], "0")
             self.assertEqual(row["kmer_recall_delta_sum"], "0.0025")
             self.assertEqual(row["mean_transcript_coverage_delta_sum"], "0.0025")
@@ -341,6 +351,34 @@ def summary_row(
         "read_terminal_support_rejected_replay_delta_terminal_gap_improved_transcripts": "1",
         "read_terminal_support_rejected_replay_delta_terminal_gap_worsened_transcripts": "0",
         "read_terminal_support_rejected_replay_delta_terminal_gap_delta_sum": (
+            terminal_gap_delta
+        ),
+        "read_terminal_support_rejected_replay_delta_target_transcripts": kmer_improved,
+        "read_terminal_support_rejected_replay_delta_target_changed_transcripts": (
+            kmer_improved
+        ),
+        "read_terminal_support_rejected_replay_delta_target_interval_improved_transcripts": (
+            kmer_improved
+        ),
+        "read_terminal_support_rejected_replay_delta_target_interval_worsened_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_target_terminal_gap_improved_transcripts": "1",
+        "read_terminal_support_rejected_replay_delta_target_terminal_gap_worsened_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_target_recovered_converted_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_target_completion_bucket_resolved_transcripts": "0",
+        "read_terminal_support_rejected_replay_delta_target_terminal_gap_delta_sum": (
+            terminal_gap_delta
+        ),
+        "read_terminal_support_rejected_replay_delta_target_uncovered_delta_sum": (
+            terminal_gap_delta
+        ),
+        "read_terminal_support_rejected_replay_delta_completion_extend_transcripts_delta": "-1",
+        "read_terminal_support_rejected_replay_delta_completion_extend_then_stitch_transcripts_delta": "0",
+        "read_terminal_support_rejected_replay_delta_completion_stitch_bridge_transcripts_delta": "0",
+        "read_terminal_support_rejected_replay_delta_completion_kmer_ordering_transcripts_delta": "0",
+        "read_terminal_support_rejected_replay_delta_completion_terminal_gap_bases_delta": (
+            terminal_gap_delta
+        ),
+        "read_terminal_support_rejected_replay_delta_completion_uncovered_bases_delta": (
             terminal_gap_delta
         ),
     }

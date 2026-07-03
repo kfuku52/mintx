@@ -3380,3 +3380,84 @@ rescue candidate to replay-delta or recall-failure opportunity evidence before
 promotion: require nonnegative interval-50/75 movement, no terminal/largest-gap
 worsening, and preferably a measured reduction in a known terminal/internal gap
 instead of accepting a row just because it shares same-component sequence.
+
+## Cycle 75 Performance Snapshot
+
+Cycle 75 moves the support-rejected replay path closer to the actual
+partial-to-full conversion problem without changing the accepted assembly
+behavior. `bench/summarize_support_rejected_replay_deltas.py` now classifies
+baseline hit-partial transcripts into completion buckets and reports
+target-specific interval, k-mer, terminal-gap, recovered/full, bucket, and
+uncovered-base deltas. `bench/summarize_support_rejected_replay_panel.py` carries
+those fields through per-run and aggregate recommendation TSVs, with optional
+target-aware gates such as minimum target terminal-gap improvements and maximum
+target terminal-gap worsenings.
+
+The accepted Cycle 75 row keeps the Cycle 74 default/replay/stitch setting. As
+expected for a diagnostic-only implementation, headline metrics are flat versus
+Cycle 74. The new evidence is that the current safe replay/stitch fallback is
+not random noise: across the three Arabidopsis degraded seeds it improves
+interval/k-mer coverage on `39` known hit-partial targets, reduces terminal gap
+on `28`, worsens terminal gap on `0`, and reduces target uncovered bases by
+`250`. However, it resolves `0` completion buckets, so it is still not
+converting partials into full/contained transcripts. The next mutating cycle
+should use these target columns to accept broader bridge/extend/stitch rescue
+rows only when they reduce a measured target gap and ideally shrink a completion
+bucket.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-target-delta-cycle75/`. The machine-readable table is
+`work/degraded-recall-target-delta-cycle75/cycle75_performance_summary.tsv`.
+Cycle 65 is the 10-cycle baseline and Cycle 74 is the previous cycle.
+
+| metric | Cycle 65 baseline | Cycle 74 previous | Cycle 75 current | delta Cycle 75 vs Cycle 74 | delta Cycle 75 vs Cycle 65 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159887634075608 | 0.159992708082545 | 0.159992708082545 | 0 | +0.000105074006937 |
+| k-mer recall | 0.0862980323343086 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0000887617395935 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 449 | 449 | 0 | 0 |
+| assembly bases | 87690 | 87973 | 87973 | 0 | +283 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| replay k-mer-improved transcripts | n/a | 45 | 45 | 0 | n/a |
+| replay interval-improved transcripts | n/a | 39 | 39 | 0 | n/a |
+| replay interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target hit-partial transcripts | n/a | 574 | 574 | 0 | n/a |
+| target changed transcripts | n/a | 44 | 44 | 0 | n/a |
+| target interval-improved transcripts | n/a | 39 | 39 | 0 | n/a |
+| target interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target terminal-gap-improved transcripts | n/a | 28 | 28 | 0 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -250 | -250 | 0 | n/a |
+| completion extend transcripts delta | n/a | 0 | 0 | 0 | n/a |
+| completion stitch/bridge transcripts delta | n/a | 0 | 0 | 0 | n/a |
+| completion terminal-gap bases delta | n/a | -184 | -184 | 0 | n/a |
+| completion uncovered-bases delta | n/a | -250 | -250 | 0 | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| stitch candidate report rows | n/a | 92 | 92 | 0 | n/a |
+| candidate source-context truth-supported rows | n/a | 92 | 92 | 0 | n/a |
+| candidate source-context boundary rows | n/a | 0 | 0 | 0 | n/a |
+| candidate source-context same-component shared rows | n/a | 0 | 0 | 0 | n/a |
+| report min_len | 116 | 116 | 116 | 0 | 0 |
+| mean wall time, seconds | 0.173666666666667 | 0.190666666666667 | 0.2 | +0.009333333333333 | +0.026333333333333 |
+| max peak RSS, bytes | 40710144 | 34660352 | 36089856 | +1429504 | -4620288 |
+
+The target-aware aggregate replay recommendation in
+`work/degraded-recall-target-delta-cycle75/readterm_support_rejected_replay_target_aggregate.tsv`
+passes the new target gate (`28` target terminal-gap improvements and `0`
+worsenings). That should not be interpreted as a full-recall improvement; it is
+the worklist for the next cycle. The missing piece is a promotion rule that
+turns those safe gap reductions into bucket resolution or full/contained
+recovery.
