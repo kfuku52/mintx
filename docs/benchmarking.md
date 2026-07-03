@@ -4713,3 +4713,62 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 51 | 0 |
+
+## Cycle 97 Performance Snapshot
+
+Cycle 97 moves the partial-to-full conversion work upstream from
+mate-union materialization into boundary-join candidate generation. The
+boundary candidate analyzer now reports `effect_component_*` rows, meaning
+candidates that actually absorb at least one existing same-component partial,
+and `materializable_effect_*` rows, meaning the truth-free subset that is also
+rescue-eligible and has bridge or pair support.
+
+The result is a sharper diagnosis, not a headline recall gain. The old small
+`boundary-effect` seed files still contain `3` materializable effect
+candidates, so this evidence shape can exist. The current larger boundary
+comparison paths do not yet produce it: across `588` current boundary rows
+(`294` boundary compare plus `294` rescue-abundance compare), there are `10`
+positive/accepted rows, all `588` are truth-uncontained, and `0` have
+`effect_same_component_records > 0`. Therefore there is still no current
+materializable boundary-effect mutation to replay. The next cycle should
+change the boundary candidate generator so the main search path emits
+effect-bearing paired-span/boundary-extension candidates, then materialize only
+rows that pass this effect floor.
+
+Cycle 97 boundary materializable-effect audit:
+`work/boundary-materializable-effect-cycle97/`. The machine-readable table is
+`work/boundary-materializable-effect-cycle97/cycle97_performance_summary.tsv`.
+Cycle 87 is the 10-cycle baseline and Cycle 96 is the previous cycle.
+
+| metric | Cycle 87 baseline | Cycle 96 previous | Cycle 97 current | delta Cycle 97 vs Cycle 96 | delta Cycle 97 vs Cycle 87 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| current boundary rows audited | n/a | not evaluated | 588 | n/a | n/a |
+| current boundary positive rows | n/a | not evaluated | 10 | n/a | n/a |
+| current boundary truth-uncontained rows | n/a | not evaluated | 588 | n/a | n/a |
+| current boundary effect-component rows | n/a | not evaluated | 0 | n/a | n/a |
+| current boundary materializable-effect rows | n/a | not evaluated | 0 | n/a | n/a |
+| old boundary-effect seed records | n/a | not evaluated | 4 | n/a | n/a |
+| old boundary-effect materializable rows | n/a | not evaluated | 3 | n/a | n/a |
+| all audited boundary records | n/a | not evaluated | 592 | n/a | n/a |
+| all audited materializable-effect rows | n/a | not evaluated | 3 | n/a | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | Cycle 96 focused previous | Cycle 97 focused current | delta Cycle 97 vs Cycle 96 |
+|---|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 13 | 0 |
+| assembly records | 51 | 51 | 0 |

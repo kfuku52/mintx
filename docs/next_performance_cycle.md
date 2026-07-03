@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 97 moves the partial-to-full work upstream from mate-union
+  materialization into boundary-join candidate generation. The
+  `bench/analyze_boundary_join_candidate_records.py` summary now reports
+  `effect_component_*` counters for candidates that absorb at least one
+  existing same-component partial through `effect_same_component_records`, and
+  `materializable_effect_*` counters for the subset that is also
+  rescue-eligible and has bridge or pair support. On
+  `work/boundary-materializable-effect-cycle97/`, the old focused
+  `boundary-effect` seed files still contain `3` materializable effect
+  candidates, showing that this evidence shape is possible. The current larger
+  boundary comparison sets tell the important negative result: across
+  `588` current boundary candidate rows (`294` each from boundary compare and
+  rescue-abundance compare), `10` are positive/accepted and all `588` are
+  truth-uncontained, but `0` have `effect_same_component_records > 0` and
+  `0` are materializable effect candidates. Headline aggregate and focused
+  recall/coverage metrics are unchanged from Cycle 96 and Cycle 87. The next
+  cycle should therefore change the boundary candidate generator itself so the
+  current large search path emits effect-bearing paired-span/boundary-extension
+  candidates, then materialize only rows passing this truth-free effect floor;
 - Cycle 96 broadens the materialization audit from the Cycle 93 rank-1
   one-ended rescue group to all union candidates in an `any_shared` component
   mate scan. `bench/materialize_read_terminal_mate_union_rescue.py` now has

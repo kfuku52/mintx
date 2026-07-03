@@ -68,6 +68,24 @@ SUMMARY_PREFIX_FIELDS = [
     "truth_contained_records",
     "truth_uncontained_records",
     "truth_unknown_records",
+    "effect_component_records",
+    "effect_component_positive_records",
+    "effect_component_rejected_records",
+    "effect_component_truth_supported_records",
+    "effect_component_truth_uncontained_records",
+    "effect_component_truth_unknown_records",
+    "effect_component_bridge_supported_records",
+    "effect_component_pair_supported_records",
+    "effect_component_rescue_eligible_records",
+    "materializable_effect_records",
+    "materializable_effect_positive_records",
+    "materializable_effect_rejected_records",
+    "materializable_effect_truth_supported_records",
+    "materializable_effect_truth_uncontained_records",
+    "materializable_effect_truth_unknown_records",
+    "materializable_effect_bridge_supported_records",
+    "materializable_effect_pair_supported_records",
+    "materializable_effect_rescue_eligible_records",
 ]
 GATE_FIELDS = [
     "label",
@@ -480,6 +498,10 @@ def class_counts(records: list[dict[str, str]]) -> dict[str, str]:
     status_classes = Counter(record.get("status_class", "unknown") for record in records)
     truth_statuses = Counter(record.get("truth_status", "") for record in records)
     truth_classes = Counter(record.get("truth_class", "unknown") for record in records)
+    effect_records = [record for record in records if effect_component_record(record)]
+    materializable_effect_records = [
+        record for record in effect_records if materializable_effect_record(record)
+    ]
     return {
         "records": str(len(records)),
         "positive_records": str(status_classes["positive"]),
@@ -491,7 +513,60 @@ def class_counts(records: list[dict[str, str]]) -> dict[str, str]:
         ),
         "truth_uncontained_records": str(truth_classes["truth_uncontained"]),
         "truth_unknown_records": str(truth_classes["unknown"]),
+        **effect_component_counts("effect_component", effect_records),
+        **effect_component_counts("materializable_effect", materializable_effect_records),
     }
+
+
+def effect_component_counts(
+    prefix: str,
+    records: list[dict[str, str]],
+) -> dict[str, str]:
+    status_classes = Counter(record.get("status_class", "unknown") for record in records)
+    truth_classes = Counter(record.get("truth_class", "unknown") for record in records)
+    return {
+        f"{prefix}_records": str(len(records)),
+        f"{prefix}_positive_records": str(status_classes["positive"]),
+        f"{prefix}_rejected_records": str(status_classes["rejected"]),
+        f"{prefix}_truth_supported_records": str(truth_classes["truth_supported"]),
+        f"{prefix}_truth_uncontained_records": str(truth_classes["truth_uncontained"]),
+        f"{prefix}_truth_unknown_records": str(truth_classes["unknown"]),
+        f"{prefix}_bridge_supported_records": str(
+            sum(1 for record in records if bridge_supported_record(record))
+        ),
+        f"{prefix}_pair_supported_records": str(
+            sum(1 for record in records if pair_supported_record(record))
+        ),
+        f"{prefix}_rescue_eligible_records": str(
+            sum(1 for record in records if rescue_eligible_record(record))
+        ),
+    }
+
+
+def effect_component_record(record: dict[str, str]) -> bool:
+    return (optional_float_field(record, "effect_same_component_records") or 0.0) > 0.0
+
+
+def bridge_supported_record(record: dict[str, str]) -> bool:
+    bridge_sum = optional_float_field(record, "bridge_support_sum") or 0.0
+    min_bridge = optional_float_field(record, "min_bridge_support") or 0.0
+    return bridge_sum > 0.0 or min_bridge > 0.0
+
+
+def pair_supported_record(record: dict[str, str]) -> bool:
+    return (optional_float_field(record, "pair_frac") or 0.0) > 0.0
+
+
+def rescue_eligible_record(record: dict[str, str]) -> bool:
+    return record.get("rescue_eligible", "").strip().lower() in {"1", "true", "yes", "y"}
+
+
+def materializable_effect_record(record: dict[str, str]) -> bool:
+    return (
+        effect_component_record(record)
+        and rescue_eligible_record(record)
+        and (bridge_supported_record(record) or pair_supported_record(record))
+    )
 
 
 def parse_gate_specs(raw_specs: list[str]) -> list[tuple[str, list[float]]]:

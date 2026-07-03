@@ -175,6 +175,98 @@ class AnalyzeBoundaryJoinCandidateRecordsTest(unittest.TestCase):
                 ]["recommendation_reason"],
             )
 
+    def test_counts_materializable_effect_component_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            rows = [
+                record(
+                    "bj1",
+                    "accepted",
+                    "positive",
+                    "truth_contained",
+                    "truth_supported",
+                    "0.5",
+                    "60",
+                    "3",
+                ),
+                record(
+                    "bj2",
+                    "selection_rejected",
+                    "rejected",
+                    "uncontained",
+                    "truth_uncontained",
+                    "0.05",
+                    "30",
+                    "0",
+                ),
+                record(
+                    "bj3",
+                    "accepted",
+                    "positive",
+                    "truth_contained",
+                    "truth_supported",
+                    "0.5",
+                    "60",
+                    "3",
+                ),
+            ]
+            rows[0].update(
+                {
+                    "effect_same_component_records": "2",
+                    "rescue_eligible": "true",
+                    "bridge_support_sum": "10",
+                    "pair_frac": "0.5",
+                }
+            )
+            rows[1].update(
+                {
+                    "effect_same_component_records": "1",
+                    "rescue_eligible": "false",
+                    "bridge_support_sum": "0",
+                    "pair_frac": "0",
+                }
+            )
+            rows[2].update(
+                {
+                    "effect_same_component_records": "0",
+                    "rescue_eligible": "true",
+                    "bridge_support_sum": "10",
+                    "pair_frac": "0.5",
+                }
+            )
+            write_tsv(records, rows)
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"smoke={records}",
+                    "--out",
+                    str(summary),
+                    "--group-column",
+                    "label",
+                ],
+                check=True,
+            )
+
+            summary_row = single_row(read_tsv(summary), "group", "label=smoke")
+            self.assertEqual(summary_row["records"], "3")
+            self.assertEqual(summary_row["positive_records"], "2")
+            self.assertEqual(summary_row["effect_component_records"], "2")
+            self.assertEqual(summary_row["effect_component_positive_records"], "1")
+            self.assertEqual(summary_row["effect_component_rejected_records"], "1")
+            self.assertEqual(summary_row["effect_component_truth_supported_records"], "1")
+            self.assertEqual(summary_row["effect_component_truth_uncontained_records"], "1")
+            self.assertEqual(summary_row["effect_component_bridge_supported_records"], "1")
+            self.assertEqual(summary_row["effect_component_pair_supported_records"], "1")
+            self.assertEqual(summary_row["effect_component_rescue_eligible_records"], "1")
+            self.assertEqual(summary_row["materializable_effect_records"], "1")
+            self.assertEqual(summary_row["materializable_effect_positive_records"], "1")
+            self.assertEqual(summary_row["materializable_effect_truth_supported_records"], "1")
+            self.assertEqual(summary_row["materializable_effect_truth_uncontained_records"], "0")
+
     def test_truth_record_join_and_max_gate_on_effect_fraction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
