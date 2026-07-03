@@ -6,6 +6,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 121 turns the Cycle 120 terminal-walk probe output into a guarded
+  sequence-level selection surface. `bench/select_partial_terminal_walk_candidates.py`
+  consumes the walk TSV plus candidate FASTA, groups exact extended sequences,
+  preserves source candidate IDs/transcripts/roles, and by default requires at
+  least one safe row before emitting a selected replay FASTA record. On the
+  Cycle 120 AT2G16970 right-walk output it collapses `5` walk-candidate rows
+  into `1` selected `174` bp sequence with `3` safe rows, `2`
+  regression-review rows, and `4` calibration rows; `4` duplicate candidate
+  rows are removed from the replay input surface. Replaying that selected FASTA
+  preserves the Cycle 120 local gains exactly: seed3 mean transcript coverage
+  remains `0.1671474829777671`, k-mer recall remains `0.08790826132821701`,
+  k-mer precision remains `1.0`, and uncontained contigs remain `0`.
+  Full/full-contained/partial recall do not improve in this cycle. The
+  Cycle120-vs-Cycle121 guard passes with `0` interval/k-mer/status/full-loss
+  regressions, while the Cycle119-vs-Cycle121 guard still shows the retained
+  `3/5` scoped interval and k-mer improvements. Refreshing terminal targets
+  after Cycle 120 shows the next bottleneck: left terminal walks produce `0`
+  candidates, and right terminal re-walks produce `0` safe candidates for the
+  remaining `20` bp safe gap. The next cycle needs new evidence for the large
+  left-prefix gap or a native terminal-walk selector, not more duplicate walk
+  replay;
 - Cycle 120 probes the remaining Cycle 119 right-terminal gap with a unique
   read-graph walk instead of another exact read-overlap scan.
   `bench/probe_partial_terminal_walk_extensions.py` builds a read de Bruijn

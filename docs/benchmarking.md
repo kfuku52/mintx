@@ -4834,6 +4834,61 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 121 Performance Snapshot
+
+Cycle 121 converts the Cycle 120 terminal-walk probe output into a guarded
+sequence-level selection surface. `bench/select_partial_terminal_walk_candidates.py`
+reads the terminal-walk candidate TSV plus FASTA, groups exact extended
+sequences, preserves source candidate IDs, transcripts, and guard roles, and
+requires at least one safe row by default before writing a selected replay
+FASTA record.
+
+On the Cycle 120 AT2G16970 right-walk output, `5` walk-candidate rows collapse
+to `1` selected `174` bp sequence. The selected row keeps `3` safe rows, `2`
+regression-review rows, `4` calibration rows, and the source IDs
+`partial_terminal_walk_1..5`, so downstream replay can carry one sequence
+without losing the evidence that made it eligible. Replaying the selected FASTA
+preserves the Cycle 120 local gains exactly but does not move full recall.
+Post-Cycle120 target refresh also shows the next bottleneck: left terminal
+walks produce `0` candidates, and right re-walks produce `0` safe candidates
+for the remaining safe `20` bp right gap.
+
+Cycle 121 terminal-walk selection audit:
+`work/readterm-terminal-walk-select-cycle121/`. The machine-readable cycle
+table is
+`work/readterm-terminal-walk-select-cycle121/cycle121_performance_summary.tsv`.
+Cycle 111 is the 10-cycle baseline and Cycle 120 is the previous cycle.
+
+| metric | Cycle 111 baseline | Cycle 120 previous | Cycle 121 current | delta Cycle 121 vs Cycle 120 | delta Cycle 121 vs Cycle 111 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal-walk input candidates | n/a | 5 | 5 | 0 | n/a |
+| terminal-walk selected sequences | n/a | not evaluated | 1 | n/a | n/a |
+| terminal-walk duplicate candidate rows | n/a | not evaluated | 4 | n/a | n/a |
+| selected source candidate count | n/a | not evaluated | 5 | n/a | n/a |
+| post-Cycle120 left walk candidates | n/a | not evaluated | 0 | n/a | n/a |
+| post-Cycle120 right safe walk candidates | n/a | not evaluated | 0 | n/a | n/a |
+| Cycle121 guard vs Cycle120 | n/a | not evaluated | pass, 0 regressions | n/a | n/a |
+| Cycle121 retained guard vs Cycle119 | n/a | not evaluated | pass, 3/5 improved | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1671474829777671 | 0.1671474829777671 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08790826132821701 | 0.08790826132821701 | 0 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 163 | 163 | 0 | n/a |
+| seed3 replay assembly bases | n/a | 33890 | 33890 | 0 | n/a |
+| AT2G16970.3 right / left gaps | n/a | 20 / 428 | 20 / 428 | 0 / 0 | n/a |
+
 ## Cycle 120 Performance Snapshot
 
 Cycle 120 attacks the remaining Cycle 119 right-terminal tail with a unique

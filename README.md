@@ -410,6 +410,12 @@ right terminal seed while the outgoing edge is unique, records ambiguous and
 no-walk rows explicitly, and emits candidate FASTA for guarded replay. This is
 intended for the last partial-to-full terminal bases where direct read overlap
 support may be shorter than the remaining gap.
+Use `bench/select_partial_terminal_walk_candidates.py` after a terminal-walk
+probe to collapse identical extended sequences while preserving the source
+candidate IDs, transcripts, and safe/regression-review/calibration roles that
+made the sequence eligible. By default it requires at least one safe-role row
+per selected sequence, so replay inputs can avoid duplicate candidate records
+without losing the guard evidence needed for no-regression checks.
 Use `bench/materialize_partial_terminal_stitches.py` after that probe to
 materialize an ordered exact-overlap chain of existing records and terminal
 extension candidates. The selected TSV lists `record:NAME` and
