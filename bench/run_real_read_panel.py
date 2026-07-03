@@ -1305,6 +1305,15 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-variant-plan-compare-arg-suffix",
+        action="append",
+        default=[],
+        help=(
+            "append extra compare args only to emitted support-rejected replay "
+            "variant-plan rows"
+        ),
+    )
+    parser.add_argument(
         "--read-terminal-support-rejected-replay-recommendations-min-runs",
         type=float,
         default=1.0,
@@ -4598,6 +4607,10 @@ def build_read_terminal_support_rejected_replay_recommendations_cmd(
         args.read_terminal_support_rejected_replay_recommendations_required_summary_sum_delta
     ):
         cmd.extend(["--required-summary-sum-delta", value])
+    for suffix in (
+        args.read_terminal_support_rejected_replay_recommendations_variant_plan_compare_arg_suffix
+    ):
+        cmd.append(f"--variant-plan-compare-arg-suffix={suffix}")
     if args.read_terminal_support_rejected_replay_recommendations_no_variant_plan_as_assembly:
         cmd.append("--no-variant-plan-as-assembly")
     if args.read_terminal_support_rejected_replay_recommendations_fail_on_missing:

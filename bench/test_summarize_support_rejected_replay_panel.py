@@ -299,6 +299,99 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             self.assertEqual(rank1_row["next_strict_delta_filter_args"], "")
             self.assertEqual(rank1_row["next_replay_panel_args"], "")
 
+    def test_variant_plan_appends_probe_suffix_only_to_plan_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_metric_tsv(
+                root / "baseline.tsv",
+                {
+                    "kmer_recall": "0.100000",
+                    "mean_transcript_coverage": "0.200000",
+                    "uncontained_contigs": "0",
+                },
+            )
+            summary = root / "summary.tsv"
+            row = summary_row(
+                species="arabidopsis",
+                seed="1",
+                baseline_eval="baseline.tsv",
+                kmer_recall="0.110000",
+                mean_transcript_coverage="0.210000",
+                selected_rows="1",
+                added_bases="30",
+                kmer_improved="2",
+                terminal_gap_delta="-30",
+            )
+            row["read_terminal_support_rejected_replay_command"] += (
+                " --max-trimmed-extension-bases 10"
+                " --min-source-mean-cov 4.5"
+                " --allow-non-boundary-source"
+            )
+            write_tsv(
+                summary,
+                [row],
+            )
+            out = root / "aggregate.tsv"
+            rank1 = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
+            rescue_suffix = (
+                "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases "
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction 0.45"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(out),
+                    "--recommendation-out",
+                    str(rank1),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    f"--variant-plan-compare-arg-suffix={rescue_suffix}",
+                    "--require-recommendation",
+                ],
+                check=True,
+            )
+
+            aggregate_row = read_tsv(out)[0]
+            self.assertEqual(aggregate_row["recommended"], "true")
+            self.assertNotIn("allow-shorter-sequence-added-bases", aggregate_row["compare_arg"])
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases 10",
+                aggregate_row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-min-source-mean-cov 4.5",
+                aggregate_row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
+                aggregate_row["compare_arg"],
+            )
+            rank1_row = read_tsv(rank1)[0]
+            self.assertNotIn("allow-shorter-sequence-added-bases", rank1_row["compare_arg"])
+            self.assertIn(
+                f"--compare-variant-plan {variant_plan}",
+                rank1_row["next_replay_panel_args"],
+            )
+
+            plan_row = read_tsv(variant_plan)[0]
+            self.assertIn("allow-shorter-sequence-added-bases", plan_row["compare_arg"])
+            self.assertIn(
+                "same-component-rescue-min-candidate-max-same-component-shared-fraction 0.45",
+                plan_row["compare_arg"],
+            )
+            self.assertEqual(plan_row["panel_arg"], plan_row["compare_arg"])
+            self.assertIn("allow-shorter-sequence-added-bases", plan_row["compare_variant_arg"])
+            self.assertIn(
+                "read_terminal_support_rejected_replay_delta_target_terminal_gap_improved_transcripts>=1",
+                plan_row["required_summary_sum_delta"],
+            )
+
 
 def summary_row(
     *,

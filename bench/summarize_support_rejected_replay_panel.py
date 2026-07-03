@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import re
 import shlex
 import sys
@@ -46,6 +47,77 @@ DEFAULT_REQUIRED_SUMMARY_SUM_DELTA = (
     f"{DELTA_PREFIX}target_terminal_gap_worsened_transcripts<=0;"
     f"{DELTA_PREFIX}target_interval_worsened_transcripts<=0"
 )
+
+REPLAY_VALUE_COMPARE_ARGS = {
+    "--min-boundary-container-records": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records"
+    ),
+    "--max-trimmed-extension-bases": (
+        "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases"
+    ),
+    "--min-selected-sides-per-record": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record"
+    ),
+    "--min-source-bridge-support-sum": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-source-bridge-support-sum"
+    ),
+    "--min-source-mean-cov": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-source-mean-cov"
+    ),
+    "--max-component-introduced-novel-kmers": (
+        "--mintx-component-read-terminal-support-rejected-replay-max-component-introduced-novel-kmers"
+    ),
+    "--min-candidate-contains-same-component-records": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contains-same-component-records"
+    ),
+    "--min-candidate-contained-by-same-component-records": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contained-by-same-component-records"
+    ),
+    "--min-candidate-max-same-component-shared-fraction": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-max-same-component-shared-fraction"
+    ),
+    "--min-candidate-terminal-same-component-shared-fraction": (
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-terminal-same-component-shared-fraction"
+    ),
+    "--same-component-rescue-min-candidate-max-same-component-shared-fraction": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction"
+    ),
+    "--same-component-rescue-min-candidate-terminal-same-component-shared-fraction": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction"
+    ),
+    "--same-component-rescue-min-source-mean-cov": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-source-mean-cov"
+    ),
+    "--same-component-rescue-max-component-introduced-novel-kmers": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers"
+    ),
+    "--same-component-rescue-max-trimmed-extension-bases": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases"
+    ),
+}
+
+REPLAY_FLAG_COMPARE_ARGS = {
+    "--allow-shorter-sequence-added-bases": (
+        "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases"
+    ),
+    "--allow-non-boundary-source": (
+        "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source"
+    ),
+    "--allow-non-exact-boundary": (
+        "--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary"
+    ),
+    "--allow-cross-component-boundary": (
+        "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary"
+    ),
+}
+
+COMPARE_LABEL_FILTER_ARGS = {
+    "--mintx-component-read-terminal-support-rejected-replay",
+    "--mintx-component-read-terminal-support-rejected-replay-as-assembly",
+    "--mintx-component-read-terminal-support-rejected-replay-status",
+    "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
+    "--mintx-component-read-terminal-support-rejected-replay-side",
+}
 
 PER_RUN_FIELDS = [
     "group",
@@ -217,6 +289,16 @@ def main() -> int:
         help="omit the replay-as-assembly flag from emitted compare args",
     )
     parser.add_argument(
+        "--variant-plan-compare-arg-suffix",
+        action="append",
+        default=[],
+        help=(
+            "append extra compare args only to emitted variant-plan rows; "
+            "useful for target-gated replay probes that build on the "
+            "recommended base replay"
+        ),
+    )
+    parser.add_argument(
         "--required-eval-sum-delta",
         action="append",
         default=[],
@@ -246,7 +328,11 @@ def main() -> int:
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
     if args.variant_plan_out:
-        write_tsv(args.variant_plan_out, variant_plan_rows(recommendation_rows), OUTPUT_FIELDS)
+        write_tsv(
+            args.variant_plan_out,
+            variant_plan_rows(recommendation_rows, args),
+            OUTPUT_FIELDS,
+        )
 
     for message in skipped:
         print(message, file=sys.stderr)
@@ -835,7 +921,9 @@ def empty_recommendation_row(
     }
 
 
-def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+def variant_plan_rows(
+    rows: list[dict[str, str]], args: argparse.Namespace
+) -> list[dict[str, str]]:
     out = []
     for row in rows:
         plan_row = {field: row.get(field, "") for field in OUTPUT_FIELDS}
@@ -850,8 +938,37 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 *HANDOFF_FIELDS,
             ]:
                 plan_row[field] = ""
+        else:
+            compare_arg = compare_arg_with_suffix(
+                plan_row.get("compare_arg", ""),
+                args.variant_plan_compare_arg_suffix,
+            )
+            if compare_arg:
+                plan_row["compare_variant"] = plan_compare_variant(plan_row, args)
+                plan_row["compare_arg"] = compare_arg
+                plan_row["panel_arg"] = compare_arg
+                plan_row["compare_variant_arg"] = compare_variant_arg(
+                    plan_row.get("compare_variant", ""),
+                    compare_arg,
+                )
         out.append(plan_row)
     return out
+
+
+def compare_arg_with_suffix(compare_arg: str, suffixes: list[str]) -> str:
+    parts = [compare_arg.strip()] if compare_arg.strip() else []
+    parts.extend(suffix.strip() for suffix in suffixes if suffix.strip())
+    return " ".join(parts)
+
+
+def plan_compare_variant(row: dict[str, str], args: argparse.Namespace) -> str:
+    compare_arg = compare_arg_with_suffix(
+        row.get("compare_arg", ""),
+        args.variant_plan_compare_arg_suffix,
+    )
+    if not compare_arg:
+        return row.get("compare_variant", "")
+    return support_rejected_variant_label(row.get("group", ""), compare_arg)
 
 
 def add_handoff_fields(row: dict[str, str], args: argparse.Namespace) -> None:
@@ -869,6 +986,7 @@ def add_handoff_fields(row: dict[str, str], args: argparse.Namespace) -> None:
         row,
         args.recommendation_out,
         args.variant_plan_out,
+        args,
     )
 
 
@@ -904,9 +1022,10 @@ def replay_panel_args(
     row: dict[str, str],
     recommendation_out: Path | None,
     variant_plan_out: Path | None,
+    args: argparse.Namespace,
 ) -> str:
     strict_delta_out = replay_strict_delta_output(recommendation_out, variant_plan_out)
-    compare_variant = row.get("compare_variant", "")
+    compare_variant = plan_compare_variant(row, args)
     if not recommendation_out or not variant_plan_out or not strict_delta_out:
         return ""
     if not compare_variant:
@@ -945,16 +1064,40 @@ def support_rejected_compare_arg(command: str, *, as_assembly: bool) -> str:
         )
     for side in sides:
         tokens.extend(["--mintx-component-read-terminal-support-rejected-replay-side", side])
+    tokens.extend(replay_compare_args_from_command(command))
     return shlex.join(tokens)
 
 
+def replay_compare_args_from_command(command: str) -> list[str]:
+    tokens = split_command(command)
+    out: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in REPLAY_VALUE_COMPARE_ARGS and index + 1 < len(tokens):
+            out.extend([REPLAY_VALUE_COMPARE_ARGS[token], tokens[index + 1]])
+            index += 2
+            continue
+        matched_equals = False
+        for replay_arg, compare_arg in REPLAY_VALUE_COMPARE_ARGS.items():
+            prefix = f"{replay_arg}="
+            if token.startswith(prefix):
+                out.extend([compare_arg, token.removeprefix(prefix)])
+                matched_equals = True
+                break
+        if matched_equals:
+            index += 1
+            continue
+        if token in REPLAY_FLAG_COMPARE_ARGS:
+            out.append(REPLAY_FLAG_COMPARE_ARGS[token])
+            index += 1
+            continue
+        index += 1
+    return out
+
+
 def replay_filters_from_command(command: str) -> tuple[list[str], list[str], list[str]]:
-    if not command.strip():
-        return [], [], []
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        tokens = command.split()
+    tokens = split_command(command)
     filters = {
         "--status": [],
         "--novelty-status": [],
@@ -975,6 +1118,15 @@ def replay_filters_from_command(command: str) -> tuple[list[str], list[str], lis
     )
 
 
+def split_command(command: str) -> list[str]:
+    if not command.strip():
+        return []
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
 def support_rejected_variant_label(group: str, compare_arg: str) -> str:
     statuses, novelty_statuses, sides = compare_filters_from_arg(compare_arg)
     parts = ["rtsr"]
@@ -986,7 +1138,36 @@ def support_rejected_variant_label(group: str, compare_arg: str) -> str:
         parts.append("nv_" + safe_label("_".join(novelty_statuses)))
     if sides:
         parts.append("side_" + safe_label("_".join(sides)))
+    config_label = compare_config_label(compare_arg)
+    if config_label:
+        parts.append(config_label)
     return "_".join(part for part in parts if part)
+
+
+def compare_config_label(compare_arg: str) -> str:
+    tokens = split_command(compare_arg)
+    config_tokens: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in COMPARE_LABEL_FILTER_ARGS:
+            if token in {
+                "--mintx-component-read-terminal-support-rejected-replay",
+                "--mintx-component-read-terminal-support-rejected-replay-status",
+                "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
+                "--mintx-component-read-terminal-support-rejected-replay-side",
+            }:
+                index += 2
+            else:
+                index += 1
+            continue
+        config_tokens.append(token)
+        index += 1
+    if not config_tokens:
+        return ""
+    prefix = "samecomp" if any("same-component-rescue" in item for item in config_tokens) else "cfg"
+    digest = hashlib.sha1(" ".join(config_tokens).encode("utf-8")).hexdigest()[:8]
+    return f"{prefix}_{digest}"
 
 
 def compare_filters_from_arg(compare_arg: str) -> tuple[list[str], list[str], list[str]]:

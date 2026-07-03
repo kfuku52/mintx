@@ -679,6 +679,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "readterm_support_rejected_replay.rank1.tsv"),
                     "--read-terminal-support-rejected-replay-recommendations-variant-plan-out",
                     str(outdir / "readterm_support_rejected_replay.variant_plan.tsv"),
+                    "--read-terminal-support-rejected-replay-recommendations-variant-plan-compare-arg-suffix=--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
                     "--read-terminal-support-rejected-replay-recommendations-group-by",
                     "columns",
                     "--read-terminal-support-rejected-replay-recommendations-group-column",
@@ -1450,6 +1451,11 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--variant-plan-out {outdir / 'readterm_support_rejected_replay.variant_plan.tsv'}",
+                support_rejected_command,
+            )
+            self.assertIn(
+                "--variant-plan-compare-arg-suffix="
+                "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
                 support_rejected_command,
             )
             self.assertIn("--tool mintx", support_rejected_command)

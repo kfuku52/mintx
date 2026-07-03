@@ -3526,3 +3526,63 @@ The gate handoff is now ready for the next actual mutating cycle: broaden the
 rescue/stitch candidate class, then require the emitted strict-delta row to
 retain precision/uncontained safety while reducing a target gap and, preferably,
 moving at least one transcript out of a completion bucket.
+
+## Cycle 77 Performance Snapshot
+
+Cycle 77 keeps the accepted assembly behavior unchanged, but advances the
+partial-to-full conversion path by making target-gated same-component rescue
+probes reproducible and auditable. `bench/summarize_support_rejected_replay_panel.py`
+now preserves replay calibration knobs in emitted compare args and can append
+probe-only compare suffixes to variant-plan rows. Both real-panel runners
+forward the new suffix option, so a broader rescue can be handed off without
+rewriting the recommendation evidence.
+
+The broad same-component probe (`terminal_same_component_shared_fraction >=
+0.005`) selected one additional rescue row across the three Arabidopsis degraded
+seeds, but the target gate rejected it: target interval-worsened transcripts
+rose to `3`, target terminal-gap-worsened transcripts rose to `1`, target
+uncovered bases worsened by `+1580`, and mean transcript coverage delta was
+`-0.00349636800681`. A tighter terminal02 probe (`>= 0.02`) passed the target
+gate, but selected no extra same-component rescue rows, so it is safe but not a
+recall gain.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-target-rescue-plan-cycle77/`. The machine-readable table
+is `work/degraded-recall-target-rescue-plan-cycle77/cycle77_performance_summary.tsv`.
+Cycle 67 is the 10-cycle baseline and Cycle 76 is the previous cycle.
+
+| metric | Cycle 67 baseline | Cycle 76 previous | Cycle 77 current | delta Cycle 77 vs Cycle 76 | delta Cycle 77 vs Cycle 67 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.159992708082545 | 0.159992708082545 | 0 | 0 |
+| k-mer recall | 0.0863640346534935 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0000227594204086 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 449 | 449 | 0 | 0 |
+| assembly bases | 87844 | 87973 | 87973 | 0 | +129 |
+| support-rejected replay selected rows | 8 | 8 | 8 | 0 | 0 |
+| support-rejected replay added bases | 44 | 44 | 44 | 0 | 0 |
+| replay k-mer-improved transcripts | 45 | 45 | 45 | 0 | 0 |
+| replay interval-improved transcripts | 39 | 39 | 39 | 0 | 0 |
+| replay interval-worsened transcripts | 0 | 0 | 0 | 0 | 0 |
+| target terminal-gap-improved transcripts | n/a | 28 | 28 | 0 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -250 | -250 | 0 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| broad same-component probe recommended | n/a | n/a | false | n/a | n/a |
+| broad probe selected rows | n/a | n/a | 9 | n/a | n/a |
+| broad probe same-component rescue rows | n/a | n/a | 1 | n/a | n/a |
+| broad probe target interval-worsened transcripts | n/a | n/a | 3 | n/a | n/a |
+| broad probe target terminal-gap-worsened transcripts | n/a | n/a | 1 | n/a | n/a |
+| broad probe target uncovered-bases delta | n/a | n/a | +1580 | n/a | n/a |
+| terminal02 probe recommended | n/a | n/a | true | n/a | n/a |
+| terminal02 same-component rescue rows | n/a | n/a | 0 | n/a | n/a |
+| mean wall time, seconds | 0.201666666666667 | 0.2 | 0.2 | 0 | -0.001666666666667 |
+| max peak RSS, bytes | 37761024 | 36089856 | 36089856 | 0 | -1671168 |

@@ -6,6 +6,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 77 moves the partial-to-full conversion work from target-aware
+  diagnostics into a safer same-component rescue probe loop. The
+  support-rejected replay recommendation aggregator now preserves replay
+  calibration knobs such as `min-source-mean-cov`, `max-trimmed-extension-bases`,
+  boundary-relaxation flags, and same-component rescue controls when it emits
+  compare-variant plans. It also supports
+  `--variant-plan-compare-arg-suffix`, so broader rescue knobs can be added only
+  to the next variant plan while the recommendation evidence remains tied to the
+  measured base replay. On the Arabidopsis degraded three-seed panel in
+  `work/degraded-recall-target-rescue-plan-cycle77/`, the broad
+  same-component rescue probe (`terminal_same_component_shared_fraction >=
+  0.005`) selected one new rescue row and increased aggregate k-mer recall delta
+  to `0.000198006957555`, but it was rejected by the target gate: target
+  interval-worsened transcripts rose to `3`, target terminal-gap-worsened
+  transcripts rose to `1`, target uncovered bases worsened by `+1580`, and mean
+  transcript coverage delta fell to `-0.00349636800681`. Tightening the probe to
+  terminal shared `>= 0.02` removed the unsafe same-component row and passed the
+  target gate, but selected no additional rescue rows beyond the Cycle 76 safe
+  replay. Headline assembly metrics therefore remain flat: full transcript
+  recall `0.00111111111111111`, full/contained recall
+  `0.00111111111111111`, partial interval recall `0.637777777777778`, mean
+  transcript coverage `0.159992708082545`, k-mer recall
+  `0.0863867940739021`, k-mer precision `1`, and novel-kmer uncontained contigs
+  `0`. The next mutating step should require stronger terminal/path-relation
+  evidence before admitting same-component rescue rows, because max shared
+  sequence alone can increase k-mer recall while breaking the interval structure
+  of already-hit partial isoforms;
 - Cycle 76 turns the Cycle 75 target-aware replay delta from a manual
   diagnostic into the standard replay recommendation handoff. The
   support-rejected replay panel aggregator now includes target terminal-gap
