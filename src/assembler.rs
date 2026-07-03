@@ -21614,6 +21614,9 @@ fn apply_boundary_join_patch_stage(
         },
     );
     let containment_start = Instant::now();
+    if config.boundary_join_candidates_path.is_some() {
+        annotate_boundary_join_diagnostic_effects(&mut diagnostics, &records);
+    }
     let mut containment_stats = PathSequenceContainmentFilterStats {
         contained_paths: 0,
         terminal_overhang_paths: 0,
@@ -21659,13 +21662,6 @@ fn apply_boundary_join_patch_stage(
                 } else {
                     HashMap::new()
                 };
-            if config.boundary_join_candidates_path.is_some() {
-                annotate_boundary_join_candidate_effects(
-                    &mut diagnostics,
-                    &group,
-                    &effect_by_sequence,
-                );
-            }
             boundary_join_effect_by_sequence.extend(
                 effect_by_sequence
                     .iter()
@@ -22667,22 +22663,23 @@ fn boundary_join_candidate_effects(
         .collect()
 }
 
-fn annotate_boundary_join_candidate_effects(
+fn annotate_boundary_join_diagnostic_effects(
     diagnostics: &mut [BoundaryJoinCandidateDiagnostic],
-    candidates: &[PathSequenceRecord],
-    effects: &HashMap<Vec<u8>, BoundaryJoinExistingRecordEffect>,
+    existing_records: &[PathSequenceRecord],
 ) {
-    for candidate in candidates {
-        let Some(effect) = effects.get(&candidate.seq).copied() else {
+    let mut effects = HashMap::<Vec<u8>, BoundaryJoinExistingRecordEffect>::new();
+    for diagnostic in diagnostics {
+        if boundary_join_path_field(&diagnostic.record.path, "effect_same_component_records")
+            .is_some()
+        {
             continue;
-        };
-        for diagnostic in diagnostics.iter_mut() {
-            if diagnostic.status == BoundaryJoinCandidateStatus::Selected
-                && diagnostic.record.seq == candidate.seq
-            {
-                annotate_boundary_join_effect_diagnostic(&mut diagnostic.record, effect);
-            }
         }
+        let effect = effects
+            .entry(diagnostic.record.seq.clone())
+            .or_insert_with(|| {
+                boundary_join_existing_record_effect(&diagnostic.record, existing_records)
+            });
+        annotate_boundary_join_effect_diagnostic(&mut diagnostic.record, *effect);
     }
 }
 
@@ -41441,8 +41438,7 @@ mod tests {
             status: BoundaryJoinCandidateStatus::Selected,
         }];
 
-        let effects = boundary_join_candidate_effects(&[candidate.clone()], &existing);
-        annotate_boundary_join_candidate_effects(&mut diagnostics, &[candidate], &effects);
+        annotate_boundary_join_diagnostic_effects(&mut diagnostics, &existing);
         let mut out = Vec::new();
         write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
         let text = String::from_utf8(out).unwrap();
@@ -41453,6 +41449,45 @@ mod tests {
         assert!(text.contains("effect_max_shared_fraction=0.500000"));
         assert!(text.contains("effect_prefix_bases=8"));
         assert!(text.contains("effect_suffix_bases=8"));
+    }
+
+    #[test]
+    fn boundary_join_candidate_diagnostics_write_effect_for_rejected_statuses() {
+        let existing = vec![
+            test_path_sequence_record(0, b"AAAACCCC", "prefix"),
+            test_path_sequence_record(0, b"GGGGTTTT", "suffix"),
+            test_path_sequence_record(1, b"AAAACCCCGGGGTTTT", "other_component"),
+        ];
+        let mut diagnostics = vec![
+            BoundaryJoinCandidateDiagnostic {
+                record: test_path_sequence_record(0, b"AAAACCCCGGGGTTTT", "fit"),
+                status: BoundaryJoinCandidateStatus::FitRejected,
+            },
+            BoundaryJoinCandidateDiagnostic {
+                record: test_path_sequence_record(0, b"AAAACCCCGGGGTTTT", "selection"),
+                status: BoundaryJoinCandidateStatus::SelectionRejected,
+            },
+            BoundaryJoinCandidateDiagnostic {
+                record: test_path_sequence_record(
+                    0,
+                    b"AAAACCCCGGGGTTTT",
+                    "contained|boundary_join_existing_container:container_idx=0",
+                ),
+                status: BoundaryJoinCandidateStatus::ExistingContainedRejected,
+            },
+        ];
+
+        annotate_boundary_join_diagnostic_effects(&mut diagnostics, &existing);
+        let mut out = Vec::new();
+        write_boundary_join_candidate_diagnostics(&mut out, &diagnostics).unwrap();
+        let text = String::from_utf8(out).unwrap();
+
+        assert!(text.contains("boundary_join_candidate_status=fit_rejected"));
+        assert!(text.contains("boundary_join_candidate_status=selection_rejected"));
+        assert!(text.contains("boundary_join_candidate_status=existing_contained_rejected"));
+        assert_eq!(text.matches("effect_same_component_records=2").count(), 3);
+        assert_eq!(text.matches("effect_prefix_bases=8").count(), 3);
+        assert_eq!(text.matches("effect_suffix_bases=8").count(), 3);
     }
 
     #[test]

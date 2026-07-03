@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 98 extends the Rust boundary-join candidate diagnostics so every
+  emitted candidate status gets `boundary_join_effect` annotation when
+  `--component-boundary-join-candidates` is active. Previously the useful
+  effect fields were only attached to selected patch candidates, leaving
+  `selection_rejected`, `existing_contained_rejected`, `duplicate_rejected`,
+  and many `fit_rejected` rows invisible to partial-to-full effect analysis.
+  Replaying the same small boundary diagnostic under
+  `work/boundary-effect-all-status-cycle98/current/` now emits `956` parsed
+  candidate rows with `956` effect-annotated rows and `0` missing-effect rows,
+  compared with the old `294/294` missing-effect records. This does not change
+  headline recall/coverage because it is diagnostic-only, but it resolves the
+  Cycle 97 ambiguity: the newly visible `526` truth-supported rows are almost
+  entirely same-component exact existing-container rediscoveries
+  (`526/528` existing-contained rows), while the `428` non-contained rows have
+  `0` truth-supported and `428` truth-uncontained labels. The next mutating
+  cycle should therefore not promote the current non-contained boundary join
+  set; it should either convert exact existing-container rediscoveries into a
+  safe consolidation/no-op proof, or move to a new candidate source that
+  creates non-contained truth-supported partial bridges;
 - Cycle 97 moves the partial-to-full work upstream from mate-union
   materialization into boundary-join candidate generation. The
   `bench/analyze_boundary_join_candidate_records.py` summary now reports

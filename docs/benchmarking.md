@@ -4772,3 +4772,66 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 98 Performance Snapshot
+
+Cycle 98 keeps the boundary-join work on the partial-to-full conversion
+question, but moves the instrumentation one step closer to the candidate
+generator. Rust now annotates every boundary-join diagnostic candidate with
+`boundary_join_effect` when `--component-boundary-join-candidates` is active,
+instead of only adding effect fields to selected patch candidates. That makes
+`selection_rejected`, `existing_contained_rejected`, `duplicate_rejected`, and
+`fit_rejected` rows visible to the same effect analysis used in Cycle 97.
+
+Replaying the same small boundary diagnostic under the Cycle 98 binary changes
+the audit surface from the old `294` rows with `294` missing effect fields to
+`956` rows with `956` effect-annotated rows and `0` missing effect fields. The
+newly visible rows explain the current boundary source: `526` rows are
+truth-supported, but they are same-component exact existing-container
+rediscoveries (`526/528` existing-contained rows). The non-contained candidate
+surface remains unsafe for mutation: `428` non-contained rows have `0`
+truth-supported and `428` truth-uncontained labels, and all `5` accepted rows
+are truth-uncontained. So this is not a recall gain, but it prevents us from
+mistaking hidden rejected candidates for a missed bridge worklist.
+
+Cycle 98 all-status boundary-effect diagnostic:
+`work/boundary-effect-all-status-cycle98/`. The machine-readable table is
+`work/boundary-effect-all-status-cycle98/cycle98_performance_summary.tsv`.
+Cycle 88 is the 10-cycle baseline and Cycle 97 is the previous cycle.
+
+| metric | Cycle 88 baseline | Cycle 97 previous | Cycle 98 current | delta Cycle 98 vs Cycle 97 | delta Cycle 98 vs Cycle 88 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| current boundary rows audited | n/a | 588 | 588 | 0 | n/a |
+| current boundary materializable-effect rows | n/a | 0 | 0 | 0 | n/a |
+| all-status boundary candidate rows | n/a | not evaluated | 956 | n/a | n/a |
+| all-status effect-annotated rows | n/a | not evaluated | 956 | n/a | n/a |
+| all-status missing-effect rows | n/a | not evaluated | 0 | n/a | n/a |
+| all-status truth-supported rows | n/a | not evaluated | 526 | n/a | n/a |
+| all-status truth-uncontained rows | n/a | not evaluated | 430 | n/a | n/a |
+| existing-contained rows | n/a | not evaluated | 528 | n/a | n/a |
+| existing-contained truth-supported rows | n/a | not evaluated | 526 | n/a | n/a |
+| non-contained truth-supported rows | n/a | not evaluated | 0 | n/a | n/a |
+| non-contained truth-uncontained rows | n/a | not evaluated | 428 | n/a | n/a |
+| accepted truth-supported rows | n/a | not evaluated | 0 | n/a | n/a |
+| accepted truth-uncontained rows | n/a | not evaluated | 5 | n/a | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | Cycle 97 focused previous | Cycle 98 focused current | delta Cycle 98 vs Cycle 97 |
+|---|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 13 | 0 |
+| assembly records | 51 | 51 | 0 |
