@@ -2709,3 +2709,68 @@ truth-free discovery stage for adjacent or nearly adjacent same-component
 partial islands before boundary join selection, because the existing boundary
 join and reciprocal-chain stages cannot see those pairs even when their
 downstream patch gates are relaxed.
+
+## Cycle 65 Performance Snapshot
+
+Cycle 65 continued the partial-to-full work by probing the missing discovery
+stage directly. Opening boundary join pair/long gates and then shortening
+boundary-join prefix/suffix requirements still produced zero raw candidates:
+there are only `0-2` pairable components per seed, and the visible adjacent
+partial islands mostly live as separate singleton or terminal records outside
+the same-component boundary-join search space. Cross-component approximate
+overlap compaction with pair-support gating was also a no-op. A fully opened
+support-rejected read-terminal replay did fire, but it emitted `4` novel-kmer
+uncontained contigs and reduced partial interval recall; a `max20` length-only
+variant still emitted `2` novel-kmer uncontained contigs. Those replay modes are
+therefore rejected as native defaults until a stronger truth-free selector is
+available.
+
+The accepted native change keeps the Cycle 61 short-low-bridge guard and lowers
+`degraded-recall` component `min_len` from `118` to `116`. This is still not the
+full conversion breakthrough: it safely retains more short boundary islands so
+the next bridge/extend/stitch selector has more material to consolidate. All
+new `116-117` bp component-path records were truth-contained across the three
+focused seeds.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen116-cycle65/`. The machine-readable table is
+`work/degraded-recall-minlen116-cycle65/cycle65_performance_summary.tsv`.
+Cycle 55 is the 10-cycle comparison point.
+
+| metric | Cycle 55 baseline | Cycle 64 previous | Cycle 65 current | delta Cycle 65 vs Cycle 64 | delta Cycle 65 vs Cycle 55 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.553333333333333 | 0.623333333333333 | 0.637777777777778 | +0.014444444444445 | +0.0844444444444447 |
+| interval-covered transcripts | 499 | 562 | 575 | +13 | +76 |
+| interval-covered 25 recall | 0.24 | 0.254444444444444 | 0.255555555555556 | +0.00111111111111201 | +0.015555555555556 |
+| interval-covered 50 recall | 0.0511111111111111 | 0.0555555555555556 | 0.0566666666666667 | +0.0011111111111111 | +0.00555555555555558 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.145389828689278 | 0.156710002281452 | 0.159887634075608 | +0.00317763179415601 | +0.0144978053863299 |
+| k-mer recall | 0.0763157505430967 | 0.0841506810187572 | 0.0862980323343086 | +0.00214735131555141 | +0.00998228179121194 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| report min_len | 126 | 118 | 116 | -2 | -10 |
+| short low-bridge filtered paths | n/a | 2 | 2 | 0 | n/a |
+| short low-bridge max bases | n/a | 125 | 125 | 0 | n/a |
+| short low-bridge max bridge-support sum | n/a | 2 | 2 | 0 | n/a |
+| selected-tail restored records | 17 | 21 | 23 | +2 | +6 |
+| selected-tail restored bases | 202 | 240 | 269 | +29 | +67 |
+| read-terminal prefix added bases | 121 | 333 | 352 | +19 | +231 |
+| read-terminal suffix added bases | 180 | 215 | 237 | +22 | +57 |
+| read-terminal extended paths | 56 | 92 | 99 | +7 | +43 |
+| assembly records | 355 | 427 | 449 | +22 | +94 |
+| assembly bases | 76662 | 85275 | 87690 | +2415 | +11028 |
+| mean wall time, seconds | 0.163 | 0.184 | 0.173666666666667 | -0.010333333333333 | +0.010666666666667 |
+| max peak RSS, bytes | 33107968 | 33771520 | 40710144 | +6938624 | +7602176 |
+
+Cycle 65 is another safe partial-inclusive recall gain, not a full/contained
+gain. The important negative result is sharper now: simple boundary-join
+relaxation, cross-component overlap compaction, and unguarded support-rejected
+terminal replay do not solve partial-to-full conversion on this panel. The next
+cycle should make the discovery stage explicit: build a truth-free terminal
+adjacency/extension selector that can retain the k-mer gains seen in the open
+support-rejected replay while dropping the novel-kmer uncontained rows before
+they enter the assembly.

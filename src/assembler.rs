@@ -3497,7 +3497,7 @@ fn apply_component_preset(args: &mut AssembleArgs) {
         ComponentPreset::DegradedRecall => {
             args.k = 25;
             args.min_count = 2;
-            args.min_len = 118;
+            args.min_len = 116;
             apply_large_component_base_preset(args, 4);
             args.component_source_sink_selected_tail_replay = true;
             if args.component_source_sink_selected_tail_replay_min_bridge_sum == 0 {
@@ -39916,7 +39916,7 @@ mod tests {
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
-        assert_eq!(args.min_len, 118);
+        assert_eq!(args.min_len, 116);
         assert!(args.component_source_sink_selected_tail_replay);
         assert!(args.component_source_sink_selected_tail_post_stitch);
         assert!(args.component_source_sink_selected_similar_promote);
