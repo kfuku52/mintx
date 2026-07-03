@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 86 adds a truth-free consolidation/read-pair bridge score to the
+  source-copy stitch selector. `bench/stitch_support_rejected_replay.py` now
+  reports `target_consolidated`, newly contained `consolidated_records`,
+  `consolidated_extra_records`, and
+  `consolidated_read_pair_bridge_score = consolidated_records *
+  min(junction_read_support, junction_pair_support)` in both selected and
+  candidate TSVs. It can gate with `--min-consolidated-records`,
+  `--min-consolidated-extra-records`, and
+  `--min-consolidated-read-pair-bridge-score`; `bench/compare.py` and both
+  panel runners forward the same options. Candidate reports now also keep
+  junction support on source-extension-overlap rejects, and the rejected
+  pair-supported-max-anchor diagnostic path now preserves `source_record_kind`.
+  On `work/degraded-recall-consolidated-bridge-cycle86/`, the broadened
+  `min_overlap=4` read+pair probe with the Cycle 85 overlap-cover guard plus
+  `min_consolidated_records=1` and bridge score `>=12` keeps the same `2`
+  safe source-copy stitches / `245` added bases as Cycle 85. The two selected
+  joins consolidate their target partials with bridge scores `26` and `15`;
+  no candidate in this focused panel consolidates an extra non-target partial.
+  Full transcript recall, full/contained recall, partial interval recall, mean
+  coverage, and k-mer recall are flat versus Cycle 85, with k-mer precision
+  `1` and uncontained contigs `0`. This cycle is therefore a selector and
+  evidence-quality step, not a recall gain. The next mutating step should stop
+  expecting this exact-overlap source-copy panel alone to produce the dramatic
+  full jump; use the new consolidation/bridge-score columns to drive a broader
+  partial-completion subset, especially mate-union or boundary-join candidates
+  where extra partial absorption can actually be nonzero;
 - Cycle 85 turns the Cycle 84 short-overlap failure into a truth-free stitch
   safety guard. The unsafe `min_overlap=4` source-copy stitch probe had selected
   four extra short-overlap joins, but every extra join was individually unsafe:

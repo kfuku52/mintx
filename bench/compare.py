@@ -1446,6 +1446,27 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-records",
+        type=int,
+        default=0,
+        help=(
+            "minimum input records newly contained by the stitch; the target "
+            "record counts"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-extra-records",
+        type=int,
+        default=0,
+        help="minimum input records newly contained beyond the stitch target",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-read-pair-bridge-score",
+        type=int,
+        default=0,
+        help="minimum consolidated-record read/pair bridge score for the stitch",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-candidates",
         nargs="?",
         const="auto",
@@ -5431,6 +5452,30 @@ def run_read_terminal_support_rejected_stitch(
             getattr(
                 args,
                 "mintx_component_read_terminal_support_rejected_stitch_min_junction_pair_supported_max_anchor",
+                0,
+            )
+        ),
+        "--min-consolidated-records",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_consolidated_records",
+                0,
+            )
+        ),
+        "--min-consolidated-extra-records",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_consolidated_extra_records",
+                0,
+            )
+        ),
+        "--min-consolidated-read-pair-bridge-score",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_consolidated_read_pair_bridge_score",
                 0,
             )
         ),

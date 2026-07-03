@@ -686,6 +686,24 @@ def main() -> int:
         help="Forward the stitch minimum oriented read-pair supported max-anchor guard.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-records",
+        type=int,
+        default=0,
+        help="Forward the stitch minimum newly consolidated records guard.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-extra-records",
+        type=int,
+        default=0,
+        help="Forward the stitch minimum extra consolidated records guard.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-read-pair-bridge-score",
+        type=int,
+        default=0,
+        help="Forward the stitch consolidated read/pair bridge-score guard.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-candidates",
         nargs="?",
         const="auto",
@@ -3603,6 +3621,18 @@ def build_compare_cmd(
                 "--mintx-component-read-terminal-support-rejected-stitch-min-junction-pair-supported-max-anchor",
                 str(
                     args.mintx_component_read_terminal_support_rejected_stitch_min_junction_pair_supported_max_anchor
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-records",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_min_consolidated_records
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-extra-records",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_min_consolidated_extra_records
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-read-pair-bridge-score",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_min_consolidated_read_pair_bridge_score
                 ),
             ]
         )

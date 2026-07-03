@@ -4065,3 +4065,72 @@ Cycle 75 is the 10-cycle baseline and Cycle 84 is the previous cycle.
 | unsafe min_overlap=4 target terminal-gap worsenings avoided | n/a | n/a | 7 | n/a | n/a |
 | stitch target interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
 | stitch target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+
+## Cycle 86 Performance Snapshot
+
+Cycle 86 adds a truth-free consolidation/read-pair bridge score to the
+source-extension-copy stitch selector. `bench/stitch_support_rejected_replay.py`
+now reports whether a stitch newly contains its target partial, how many input
+records are newly contained by the stitched sequence, how many of those are
+extra non-target records, and a read/pair anchored bridge score:
+`consolidated_records * min(junction_read_support, junction_pair_support)`.
+The new opt-in gates are `--min-consolidated-records`,
+`--min-consolidated-extra-records`, and
+`--min-consolidated-read-pair-bridge-score`; `bench/compare.py`,
+`bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward all three
+options. Candidate reports now retain junction support even for rows rejected
+by the Cycle 85 source-extension overlap-cover guard.
+
+The accepted Cycle 86 probe keeps the Cycle 85 guard, broadens exact-overlap
+search to `min_overlap=4`, requires each accepted stitch to consolidate at
+least one existing record, and requires bridge score `>=12`. It keeps the same
+two safe source-copy stitches and 245 added bases as Cycle 85. The two selected
+joins consolidate their target partial records with bridge scores `26` and
+`15`, but no candidate in this focused Arabidopsis panel consolidates an extra
+non-target partial. Headline full transcript recall, full/contained recall,
+partial interval recall, mean transcript coverage, and k-mer recall are
+therefore flat versus Cycle 85. The value of this cycle is not a recall jump;
+it gives the next broader mate-union/boundary-join replay a measurable
+truth-free bridge/consolidation gate instead of relying only on short exact
+overlap plus read-pair support.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-consolidated-bridge-cycle86/`. The machine-readable table
+is
+`work/degraded-recall-consolidated-bridge-cycle86/cycle86_performance_summary.tsv`.
+Cycle 76 is the 10-cycle baseline and Cycle 85 is the previous cycle.
+
+| metric | Cycle 76 baseline | Cycle 85 previous | Cycle 86 current | delta Cycle 86 vs Cycle 85 | delta Cycle 86 vs Cycle 76 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000196868986534 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 460 | 460 | 0 | +11 |
+| assembly bases | 87973 | 91185 | 91185 | 0 | +3212 |
+| copy-source stitched rows | 0 | 2 | 2 | 0 | +2 |
+| copy-source stitch added bases | n/a | 245 | 245 | 0 | n/a |
+| source-extension-overlap rejected report rows | n/a | 7 | 7 | 0 | n/a |
+| min consolidated records | n/a | n/a | 1 | n/a | n/a |
+| min consolidated read-pair bridge score | n/a | n/a | 12 | n/a | n/a |
+| selected consolidated record rows | n/a | n/a | 2 | n/a | n/a |
+| selected consolidated records sum | n/a | n/a | 2 | n/a | n/a |
+| selected extra consolidated records sum | n/a | n/a | 0 | n/a | n/a |
+| selected consolidated bridge score sum | n/a | n/a | 41 | n/a | n/a |
+| selected consolidated bridge score max | n/a | n/a | 26 | n/a | n/a |
+| rejected consolidated-record rows | n/a | n/a | 0 | n/a | n/a |
+| rejected consolidated bridge-score rows | n/a | n/a | 0 | n/a | n/a |
+| target interval-worsened transcripts vs previous | n/a | 0 | 0 | 0 | n/a |
+| target terminal-gap-worsened transcripts vs previous | n/a | 0 | 0 | 0 | n/a |
+| unsafe min_overlap=4 uncontained contigs avoided | n/a | 4 | 4 | 0 | n/a |
+| unsafe min_overlap=4 target interval worsenings avoided | n/a | 8 | 8 | 0 | n/a |
+| unsafe min_overlap=4 target terminal-gap worsenings avoided | n/a | 7 | 7 | 0 | n/a |

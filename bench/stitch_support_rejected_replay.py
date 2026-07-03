@@ -29,6 +29,9 @@ SUMMARY_FIELDS = [
     "max_junction_anchor",
     "min_junction_supported_max_anchor",
     "min_junction_pair_supported_max_anchor",
+    "min_consolidated_records",
+    "min_consolidated_extra_records",
+    "min_consolidated_read_pair_bridge_score",
     "source_extension_copy_sources",
     "require_overlap_covers_source_extension",
     "source_extension_copy_source_rows",
@@ -47,6 +50,13 @@ SUMMARY_FIELDS = [
     "selected_junction_supported_max_anchor_max",
     "selected_junction_pair_supported_anchor_count_sum",
     "selected_junction_pair_supported_max_anchor_max",
+    "selected_consolidated_record_rows",
+    "selected_consolidated_records_sum",
+    "selected_consolidated_bases_sum",
+    "selected_consolidated_extra_records_sum",
+    "selected_consolidated_extra_bases_sum",
+    "selected_consolidated_read_pair_bridge_score_sum",
+    "selected_consolidated_read_pair_bridge_score_max",
     "selected_source_context_rows",
     "selected_source_context_truth_supported_rows",
     "selected_source_context_truth_uncontained_rows",
@@ -63,6 +73,9 @@ SUMMARY_FIELDS = [
     "rejected_junction_supported_max_anchor",
     "rejected_junction_pair_support",
     "rejected_junction_pair_supported_max_anchor",
+    "rejected_consolidated_records",
+    "rejected_consolidated_extra_records",
+    "rejected_consolidated_read_pair_bridge_score",
     "rejected_source_extension_copy_source",
     "rejected_source_extension_overlap",
     "rejected_conflict",
@@ -133,6 +146,12 @@ SELECTED_FIELDS = [
     "junction_pair_min_supported_anchor",
     "junction_pair_max_supported_anchor",
     "junction_pair_support_profile",
+    "target_consolidated",
+    "consolidated_records",
+    "consolidated_bases",
+    "consolidated_extra_records",
+    "consolidated_extra_bases",
+    "consolidated_read_pair_bridge_score",
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
@@ -165,6 +184,12 @@ CANDIDATE_FIELDS = [
     "junction_pair_min_supported_anchor",
     "junction_pair_max_supported_anchor",
     "junction_pair_support_profile",
+    "target_consolidated",
+    "consolidated_records",
+    "consolidated_bases",
+    "consolidated_extra_records",
+    "consolidated_extra_bases",
+    "consolidated_read_pair_bridge_score",
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
@@ -205,6 +230,12 @@ class StitchCandidate:
     junction_pair_min_supported_anchor: int
     junction_pair_max_supported_anchor: int
     junction_pair_support_profile: str
+    target_consolidated: bool
+    consolidated_records: int
+    consolidated_bases: int
+    consolidated_extra_records: int
+    consolidated_extra_bases: int
+    consolidated_read_pair_bridge_score: int
     source_context: dict[str, str]
 
     @property
@@ -221,6 +252,15 @@ class JunctionSupport:
     min_supported_anchor: int
     max_supported_anchor: int
     support_profile: str
+
+
+@dataclass(frozen=True)
+class ConsolidationStats:
+    target_consolidated: bool
+    records: int
+    bases: int
+    extra_records: int
+    extra_bases: int
 
 
 def main() -> int:
@@ -296,6 +336,33 @@ def main() -> int:
         help=(
             "minimum largest anchor length with nonzero stitch pair support; "
             "zero disables this profile guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-consolidated-records",
+        type=int,
+        default=0,
+        help=(
+            "minimum input records newly contained by the stitched sequence; "
+            "the target record counts, zero disables this guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-consolidated-extra-records",
+        type=int,
+        default=0,
+        help=(
+            "minimum input records newly contained beyond the stitch target; "
+            "zero disables this guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-consolidated-read-pair-bridge-score",
+        type=int,
+        default=0,
+        help=(
+            "minimum consolidated_records * min(junction_read_support, "
+            "junction_pair_support); zero disables this guard"
         ),
     )
     parser.add_argument(
@@ -386,28 +453,7 @@ def candidates_from_selected_row(
         added_bases = len(target.seq) - overlap
         if added_bases <= 0:
             continue
-        if (
-            args.require_overlap_covers_source_extension
-            and source_kind == "source_extension_copy"
-            and overlap < parse_int(row.get("added_bases", "0"))
-        ):
-            rejected["source_extension_overlap"] += 1
-            reports.append(
-                candidate_report_row(
-                    row,
-                    records,
-                    source_idx,
-                    target_idx,
-                    source_kind,
-                    overlap,
-                    added_bases,
-                    empty_junction_support(),
-                    empty_junction_support(),
-                    context,
-                    "rejected_source_extension_overlap",
-                )
-            )
-            continue
+        consolidation = consolidation_stats(records, source_idx, target_idx, overlap)
         if args.max_added_bases > 0 and added_bases > args.max_added_bases:
             rejected["added_bases"] += 1
             reports.append(
@@ -421,6 +467,8 @@ def candidates_from_selected_row(
                     added_bases,
                     empty_junction_support(),
                     empty_junction_support(),
+                    consolidation,
+                    0,
                     context,
                     "rejected_added_bases",
                 )
@@ -442,6 +490,73 @@ def candidates_from_selected_row(
             args.min_junction_anchor,
             args.max_junction_anchor,
         )
+        bridge_score = consolidated_read_pair_bridge_score(
+            consolidation, support, pair_support
+        )
+        if (
+            args.require_overlap_covers_source_extension
+            and source_kind == "source_extension_copy"
+            and overlap < parse_int(row.get("added_bases", "0"))
+        ):
+            rejected["source_extension_overlap"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    source_kind,
+                    overlap,
+                    added_bases,
+                    support,
+                    pair_support,
+                    consolidation,
+                    bridge_score,
+                    context,
+                    "rejected_source_extension_overlap",
+                )
+            )
+            continue
+        if consolidation.records < args.min_consolidated_records:
+            rejected["consolidated_records"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    source_kind,
+                    overlap,
+                    added_bases,
+                    support,
+                    pair_support,
+                    consolidation,
+                    bridge_score,
+                    context,
+                    "rejected_consolidated_records",
+                )
+            )
+            continue
+        if consolidation.extra_records < args.min_consolidated_extra_records:
+            rejected["consolidated_extra_records"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    source_kind,
+                    overlap,
+                    added_bases,
+                    support,
+                    pair_support,
+                    consolidation,
+                    bridge_score,
+                    context,
+                    "rejected_consolidated_extra_records",
+                )
+            )
+            continue
         if support.read_support < args.min_junction_read_support:
             rejected["junction_read_support"] += 1
             reports.append(
@@ -455,6 +570,8 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    consolidation,
+                    bridge_score,
                     context,
                     "rejected_junction_read_support",
                 )
@@ -476,6 +593,8 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    consolidation,
+                    bridge_score,
                     context,
                     "rejected_junction_supported_max_anchor",
                 )
@@ -494,6 +613,8 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    consolidation,
+                    bridge_score,
                     context,
                     "rejected_junction_pair_support",
                 )
@@ -511,12 +632,35 @@ def candidates_from_selected_row(
                     records,
                     source_idx,
                     target_idx,
+                    source_kind,
                     overlap,
                     added_bases,
                     support,
                     pair_support,
+                    consolidation,
+                    bridge_score,
                     context,
                     "rejected_junction_pair_supported_max_anchor",
+                )
+            )
+            continue
+        if bridge_score < args.min_consolidated_read_pair_bridge_score:
+            rejected["consolidated_read_pair_bridge_score"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    source_kind,
+                    overlap,
+                    added_bases,
+                    support,
+                    pair_support,
+                    consolidation,
+                    bridge_score,
+                    context,
+                    "rejected_consolidated_read_pair_bridge_score",
                 )
             )
             continue
@@ -531,6 +675,8 @@ def candidates_from_selected_row(
                 added_bases,
                 support,
                 pair_support,
+                consolidation,
+                bridge_score,
                 context,
                 "candidate",
             )
@@ -556,6 +702,12 @@ def candidates_from_selected_row(
                 junction_pair_min_supported_anchor=pair_support.min_supported_anchor,
                 junction_pair_max_supported_anchor=pair_support.max_supported_anchor,
                 junction_pair_support_profile=pair_support.support_profile,
+                target_consolidated=consolidation.target_consolidated,
+                consolidated_records=consolidation.records,
+                consolidated_bases=consolidation.bases,
+                consolidated_extra_records=consolidation.extra_records,
+                consolidated_extra_bases=consolidation.extra_bases,
+                consolidated_read_pair_bridge_score=bridge_score,
                 source_context=context,
             )
         )
@@ -574,6 +726,8 @@ def candidate_report_row(
     added_bases: int,
     support: JunctionSupport,
     pair_support: JunctionSupport,
+    consolidation: ConsolidationStats,
+    bridge_score: int,
     source_context: dict[str, str],
     status: str,
 ) -> dict[str, str]:
@@ -605,6 +759,12 @@ def candidate_report_row(
         "junction_pair_min_supported_anchor": str(pair_support.min_supported_anchor),
         "junction_pair_max_supported_anchor": str(pair_support.max_supported_anchor),
         "junction_pair_support_profile": pair_support.support_profile,
+        "target_consolidated": "true" if consolidation.target_consolidated else "false",
+        "consolidated_records": str(consolidation.records),
+        "consolidated_bases": str(consolidation.bases),
+        "consolidated_extra_records": str(consolidation.extra_records),
+        "consolidated_extra_bases": str(consolidation.extra_bases),
+        "consolidated_read_pair_bridge_score": str(bridge_score),
         "source_extension_bases": row.get("added_bases", ""),
         "source_mean_cov": row.get("source_mean_cov", ""),
         "component_introduced_novel_kmers": row.get(
@@ -728,6 +888,49 @@ def junction_pair_support(
     )
 
 
+def consolidation_stats(
+    records: list[FastaRecord],
+    source_idx: int,
+    target_idx: int,
+    overlap: int,
+) -> ConsolidationStats:
+    source = records[source_idx].seq
+    target = records[target_idx].seq
+    stitched = source + target[overlap:]
+    consolidated_records = 0
+    consolidated_bases = 0
+    extra_records = 0
+    extra_bases = 0
+    target_consolidated = False
+    for idx, record in enumerate(records):
+        if idx == source_idx:
+            continue
+        if record.seq not in stitched or record.seq in source:
+            continue
+        consolidated_records += 1
+        consolidated_bases += len(record.seq)
+        if idx == target_idx:
+            target_consolidated = True
+        else:
+            extra_records += 1
+            extra_bases += len(record.seq)
+    return ConsolidationStats(
+        target_consolidated=target_consolidated,
+        records=consolidated_records,
+        bases=consolidated_bases,
+        extra_records=extra_records,
+        extra_bases=extra_bases,
+    )
+
+
+def consolidated_read_pair_bridge_score(
+    consolidation: ConsolidationStats,
+    support: JunctionSupport,
+    pair_support: JunctionSupport,
+) -> int:
+    return consolidation.records * min(support.read_support, pair_support.read_support)
+
+
 def empty_junction_support() -> JunctionSupport:
     return JunctionSupport(
         read_support=0,
@@ -758,6 +961,8 @@ def select_nonconflicting(
         candidates,
         key=lambda item: (
             item.overlap,
+            item.consolidated_read_pair_bridge_score,
+            item.consolidated_records,
             item.junction_max_supported_anchor,
             item.junction_read_support,
             item.added_bases,
@@ -1000,6 +1205,18 @@ def write_selected(
                     "junction_pair_support_profile": (
                         candidate.junction_pair_support_profile
                     ),
+                    "target_consolidated": (
+                        "true" if candidate.target_consolidated else "false"
+                    ),
+                    "consolidated_records": candidate.consolidated_records,
+                    "consolidated_bases": candidate.consolidated_bases,
+                    "consolidated_extra_records": (
+                        candidate.consolidated_extra_records
+                    ),
+                    "consolidated_extra_bases": candidate.consolidated_extra_bases,
+                    "consolidated_read_pair_bridge_score": (
+                        candidate.consolidated_read_pair_bridge_score
+                    ),
                     "source_extension_bases": row.get("added_bases", ""),
                     "source_mean_cov": row.get("source_mean_cov", ""),
                     "component_introduced_novel_kmers": row.get(
@@ -1071,6 +1288,11 @@ def write_summary(
         ),
         "min_junction_pair_supported_max_anchor": str(
             args.min_junction_pair_supported_max_anchor
+        ),
+        "min_consolidated_records": str(args.min_consolidated_records),
+        "min_consolidated_extra_records": str(args.min_consolidated_extra_records),
+        "min_consolidated_read_pair_bridge_score": str(
+            args.min_consolidated_read_pair_bridge_score
         ),
         "source_extension_copy_sources": (
             "true" if args.source_extension_copy_sources else "false"
@@ -1146,6 +1368,33 @@ def write_summary(
             max(
                 (
                     candidate.junction_pair_max_supported_anchor
+                    for candidate in stitched
+                ),
+                default=0,
+            )
+        ),
+        "selected_consolidated_record_rows": str(
+            sum(1 for candidate in stitched if candidate.consolidated_records > 0)
+        ),
+        "selected_consolidated_records_sum": str(
+            sum(candidate.consolidated_records for candidate in stitched)
+        ),
+        "selected_consolidated_bases_sum": str(
+            sum(candidate.consolidated_bases for candidate in stitched)
+        ),
+        "selected_consolidated_extra_records_sum": str(
+            sum(candidate.consolidated_extra_records for candidate in stitched)
+        ),
+        "selected_consolidated_extra_bases_sum": str(
+            sum(candidate.consolidated_extra_bases for candidate in stitched)
+        ),
+        "selected_consolidated_read_pair_bridge_score_sum": str(
+            sum(candidate.consolidated_read_pair_bridge_score for candidate in stitched)
+        ),
+        "selected_consolidated_read_pair_bridge_score_max": str(
+            max(
+                (
+                    candidate.consolidated_read_pair_bridge_score
                     for candidate in stitched
                 ),
                 default=0,

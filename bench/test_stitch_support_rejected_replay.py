@@ -480,6 +480,157 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
                 [("1", "selected"), ("2", "rejected_junction_pair_support")],
             )
 
+    def test_min_consolidated_extra_records_requires_partial_absorption(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=8 path=a\n"
+                "AAAACCCC\n"
+                ">rec2 len=8 path=b\n"
+                "CCCCGGGG\n"
+                ">rec3 len=4 path=c\n"
+                "GGGG\n"
+                ">rec4 len=8 path=d\n"
+                "CCCCTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tadded_bases\n"
+                "rt1\t0\tMinTx_u1\tsuffix\t4\n"
+            )
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            selected_out = root / "stitched.selected.tsv"
+            candidates_out = root / "stitched.candidates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--candidates-out",
+                    str(candidates_out),
+                    "--min-overlap-bases",
+                    "4",
+                    "--min-consolidated-extra-records",
+                    "1",
+                ],
+                check=True,
+            )
+
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(selected_rows[0]["target_record_idx"], "1")
+            self.assertEqual(selected_rows[0]["target_consolidated"], "true")
+            self.assertEqual(selected_rows[0]["consolidated_records"], "2")
+            self.assertEqual(selected_rows[0]["consolidated_extra_records"], "1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "1")
+            self.assertEqual(summary_row["selected_consolidated_records_sum"], "2")
+            self.assertEqual(
+                summary_row["selected_consolidated_extra_records_sum"], "1"
+            )
+            self.assertEqual(summary_row["rejected_consolidated_extra_records"], "1")
+
+            candidate_rows = read_tsv(candidates_out)
+            self.assertEqual(
+                [(row["target_record_idx"], row["status"]) for row in candidate_rows],
+                [("1", "selected"), ("3", "rejected_consolidated_extra_records")],
+            )
+
+    def test_min_consolidated_read_pair_bridge_score_filters_weak_join(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=8 path=a\n"
+                "AAAACCCC\n"
+                ">rec2 len=8 path=b\n"
+                "CCCCGGGG\n"
+                ">rec3 len=4 path=c\n"
+                "GGGG\n"
+                ">rec4 len=8 path=d\n"
+                "CCCCTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tadded_bases\n"
+                "rt1\t0\tMinTx_u1\tsuffix\t4\n"
+            )
+            left = root / "left.fq"
+            left.write_text("@l1\nAAAACCCCGGGG\n+\nIIIIIIIIIIII\n")
+            right = root / "right.fq"
+            right.write_text("@r1\nGGGG\n+\nIIII\n")
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            selected_out = root / "stitched.selected.tsv"
+            candidates_out = root / "stitched.candidates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--candidates-out",
+                    str(candidates_out),
+                    "--min-overlap-bases",
+                    "4",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--min-junction-anchor",
+                    "4",
+                    "--max-junction-anchor",
+                    "4",
+                    "--min-consolidated-read-pair-bridge-score",
+                    "2",
+                ],
+                check=True,
+            )
+
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(selected_rows[0]["target_record_idx"], "1")
+            self.assertEqual(
+                selected_rows[0]["consolidated_read_pair_bridge_score"], "2"
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["selected_consolidated_read_pair_bridge_score_sum"], "2"
+            )
+            self.assertEqual(
+                summary_row["rejected_consolidated_read_pair_bridge_score"], "1"
+            )
+
+            candidate_rows = read_tsv(candidates_out)
+            self.assertEqual(
+                [(row["target_record_idx"], row["status"]) for row in candidate_rows],
+                [
+                    ("1", "selected"),
+                    ("3", "rejected_consolidated_read_pair_bridge_score"),
+                ],
+            )
+
     def test_source_context_annotates_stitch_candidates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

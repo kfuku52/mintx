@@ -151,6 +151,12 @@ class RunRealPanelTest(unittest.TestCase):
                     "auto",
                     "--mintx-component-read-terminal-support-rejected-stitch-source-extension-copy-sources",
                     "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
+                    "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-records",
+                    "1",
+                    "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-extra-records",
+                    "0",
+                    "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-read-pair-bridge-score",
+                    "12",
                     "--mintx-component-read-terminal-mate-union-summary",
                     "auto",
                     "--mintx-component-read-terminal-mate-union-min-overlap",
@@ -356,6 +362,18 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-records 1",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-extra-records 0",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-stitch-min-consolidated-read-pair-bridge-score 12",
                 commands[-1]["command"],
             )
             self.assertIn(
