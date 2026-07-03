@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 124 compacts the Cycle 123 mate-derived left-prefix reads into exact
+  overlap chains. `bench/materialize_partial_terminal_mate_chains.py` selects
+  reciprocal-best suffix-prefix overlaps among mate-sequence candidates and
+  emits chained records plus unchained singleton records. On the six Cycle123
+  safe left-terminal mate sequences it selects two edges,
+  `partial_terminal_mate_sequence_4 -> partial_terminal_mate_sequence_2 ->
+  partial_terminal_mate_sequence_5`, with overlap profile `60;53`, producing
+  one `112` bp chain plus three unchained `75` bp records. The mate replay
+  input shrinks from `6` records / `450` bp to `4` records / `337` bp. The
+  Cycle124 replay preserves the Cycle123 gains exactly: seed3 mean transcript
+  coverage remains `0.1702960351969788`, k-mer recall remains
+  `0.08825648046046859`, interval_covered_75_recall remains
+  `0.02666666666666667`, k-mer precision remains `1.0`, and uncontained
+  contigs remain `0`, while replay assembly records drop from `169` to `167`.
+  The Cycle123-vs-Cycle124 guard passes with `0` regressions, and the
+  Cycle121-vs-Cycle124 guard still shows `6/6` interval/k-mer/largest-gap
+  improvements. This reduces mate-derived record inflation but still leaves the
+  left-prefix evidence disconnected from the terminal record; the next cycle
+  should bridge or graph-fill between the mate chain and the existing
+  left-terminal anchor;
 - Cycle 123 converts the Cycle 122 left-terminal pair-window evidence into
   mate-read sequence candidates. `bench/extract_partial_terminal_mate_sequences.py`
   reads terminal pair-window rows and matched read pairs, keeps the opposite

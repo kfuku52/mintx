@@ -431,6 +431,12 @@ the terminal anchor, groups the source pair-window evidence, requires safe-role
 support by default, and writes candidate TSV/FASTA for replay. This is a
 guarded diagnostic for recovering missing terminal-prefix sequence before
 attempting to stitch or chain those reads into longer transcript records.
+Use `bench/materialize_partial_terminal_mate_chains.py` after mate-sequence
+extraction to compact overlapping mate reads before replay. It selects
+reciprocal-best exact suffix-prefix overlaps, emits chained records plus
+unchained singleton records, and records the overlap profile and compacted
+bases. This keeps mate-derived partial-coverage gains while reducing candidate
+record inflation before a later bridge into the terminal record.
 Use `bench/materialize_partial_terminal_stitches.py` after that probe to
 materialize an ordered exact-overlap chain of existing records and terminal
 extension candidates. The selected TSV lists `record:NAME` and

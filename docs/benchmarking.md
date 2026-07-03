@@ -4834,6 +4834,60 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 124 Performance Snapshot
+
+Cycle 124 compacts the Cycle 123 mate-derived left-prefix reads into exact
+overlap chains. `bench/materialize_partial_terminal_mate_chains.py` selects
+reciprocal-best exact suffix-prefix overlaps among terminal mate-sequence
+candidates, writes chained records plus unchained singleton records, and
+records the overlap profile and compacted bases for audit.
+
+On the six Cycle123 safe left-terminal mate sequences, the materializer selects
+two edges:
+`partial_terminal_mate_sequence_4 -> partial_terminal_mate_sequence_2 ->
+partial_terminal_mate_sequence_5`, with overlap profile `60;53`. That produces
+one `112` bp chain plus three unchained `75` bp records. The mate-derived replay
+input shrinks from `6` records / `450` bp to `4` records / `337` bp. The
+Cycle124 replay preserves the Cycle123 local gains exactly and lowers replay
+record/base inflation: seed3 mean transcript coverage remains
+`0.1702960351969788`, k-mer recall remains `0.08825648046046859`, k-mer
+precision remains `1.0`, uncontained contigs remain `0`, replay assembly
+records drop from `169` to `167`, and replay assembly bases drop from `34340`
+to `34227`.
+
+Cycle 124 terminal-mate-chain audit:
+`work/readterm-terminal-mate-chain-cycle124/`. The machine-readable cycle table
+is `work/readterm-terminal-mate-chain-cycle124/cycle124_performance_summary.tsv`.
+Cycle 114 is the 10-cycle baseline and Cycle 123 is the previous cycle.
+
+| metric | Cycle 114 baseline | Cycle 123 previous | Cycle 124 current | delta Cycle 124 vs Cycle 123 | delta Cycle 124 vs Cycle 114 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| mate-chain input candidate records | n/a | 6 | 6 | 0 | n/a |
+| mate-chain output records | n/a | not evaluated | 4 | n/a | n/a |
+| mate-chain compacted bases | n/a | not evaluated | 113 | n/a | n/a |
+| mate-chain top overlap profile | n/a | not evaluated | 60;53 | n/a | n/a |
+| guard vs Cycle123 | n/a | not evaluated | pass, 0 regressions | n/a | n/a |
+| retained guard vs Cycle121 | n/a | not evaluated | pass, 6/6 improved | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay interval_covered_75 recall | n/a | 0.02666666666666667 | 0.02666666666666667 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1702960351969788 | 0.1702960351969788 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08825648046046859 | 0.08825648046046859 | 0 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 169 | 167 | -2 | n/a |
+| seed3 replay assembly bases | n/a | 34340 | 34227 | -113 | n/a |
+
 ## Cycle 123 Performance Snapshot
 
 Cycle 123 converts the Cycle 122 left-terminal pair-window evidence into
