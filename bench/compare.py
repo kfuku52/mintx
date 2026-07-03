@@ -1643,6 +1643,21 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-candidate-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-terminal-gap-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -1655,6 +1670,21 @@ def main() -> int:
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-coverage-delta-median",
         type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-candidate-truth-uncontained",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-truth-class-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-terminal-gap-worsened",
+        type=float,
+        default=0.0,
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
@@ -6395,6 +6425,30 @@ def read_terminal_mate_union_summary_command(
                 0.0,
             )
         ),
+        "--min-extra-terminal-path-candidate-truth-supported",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_candidate_truth_supported",
+                0.0,
+            )
+        ),
+        "--min-extra-terminal-path-truth-class-improved",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_truth_class_improved",
+                0.0,
+            )
+        ),
+        "--min-extra-terminal-path-terminal-gap-improved",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_terminal_gap_improved",
+                0.0,
+            )
+        ),
         "--min-truth-class-improved",
         str(
             getattr(
@@ -6416,6 +6470,18 @@ def read_terminal_mate_union_summary_command(
         (
             "mintx_component_read_terminal_mate_union_summary_min_coverage_delta_median",
             "--min-coverage-delta-median",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_candidate_truth_uncontained",
+            "--max-extra-terminal-path-candidate-truth-uncontained",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_truth_class_worsened",
+            "--max-extra-terminal-path-truth-class-worsened",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_terminal_gap_worsened",
+            "--max-extra-terminal-path-terminal-gap-worsened",
         ),
         (
             "mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened",

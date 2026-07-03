@@ -233,9 +233,15 @@ def main() -> int:
     parser.add_argument("--min-candidate-contains-component-records", type=float, default=0.0)
     parser.add_argument("--min-candidate-contains-extra-component-records", type=float, default=0.0)
     parser.add_argument("--min-candidate-contains-extra-anchor-score", type=float, default=0.0)
+    parser.add_argument("--min-extra-terminal-path-candidate-truth-supported", type=float, default=0.0)
+    parser.add_argument("--min-extra-terminal-path-truth-class-improved", type=float, default=0.0)
+    parser.add_argument("--min-extra-terminal-path-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
+    parser.add_argument("--max-extra-terminal-path-candidate-truth-uncontained", type=float)
+    parser.add_argument("--max-extra-terminal-path-truth-class-worsened", type=float)
+    parser.add_argument("--max-extra-terminal-path-terminal-gap-worsened", type=float)
     parser.add_argument("--max-truth-class-worsened", type=float)
     parser.add_argument("--max-terminal-gap-worsened", type=float)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -1019,6 +1025,21 @@ def recommendation_status(
             "candidate_contains_extra_anchor_score_below_min",
         ),
         (
+            "extra_terminal_path_candidate_truth_supported",
+            args.min_extra_terminal_path_candidate_truth_supported,
+            "extra_terminal_path_candidate_truth_supported_below_min",
+        ),
+        (
+            "extra_terminal_path_truth_class_improved",
+            args.min_extra_terminal_path_truth_class_improved,
+            "extra_terminal_path_truth_class_improved_below_min",
+        ),
+        (
+            "extra_terminal_path_terminal_gap_improved",
+            args.min_extra_terminal_path_terminal_gap_improved,
+            "extra_terminal_path_terminal_gap_improved_below_min",
+        ),
+        (
             "truth_class_improved",
             args.min_truth_class_improved,
             "truth_class_improved_below_min",
@@ -1038,6 +1059,21 @@ def recommendation_status(
     ):
         reasons.append("coverage_delta_median_below_min")
     maximums = [
+        (
+            "extra_terminal_path_candidate_truth_uncontained",
+            args.max_extra_terminal_path_candidate_truth_uncontained,
+            "extra_terminal_path_candidate_truth_uncontained_above_max",
+        ),
+        (
+            "extra_terminal_path_truth_class_worsened",
+            args.max_extra_terminal_path_truth_class_worsened,
+            "extra_terminal_path_truth_class_worsened_above_max",
+        ),
+        (
+            "extra_terminal_path_terminal_gap_worsened",
+            args.max_extra_terminal_path_terminal_gap_worsened,
+            "extra_terminal_path_terminal_gap_worsened_above_max",
+        ),
         (
             "truth_class_worsened",
             args.max_truth_class_worsened,

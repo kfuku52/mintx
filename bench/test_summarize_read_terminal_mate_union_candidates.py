@@ -171,7 +171,7 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             candidates.write_text(
                 "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
                 "union_mode\tapplied_id\trecord_idx\tcomponent_id\tside\t"
-                "mate_record_id\tsource_bases\tmate_bases\tanchor_bases\t"
+                "mate_record_id\tpath_relation\tsource_bases\tmate_bases\tanchor_bases\t"
                 "overlap_bases\tadded_bases\tcandidate_bases\t"
                 "candidate_contains_component_records\t"
                 "candidate_contains_extra_component_records\t"
@@ -180,10 +180,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "candidate_contains_extra_anchor_score\tcandidate_sequence\n"
                 "bad1\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tbad_source\t1\t7\tprefix\t"
-                "MinTx_cp2\t100\t120\t80\t80\t20\t120\t1\t0\t80\t80\t0\tAAAACCCC\n"
+                "MinTx_cp2\tinternal_variant_same_ends\t100\t120\t80\t80\t20\t120\t1\t0\t80\t80\t0\tAAAACCCC\n"
                 "good1\textension_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tgood_source\t2\t8\tprefix\t"
-                "MinTx_cp3\t100\t140\t90\t90\t40\t140\t2\t1\t90\t180\t90\tGGGGTTTT\n"
+                "MinTx_cp3\tmate_extends_source_suffix\t100\t140\t90\t90\t40\t140\t2\t1\t90\t180\t90\tGGGGTTTT\n"
             )
             candidate_per_record = root / "candidate.per_record.tsv"
             candidate_per_record.write_text(
@@ -232,10 +232,22 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     "1",
                     "--min-candidate-contains-extra-anchor-score",
                     "80",
+                    "--min-extra-terminal-path-candidate-truth-supported",
+                    "1",
+                    "--min-extra-terminal-path-truth-class-improved",
+                    "1",
+                    "--min-extra-terminal-path-terminal-gap-improved",
+                    "1",
                     "--min-truth-class-improved",
                     "1",
                     "--min-terminal-gap-improved",
                     "1",
+                    "--max-extra-terminal-path-candidate-truth-uncontained",
+                    "0",
+                    "--max-extra-terminal-path-truth-class-worsened",
+                    "0",
+                    "--max-extra-terminal-path-terminal-gap-worsened",
+                    "0",
                     "--max-truth-class-worsened",
                     "0",
                     "--max-terminal-gap-worsened",
@@ -258,6 +270,9 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["candidate_contains_component_records_max"], "2.000000")
             self.assertEqual(rows[0]["candidate_contains_extra_component_records_max"], "1.000000")
             self.assertEqual(rows[0]["candidate_contains_extra_anchor_score_max"], "90.000000")
+            self.assertEqual(rows[0]["extra_terminal_path_candidate_truth_supported"], "1")
+            self.assertEqual(rows[0]["extra_terminal_path_truth_class_improved"], "1")
+            self.assertEqual(rows[0]["extra_terminal_path_terminal_gap_improved"], "1")
             self.assertEqual(rows[0]["truth_class_improved"], "1")
             self.assertEqual(rows[0]["terminal_gap_improved"], "1")
             self.assertEqual(
@@ -375,6 +390,39 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertIn(
                 "candidate_contains_extra_anchor_score_below_min",
                 extra_score_rejected[0]["recommendation_reason"],
+            )
+
+            failed_terminal_path = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.terminal_path_rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.terminal_path_rejected.tsv"),
+                    "--min-extra-terminal-path-terminal-gap-improved",
+                    "2",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed_terminal_path.returncode, 0)
+            terminal_path_rejected = read_tsv(
+                root / "recommendations.terminal_path_rejected.tsv"
+            )
+            self.assertEqual(terminal_path_rejected[0]["recommended"], "false")
+            self.assertIn(
+                "extra_terminal_path_terminal_gap_improved_below_min",
+                terminal_path_rejected[0]["recommendation_reason"],
             )
 
 

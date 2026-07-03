@@ -189,6 +189,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-anchor-score",
                     "50",
+                    "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-candidate-truth-supported",
+                    "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-truth-class-improved",
+                    "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-terminal-gap-improved",
+                    "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
                     "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
@@ -200,6 +206,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
                     "0",
                     "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained",
+                    "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-candidate-truth-uncontained",
+                    "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-truth-class-worsened",
+                    "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-terminal-gap-worsened",
                     "0",
                     "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel",
                     "0",
@@ -443,6 +455,18 @@ class RunRealReadPanelTest(unittest.TestCase):
                 commands[2]["command"],
             )
             self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-candidate-truth-supported 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-truth-class-improved 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-terminal-gap-improved 1",
+                commands[2]["command"],
+            )
+            self.assertIn(
                 "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved 1",
                 commands[2]["command"],
             )
@@ -464,6 +488,18 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-summary-max-candidate-truth-uncontained 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-candidate-truth-uncontained 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-truth-class-worsened 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-terminal-gap-worsened 0",
                 commands[2]["command"],
             )
             self.assertIn(
@@ -796,6 +832,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "1",
                     "--read-terminal-mate-union-recommendations-min-candidate-contains-extra-anchor-score",
                     "50",
+                    "--read-terminal-mate-union-recommendations-min-extra-terminal-path-candidate-truth-supported",
+                    "1",
+                    "--read-terminal-mate-union-recommendations-min-extra-terminal-path-truth-class-improved",
+                    "1",
+                    "--read-terminal-mate-union-recommendations-min-extra-terminal-path-terminal-gap-improved",
+                    "1",
                     "--read-terminal-mate-union-recommendations-min-truth-class-improved",
                     "1",
                     "--read-terminal-mate-union-recommendations-min-terminal-gap-improved",
@@ -807,6 +849,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--read-terminal-mate-union-recommendations-max-terminal-gap-worsened",
                     "0",
                     "--read-terminal-mate-union-recommendations-max-candidate-truth-uncontained",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-extra-terminal-path-candidate-truth-uncontained",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-extra-terminal-path-truth-class-worsened",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-extra-terminal-path-terminal-gap-worsened",
                     "0",
                     "--read-terminal-mate-union-recommendations-max-candidate-uncontained-novel",
                     "0",
@@ -1635,6 +1683,18 @@ class RunRealReadPanelTest(unittest.TestCase):
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn(
+                "--min-extra-terminal-path-candidate-truth-supported 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-extra-terminal-path-truth-class-improved 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-extra-terminal-path-terminal-gap-improved 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
                 "--min-truth-class-improved 1",
                 mate_union_recommendation_commands[0]["command"],
             )
@@ -1656,6 +1716,18 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--max-candidate-truth-uncontained 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-extra-terminal-path-candidate-truth-uncontained 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-extra-terminal-path-truth-class-worsened 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-extra-terminal-path-terminal-gap-worsened 0",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn(

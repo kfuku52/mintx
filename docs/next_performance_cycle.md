@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 88 turns the Cycle 87 mate-union extra-anchor score into a stricter
+  terminal-path-safe recommendation gate. The candidate and aggregate
+  mate-union summarizers now accept
+  `--min-extra-terminal-path-candidate-truth-supported`,
+  `--min-extra-terminal-path-truth-class-improved`,
+  `--min-extra-terminal-path-terminal-gap-improved`, and matching
+  `--max-extra-terminal-path-*` safety ceilings for uncontained, truth-class
+  worsened, and terminal-gap worsened rows. `bench/compare.py`,
+  `bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward the new
+  gates so compare/panel/recommendation dry-runs cannot lose this filter. On
+  `work/readterm-mate-union-terminal-safe-cycle88/`, replaying the Cycle 87
+  Arabidopsis component mate-union candidate set through the stricter gate
+  rejects the previous loose recommendation:
+  `extra_terminal_path_candidate_truth_supported=0`,
+  `extra_terminal_path_truth_class_improved=0`,
+  `extra_terminal_path_terminal_gap_improved=0`, and
+  `truth_class_worsened=2`. A record-level audit explains why: all `6`
+  candidates that contain an extra component record are internal
+  (`internal_shared` or `internal_variant_same_ends`), not terminal-path
+  bridge/extension rows, so `extra_terminal_path_rows=0`. Full transcript
+  recall, full/contained recall, partial interval recall, mean transcript
+  coverage, and k-mer recall remain flat versus Cycle 87. This is a necessary
+  safety correction, not a recall gain; the next mutating cycle needs a new
+  worklist that actually contains terminal-path extra-partial rows, likely by
+  broadening mate discovery beyond the current terminal mate source while
+  keeping this strict gate as the promotion floor;
 - Cycle 87 carries the Cycle 86 consolidation idea into read-terminal
   mate-union diagnostics. `bench/probe_read_terminal_mate_unions.py` now emits
   `candidate_bridge_evidence_bases`, `candidate_contains_component_anchor_score`,

@@ -4195,3 +4195,65 @@ Cycle 77 is the 10-cycle baseline and Cycle 86 is the previous cycle.
 | mate-union rank-1 truth-class worsened rows | n/a | n/a | 2 | n/a | n/a |
 | mate-union rank-1 terminal-gap improved rows | n/a | n/a | 0 | n/a | n/a |
 | mate-union rank-1 terminal-gap worsened rows | n/a | n/a | 0 | n/a | n/a |
+
+## Cycle 88 Performance Snapshot
+
+Cycle 88 makes the Cycle 87 mate-union extra-anchor score harder to promote by
+requiring evidence on the subset that both contains an extra component record
+and has a terminal-path relation. The candidate and aggregate mate-union
+summarizers now expose
+`--min-extra-terminal-path-candidate-truth-supported`,
+`--min-extra-terminal-path-truth-class-improved`,
+`--min-extra-terminal-path-terminal-gap-improved`, and matching
+`--max-extra-terminal-path-*` safety ceilings. `bench/compare.py`,
+`bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward those
+gates, so compare/panel dry-runs can distinguish high-anchor internal unions
+from terminal-path partial-to-full candidates.
+
+The stricter gate rejects the Cycle 87 loose mate-union recommendation. It had
+the highest extra-anchor score (`722`), but `0` extra-terminal-path
+truth-supported rows, `0` extra-terminal-path truth-class improvements, `0`
+extra-terminal-path terminal-gap improvements, and `2` truth-class worsenings.
+A record-level audit shows the root cause: all `6` rows that contain an extra
+component record are internal relations (`internal_shared` or
+`internal_variant_same_ends`), so `mate_union_extra_terminal_path_rows=0`.
+Headline full, full/contained, partial, mean-coverage, and k-mer metrics are
+therefore flat versus Cycle 87. This cycle is a safety/selector correction, not
+a recall gain; the next mutating step needs a mate-union worklist that actually
+contains terminal-path extra-partial bridge rows.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-terminal-safe-cycle88/`. The
+machine-readable table is
+`work/readterm-mate-union-terminal-safe-cycle88/cycle88_performance_summary.tsv`.
+Cycle 78 is the 10-cycle baseline and Cycle 87 is the previous cycle.
+
+| metric | Cycle 78 baseline | Cycle 87 previous | Cycle 88 current | delta Cycle 88 vs Cycle 87 | delta Cycle 88 vs Cycle 78 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000196868986534 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 460 | 460 | 0 | +11 |
+| assembly bases | 87973 | 91185 | 91185 | 0 | +3212 |
+| mate-union probe rows | n/a | 192 | 192 | 0 | n/a |
+| mate-union FASTA records | n/a | 144 | 144 | 0 | n/a |
+| mate-union extra component records max | n/a | 1 | 1 | 0 | n/a |
+| mate-union bridge evidence bases max | n/a | 1153 | 1153 | 0 | n/a |
+| mate-union extra anchor score max | n/a | 722 | 722 | 0 | n/a |
+| mate-union extra rows | n/a | n/a | 6 | n/a | n/a |
+| mate-union extra terminal-path rows | n/a | n/a | 0 | n/a | n/a |
+| terminal-safe mate-union recommended | n/a | not evaluated | false | n/a | n/a |
+| terminal-safe extra-terminal-path truth-supported rows | n/a | n/a | 0 | n/a | n/a |
+| terminal-safe extra-terminal-path truth-class improved rows | n/a | n/a | 0 | n/a | n/a |
+| terminal-safe extra-terminal-path terminal-gap improved rows | n/a | n/a | 0 | n/a | n/a |
+| terminal-safe truth-class worsened rows | n/a | n/a | 2 | n/a | n/a |

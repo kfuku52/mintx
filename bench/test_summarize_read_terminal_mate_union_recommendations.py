@@ -49,6 +49,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_terminal_path_candidate_truth_supported="1",
                         extra_terminal_path_candidate_truth_uncontained="0",
                         extra_terminal_path_truth_class_improved="1",
+                        extra_terminal_path_terminal_gap_improved="1",
+                        extra_terminal_path_terminal_gap_delta_evaluated="1",
                         truth_class_improved="1",
                         terminal_gap_improved="1",
                         terminal_gap_delta_evaluated="2",
@@ -89,6 +91,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_terminal_path_candidate_truth_supported="1",
                         extra_terminal_path_candidate_truth_uncontained="0",
                         extra_terminal_path_truth_class_improved="1",
+                        extra_terminal_path_terminal_gap_improved="1",
+                        extra_terminal_path_terminal_gap_delta_evaluated="1",
                         truth_class_improved="2",
                         terminal_gap_improved="2",
                         terminal_gap_delta_evaluated="3",
@@ -149,6 +153,18 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     "2",
                     "--min-candidate-contains-extra-anchor-score",
                     "100",
+                    "--min-extra-terminal-path-candidate-truth-supported",
+                    "2",
+                    "--min-extra-terminal-path-truth-class-improved",
+                    "2",
+                    "--min-extra-terminal-path-terminal-gap-improved",
+                    "2",
+                    "--max-extra-terminal-path-candidate-truth-uncontained",
+                    "0",
+                    "--max-extra-terminal-path-truth-class-worsened",
+                    "0",
+                    "--max-extra-terminal-path-terminal-gap-worsened",
+                    "0",
                     "--min-coverage-delta-median",
                     "0.05",
                 ],
@@ -192,8 +208,10 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(row["extra_terminal_path_candidate_truth_supported"], "2")
             self.assertEqual(row["extra_terminal_path_candidate_truth_uncontained"], "0")
             self.assertEqual(row["extra_terminal_path_truth_class_improved"], "2")
+            self.assertEqual(row["extra_terminal_path_terminal_gap_improved"], "2")
             self.assertEqual(row["extra_terminal_path_candidate_truth_support_rate"], "1")
             self.assertEqual(row["extra_terminal_path_truth_class_improvement_rate"], "1")
+            self.assertEqual(row["extra_terminal_path_terminal_gap_improvement_rate"], "1")
             self.assertEqual(row["truth_class_improved"], "3")
             self.assertEqual(row["terminal_gap_improved"], "3")
             self.assertEqual(row["candidate_truth_support_rate"], "1")
