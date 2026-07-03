@@ -2930,6 +2930,7 @@ def run_source_sink_candidate_eval(
                     records_path,
                     run_dir / "mintx.component_paths.fa",
                     run_dir / "mintx.source_sink_candidates.component_relation.tsv",
+                    int(getattr(args, "k", 0) or 0),
                 )
             )
         else:
@@ -2971,6 +2972,7 @@ def source_sink_candidate_record_metrics(
     path: Path,
     component_fasta_path: Path | None = None,
     relation_out: Path | None = None,
+    k: int = 0,
 ) -> dict[str, str]:
     rows = read_tsv_rows(path)
     statuses = Counter(row.get("status", "") or "missing_status" for row in rows)
@@ -3000,7 +3002,7 @@ def source_sink_candidate_record_metrics(
     if component_fasta_path is not None:
         result.update(
             source_sink_candidate_component_relation_metrics(
-                rows, component_fasta_path, relation_out
+                rows, component_fasta_path, relation_out, k
             )
         )
     return result
@@ -3010,6 +3012,7 @@ def source_sink_candidate_component_relation_metrics(
     rows: list[dict[str, str]],
     component_fasta_path: Path,
     relation_out: Path | None,
+    k: int = 0,
 ) -> dict[str, str]:
     result = {
         "source_sink_candidate_records_component_relation_status": "",
@@ -3035,16 +3038,27 @@ def source_sink_candidate_component_relation_metrics(
     by_status: dict[str, dict[str, float | int]] = {}
     relation_counts: Counter[str] = Counter()
     status_relation_counts: dict[str, Counter[str]] = {}
+    terminal_restore_records = 0
+    terminal_restore_bases = 0
+    terminal_restore_tail_kmer_windows = 0
+    terminal_restore_k_possible_records = 0
+    terminal_restore_short_tail_records = 0
     for row in rows:
         status = row.get("status", "") or "missing_status"
         sequence = (row.get("sequence") or "").upper()
-        relation = best_component_relation(sequence, component_records)
+        relation = best_component_relation(sequence, component_records, k)
         relation_name = str(relation["relation"])
         relation_counts[relation_name] += 1
         status_relation_counts.setdefault(status, Counter())[relation_name] += 1
         candidate_only_bases = int(relation["candidate_only_bases"])
         component_only_bases = int(relation["component_only_bases"])
         candidate_length_delta_bases = int(relation["candidate_length_delta_bases"])
+        terminal_restore_bases_for_row = int(relation["terminal_restore_bases"])
+        terminal_restore_tail_kmer_windows_for_row = int(
+            relation["terminal_restore_tail_kmer_windows"]
+        )
+        terminal_restore_possible = terminal_restore_bases_for_row > 0
+        terminal_restore_k_possible = terminal_restore_tail_kmer_windows_for_row > 0
         relation_rows.append(
             {
                 "candidate_idx": row.get("candidate_idx", ""),
@@ -3063,6 +3077,14 @@ def source_sink_candidate_component_relation_metrics(
                 "candidate_only_bases": str(candidate_only_bases),
                 "component_only_bases": str(component_only_bases),
                 "candidate_length_delta_bases": str(candidate_length_delta_bases),
+                "terminal_restore_side": str(relation["terminal_restore_side"]),
+                "terminal_restore_bases": str(terminal_restore_bases_for_row),
+                "terminal_restore_tail_kmer_windows": str(
+                    terminal_restore_tail_kmer_windows_for_row
+                ),
+                "terminal_restore_k_possible": (
+                    "true" if terminal_restore_k_possible else "false"
+                ),
                 "component_bases": str(relation["component_bases"]),
                 "component_header": relation["header"],
             }
@@ -3078,6 +3100,11 @@ def source_sink_candidate_component_relation_metrics(
                 "component_only_bases": 0,
                 "candidate_longer_records": 0,
                 "component_longer_records": 0,
+                "terminal_restore_records": 0,
+                "terminal_restore_bases": 0,
+                "terminal_restore_tail_kmer_windows": 0,
+                "terminal_restore_k_possible_records": 0,
+                "terminal_restore_short_tail_records": 0,
             },
         )
         max_shared_fraction = max(max_shared_fraction, relation["shared_fraction"])
@@ -3111,6 +3138,31 @@ def source_sink_candidate_component_relation_metrics(
         else:
             uncontained += 1
             status_summary["uncontained"] = int(status_summary["uncontained"]) + 1
+        if terminal_restore_possible:
+            terminal_restore_records += 1
+            terminal_restore_bases += terminal_restore_bases_for_row
+            terminal_restore_tail_kmer_windows += terminal_restore_tail_kmer_windows_for_row
+            status_summary["terminal_restore_records"] = (
+                int(status_summary["terminal_restore_records"]) + 1
+            )
+            status_summary["terminal_restore_bases"] = (
+                int(status_summary["terminal_restore_bases"])
+                + terminal_restore_bases_for_row
+            )
+            status_summary["terminal_restore_tail_kmer_windows"] = (
+                int(status_summary["terminal_restore_tail_kmer_windows"])
+                + terminal_restore_tail_kmer_windows_for_row
+            )
+            if terminal_restore_k_possible:
+                terminal_restore_k_possible_records += 1
+                status_summary["terminal_restore_k_possible_records"] = (
+                    int(status_summary["terminal_restore_k_possible_records"]) + 1
+                )
+            else:
+                terminal_restore_short_tail_records += 1
+                status_summary["terminal_restore_short_tail_records"] = (
+                    int(status_summary["terminal_restore_short_tail_records"]) + 1
+                )
 
     if relation_out is not None:
         relation_out.parent.mkdir(parents=True, exist_ok=True)
@@ -3130,6 +3182,10 @@ def source_sink_candidate_component_relation_metrics(
                 "candidate_only_bases",
                 "component_only_bases",
                 "candidate_length_delta_bases",
+                "terminal_restore_side",
+                "terminal_restore_bases",
+                "terminal_restore_tail_kmer_windows",
+                "terminal_restore_k_possible",
                 "component_bases",
                 "component_header",
             ]
@@ -3138,8 +3194,24 @@ def source_sink_candidate_component_relation_metrics(
             writer.writerows(relation_rows)
 
     result["source_sink_candidate_records_component_relation_status"] = "ok"
+    result["source_sink_candidate_records_component_relation_k"] = str(k)
     result["source_sink_candidate_records_contained_by_component_records"] = str(contained)
     result["source_sink_candidate_records_uncontained_by_component_records"] = str(uncontained)
+    result["source_sink_candidate_records_terminal_restore_component_records"] = str(
+        terminal_restore_records
+    )
+    result["source_sink_candidate_records_terminal_restore_bases"] = str(
+        terminal_restore_bases
+    )
+    result["source_sink_candidate_records_terminal_restore_tail_kmer_windows"] = str(
+        terminal_restore_tail_kmer_windows
+    )
+    result[
+        "source_sink_candidate_records_terminal_restore_k_possible_component_records"
+    ] = str(terminal_restore_k_possible_records)
+    result[
+        "source_sink_candidate_records_terminal_restore_short_tail_component_records"
+    ] = str(terminal_restore_short_tail_records)
     result["source_sink_candidate_records_max_component_shared_fraction"] = format_number(
         max_shared_fraction
     )
@@ -3191,6 +3263,21 @@ def source_sink_candidate_component_relation_metrics(
         result[
             f"source_sink_candidate_records_{status}_component_longer_candidate_records"
         ] = str(int(summary.get("component_longer_records", 0)))
+        result[
+            f"source_sink_candidate_records_{status}_terminal_restore_component_records"
+        ] = str(int(summary.get("terminal_restore_records", 0)))
+        result[f"source_sink_candidate_records_{status}_terminal_restore_bases"] = str(
+            int(summary.get("terminal_restore_bases", 0))
+        )
+        result[
+            f"source_sink_candidate_records_{status}_terminal_restore_tail_kmer_windows"
+        ] = str(int(summary.get("terminal_restore_tail_kmer_windows", 0)))
+        result[
+            f"source_sink_candidate_records_{status}_terminal_restore_k_possible_component_records"
+        ] = str(int(summary.get("terminal_restore_k_possible_records", 0)))
+        result[
+            f"source_sink_candidate_records_{status}_terminal_restore_short_tail_component_records"
+        ] = str(int(summary.get("terminal_restore_short_tail_records", 0)))
         for relation in [
             "equal",
             "contained",
@@ -3238,6 +3325,7 @@ def read_fasta_records(path: Path) -> list[tuple[str, str, str]]:
 def best_component_relation(
     sequence: str,
     component_records: list[tuple[str, str, str]],
+    k: int = 0,
 ) -> dict[str, str | int | float]:
     if not sequence:
         return empty_component_relation("missing_sequence")
@@ -3288,6 +3376,7 @@ def best_component_relation(
                 "candidate_only_bases": len(sequence) - shared_bases,
                 "component_only_bases": len(component_sequence) - shared_bases,
                 "candidate_length_delta_bases": len(sequence) - len(component_sequence),
+                **terminal_restore_relation_fields(sequence, component_sequence, k),
                 "component_bases": len(component_sequence),
             }
     return best
@@ -3305,7 +3394,43 @@ def empty_component_relation(relation: str) -> dict[str, str | int | float]:
         "candidate_only_bases": 0,
         "component_only_bases": 0,
         "candidate_length_delta_bases": 0,
+        "terminal_restore_side": "",
+        "terminal_restore_bases": 0,
+        "terminal_restore_tail_kmer_windows": 0,
         "component_bases": 0,
+    }
+
+
+def terminal_restore_relation_fields(
+    sequence: str,
+    component_sequence: str,
+    k: int,
+) -> dict[str, str | int]:
+    if not sequence or not component_sequence or len(sequence) <= len(component_sequence):
+        return {
+            "terminal_restore_side": "",
+            "terminal_restore_bases": 0,
+            "terminal_restore_tail_kmer_windows": 0,
+        }
+    tail = ""
+    side = ""
+    if sequence.startswith(component_sequence):
+        side = "suffix"
+        tail = sequence[len(component_sequence) :]
+    elif sequence.endswith(component_sequence):
+        side = "prefix"
+        tail = sequence[: len(sequence) - len(component_sequence)]
+    if not tail:
+        return {
+            "terminal_restore_side": "",
+            "terminal_restore_bases": 0,
+            "terminal_restore_tail_kmer_windows": 0,
+        }
+    tail_kmer_windows = max(0, len(tail) - k + 1) if k > 0 else 0
+    return {
+        "terminal_restore_side": side,
+        "terminal_restore_bases": len(tail),
+        "terminal_restore_tail_kmer_windows": tail_kmer_windows,
     }
 
 

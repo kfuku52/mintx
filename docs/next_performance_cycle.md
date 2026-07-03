@@ -1450,6 +1450,26 @@ output. The next cycle should look for restore/bridge candidates that pass this
 tail-internal k-mer default and add read/pair evidence so the existing partial
 fragments can be extended or stitched with a real positive recall delta.
 
+Cycle 43 is recorded under `work/source-sink-terminal-tail-diagnostics-cycle/`.
+`bench/compare.py` now annotates
+`mintx.source_sink_candidates.component_relation.tsv` with terminal restore
+opportunity columns: `terminal_restore_side`, `terminal_restore_bases`,
+`terminal_restore_tail_kmer_windows`, and `terminal_restore_k_possible`. The
+same counters are lifted into `source_sink_candidate_records_*` summary fields
+overall and by candidate status. On the three-seed Arabidopsis degraded focus
+panel, `srcsink_pair90_keepoverhang` exposes seven terminal restore
+opportunities totaling `80` tail bases, but all are shorter than the assembly
+`k=25` and therefore have `0` tail k-mer windows. The seed 1 `pair_rescued`
+tail remains the known `15` bp suffix with
+`terminal_restore_k_possible=false`; `srcsink_pair90_restoreseq_default`
+correctly rejects it once through the Cycle 42 default guard and stays identical
+to keepoverhang (`mean transcript coverage=0.044019497`, k-mer recall
+`0.018506823`, interval-covered transcripts `164`, uncontained contigs `0`).
+This cycle does not change assembly quality; it makes the next bridge/extend
+step measurable. The next mutating target should use read-terminal or pair-span
+support to handle these short terminal tails, because solid-tail restore cannot
+accept them at the current k.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

@@ -246,6 +246,11 @@ selected-similar counts. Candidate-record TSVs now include the reconstructed
 candidate sequence; when `mintx.component_paths.fa` is present, compare also
 writes `mintx.source_sink_candidates.component_relation.tsv` and lifts exact
 containment plus shared-prefix/shared-suffix/terminal-overlap counts by status.
+The relation sidecar also reports `terminal_restore_side`,
+`terminal_restore_bases`, `terminal_restore_tail_kmer_windows`, and
+`terminal_restore_k_possible`, plus status-level summary counters, so panels can
+separate source-sink candidates that could pass a tail-internal k-mer restore
+guard from short terminal tails that need read/pair bridge evidence.
 Together, the `source_sink_candidate_*` and `source_sink_candidate_records_*`
 columns make it clear whether the current graph-side source-to-sink gates
 emitted replayable candidates, whether an opt-in rescue survived into

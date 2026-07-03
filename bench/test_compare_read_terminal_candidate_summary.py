@@ -176,6 +176,96 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(pair_rescued["component_only_bases"], "4")
             self.assertEqual(pair_rescued["candidate_length_delta_bases"], "-4")
 
+    def test_source_sink_relation_reports_terminal_restore_tail_opportunities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component_fasta = root / "mintx.component_paths.fa"
+            component_fasta.write_text(">comp1 len=6\nAAACCC\n>comp2 len=6\nGGGTTT\n")
+            rows = [
+                {
+                    "candidate_idx": "0",
+                    "component_id": "0",
+                    "status": "pair_rescued",
+                    "path": "a",
+                    "sequence": "AAACCCGG",
+                },
+                {
+                    "candidate_idx": "1",
+                    "component_id": "0",
+                    "status": "pair_rescued",
+                    "path": "b",
+                    "sequence": "AAACCCTTT",
+                },
+                {
+                    "candidate_idx": "2",
+                    "component_id": "1",
+                    "status": "terminal_supported",
+                    "path": "c",
+                    "sequence": "CCCGGGTTT",
+                },
+            ]
+            relation_out = root / "relations.tsv"
+
+            result = compare.source_sink_candidate_component_relation_metrics(
+                rows,
+                component_fasta,
+                relation_out,
+                k=3,
+            )
+
+            self.assertEqual(result["source_sink_candidate_records_component_relation_k"], "3")
+            self.assertEqual(
+                result["source_sink_candidate_records_terminal_restore_component_records"],
+                "3",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_terminal_restore_k_possible_component_records"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_terminal_restore_short_tail_component_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_pair_rescued_terminal_restore_component_records"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_pair_rescued_terminal_restore_tail_kmer_windows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_pair_rescued_terminal_restore_short_tail_component_records"
+                ],
+                "1",
+            )
+
+            relation_rows = list(
+                csv.DictReader(relation_out.open(), delimiter="\t")
+            )
+            by_idx = {row["candidate_idx"]: row for row in relation_rows}
+            self.assertEqual(by_idx["0"]["terminal_restore_side"], "suffix")
+            self.assertEqual(by_idx["0"]["terminal_restore_bases"], "2")
+            self.assertEqual(by_idx["0"]["terminal_restore_tail_kmer_windows"], "0")
+            self.assertEqual(by_idx["0"]["terminal_restore_k_possible"], "false")
+            self.assertEqual(by_idx["1"]["terminal_restore_side"], "suffix")
+            self.assertEqual(by_idx["1"]["terminal_restore_bases"], "3")
+            self.assertEqual(by_idx["1"]["terminal_restore_tail_kmer_windows"], "1")
+            self.assertEqual(by_idx["1"]["terminal_restore_k_possible"], "true")
+            self.assertEqual(by_idx["2"]["terminal_restore_side"], "prefix")
+            self.assertEqual(by_idx["2"]["terminal_restore_bases"], "3")
+            self.assertEqual(by_idx["2"]["terminal_restore_tail_kmer_windows"], "1")
+            self.assertEqual(by_idx["2"]["terminal_restore_k_possible"], "true")
+
     def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
