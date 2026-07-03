@@ -680,6 +680,28 @@ def main() -> int:
         default=60,
     )
     parser.add_argument(
+        "--mintx-component-source-sink-selected-tail-post-stitch",
+        action="store_true",
+        help=(
+            "rerun exact same-component component-record stitching after "
+            "selected-similar source-sink tail replay"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-selected-similar-promote",
+        action="store_true",
+        help=(
+            "emit guarded selected-similar source-sink candidate records that "
+            "contain selected partial component records"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-selected-similar-promote-max-added-bases",
+        type=int,
+        default=360,
+        help="maximum extra bases allowed for selected-similar source-sink promotion",
+    )
+    parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="unitigs",
@@ -2051,6 +2073,18 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_source_sink_selected_tail_replay_min_tail_bases),
                 "--component-source-sink-selected-tail-replay-max-tail-bases",
                 str(args.mintx_component_source_sink_selected_tail_replay_max_tail_bases),
+                *(
+                    ["--component-source-sink-selected-tail-post-stitch"]
+                    if args.mintx_component_source_sink_selected_tail_post_stitch
+                    else []
+                ),
+                *(
+                    ["--component-source-sink-selected-similar-promote"]
+                    if args.mintx_component_source_sink_selected_similar_promote
+                    else []
+                ),
+                "--component-source-sink-selected-similar-promote-max-added-bases",
+                str(args.mintx_component_source_sink_selected_similar_promote_max_added_bases),
                 "--component-min-novel-edge-support",
                 str(args.mintx_component_min_novel_edge_support),
                 "--component-min-extra-edges",

@@ -1880,3 +1880,57 @@ k-mer precision at `1.0` with no uncontained contig increase. It does not yet
 increase partial-interval or full recall, so the next cycle should consume
 these now-native short-tail restorations as bridge/stitch seeds rather than
 adding more singleton tail length.
+
+## Cycle 51 Performance Snapshot
+
+Cycle 51 moves the partial-to-full conversion work from passive short-tail
+restoration into guarded candidate promotion. The implementation adds two
+post-tail stages: exact same-component post-stitching after selected-tail
+replay, and selected-similar source-sink promotion for candidates that contain
+an already selected same-component partial record. The `degraded-recall` preset
+now lowers the effective graph count to `min_count=2`, enables the selected-tail
+post-stitch and selected-similar promote stages, and leaves the selected-similar
+promotion capped at `360` added bases. The min-count change is the active lever
+on this focused panel: at the previous `min_count=3`, the post-stitch,
+selected-similar promotion, prefix/suffix graft, and suffix-cap-open probes
+were all quality-neutral or no-op.
+
+Arabidopsis degraded three-seed focused panel:
+`work/mincount2-selected-tail-cycle51/`, compared against the Cycle 50
+selected-tail preset, Cycle 49 support-rejected native replay, and the Cycle 40
+source-sink restore-sequence calibration snapshot. The machine-readable table
+is `work/mincount2-selected-tail-cycle51/cycle51_performance_summary.tsv`.
+
+| metric | Cycle 40 source-sink restoreseq rejected | Cycle 49 native support-rejected max60 | Cycle 50 degraded-recall selected-tail preset | Cycle 51 mincount2 selected-similar promote | delta Cycle 51 vs Cycle 50 | delta Cycle 51 vs Cycle 40 |
+|---|---:|---:|---:|---:|---:|---:|
+| selected-tail restored records | 0 | 0 | 6 | 17 | +11 | +17 |
+| selected-tail restored bases | 0 | 0 | 65 | 188 | +123 | +188 |
+| selected-similar promote records | 0 | 0 | 0 | 6 | +6 | +6 |
+| selected-similar promote added bases | 0 | 0 | 0 | 117 | +117 | +117 |
+| selected-similar promote contained matches | 0 | 0 | 0 | 6 | +6 | +6 |
+| post-stitch edges | 0 | 0 | 0 | 0 | 0 | 0 |
+| prefix graft candidates | 0 | 0 | 0 | 0 | 0 | 0 |
+| suffix graft candidates | 0 | 0 | 0 | 0 | 0 | 0 |
+| full transcript recall | 0 | 0 | 0 | 0.001111111111 | +0.001111111111 | +0.001111111111 |
+| full/contained recall | 0 | 0 | 0 | 0.001111111111 | +0.001111111111 | +0.001111111111 |
+| partial interval recall | 0.181111111111 | 0.178888888889 | 0.178888888889 | 0.312222222222 | +0.133333333333 | +0.131111111111 |
+| interval-covered transcripts | 163 | 161 | 161 | 282 | +121 | +119 |
+| mean transcript coverage | 0.0436846178675 | 0.0429739129933 | 0.0430583463457 | 0.085409808972 | +0.042351462626 | +0.041725191105 |
+| k-mer recall | 0.0185102366183 | 0.0185068227053 | 0.0185807908216 | 0.045115999076 | +0.026535208254 | +0.026605762458 |
+| k-mer precision | 1 | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 50 | 49 | 49 | 122 | +73 | +72 |
+| assembly bases | 17956 | 17439 | 17504 | 43653 | +26149 | +25697 |
+| mean wall time, seconds | 0.190333333333 | 0.191666666667 | 0.204666666667 | 0.229 | +0.024333333333 | +0.038666666667 |
+| max peak RSS, bytes | 19832832 | 21106688 | 20733952 | 25956352 | +5222400 | +6123520 |
+
+Cycle 51 is a real but still small partial-to-full step: the focused panel gets
+the first nonzero full transcript and full/contained recall in this line, while
+partial interval recall, interval-covered transcript count, mean transcript
+coverage, and k-mer recall all jump with k-mer precision still `1.0` and
+uncontained contigs still `0`. It is not yet a broad SOTA claim or an
+external-tool rerun. The main remaining gap is that exact post-stitch and
+prefix/suffix graft candidates are still inactive here, so the next conversion
+cycle should turn the newly exposed `min_count=2` partial records into
+multi-record bridge/stitch opportunities rather than just emitting more
+standalone partials.
