@@ -24,16 +24,23 @@ SUMMARY_FIELDS = [
     "max_overlap_bases",
     "max_added_bases",
     "min_junction_read_support",
+    "min_junction_pair_support",
     "min_junction_anchor",
     "max_junction_anchor",
     "min_junction_supported_max_anchor",
+    "min_junction_pair_supported_max_anchor",
     "drop_targets",
     "dropped_target_records",
     "junction_read_supported_rows",
+    "junction_pair_supported_rows",
     "selected_junction_read_support_sum",
     "selected_junction_read_support_max",
+    "selected_junction_pair_support_sum",
+    "selected_junction_pair_support_max",
     "selected_junction_supported_anchor_count_sum",
     "selected_junction_supported_max_anchor_max",
+    "selected_junction_pair_supported_anchor_count_sum",
+    "selected_junction_pair_supported_max_anchor_max",
     "rejected_rows",
     "rejected_side",
     "rejected_record_idx",
@@ -41,6 +48,8 @@ SUMMARY_FIELDS = [
     "rejected_added_bases",
     "rejected_junction_read_support",
     "rejected_junction_supported_max_anchor",
+    "rejected_junction_pair_support",
+    "rejected_junction_pair_supported_max_anchor",
     "rejected_conflict",
 ]
 
@@ -59,6 +68,12 @@ SELECTED_FIELDS = [
     "junction_min_supported_anchor",
     "junction_max_supported_anchor",
     "junction_support_profile",
+    "junction_pair_support",
+    "junction_pair_anchor",
+    "junction_pair_supported_anchor_count",
+    "junction_pair_min_supported_anchor",
+    "junction_pair_max_supported_anchor",
+    "junction_pair_support_profile",
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
@@ -83,6 +98,12 @@ CANDIDATE_FIELDS = [
     "junction_min_supported_anchor",
     "junction_max_supported_anchor",
     "junction_support_profile",
+    "junction_pair_support",
+    "junction_pair_anchor",
+    "junction_pair_supported_anchor_count",
+    "junction_pair_min_supported_anchor",
+    "junction_pair_max_supported_anchor",
+    "junction_pair_support_profile",
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
@@ -115,6 +136,12 @@ class StitchCandidate:
     junction_min_supported_anchor: int
     junction_max_supported_anchor: int
     junction_support_profile: str
+    junction_pair_support: int
+    junction_pair_anchor: int
+    junction_pair_supported_anchor_count: int
+    junction_pair_min_supported_anchor: int
+    junction_pair_max_supported_anchor: int
+    junction_pair_support_profile: str
 
     @property
     def candidate_id(self) -> str:
@@ -182,6 +209,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-junction-pair-support",
+        type=int,
+        default=0,
+        help=(
+            "minimum oriented read pairs spanning source and target stitch anchors; "
+            "zero disables this guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-junction-pair-supported-max-anchor",
+        type=int,
+        default=0,
+        help=(
+            "minimum largest anchor length with nonzero stitch pair support; "
+            "zero disables this profile guard"
+        ),
+    )
+    parser.add_argument(
         "--drop-targets",
         action="store_true",
         help="drop target records fully contained by the stitched source record",
@@ -190,13 +235,16 @@ def main() -> int:
 
     records = read_fasta(args.component_fasta)
     selected_rows = read_tsv(args.selected)
-    reads = read_oriented_reads(args)
+    left_reads = read_oriented_read_file(args.left, args.revcomp_left) if args.left else []
+    right_reads = read_oriented_read_file(args.right, args.revcomp_right) if args.right else []
+    reads = left_reads + right_reads
+    read_pairs = list(zip(left_reads, right_reads)) if left_reads and right_reads else []
     candidates: list[StitchCandidate] = []
     candidate_reports: list[dict[str, str]] = []
     rejected = Counter()
     for row in selected_rows:
         row_candidates, row_rejected, row_reports = candidates_from_selected_row(
-            row, records, reads, args
+            row, records, reads, read_pairs, args
         )
         rejected.update(row_rejected)
         candidates.extend(row_candidates)
@@ -217,6 +265,7 @@ def candidates_from_selected_row(
     row: dict[str, str],
     records: list[FastaRecord],
     reads: list[str],
+    read_pairs: list[tuple[str, str]],
     args: argparse.Namespace,
 ) -> tuple[list[StitchCandidate], Counter[str], list[dict[str, str]]]:
     rejected = Counter()
@@ -252,6 +301,7 @@ def candidates_from_selected_row(
                     overlap,
                     added_bases,
                     empty_junction_support(),
+                    empty_junction_support(),
                     "rejected_added_bases",
                 )
             )
@@ -261,6 +311,14 @@ def candidates_from_selected_row(
             target.seq,
             overlap,
             reads,
+            args.min_junction_anchor,
+            args.max_junction_anchor,
+        )
+        pair_support = junction_pair_support(
+            source,
+            target.seq,
+            overlap,
+            read_pairs,
             args.min_junction_anchor,
             args.max_junction_anchor,
         )
@@ -275,6 +333,7 @@ def candidates_from_selected_row(
                     overlap,
                     added_bases,
                     support,
+                    pair_support,
                     "rejected_junction_read_support",
                 )
             )
@@ -293,7 +352,44 @@ def candidates_from_selected_row(
                     overlap,
                     added_bases,
                     support,
+                    pair_support,
                     "rejected_junction_supported_max_anchor",
+                )
+            )
+            continue
+        if pair_support.read_support < args.min_junction_pair_support:
+            rejected["junction_pair_support"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    overlap,
+                    added_bases,
+                    support,
+                    pair_support,
+                    "rejected_junction_pair_support",
+                )
+            )
+            continue
+        if (
+            args.min_junction_pair_supported_max_anchor > 0
+            and pair_support.max_supported_anchor
+            < args.min_junction_pair_supported_max_anchor
+        ):
+            rejected["junction_pair_supported_max_anchor"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    overlap,
+                    added_bases,
+                    support,
+                    pair_support,
+                    "rejected_junction_pair_supported_max_anchor",
                 )
             )
             continue
@@ -306,6 +402,7 @@ def candidates_from_selected_row(
                 overlap,
                 added_bases,
                 support,
+                pair_support,
                 "candidate",
             )
         )
@@ -323,6 +420,12 @@ def candidates_from_selected_row(
                 junction_min_supported_anchor=support.min_supported_anchor,
                 junction_max_supported_anchor=support.max_supported_anchor,
                 junction_support_profile=support.support_profile,
+                junction_pair_support=pair_support.read_support,
+                junction_pair_anchor=pair_support.anchor,
+                junction_pair_supported_anchor_count=pair_support.supported_anchor_count,
+                junction_pair_min_supported_anchor=pair_support.min_supported_anchor,
+                junction_pair_max_supported_anchor=pair_support.max_supported_anchor,
+                junction_pair_support_profile=pair_support.support_profile,
             )
         )
     if not out and best_overlap < args.min_overlap_bases:
@@ -338,6 +441,7 @@ def candidate_report_row(
     overlap: int,
     added_bases: int,
     support: JunctionSupport,
+    pair_support: JunctionSupport,
     status: str,
 ) -> dict[str, str]:
     source = records[source_idx]
@@ -359,6 +463,14 @@ def candidate_report_row(
         "junction_min_supported_anchor": str(support.min_supported_anchor),
         "junction_max_supported_anchor": str(support.max_supported_anchor),
         "junction_support_profile": support.support_profile,
+        "junction_pair_support": str(pair_support.read_support),
+        "junction_pair_anchor": str(pair_support.anchor),
+        "junction_pair_supported_anchor_count": str(
+            pair_support.supported_anchor_count
+        ),
+        "junction_pair_min_supported_anchor": str(pair_support.min_supported_anchor),
+        "junction_pair_max_supported_anchor": str(pair_support.max_supported_anchor),
+        "junction_pair_support_profile": pair_support.support_profile,
         "source_extension_bases": row.get("added_bases", ""),
         "source_mean_cov": row.get("source_mean_cov", ""),
         "component_introduced_novel_kmers": row.get(
@@ -394,6 +506,51 @@ def junction_read_support(
             best_support = support
             best_anchor = anchor
             best_bridge = bridge
+    anchors = [anchor for anchor, support in supported]
+    return JunctionSupport(
+        read_support=best_support,
+        anchor=best_anchor,
+        bridge_sequence=best_bridge,
+        supported_anchor_count=len(supported),
+        min_supported_anchor=min(anchors, default=0),
+        max_supported_anchor=max(anchors, default=0),
+        support_profile=";".join(f"{anchor}:{support}" for anchor, support in supported),
+    )
+
+
+def junction_pair_support(
+    source: str,
+    target: str,
+    overlap: int,
+    read_pairs: list[tuple[str, str]],
+    min_anchor: int,
+    max_anchor: int,
+) -> JunctionSupport:
+    if not read_pairs:
+        return empty_junction_support()
+    best_support = 0
+    best_anchor = 0
+    best_bridge = ""
+    supported: list[tuple[int, int]] = []
+    for anchor in range(max(1, min_anchor), max(1, max_anchor) + 1):
+        if len(source) < anchor or len(target) < overlap + anchor:
+            continue
+        source_anchor = source[-anchor:]
+        target_anchor = target[overlap : overlap + anchor]
+        support = sum(
+            1
+            for left, right in read_pairs
+            if (
+                (source_anchor in left and target_anchor in right)
+                or (source_anchor in right and target_anchor in left)
+            )
+        )
+        if support > 0:
+            supported.append((anchor, support))
+        if support > best_support or (support == best_support and anchor > best_anchor):
+            best_support = support
+            best_anchor = anchor
+            best_bridge = f"{source_anchor}|{target_anchor}"
     anchors = [anchor for anchor, support in supported]
     return JunctionSupport(
         read_support=best_support,
@@ -535,21 +692,8 @@ def read_fasta(path: Path) -> list[FastaRecord]:
     return records
 
 
-def read_oriented_reads(args: argparse.Namespace) -> list[str]:
-    reads: list[str] = []
-    if args.left:
-        reads.extend(
-            orient_read(seq, args.revcomp_left)
-            for seq in read_fastx(args.left)
-            if is_acgt(seq)
-        )
-    if args.right:
-        reads.extend(
-            orient_read(seq, args.revcomp_right)
-            for seq in read_fastx(args.right)
-            if is_acgt(seq)
-        )
-    return reads
+def read_oriented_read_file(path: Path, revcomp: bool) -> list[str]:
+    return [orient_read(seq, revcomp) for seq in read_fastx(path) if is_acgt(seq)]
 
 
 def read_fastx(path: Path) -> list[str]:
@@ -652,6 +796,20 @@ def write_selected(
                     "junction_min_supported_anchor": candidate.junction_min_supported_anchor,
                     "junction_max_supported_anchor": candidate.junction_max_supported_anchor,
                     "junction_support_profile": candidate.junction_support_profile,
+                    "junction_pair_support": candidate.junction_pair_support,
+                    "junction_pair_anchor": candidate.junction_pair_anchor,
+                    "junction_pair_supported_anchor_count": (
+                        candidate.junction_pair_supported_anchor_count
+                    ),
+                    "junction_pair_min_supported_anchor": (
+                        candidate.junction_pair_min_supported_anchor
+                    ),
+                    "junction_pair_max_supported_anchor": (
+                        candidate.junction_pair_max_supported_anchor
+                    ),
+                    "junction_pair_support_profile": (
+                        candidate.junction_pair_support_profile
+                    ),
                     "source_extension_bases": row.get("added_bases", ""),
                     "source_mean_cov": row.get("source_mean_cov", ""),
                     "component_introduced_novel_kmers": row.get(
@@ -714,10 +872,14 @@ def write_summary(
         "max_overlap_bases": str(args.max_overlap_bases),
         "max_added_bases": str(args.max_added_bases),
         "min_junction_read_support": str(args.min_junction_read_support),
+        "min_junction_pair_support": str(args.min_junction_pair_support),
         "min_junction_anchor": str(args.min_junction_anchor),
         "max_junction_anchor": str(args.max_junction_anchor),
         "min_junction_supported_max_anchor": str(
             args.min_junction_supported_max_anchor
+        ),
+        "min_junction_pair_supported_max_anchor": str(
+            args.min_junction_pair_supported_max_anchor
         ),
         "drop_targets": "true" if args.drop_targets else "false",
         "dropped_target_records": (
@@ -728,11 +890,20 @@ def write_summary(
         "junction_read_supported_rows": str(
             sum(1 for candidate in stitched if candidate.junction_read_support > 0)
         ),
+        "junction_pair_supported_rows": str(
+            sum(1 for candidate in stitched if candidate.junction_pair_support > 0)
+        ),
         "selected_junction_read_support_sum": str(
             sum(candidate.junction_read_support for candidate in stitched)
         ),
         "selected_junction_read_support_max": str(
             max((candidate.junction_read_support for candidate in stitched), default=0)
+        ),
+        "selected_junction_pair_support_sum": str(
+            sum(candidate.junction_pair_support for candidate in stitched)
+        ),
+        "selected_junction_pair_support_max": str(
+            max((candidate.junction_pair_support for candidate in stitched), default=0)
         ),
         "selected_junction_supported_anchor_count_sum": str(
             sum(candidate.junction_supported_anchor_count for candidate in stitched)
@@ -740,6 +911,18 @@ def write_summary(
         "selected_junction_supported_max_anchor_max": str(
             max(
                 (candidate.junction_max_supported_anchor for candidate in stitched),
+                default=0,
+            )
+        ),
+        "selected_junction_pair_supported_anchor_count_sum": str(
+            sum(candidate.junction_pair_supported_anchor_count for candidate in stitched)
+        ),
+        "selected_junction_pair_supported_max_anchor_max": str(
+            max(
+                (
+                    candidate.junction_pair_max_supported_anchor
+                    for candidate in stitched
+                ),
                 default=0,
             )
         ),

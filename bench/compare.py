@@ -1329,6 +1329,21 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-pair-support",
+        type=int,
+        default=0,
+        help="minimum oriented read-pair support for the support-rejected stitch junction",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-pair-supported-max-anchor",
+        type=int,
+        default=0,
+        help=(
+            "minimum largest anchor length with nonzero oriented read-pair support "
+            "for the support-rejected stitch junction"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-candidates",
         nargs="?",
         const="auto",
@@ -5161,6 +5176,22 @@ def run_read_terminal_support_rejected_stitch(
             getattr(
                 args,
                 "mintx_component_read_terminal_support_rejected_stitch_min_junction_supported_max_anchor",
+                0,
+            )
+        ),
+        "--min-junction-pair-support",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_junction_pair_support",
+                0,
+            )
+        ),
+        "--min-junction-pair-supported-max-anchor",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_junction_pair_supported_max_anchor",
                 0,
             )
         ),

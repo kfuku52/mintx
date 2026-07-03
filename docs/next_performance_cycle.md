@@ -1652,6 +1652,31 @@ pair-placement support, same-component partial-container relation, or multiple
 independent long-anchor reads. A promoted row must preserve zero novel-kmer
 uncontained contigs and improve k-mer or interval coverage.
 
+Cycle 71 is recorded under
+`work/degraded-recall-supportrejected-stitch2-pairprofile-cycle71/`. The stitch
+selector now records oriented read-pair placement profiles for every
+support-rejected exact-overlap candidate and exposes optional pair gates through
+`--mintx-component-read-terminal-support-rejected-stitch-min-junction-pair-support`
+and
+`--mintx-component-read-terminal-support-rejected-stitch-min-junction-pair-supported-max-anchor`.
+The accepted run keeps the Cycle 70 selection gate unchanged and uses pair
+support as diagnostics only. On the three-seed panel, all `92` candidate rows
+have short-anchor pair support, including the `84` rows rejected by the
+supported-max-anchor guard. The two selected stitches have strong pair counts
+(`599` and `484`) but only reach pair-supported anchors up to `6` bp, while the
+candidate-level maximum is `8` bp. Headline metrics are flat versus Cycle 70:
+full/full-contained recall `0.00111111111111111`, partial interval recall
+`0.637777777777778`, mean transcript coverage `0.159992708082545`, k-mer recall
+`0.0863867940739021`, precision `1.0`, and zero uncontained/novel-kmer
+uncontained contigs. The next mutating cycle should stop treating generic short
+pair support as a rescue signal and instead target partial-to-full conversion
+directly: join the Cycle 71 candidate TSV to same-component partial-container
+or boundary-container evidence, then allow a stitch only when a candidate has a
+specific partial container to complete plus longer independent read/pair anchor
+support. Any promoted setting should still report full/full-contained recall in
+the comparison table and should require a positive k-mer or interval-coverage
+delta with zero novel-uncontained contigs.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

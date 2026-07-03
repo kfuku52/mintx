@@ -271,6 +271,87 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
             )
             self.assertEqual(candidate_rows[1]["junction_support_profile"], "2:1")
 
+    def test_junction_pair_support_filters_unpaired_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=8 path=a\n"
+                "AAAACCCC\n"
+                ">rec2 len=8 path=b\n"
+                "CCCCGGGG\n"
+                ">rec3 len=8 path=c\n"
+                "CCCCTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tadded_bases\n"
+                "rt1\t0\tMinTx_u1\tsuffix\t4\n"
+            )
+            left = root / "left.fq"
+            left.write_text("@l1\nAAAACCCC\n+\nIIIIIIII\n")
+            right = root / "right.fq"
+            right.write_text("@r1\nCCCC\n+\nIIII\n")
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            selected_out = root / "stitched.selected.tsv"
+            candidates_out = root / "stitched.candidates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--candidates-out",
+                    str(candidates_out),
+                    "--min-overlap-bases",
+                    "4",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--revcomp-right",
+                    "--min-junction-read-support",
+                    "0",
+                    "--min-junction-anchor",
+                    "4",
+                    "--max-junction-anchor",
+                    "4",
+                    "--min-junction-pair-support",
+                    "1",
+                ],
+                check=True,
+            )
+
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["target_record_idx"], "1")
+            self.assertEqual(selected_rows[0]["junction_pair_support"], "1")
+            self.assertEqual(selected_rows[0]["junction_pair_anchor"], "4")
+            self.assertEqual(selected_rows[0]["junction_pair_support_profile"], "4:1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "1")
+            self.assertEqual(summary_row["stitched_rows"], "1")
+            self.assertEqual(summary_row["rejected_junction_pair_support"], "1")
+            self.assertEqual(summary_row["junction_pair_supported_rows"], "1")
+            self.assertEqual(summary_row["selected_junction_pair_support_sum"], "1")
+
+            candidate_rows = read_tsv(candidates_out)
+            self.assertEqual(
+                [(row["target_record_idx"], row["status"]) for row in candidate_rows],
+                [("1", "selected"), ("2", "rejected_junction_pair_support")],
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

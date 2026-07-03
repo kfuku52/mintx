@@ -3102,3 +3102,78 @@ anchor removes them without sacrificing the two known safe stitches. The next
 cycle should keep this profile guard and look for a new positive signal among
 the `84` rejected rows: pair placement, same-component partial-container
 relations, or multiple independent long-anchor reads.
+
+## Cycle 71 Performance Snapshot
+
+Cycle 71 adds oriented read-pair placement diagnostics to the support-rejected
+stitch selector without changing the accepted Cycle 70 gate. The stitch helper
+now records, for every accepted or rejected exact-overlap candidate, whether one
+oriented mate contains the source terminal anchor and the other contains the
+target post-overlap anchor. The new diagnostic fields include
+`junction_pair_support`, `junction_pair_support_profile`, pair-supported anchor
+count, min/max pair-supported anchor, and optional pair gates
+`--min-junction-pair-support` and
+`--min-junction-pair-supported-max-anchor`. `bench/compare.py` and both panel
+runners forward the same knobs under
+`--mintx-component-read-terminal-support-rejected-stitch-*`.
+
+The pair probe is intentionally diagnostic-only in this accepted run:
+`min_overlap_bases=2`, `min_junction_anchor=4`, and
+`min_junction_supported_max_anchor=10` are unchanged from Cycle 70, while
+`min_junction_pair_support=0`. On the three-seed panel, all `92` candidate rows
+have short-anchor pair support, including all `84` rows rejected by the
+supported-max-anchor guard. The selected stitches have strong pair counts
+(`599` and `484`) but only reach pair-supported anchors up to `6` bp; rejected
+rows also show short pair support. That means short pair placement is not a safe
+positive selector by itself. It is useful evidence to keep, but it does not yet
+bridge partials into full transcripts.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-stitch2-pairprofile-cycle71/`. The
+machine-readable table is
+`work/degraded-recall-supportrejected-stitch2-pairprofile-cycle71/cycle71_performance_summary.tsv`.
+Cycle 61 is the 10-cycle baseline and Cycle 70 is the previous cycle.
+
+| metric | Cycle 61 baseline | Cycle 70 previous | Cycle 71 current | delta Cycle 71 vs Cycle 70 | delta Cycle 71 vs Cycle 61 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.564444444444444 | 0.637777777777778 | 0.637777777777778 | 0 | +0.073333333333334 |
+| interval-covered transcripts | 509 | 575 | 575 | 0 | +66 |
+| interval-covered 25 recall | 0.244444444444444 | 0.255555555555556 | 0.255555555555556 | 0 | +0.011111111111112 |
+| interval-covered 50 recall | 0.0522222222222222 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.0044444444444445 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.14797409946886 | 0.159992708082545 | 0.159992708082545 | 0 | +0.012018608613685 |
+| k-mer recall | 0.0784255488149739 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.00796124525892819 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 370 | 449 | 449 | 0 | +79 |
+| assembly bases | 78876 | 87973 | 87973 | 0 | +9097 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| support-rejected stitch min overlap | n/a | 2 | 2 | 0 | n/a |
+| stitch min junction anchor | n/a | 4 | 4 | 0 | n/a |
+| stitch min supported max anchor | n/a | 10 | 10 | 0 | n/a |
+| stitch rejected supported max anchor | n/a | 84 | 84 | 0 | n/a |
+| stitch candidate report rows | n/a | 92 | 92 | 0 | n/a |
+| stitch candidate report selected rows | n/a | 2 | 2 | 0 | n/a |
+| stitch candidate report pair-supported rows | n/a | n/a | 92 | n/a | n/a |
+| stitch candidate report pair max anchor | n/a | n/a | 8 | n/a | n/a |
+| selected stitch pair support sum | n/a | n/a | 1083 | n/a | n/a |
+| selected stitch pair max anchor | n/a | n/a | 6 | n/a | n/a |
+| report min_len | 125 | 116 | 116 | 0 | -9 |
+| mean wall time, seconds | 0.177333333333333 | 0.201 | 0.194666666666667 | -0.00633333333333302 | +0.017333333333334 |
+| max peak RSS, bytes | 35061760 | 35987456 | 39268352 | +3280896 | +4206592 |
+
+This is another evidence cycle, not a recall-gain cycle. The main result is a
+negative discriminator: pair placement at `4..8` bp anchors is widespread across
+both selected and rejected rows, so using it directly would likely admit the
+same short-anchor artifacts that Cycle 70 removed. The next cycle should pivot
+from generic pair support to a stronger partial-to-full signal: same-component
+partial-container relation, multiple independent long-anchor pair/read support,
+or a stitch/extend step that requires measurable conversion of a known partial
+container toward a specific transcript end.
