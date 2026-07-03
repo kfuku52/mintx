@@ -289,6 +289,24 @@ def mintx_component_read_terminal_support_rejected_replay_path(
     return Path(value)
 
 
+def mintx_component_read_terminal_support_rejected_stitch_requested(
+    args: argparse.Namespace,
+) -> bool:
+    return bool(
+        getattr(args, "mintx_component_read_terminal_support_rejected_stitch", None)
+    )
+
+
+def mintx_component_read_terminal_support_rejected_stitch_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.component_read_terminal_support_rejected_stitch.fa"
+    return Path(value)
+
+
 def mintx_source_sink_terminal_tail_replay_requested(args: argparse.Namespace) -> bool:
     return bool(getattr(args, "mintx_source_sink_terminal_tail_replay", None))
 
@@ -1245,6 +1263,50 @@ def main() -> int:
         help="forward --allow-cross-component-boundary to the support-rejected replayer",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch",
+        nargs="?",
+        const="auto",
+        help=(
+            "stitch the support-rejected replay FASTA through exact suffix-prefix "
+            "overlaps; use auto for "
+            "mintx.component_read_terminal_support_rejected_stitch.fa"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-as-assembly",
+        action="store_true",
+        help="evaluate the stitched support-rejected FASTA as the mintx assembly",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-overlap-bases",
+        type=int,
+        default=8,
+        help="minimum exact overlap for support-rejected replay stitching",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-max-overlap-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum exact overlap for support-rejected replay stitching; "
+            "zero disables this ceiling"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-max-added-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum target-only bases added by support-rejected replay stitching; "
+            "zero disables this ceiling"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
+        action="store_true",
+        help="drop stitched target records from the support-rejected stitch FASTA",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-native-replay",
         action="store_true",
         help=(
@@ -1700,6 +1762,15 @@ def main() -> int:
                     )
                     assembly_override = replay_result.pop("_assembly_override", "")
                     row.update(replay_result)
+                    if assembly_override:
+                        assembly = Path(assembly_override)
+                    stitch_result = run_read_terminal_support_rejected_stitch(
+                        args,
+                        run_dir,
+                        replay_result,
+                    )
+                    assembly_override = stitch_result.pop("_assembly_override", "")
+                    row.update(stitch_result)
                     if assembly_override:
                         assembly = Path(assembly_override)
                 if assembly is not None:
@@ -4925,6 +4996,120 @@ def run_read_terminal_support_rejected_replay(
         and replay_path.exists()
     ):
         result["_assembly_override"] = str(replay_path)
+    return result
+
+
+def run_read_terminal_support_rejected_stitch(
+    args: argparse.Namespace,
+    run_dir: Path,
+    replay_result: dict[str, str],
+) -> dict[str, str]:
+    stitch_path = mintx_component_read_terminal_support_rejected_stitch_path(
+        getattr(args, "mintx_component_read_terminal_support_rejected_stitch", None),
+        run_dir,
+        "mintx",
+    )
+    if stitch_path is None:
+        return {}
+
+    replay_raw = replay_result.get("read_terminal_support_rejected_replay", "")
+    selected_raw = replay_result.get("read_terminal_support_rejected_replay_selected", "")
+    replay_path = Path(replay_raw) if replay_raw else None
+    selected_path = Path(selected_raw) if selected_raw else None
+    summary_path = run_dir / "mintx.component_read_terminal_support_rejected_stitch.summary.tsv"
+    stitched_selected_path = (
+        run_dir / "mintx.component_read_terminal_support_rejected_stitch.selected.tsv"
+    )
+    log_path = run_dir / "mintx.component_read_terminal_support_rejected_stitch.log"
+    result = {
+        "read_terminal_support_rejected_stitch_status": "",
+        "read_terminal_support_rejected_stitch": str(stitch_path),
+        "read_terminal_support_rejected_stitch_component_fasta": str(replay_path or ""),
+        "read_terminal_support_rejected_stitch_selected_source": str(
+            selected_path or ""
+        ),
+        "read_terminal_support_rejected_stitch_summary": str(summary_path),
+        "read_terminal_support_rejected_stitch_selected": str(
+            stitched_selected_path
+        ),
+        "read_terminal_support_rejected_stitch_log": str(log_path),
+        "read_terminal_support_rejected_stitch_command": "",
+    }
+    if replay_path is None or not replay_path.exists():
+        result["read_terminal_support_rejected_stitch_status"] = "missing_replay_fasta"
+        log_path.write_text(f"missing support-rejected replay FASTA: {replay_path}\n")
+        return result
+    if selected_path is None or not selected_path.exists():
+        result["read_terminal_support_rejected_stitch_status"] = "missing_selected"
+        log_path.write_text(f"missing support-rejected selected TSV: {selected_path}\n")
+        return result
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("stitch_support_rejected_replay.py")),
+        "--component-fasta",
+        str(replay_path),
+        "--selected",
+        str(selected_path),
+        "--out",
+        str(stitch_path),
+        "--summary-out",
+        str(summary_path),
+        "--selected-out",
+        str(stitched_selected_path),
+        "--min-overlap-bases",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_overlap_bases",
+                8,
+            )
+        ),
+        "--max-overlap-bases",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_max_overlap_bases",
+                0,
+            )
+        ),
+        "--max-added-bases",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_max_added_bases",
+                0,
+            )
+        ),
+    ]
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_drop_targets",
+        False,
+    ):
+        cmd.append("--drop-targets")
+    result["read_terminal_support_rejected_stitch_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["read_terminal_support_rejected_stitch_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["read_terminal_support_rejected_stitch_status"] = "ok"
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is not None:
+        result.update(prefix_keys(summary_row, "read_terminal_support_rejected_stitch_"))
+
+    if (
+        getattr(
+            args,
+            "mintx_component_read_terminal_support_rejected_stitch_as_assembly",
+            False,
+        )
+        and stitch_path.exists()
+    ):
+        result["_assembly_override"] = str(stitch_path)
     return result
 
 

@@ -526,6 +526,40 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch",
+        nargs="?",
+        const="auto",
+        help="Forward support-rejected replay exact-overlap stitching.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-as-assembly",
+        action="store_true",
+        help="Evaluate the support-rejected stitch FASTA as the mintx assembly.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-overlap-bases",
+        type=int,
+        default=8,
+        help="Forward the stitch minimum exact overlap.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-max-overlap-bases",
+        type=int,
+        default=0,
+        help="Forward the stitch maximum exact overlap; zero disables this ceiling.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-max-added-bases",
+        type=int,
+        default=0,
+        help="Forward the stitch maximum target-only added bases.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
+        action="store_true",
+        help="Forward support-rejected stitch target-record dropping.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-native-replay",
         action="store_true",
         help="Forward native MinTx support-rejected read-terminal replay.",
@@ -3246,6 +3280,33 @@ def build_compare_cmd(
                     args.mintx_component_read_terminal_support_rejected_replay_max_component_introduced_novel_kmers
                 ),
             ]
+        )
+    if args.mintx_component_read_terminal_support_rejected_stitch:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-stitch",
+                args.mintx_component_read_terminal_support_rejected_stitch,
+                "--mintx-component-read-terminal-support-rejected-stitch-min-overlap-bases",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_min_overlap_bases
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-max-overlap-bases",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_max_overlap_bases
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-max-added-bases",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_max_added_bases
+                ),
+            ]
+        )
+    if args.mintx_component_read_terminal_support_rejected_stitch_as_assembly:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-stitch-as-assembly"
+        )
+    if args.mintx_component_read_terminal_support_rejected_stitch_drop_targets:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-stitch-drop-targets"
         )
     if args.mintx_component_read_terminal_support_rejected_native_replay:
         cmd.extend(

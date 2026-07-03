@@ -2840,3 +2840,64 @@ partial records, require source coverage plus a short novel-kmer ceiling, and
 promote only when the patched sequence either increases interval coverage
 without novel uncontained evidence or becomes contained by a same-component
 partial island.
+
+## Cycle 67 Performance Snapshot
+
+Cycle 67 adds that first bridge/stitch calibration layer. The new
+`bench/stitch_support_rejected_replay.py` consumes the Cycle 66
+support-rejected replay FASTA plus its selected TSV, searches only selected
+suffix rows for exact suffix-prefix overlap into another component record, and
+emits a stitched FASTA sidecar. `bench/compare.py`, `bench/run_real_panel.py`,
+and `bench/run_real_read_panel.py` forward the stitch controls, so the same
+probe can run as a normal compare variant. The accepted setting is
+`--mintx-component-read-terminal-support-rejected-stitch-min-overlap-bases 8`
+on top of the Cycle 66 suffix selector.
+
+This is still a tiny step: the three-seed panel has only one safe stitchable
+row, in seed 1, adding `110` target-only bases after a `10` bp exact overlap.
+That row improves k-mer recall without changing partial interval counts or
+mean transcript coverage. The key guardrail is now explicit: lowering the
+stitch overlap threshold to `6` applies three stitches / `343` bases but emits
+`2` novel-kmer uncontained contigs and drops k-mer precision below `1.0`; the
+`8` bp threshold keeps precision `1.0` and uncontained contigs at `0`. Full and
+full/contained recall remain flat.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-stitch8-cycle67/`. The machine-readable
+table is
+`work/degraded-recall-supportrejected-stitch8-cycle67/cycle67_performance_summary.tsv`.
+Cycle 57 is the 10-cycle comparison point and Cycle 66 is the previous cycle.
+
+| metric | Cycle 57 baseline | Cycle 66 previous | Cycle 67 current | delta Cycle 67 vs Cycle 66 | delta Cycle 67 vs Cycle 57 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.553333333333333 | 0.637777777777778 | 0.637777777777778 | 0 | +0.0844444444444447 |
+| interval-covered transcripts | 499 | 575 | 575 | 0 | +76 |
+| interval-covered 25 recall | 0.24 | 0.255555555555556 | 0.255555555555556 | 0 | +0.015555555555556 |
+| interval-covered 50 recall | 0.0511111111111111 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.00555555555555558 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.145507803943254 | 0.159992708082545 | 0.159992708082545 | 0 | +0.0144849041392911 |
+| k-mer recall | 0.076390856630445 | 0.0863481030592075 | 0.0863640346534935 | +1.59315942860061e-05 | +0.00997317802304847 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 355 | 449 | 449 | 0 | +94 |
+| assembly bases | 76728 | 87734 | 87844 | +110 | +11116 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| support-rejected stitch rows | n/a | n/a | 1 | n/a | n/a |
+| support-rejected stitch added bases | n/a | n/a | 110 | n/a | n/a |
+| support-rejected stitch min overlap | n/a | n/a | 8 | n/a | n/a |
+| report min_len | 126 | 116 | 116 | 0 | -10 |
+| mean wall time, seconds | 0.222666666666667 | 0.200666666666667 | 0.201666666666667 | +0.001 | -0.0209999999999997 |
+| max peak RSS, bytes | 28463104 | 38092800 | 37761024 | -331776 | +9297920 |
+
+The next cycle should make the stitch selector less sequence-only. The current
+exact-overlap stitch can safely keep the one `10` bp overlap, but short `6-7`
+bp overlaps need another independent signal before promotion: read-pair
+support across the stitched junction, same-transcript interval delta from the
+candidate FASTA, or a same-component partial-container relation. Without that
+extra signal, widening the overlap threshold immediately reintroduces the
+novel-uncontained failure mode.

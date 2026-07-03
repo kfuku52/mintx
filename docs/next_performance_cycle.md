@@ -1578,6 +1578,23 @@ promote only when the combined sequence preserves the Cycle 66 source-coverage
 and short-novel-kmer gates while increasing transcript interval coverage
 without novel-uncontained evidence.
 
+Cycle 67 is recorded under
+`work/degraded-recall-supportrejected-stitch8-cycle67/`. The first
+replacement-aware bridge/stitch calibration is now in
+`bench/stitch_support_rejected_replay.py` and wired through compare plus both
+panel runners. It stitches only selected support-rejected suffix rows into
+exact suffix-prefix overlaps. On the Arabidopsis degraded focus panel, the safe
+threshold is currently narrow: `min_overlap_bases=8` applies one seed 1 stitch
+after a `10` bp exact overlap, adds `110` target-only bases, keeps precision
+`1.0` and uncontained contigs `0`, and nudges k-mer recall
+`0.0863481030592075 -> 0.0863640346534935` with full/contained and partial
+interval recall flat. Lowering the same threshold to `6` applies three stitches
+and `343` bases but introduces `2` novel-kmer uncontained contigs, so short
+overlaps need an independent truth-free signal before promotion. The next cycle
+should add read-pair support or partial-container relation checks for the `6-7`
+bp overlap band, then rerun the same stitch replay as an assembly only when the
+additional signal preserves zero novel-uncontained records.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

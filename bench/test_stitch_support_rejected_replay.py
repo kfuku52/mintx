@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Tests for stitch_support_rejected_replay.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("stitch_support_rejected_replay.py")
+
+
+class StitchSupportRejectedReplayTest(unittest.TestCase):
+    def test_stitches_suffix_replay_to_exact_prefix_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=9 path=a\n"
+                "AAACCCGGG\n"
+                ">rec2 len=8 path=b\n"
+                "GGGTTTAA\n"
+                ">rec3 len=6 path=c\n"
+                "CCCCCC\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tadded_bases\t"
+                "source_mean_cov\tcomponent_introduced_novel_kmers\n"
+                "rt1\t0\tMinTx_u1\tsuffix\t3\t5.5\t3\n"
+            )
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            selected_out = root / "stitched.selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--min-overlap-bases",
+                    "3",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCGGGTTTAA")
+            self.assertEqual(parsed[1][1], "GGGTTTAA")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "1")
+            self.assertEqual(summary_row["stitched_rows"], "1")
+            self.assertEqual(summary_row["added_bases"], "5")
+            self.assertEqual(summary_row["rejected_overlap"], "0")
+
+            stitched_row = read_tsv(selected_out)[0]
+            self.assertEqual(stitched_row["candidate_id"], "rt1")
+            self.assertEqual(stitched_row["source_record_idx"], "0")
+            self.assertEqual(stitched_row["target_record_idx"], "1")
+            self.assertEqual(stitched_row["overlap_bases"], "3")
+            self.assertEqual(stitched_row["added_bases"], "5")
+            self.assertEqual(stitched_row["source_mean_cov"], "5.5")
+
+    def test_min_overlap_rejects_short_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=9 path=a\n"
+                "AAACCCGGG\n"
+                ">rec2 len=8 path=b\n"
+                "GGGTTTAA\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tadded_bases\n"
+                "rt1\t0\tMinTx_u1\tsuffix\t3\n"
+            )
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--min-overlap-bases",
+                    "4",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "0")
+            self.assertEqual(summary_row["stitched_rows"], "0")
+            self.assertEqual(summary_row["rejected_overlap"], "1")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    header = ""
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(parts)))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header:
+        records.append((header, "".join(parts)))
+    return records
+
+
+if __name__ == "__main__":
+    unittest.main()
