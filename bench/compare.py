@@ -657,6 +657,29 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-source-sink-selected-tail-replay",
+        action="store_true",
+        help=(
+            "replay terminal tails from selected-similar source-to-sink "
+            "candidates onto matching final component records"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-selected-tail-replay-min-bridge-support",
+        type=int,
+        default=1,
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-selected-tail-replay-min-tail-bases",
+        type=int,
+        default=1,
+    )
+    parser.add_argument(
+        "--mintx-component-source-sink-selected-tail-replay-max-tail-bases",
+        type=int,
+        default=60,
+    )
+    parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="unitigs",
@@ -1984,6 +2007,17 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 ),
                 "--component-source-sink-rescue-restore-min-solid-tail-kmers",
                 str(args.mintx_component_source_sink_rescue_restore_min_solid_tail_kmers),
+                *(
+                    ["--component-source-sink-selected-tail-replay"]
+                    if args.mintx_component_source_sink_selected_tail_replay
+                    else []
+                ),
+                "--component-source-sink-selected-tail-replay-min-bridge-support",
+                str(args.mintx_component_source_sink_selected_tail_replay_min_bridge_support),
+                "--component-source-sink-selected-tail-replay-min-tail-bases",
+                str(args.mintx_component_source_sink_selected_tail_replay_min_tail_bases),
+                "--component-source-sink-selected-tail-replay-max-tail-bases",
+                str(args.mintx_component_source_sink_selected_tail_replay_max_tail_bases),
                 "--component-min-novel-edge-support",
                 str(args.mintx_component_min_novel_edge_support),
                 "--component-min-extra-edges",

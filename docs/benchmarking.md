@@ -1689,3 +1689,35 @@ activity proof to
 instead of the patch-emission gate, because exact rediscoveries should protect
 or prioritize an existing partial container rather than inflate output with a
 duplicate patch.
+
+## Cycle 47 Performance Snapshot
+
+Cycle 47 promotes the Cycle 46 selected-similar source-sink terminal-tail
+calibration replay into native MinTx as
+`--component-source-sink-selected-tail-replay`. The native guard runs after
+read-terminal extension and post-prefix grafting, only patches same-component
+records that are terminal-contained by a `selected_similar` source-to-sink
+candidate, and defaults to a 60 bp maximum tail so long candidate suffixes stay
+diagnostic-only.
+
+Arabidopsis degraded three-seed focused panel:
+`work/source-sink-selected-tail-native-cycle47/panel/panel_summary.tsv`.
+
+| metric | Cycle 45 keepoverhang | Cycle 46 selected-similar calibration replay | Cycle 47 native selected-tail replay | delta Cycle 47 vs Cycle 46 | delta Cycle 47 vs Cycle 45 |
+|---|---:|---:|---:|---:|---:|
+| replay/restored rows | 0 | 6 | 6 | 0 | +6 |
+| replay/restored bases | 0 | 65 | 65 | 0 | +65 |
+| mean transcript coverage | 0.044019497 | 0.044103930 | 0.044103930 | 0 | +0.000084433 |
+| mean transcript k-mer coverage | 0.056899288 | 0.057104566 | 0.057104566 | 0 | +0.000205278 |
+| k-mer recall | 0.018506823 | 0.018580791 | 0.018580791 | 0 | +0.000073968 |
+| interval-covered transcripts | 164 | 164 | 164 | 0 | 0 |
+| interval-covered 75 transcripts | 1 | 1 | 1 | 0 | 0 |
+| k-mer precision | 1.000000 | 1.000000 | 1.000000 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+
+The strict variant delta in
+`work/source-sink-selected-tail-native-cycle47/default_delta.tsv` passes with
+no interval, precision, or uncontained regression. An unbounded native first
+pass added `279` bp and dropped interval-covered transcripts from `164` to
+`161`, so `--component-source-sink-selected-tail-replay-max-tail-bases 60` is
+kept as the native default; `0` remains available only for calibration sweeps.
