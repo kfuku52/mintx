@@ -488,6 +488,10 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 1)]
     pub component_source_sink_selected_tail_replay_min_bridge_support: u32,
 
+    /// Minimum total bridge support across a selected-similar source-to-sink candidate before replaying its terminal tail. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_source_sink_selected_tail_replay_min_bridge_sum: u32,
+
     /// Minimum terminal-tail bases added by selected-similar source-to-sink replay.
     #[arg(long, default_value_t = 1)]
     pub component_source_sink_selected_tail_replay_min_tail_bases: usize,
@@ -2120,10 +2124,13 @@ struct ComponentPathStats {
     source_sink_rescue_restore_solid_guard_rejected_bases: usize,
     source_sink_selected_tail_replay: bool,
     source_sink_selected_tail_replay_min_bridge_support: u32,
+    source_sink_selected_tail_replay_min_bridge_sum: u32,
     source_sink_selected_tail_replay_min_tail_bases: usize,
     source_sink_selected_tail_replay_max_tail_bases: usize,
     source_sink_selected_tail_replay_candidate_records: usize,
     source_sink_selected_tail_replay_eligible_candidates: usize,
+    source_sink_selected_tail_replay_bridge_sum_rejected_candidates: usize,
+    source_sink_selected_tail_replay_bridge_sum_filtered_records: usize,
     source_sink_selected_tail_replay_terminal_match_candidates: usize,
     source_sink_selected_tail_replay_tail_length_rejected_candidates: usize,
     source_sink_selected_tail_replay_restored_records: usize,
@@ -2263,6 +2270,7 @@ struct ComponentPathWriteConfig<'a> {
     source_sink_rescue_restore_min_solid_tail_kmers: usize,
     source_sink_selected_tail_replay: bool,
     source_sink_selected_tail_replay_min_bridge_support: u32,
+    source_sink_selected_tail_replay_min_bridge_sum: u32,
     source_sink_selected_tail_replay_min_tail_bases: usize,
     source_sink_selected_tail_replay_max_tail_bases: usize,
     source_sink_selected_tail_post_stitch: bool,
@@ -3130,6 +3138,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_source_sink_selected_tail_replay,
                     source_sink_selected_tail_replay_min_bridge_support: args
                         .component_source_sink_selected_tail_replay_min_bridge_support,
+                    source_sink_selected_tail_replay_min_bridge_sum: args
+                        .component_source_sink_selected_tail_replay_min_bridge_sum,
                     source_sink_selected_tail_replay_min_tail_bases: args
                         .component_source_sink_selected_tail_replay_min_tail_bases,
                     source_sink_selected_tail_replay_max_tail_bases: args
@@ -3466,9 +3476,12 @@ fn apply_component_preset(args: &mut AssembleArgs) {
         ComponentPreset::DegradedRecall => {
             args.k = 25;
             args.min_count = 2;
-            args.min_len = 129;
+            args.min_len = 126;
             apply_large_component_base_preset(args, 4);
             args.component_source_sink_selected_tail_replay = true;
+            if args.component_source_sink_selected_tail_replay_min_bridge_sum == 0 {
+                args.component_source_sink_selected_tail_replay_min_bridge_sum = 3;
+            }
             args.component_source_sink_selected_tail_post_stitch = true;
             args.component_source_sink_selected_similar_promote = true;
             args.component_internal_merge_max_patches = 0;
@@ -7929,6 +7942,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_source_sink_selected_tail_replay_min_bridge_sum\t{}",
+            paths.source_sink_selected_tail_replay_min_bridge_sum
+        )?;
+        writeln!(
+            writer,
             "component_path_source_sink_selected_tail_replay_min_tail_bases\t{}",
             paths.source_sink_selected_tail_replay_min_tail_bases
         )?;
@@ -7946,6 +7964,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_selected_tail_replay_eligible_candidates\t{}",
             paths.source_sink_selected_tail_replay_eligible_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_selected_tail_replay_bridge_sum_rejected_candidates\t{}",
+            paths.source_sink_selected_tail_replay_bridge_sum_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_selected_tail_replay_bridge_sum_filtered_records\t{}",
+            paths.source_sink_selected_tail_replay_bridge_sum_filtered_records
         )?;
         writeln!(
             writer,
@@ -28516,6 +28544,8 @@ struct SourceSinkSelectedTailSequence {
 struct SourceSinkSelectedTailReplayStats {
     candidate_records: usize,
     eligible_candidates: usize,
+    bridge_sum_rejected_candidates: usize,
+    bridge_sum_filtered_records: usize,
     terminal_match_candidates: usize,
     tail_length_rejected_candidates: usize,
     restored_records: usize,
@@ -28567,21 +28597,31 @@ fn restore_source_sink_selected_similar_terminal_tails(
     records: &mut [PathSequenceRecord],
     candidates: &[SourceSinkSelectedTailSequence],
     min_bridge_support: u32,
+    min_bridge_sum: u32,
     min_tail_bases: usize,
     max_tail_bases: usize,
-) -> SourceSinkSelectedTailReplayStats {
+) -> (SourceSinkSelectedTailReplayStats, Vec<bool>) {
     let mut stats = SourceSinkSelectedTailReplayStats {
         candidate_records: candidates.len(),
         ..SourceSinkSelectedTailReplayStats::default()
     };
     let mut prefix_patches: Vec<Option<SourceSinkSelectedTailPatch>> = vec![None; records.len()];
     let mut suffix_patches: Vec<Option<SourceSinkSelectedTailPatch>> = vec![None; records.len()];
+    let mut low_bridge_sum_prefix_patches: Vec<Option<SourceSinkSelectedTailPatch>> =
+        vec![None; records.len()];
+    let mut low_bridge_sum_suffix_patches: Vec<Option<SourceSinkSelectedTailPatch>> =
+        vec![None; records.len()];
 
     for candidate in candidates {
         if candidate.min_bridge_support < min_bridge_support {
             continue;
         }
-        stats.eligible_candidates += 1;
+        let low_bridge_sum = min_bridge_sum > 0 && candidate.bridge_support_sum < min_bridge_sum;
+        if low_bridge_sum {
+            stats.bridge_sum_rejected_candidates += 1;
+        } else {
+            stats.eligible_candidates += 1;
+        }
         let mut terminal_match = false;
         let mut accepted_match = false;
         for (record_idx, record) in records.iter().enumerate() {
@@ -28608,9 +28648,17 @@ fn restore_source_sink_selected_similar_terminal_tails(
                 bridge_support_sum: candidate.bridge_support_sum,
             };
             let slot = if prefix {
-                &mut prefix_patches[record_idx]
+                if low_bridge_sum {
+                    &mut low_bridge_sum_prefix_patches[record_idx]
+                } else {
+                    &mut prefix_patches[record_idx]
+                }
             } else {
-                &mut suffix_patches[record_idx]
+                if low_bridge_sum {
+                    &mut low_bridge_sum_suffix_patches[record_idx]
+                } else {
+                    &mut suffix_patches[record_idx]
+                }
             };
             if slot
                 .as_ref()
@@ -28620,16 +28668,28 @@ fn restore_source_sink_selected_similar_terminal_tails(
             }
         }
         if terminal_match {
-            stats.terminal_match_candidates += 1;
+            if !low_bridge_sum {
+                stats.terminal_match_candidates += 1;
+            }
             if !accepted_match {
                 stats.tail_length_rejected_candidates += 1;
             }
         }
     }
 
+    let mut bridge_sum_filtered_records = vec![false; records.len()];
     for (idx, record) in records.iter_mut().enumerate() {
         let prefix_patch = prefix_patches[idx].take();
         let suffix_patch = suffix_patches[idx].take();
+        let low_bridge_sum_prefix_patch = low_bridge_sum_prefix_patches[idx].take();
+        let low_bridge_sum_suffix_patch = low_bridge_sum_suffix_patches[idx].take();
+        if (prefix_patch.is_none() && low_bridge_sum_prefix_patch.is_some())
+            || (suffix_patch.is_none() && low_bridge_sum_suffix_patch.is_some())
+        {
+            bridge_sum_filtered_records[idx] = true;
+            stats.bridge_sum_filtered_records += 1;
+            continue;
+        }
         if prefix_patch.is_none() && suffix_patch.is_none() {
             continue;
         }
@@ -28676,7 +28736,7 @@ fn restore_source_sink_selected_similar_terminal_tails(
         stats.suffix_bases += suffix_len;
     }
 
-    stats
+    (stats, bridge_sum_filtered_records)
 }
 
 fn source_sink_selected_tail_patch_better(
@@ -29911,14 +29971,26 @@ fn write_component_paths(
             )?;
     }
     if config.source_sink_selected_tail_replay {
-        source_sink_selected_tail_replay_stats =
+        let (replay_stats, bridge_sum_filtered_records) =
             restore_source_sink_selected_similar_terminal_tails(
                 &mut records,
                 &source_sink_selected_tail_sequences,
                 config.source_sink_selected_tail_replay_min_bridge_support,
+                config.source_sink_selected_tail_replay_min_bridge_sum,
                 config.source_sink_selected_tail_replay_min_tail_bases,
                 config.source_sink_selected_tail_replay_max_tail_bases,
             );
+        source_sink_selected_tail_replay_stats = replay_stats;
+        if source_sink_selected_tail_replay_stats.bridge_sum_filtered_records > 0 {
+            records = records
+                .into_iter()
+                .enumerate()
+                .filter_map(|(idx, record)| {
+                    (!bridge_sum_filtered_records[idx]).then_some(record)
+                })
+                .collect();
+            fit_records = component_fit_records(&records, unitigs);
+        }
     }
     if config.source_sink_selected_similar_promote {
         let step_start = Instant::now();
@@ -30408,6 +30480,8 @@ fn write_component_paths(
         source_sink_selected_tail_replay: config.source_sink_selected_tail_replay,
         source_sink_selected_tail_replay_min_bridge_support: config
             .source_sink_selected_tail_replay_min_bridge_support,
+        source_sink_selected_tail_replay_min_bridge_sum: config
+            .source_sink_selected_tail_replay_min_bridge_sum,
         source_sink_selected_tail_replay_min_tail_bases: config
             .source_sink_selected_tail_replay_min_tail_bases,
         source_sink_selected_tail_replay_max_tail_bases: config
@@ -30416,6 +30490,10 @@ fn write_component_paths(
             .candidate_records,
         source_sink_selected_tail_replay_eligible_candidates:
             source_sink_selected_tail_replay_stats.eligible_candidates,
+        source_sink_selected_tail_replay_bridge_sum_rejected_candidates:
+            source_sink_selected_tail_replay_stats.bridge_sum_rejected_candidates,
+        source_sink_selected_tail_replay_bridge_sum_filtered_records:
+            source_sink_selected_tail_replay_stats.bridge_sum_filtered_records,
         source_sink_selected_tail_replay_terminal_match_candidates:
             source_sink_selected_tail_replay_stats.terminal_match_candidates,
         source_sink_selected_tail_replay_tail_length_rejected_candidates:
@@ -39468,7 +39546,7 @@ mod tests {
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
-        assert_eq!(args.min_len, 129);
+        assert_eq!(args.min_len, 126);
         assert!(args.component_source_sink_selected_tail_replay);
         assert!(args.component_source_sink_selected_tail_post_stitch);
         assert!(args.component_source_sink_selected_similar_promote);
@@ -39479,6 +39557,10 @@ mod tests {
         assert_eq!(
             args.component_source_sink_selected_tail_replay_min_bridge_support,
             1
+        );
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_min_bridge_sum,
+            3
         );
         assert_eq!(
             args.component_source_sink_selected_tail_replay_min_tail_bases,
@@ -41794,8 +41876,14 @@ mod tests {
             test_source_sink_selected_tail_sequence(2, 3, b"AAAACCCCTTTT", 9, 9),
         ];
 
-        let stats =
-            restore_source_sink_selected_similar_terminal_tails(&mut records, &candidates, 4, 1, 0);
+        let (stats, filtered_records) = restore_source_sink_selected_similar_terminal_tails(
+            &mut records,
+            &candidates,
+            4,
+            0,
+            1,
+            0,
+        );
 
         assert_eq!(stats.candidate_records, 3);
         assert_eq!(stats.eligible_candidates, 3);
@@ -41805,6 +41893,7 @@ mod tests {
         assert_eq!(stats.restored_bases, 8);
         assert_eq!(stats.prefix_bases, 4);
         assert_eq!(stats.suffix_bases, 4);
+        assert!(filtered_records.iter().all(|filtered| !filtered));
         assert_eq!(records[0].seq, b"AAAACCCCGGGG");
         assert!(records[0]
             .path
@@ -41831,13 +41920,20 @@ mod tests {
             8,
         )];
 
-        let replay_stats =
-            restore_source_sink_selected_similar_terminal_tails(&mut records, &candidates, 4, 1, 4);
+        let (replay_stats, filtered_records) = restore_source_sink_selected_similar_terminal_tails(
+            &mut records,
+            &candidates,
+            4,
+            0,
+            1,
+            4,
+        );
         let (records, stitch_stats, containment_stats) =
             post_stitch_source_sink_selected_tail_records(records, 4, 0);
 
         assert_eq!(replay_stats.restored_records, 1);
         assert_eq!(replay_stats.restored_bases, 4);
+        assert!(filtered_records.iter().all(|filtered| !filtered));
         assert_eq!(stitch_stats.stitch_edges, 1);
         assert_eq!(stitch_stats.stitched_paths, 1);
         assert_eq!(containment_stats.filtered_paths(), 0);
@@ -41909,8 +42005,14 @@ mod tests {
             test_source_sink_selected_tail_sequence(0, 3, b"AAAACCCCTTTT", 5, 8),
         ];
 
-        let stats =
-            restore_source_sink_selected_similar_terminal_tails(&mut records, &candidates, 4, 3, 4);
+        let (stats, filtered_records) = restore_source_sink_selected_similar_terminal_tails(
+            &mut records,
+            &candidates,
+            4,
+            0,
+            3,
+            4,
+        );
 
         assert_eq!(stats.candidate_records, 3);
         assert_eq!(stats.eligible_candidates, 2);
@@ -41918,10 +42020,39 @@ mod tests {
         assert_eq!(stats.tail_length_rejected_candidates, 1);
         assert_eq!(stats.restored_records, 1);
         assert_eq!(stats.restored_bases, 4);
+        assert!(filtered_records.iter().all(|filtered| !filtered));
         assert_eq!(records[0].seq, b"AAAACCCCTTTT");
         assert!(records[0]
             .path
             .starts_with("source_sink_selected_tail_suffix:candidate=3,bases=4"));
+    }
+
+    #[test]
+    fn source_sink_selected_tail_replay_respects_bridge_sum_guard() {
+        let mut records = vec![test_path_sequence_record(0, b"AAAACCCC", "target")];
+        let candidates = vec![test_source_sink_selected_tail_sequence(
+            0,
+            1,
+            b"AAAACCCCGGGG",
+            5,
+            2,
+        )];
+
+        let (stats, filtered_records) = restore_source_sink_selected_similar_terminal_tails(
+            &mut records,
+            &candidates,
+            4,
+            3,
+            1,
+            4,
+        );
+
+        assert_eq!(stats.candidate_records, 1);
+        assert_eq!(stats.bridge_sum_rejected_candidates, 1);
+        assert_eq!(stats.bridge_sum_filtered_records, 1);
+        assert_eq!(stats.eligible_candidates, 0);
+        assert_eq!(stats.restored_records, 0);
+        assert_eq!(filtered_records, vec![true]);
     }
 
     #[test]
@@ -43724,6 +43855,7 @@ mod tests {
             component_source_sink_rescue_restore_min_solid_tail_kmers: 1,
             component_source_sink_selected_tail_replay: false,
             component_source_sink_selected_tail_replay_min_bridge_support: 1,
+            component_source_sink_selected_tail_replay_min_bridge_sum: 0,
             component_source_sink_selected_tail_replay_min_tail_bases: 1,
             component_source_sink_selected_tail_replay_max_tail_bases: 60,
             component_source_sink_selected_tail_post_stitch: false,
@@ -44028,6 +44160,7 @@ mod tests {
             component_source_sink_rescue_restore_min_solid_tail_kmers: 1,
             component_source_sink_selected_tail_replay: false,
             component_source_sink_selected_tail_replay_min_bridge_support: 1,
+            component_source_sink_selected_tail_replay_min_bridge_sum: 0,
             component_source_sink_selected_tail_replay_min_tail_bases: 1,
             component_source_sink_selected_tail_replay_max_tail_bases: 60,
             component_source_sink_selected_tail_post_stitch: false,
@@ -44346,6 +44479,7 @@ mod tests {
             component_source_sink_rescue_restore_min_solid_tail_kmers: 1,
             component_source_sink_selected_tail_replay: false,
             component_source_sink_selected_tail_replay_min_bridge_support: 1,
+            component_source_sink_selected_tail_replay_min_bridge_sum: 0,
             component_source_sink_selected_tail_replay_min_tail_bases: 1,
             component_source_sink_selected_tail_replay_max_tail_bases: 60,
             component_source_sink_selected_tail_post_stitch: false,

@@ -2120,3 +2120,62 @@ truth-kmer-supported-uncontained avoidance signal for the minlen128 failure:
 the unsafe record was not a 128 bp fragment but a 370 bp same-gene isoform-mix
 record, so the guard needs to reason about local isoform path consistency, not
 just short-record length.
+
+## Cycle 55 Performance Snapshot
+
+Cycle 55 implements that guard. `degraded-recall` now lowers the component
+output boundary to `min_len=126`, but selected-similar source/sink tail replay
+also carries a `min_bridge_sum=3` guard. Low-bridge-sum selected-tail matches
+are not merely left unextended: if no accepted higher-support replay covers
+that side, the matching component record is filtered from output. This targets
+the Cycle 53/54 minlen128 failure mode where the unsafe record was a
+same-gene isoform-mix path, not a short 128 bp fragment.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen126-bridge-sum3-filter-cycle55/`. The
+machine-readable table is
+`work/degraded-recall-minlen126-bridge-sum3-filter-cycle55/cycle55_performance_summary.tsv`.
+Cycle 45 is the 10-cycle comparison point; it was a diagnostic/plumbing cycle,
+so the native focused assembly values are the tracked Cycle 44 values.
+
+| metric | Cycle 45 baseline | Cycle 54 previous | Cycle 55 current | delta Cycle 55 vs Cycle 54 | delta Cycle 55 vs Cycle 45 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.182222222222 | 0.542222222222 | 0.553333333333 | +0.011111111111 | +0.371111111111 |
+| interval-covered transcripts | 164 | 489 | 499 | +10 | +335 |
+| interval-covered 25 recall | 0.075555555556 | 0.238888888889 | 0.240000000000 | +0.001111111111 | +0.164444444444 |
+| interval-covered 50 recall | 0.008888888889 | 0.047777777778 | 0.051111111111 | +0.003333333333 | +0.042222222222 |
+| interval-covered 75 recall | 0.001111111111 | 0.004444444444 | 0.006666666667 | +0.002222222222 | +0.005555555556 |
+| mean transcript coverage | 0.044019496706 | 0.142150171530 | 0.145389828689 | +0.003239657160 | +0.101370331984 |
+| k-mer recall | 0.018506822705 | 0.074905804449 | 0.076315750543 | +0.001409946094 | +0.057808927838 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 50 | 339 | 355 | +16 | +305 |
+| assembly bases | 17941 | 75250 | 76662 | +1412 | +58721 |
+| read-terminal prefix added bases | 0 | 117 | 121 | +4 | +121 |
+| read-terminal suffix added bases | 77 | 180 | 180 | 0 | +103 |
+| read-terminal extended paths | 8 | 54 | 56 | +2 | +48 |
+| selected-tail min bridge sum | 0 | 0 | 3 | +3 | +3 |
+| selected-tail bridge-sum rejected candidates | 0 | 0 | 23 | +23 | +23 |
+| selected-tail bridge-sum filtered records | 0 | 0 | 6 | +6 | +6 |
+| selected-tail restored records | 0 | 22 | 17 | -5 | +17 |
+| selected-tail restored bases | 0 | 255 | 202 | -53 | +202 |
+| mean wall time, seconds | 0.160666666667 | 0.198333333333 | 0.163000000000 | -0.035333333333 | +0.002333333333 |
+| max peak RSS, bytes | 22347776 | 27414528 | 33107968 | +5693440 | +10760192 |
+
+Cycle 55 rejected/boundary probes:
+
+| probe | status | full/contained recall | partial interval recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 55 minlen127 bridge-sum3 filter | safe but dominated by Cycle 55 minlen126 | 0.001111111111 | 0.548888888889 | 0.143950398787 | 0.075434960973 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 55 minlen125 bridge-sum3 filter | rejected | 0.001111111111 | 0.563333333333 | 0.147171249489 | 0.077537931419 | 1.000000000000 | 1 | 0 | 1 |
+
+This is still not a full-recall breakthrough: full and full/contained recall
+remain flat at `0.001111111111`. The useful change is that partial coverage
+can now move again without reintroducing the truth-kmer-supported uncontained
+record that blocked minlen128/minlen125 before. The next partial-to-full lever
+should use the newly admitted 126-128 bp boundary fragments as guarded bridge
+anchors, rather than lowering `min_len` further.

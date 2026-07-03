@@ -670,6 +670,11 @@ def main() -> int:
         default=1,
     )
     parser.add_argument(
+        "--mintx-component-source-sink-selected-tail-replay-min-bridge-sum",
+        type=int,
+        default=0,
+    )
+    parser.add_argument(
         "--mintx-component-source-sink-selected-tail-replay-min-tail-bases",
         type=int,
         default=1,
@@ -2069,6 +2074,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 ),
                 "--component-source-sink-selected-tail-replay-min-bridge-support",
                 str(args.mintx_component_source_sink_selected_tail_replay_min_bridge_support),
+                "--component-source-sink-selected-tail-replay-min-bridge-sum",
+                str(args.mintx_component_source_sink_selected_tail_replay_min_bridge_sum),
                 "--component-source-sink-selected-tail-replay-min-tail-bases",
                 str(args.mintx_component_source_sink_selected_tail_replay_min_tail_bases),
                 "--component-source-sink-selected-tail-replay-max-tail-bases",
