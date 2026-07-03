@@ -361,6 +361,14 @@ record order. It preserves the original records, appends one materialized
 bridge record per nonconflicting selected row, and writes applied/summary TSVs
 so missing records, record-reuse conflicts, added bases, and role coverage are
 auditable before a native assembler mutation.
+Use `bench/guard_partial_internal_bridge_deltas.py` after materialization to
+compare the baseline and materialized `evaluate_sim.py --per-transcript-out`
+tables for the applied transcript scope. The guard reports interval, k-mer,
+largest-gap, status, and full-recall deltas, restores safe/regression-review
+roles from the bridge-target TSV, and fails by default on any interval/k-mer
+or status regression, any full loss, or no local interval/k-mer improvement.
+This keeps a partial-to-longer-partial bridge replay from being promoted merely
+because the aggregate table is unchanged.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require

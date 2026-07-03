@@ -4834,6 +4834,63 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 114 Performance Snapshot
+
+Cycle 114 adds a transcript-scoped delta guard around the Cycle 113
+materialized internal bridge and refreshes the next chained bridge targets.
+`bench/guard_partial_internal_bridge_deltas.py` compares the baseline and
+materialized `evaluate_sim.py --per-transcript-out` tables over the transcripts
+listed in the applied bridge rows, restores guard roles from the bridge-target
+TSV, and fails on interval/k-mer/status regressions, full-recall loss, or no
+local interval/k-mer gain. This gives the partial-to-full work a truth-audited
+local safety check before a native mutation.
+
+The seed3 materialized `AT2G16970 MinTx_cp125 -> MinTx_cp4` bridge `CTGT`
+passes that guard across four scoped isoforms:
+`AT2G16970.2`, `.3`, `.4`, and `.7`. All `4` improve interval coverage and all
+`4` improve k-mer coverage, with `0` interval regressions, `0` k-mer
+regressions, `0` status regressions, and `0` full losses. The smallest scoped
+gain is interval `+0.00237812128418557` and k-mer `+0.016887816646562`.
+Refreshing targets after materialization yields `12` rows / `6` bridge gaps,
+including `3` safe gaps. The top chained safe target is now
+`AT2G16970.3 MinTx_cp4 -> MinTx_cp82` with a `59` bp gap. A same-read a8 probe
+on the seed3 materialized FASTA finds `2` calibration-only candidate rows, but
+the selector keeps `0` safe groups, so headline recall remains unchanged and
+the next bridge attempt should add pair-anchored or graph-fill evidence for the
+safe chained gaps instead of relaxing the selector globally.
+
+Cycle 114 guard/chained-bridge audit:
+`work/readterm-partial-internal-bridge-guard-cycle114/`. The machine-readable
+cycle table is
+`work/readterm-partial-internal-bridge-guard-cycle114/cycle114_performance_summary.tsv`.
+Cycle 104 is the 10-cycle baseline and Cycle 113 is the previous cycle.
+
+| metric | Cycle 104 baseline | Cycle 113 previous | Cycle 114 current | delta Cycle 114 vs Cycle 113 | delta Cycle 114 vs Cycle 104 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| materialized bridge rows | n/a | 1 | 1 | 0 | n/a |
+| delta guard status | n/a | not evaluated | pass | n/a | n/a |
+| delta guard scoped transcripts | n/a | not evaluated | 4 | n/a | n/a |
+| delta guard interval improved / worsened | n/a | not evaluated | 4 / 0 | n/a | n/a |
+| delta guard k-mer improved / worsened | n/a | not evaluated | 4 / 0 | n/a | n/a |
+| delta guard full losses | n/a | not evaluated | 0 | n/a | n/a |
+| minimum scoped interval delta | n/a | not evaluated | 0.00237812128418557 | n/a | n/a |
+| minimum scoped k-mer delta | n/a | not evaluated | 0.016887816646562 | n/a | n/a |
+| chained bridge target rows | n/a | not evaluated | 12 | n/a | n/a |
+| chained bridge gaps | n/a | not evaluated | 6 | n/a | n/a |
+| chained safe bridge gaps | n/a | not evaluated | 3 | n/a | n/a |
+| top chained target | n/a | not evaluated | AT2G16970.3 MinTx_cp4->MinTx_cp82 gap 59 | n/a | n/a |
+| chained a8 probe candidate rows | n/a | not evaluated | 2 | n/a | n/a |
+| chained selector selected safe groups | n/a | not evaluated | 0 | n/a | n/a |
+
 ## Cycle 113 Performance Snapshot
 
 Cycle 113 materializes the guarded bridge selected in Cycle 112 into a replay

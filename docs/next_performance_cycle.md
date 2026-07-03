@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 114 adds the AT2G16970 materialized-bridge delta guard that Cycle 113
+  needed before any broader mutation. `bench/guard_partial_internal_bridge_deltas.py`
+  compares baseline and materialized per-transcript tables over the applied
+  bridge transcript scope, restores safe/regression-review/calibration roles
+  from the bridge-target TSV, and fails on interval/k-mer/status regressions or
+  full-recall losses. The Cycle 113 `MinTx_cp125 -> MinTx_cp4` `CTGT` bridge
+  passes that guard on seed3: `4/4` scoped AT2G16970 transcripts improve in
+  interval coverage and k-mer coverage, with `0` interval regressions, `0`
+  k-mer regressions, and `0` full losses. The smallest scoped gains are
+  interval `+0.00237812128418557` and k-mer `+0.016887816646562`. This still
+  leaves headline full/full-contained recall unchanged, so it is not a hidden
+  SOTA jump; it is a clean local partial-to-longer-partial confirmation. The
+  chained target refresh after materialization now lists `12` target rows /
+  `6` bridge gaps, led by safe `AT2G16970.3 MinTx_cp4 -> MinTx_cp82` with a
+  `59` bp gap. A same-read a8 probe on seed3 materialized data finds two
+  calibration-only candidates and the selector keeps `0` safe groups, so the
+  next cycle should add a pair-anchored or graph-fill bridge probe for the
+  safe `cp4 -> cp82` and `cp70 -> cp83` gaps rather than lowering the safe
+  selector globally;
 - Cycle 113 turns the Cycle 112 selected bridge into an explicit materialized
   replay artifact. `bench/materialize_partial_internal_bridges.py` reads the
   selected guarded bridge TSV and the replay component FASTA, inserts one
