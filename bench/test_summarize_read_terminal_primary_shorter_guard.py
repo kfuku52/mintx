@@ -158,9 +158,47 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
                 "--mintx-component-read-terminal-support-rejected-replay-surface-profile "
                 "open_terminal_bridge12_max30",
             )
+            self.assertEqual(safe["panel_arg"], safe["compare_arg"])
             self.assertIn(
                 "--compare-variant rtsr_primary_shorter_bridge12_profile_profile_open_terminal_bridge12_max30",
                 safe["compare_variant_arg"],
+            )
+            self.assertEqual(
+                safe["required_report_sum"],
+                "read_terminal_support_rejected_replay_selected_rows>=1;"
+                "read_terminal_support_rejected_replay_added_bases>=1",
+            )
+            self.assertIn("kmer_recall>=0", safe["required_eval_sum_delta"])
+            self.assertIn("uncontained_contigs<=0", safe["required_eval_sum_delta"])
+            self.assertIn(
+                "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
+                safe["candidate_delta_gate"],
+            )
+            self.assertIn(
+                "read_terminal_support_rejected_replay_delta_interval_50_delta>=0",
+                safe["required_summary_sum_delta"],
+            )
+            self.assertEqual(
+                safe["summary_filter_group_next_stage"],
+                "read_terminal_support_rejected_replay_recommendations",
+            )
+            self.assertIn("--summary-filter-groups", safe["next_strict_delta_filter_args"])
+            self.assertIn(str(recommendation), safe["next_strict_delta_filter_args"])
+            self.assertEqual(
+                safe["next_replay_strict_delta_out"],
+                str(variant_plan.with_suffix("")) + ".strict_delta.tsv",
+            )
+            self.assertIn(
+                "--compare-variant-plan",
+                safe["next_replay_panel_args"],
+            )
+            self.assertIn(
+                "--variant-delta-summary-filter-groups",
+                safe["next_replay_panel_args"],
+            )
+            self.assertIn(
+                "--variant-delta-require-summary-filter-group-candidate-delta-gates",
+                safe["next_replay_panel_args"],
             )
 
             unsafe = rows["bridge4"]
@@ -183,12 +221,17 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
                 "--mintx-component-read-terminal-support-rejected-replay-min-source-bridge-support-sum 4",
                 unsafe["compare_arg"],
             )
+            self.assertEqual(unsafe["next_replay_panel_args"], "")
 
             recommendation_rows = read_tsv(recommendation)
             self.assertEqual(len(recommendation_rows), 1)
             self.assertEqual(recommendation_rows[0]["variant"], "bridge12_profile")
             variant_rows = read_tsv(variant_plan)
             self.assertEqual(variant_rows[0]["recommended"], "true")
+            self.assertEqual(
+                variant_rows[0]["required_eval_sum_delta"],
+                safe["required_eval_sum_delta"],
+            )
 
 
 def selected_row(

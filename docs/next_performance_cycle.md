@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 106 makes the Cycle 105 primary-shorter guard directly usable as a
+  compare-variant handoff. `bench/summarize_read_terminal_primary_shorter_guard.py`
+  now writes runner-compatible `required_eval_sum_delta`, `candidate_delta_gate`,
+  `required_summary_sum_delta`, `summary_filter_group_next_stage`, and next
+  strict-delta panel arguments. The generated Cycle 106 plan under
+  `work/readterm-primary-shorter-handoff-cycle106/` is accepted by
+  `run_real_panel.py`'s compare-variant-plan parser and preserves the same
+  rank-1 `bridge12_profile` evidence (`2` primary-shorter rows / `10` bp, zero
+  interval/k-mer/terminal-gap regressions), while keeping the looser `bridge4`
+  probe rejected (`5` interval-worsened transcripts, `3` terminal-gap
+  regressions, `interval_50_delta=-3`). Headline full/contained recall remains
+  unchanged; the next mutating cycle should execute the emitted
+  `open_terminal_bridge12_max30` compare variant with the strict-delta gates and
+  inspect any remaining bridge/stitch candidates that can extend the same
+  partial transcripts without lowering the bridge threshold globally;
 - Cycle 105 turns the Cycle 104 primary-shorter replay evidence into an
   explicit promotion guard. `bench/summarize_read_terminal_primary_shorter_guard.py`
   groups repeated `LABEL=DIR` runs and emits guard, rank-1, and variant-plan

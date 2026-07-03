@@ -4834,6 +4834,52 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 106 Performance Snapshot
+
+Cycle 106 upgrades the Cycle 105 primary-shorter guard from a local
+recommendation table into a runner-compatible handoff. The guard TSV now carries
+`required_eval_sum_delta`, `candidate_delta_gate`,
+`required_summary_sum_delta`, `summary_filter_group_next_stage`, and next
+strict-delta panel arguments. That means the rank-1
+`open_terminal_bridge12_max30` profile can be passed to `--compare-variant-plan`
+and still require nonnegative k-mer/coverage deltas, no uncontained contigs, and
+zero interval/k-mer/terminal-gap regressions before the candidate is treated as
+safe follow-up evidence.
+
+The Cycle 106 real-data audit reuses the Cycle 104 three-seed replay outputs
+with the stronger handoff columns. The emitted plan is accepted by the existing
+`run_real_panel.py` compare-variant-plan parser and exposes the expected
+aggregate gates. The recommended `bridge12_profile` evidence remains `2`
+primary-shorter rows / `10` bp with zero interval/gap regressions; the looser
+`bridge4` row remains rejected with `5` interval-worsened transcripts, `3`
+terminal-gap regressions, and `interval_50_delta=-3`. Headline recall is still
+unchanged because this cycle prepares the guarded profile for the next normal
+compare run rather than applying a new native assembly mutation.
+
+Cycle 106 primary-shorter handoff audit:
+`work/readterm-primary-shorter-handoff-cycle106/`. The machine-readable table is
+`work/readterm-primary-shorter-handoff-cycle106/cycle106_performance_summary.tsv`.
+Cycle 96 is the 10-cycle baseline and Cycle 105 is the previous cycle.
+
+| metric | Cycle 96 baseline | Cycle 105 previous | Cycle 106 current | delta Cycle 106 vs Cycle 105 | delta Cycle 106 vs Cycle 96 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| guard recommended variant | n/a | not evaluated | bridge12_profile | n/a | n/a |
+| guard selected rows | n/a | not evaluated | 2 | n/a | n/a |
+| guard added bases | n/a | not evaluated | 10 | n/a | n/a |
+| handoff runner-compatible | n/a | not evaluated | true | n/a | n/a |
+| handoff next panel args present | n/a | not evaluated | true | n/a | n/a |
+| rejected variant | n/a | not evaluated | bridge4 | n/a | n/a |
+| rejected interval-worsened transcripts | n/a | not evaluated | 5 | n/a | n/a |
+| rejected terminal-gap worsened transcripts | n/a | not evaluated | 3 | n/a | n/a |
+| rejected interval-50 delta | n/a | not evaluated | -3 | n/a | n/a |
+
 ## Cycle 105 Performance Snapshot
 
 Cycle 105 adds a promotion guard for the primary-shorter partial-to-full replay

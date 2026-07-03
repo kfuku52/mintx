@@ -10,6 +10,42 @@ import shlex
 from pathlib import Path
 
 
+BASE_PREFIX = "read_terminal_support_rejected_replay"
+DELTA_PREFIX = f"{BASE_PREFIX}_delta_"
+SUMMARY_FILTER_GROUP_NEXT_STAGE = "read_terminal_support_rejected_replay_recommendations"
+
+PLAN_GATE_FIELDS = [
+    "required_eval_sum_delta",
+    "candidate_delta_gate",
+    "required_summary_sum_delta",
+]
+
+HANDOFF_FIELDS = [
+    "summary_filter_group_next_stage",
+    "next_strict_delta_filter_args",
+    "next_replay_strict_delta_out",
+    "next_replay_panel_args",
+]
+
+DEFAULT_REQUIRED_EVAL_SUM_DELTA = (
+    "kmer_recall>=0;"
+    "mean_transcript_coverage>=0;"
+    "uncontained_contigs<=0"
+)
+DEFAULT_REQUIRED_REPORT_SUM = (
+    f"{BASE_PREFIX}_selected_rows>=1;"
+    f"{BASE_PREFIX}_added_bases>=1"
+)
+DEFAULT_REQUIRED_SUMMARY_SUM_DELTA = (
+    f"{DELTA_PREFIX}kmer_improved_transcripts>=1;"
+    f"{DELTA_PREFIX}kmer_worsened_transcripts<=0;"
+    f"{DELTA_PREFIX}interval_worsened_transcripts<=0;"
+    f"{DELTA_PREFIX}terminal_gap_worsened_transcripts<=0;"
+    f"{DELTA_PREFIX}interval_50_delta>=0;"
+    f"{DELTA_PREFIX}full_interval_delta>=0"
+)
+
+
 FIELDS = [
     "variant",
     "recommended",
@@ -23,9 +59,10 @@ FIELDS = [
     "compare_variant",
     "compare_variant_arg",
     "compare_arg",
+    "panel_arg",
     "required_report_sum",
-    "candidate_delta_gate",
-    "required_summary_sum_delta",
+    *PLAN_GATE_FIELDS,
+    *HANDOFF_FIELDS,
     "candidate_rows_sum",
     "eligible_rows_sum",
     "selected_rows_sum",
@@ -103,6 +140,24 @@ def main() -> int:
     parser.add_argument("--min-full-interval-delta", type=float, default=0.0)
     parser.add_argument("--min-interval-50-delta", type=float, default=0.0)
     parser.add_argument("--max-completion-uncovered-bases-delta", type=float, default=0.0)
+    parser.add_argument(
+        "--required-eval-sum-delta",
+        action="append",
+        default=[],
+        help="extra required_eval_sum_delta value for emitted plan rows",
+    )
+    parser.add_argument(
+        "--candidate-delta-gate",
+        action="append",
+        default=[],
+        help="extra candidate_delta_gate value for emitted plan rows",
+    )
+    parser.add_argument(
+        "--required-summary-sum-delta",
+        action="append",
+        default=[],
+        help="extra required_summary_sum_delta value for emitted plan rows",
+    )
     args = parser.parse_args()
 
     grouped: dict[str, list[Path]] = {}
@@ -112,6 +167,7 @@ def main() -> int:
 
     rows = [build_group_row(label, paths, args) for label, paths in sorted(grouped.items())]
     rank_rows(rows)
+    add_handoff_fields(rows, args)
     rows.sort(key=output_sort_key)
     write_tsv(args.out, rows, FIELDS)
     recommended_rows = [row for row in rows if row["recommended"] == "true"]
@@ -164,12 +220,25 @@ def build_group_row(label: str, paths: list[Path], args: argparse.Namespace) -> 
         "compare_variant": compare_variant,
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "compare_arg": compare_arg,
-        "required_report_sum": (
-            "read_terminal_support_rejected_replay_selected_rows>=1;"
-            "read_terminal_support_rejected_replay_added_bases>=1"
+        "panel_arg": compare_arg,
+        "required_report_sum": DEFAULT_REQUIRED_REPORT_SUM,
+        "required_eval_sum_delta": combined_required_values(
+            args.required_eval_sum_delta,
+            [DEFAULT_REQUIRED_EVAL_SUM_DELTA],
         ),
-        "candidate_delta_gate": default_delta_gate(),
-        "required_summary_sum_delta": default_delta_gate(),
+        "candidate_delta_gate": combined_required_values(
+            args.candidate_delta_gate,
+            [DEFAULT_REQUIRED_SUMMARY_SUM_DELTA],
+        ),
+        "required_summary_sum_delta": combined_required_values(
+            args.required_summary_sum_delta,
+            args.candidate_delta_gate,
+            [DEFAULT_REQUIRED_SUMMARY_SUM_DELTA],
+        ),
+        "summary_filter_group_next_stage": SUMMARY_FILTER_GROUP_NEXT_STAGE,
+        "next_strict_delta_filter_args": "",
+        "next_replay_strict_delta_out": "",
+        "next_replay_panel_args": "",
         "candidate_rows_sum": format_int(sum_run_int(runs, "summary", "candidate_rows")),
         "eligible_rows_sum": format_int(sum_run_int(runs, "summary", "eligible_rows")),
         "selected_rows_sum": format_int(sum_run_int(runs, "summary", "selected_rows")),
@@ -294,6 +363,72 @@ def rank_rows(rows: list[dict[str, str]]) -> None:
             row["recommended"] = "true"
             row["recommendation_status"] = "recommended"
             row["recommendation_reason"] = "rank_1_primary_shorter_guard"
+
+
+def add_handoff_fields(rows: list[dict[str, str]], args: argparse.Namespace) -> None:
+    strict_delta_out = replay_strict_delta_output(
+        args.recommendation_out,
+        args.variant_plan_out,
+    )
+    for row in rows:
+        if row.get("recommended") != "true":
+            row["next_strict_delta_filter_args"] = ""
+            row["next_replay_strict_delta_out"] = ""
+            row["next_replay_panel_args"] = ""
+            continue
+        if args.recommendation_out:
+            row["next_strict_delta_filter_args"] = shlex.join(
+                [
+                    "--summary-filter-groups",
+                    str(args.recommendation_out),
+                    "--summary-filter-group-next-stage",
+                    SUMMARY_FILTER_GROUP_NEXT_STAGE,
+                ]
+            )
+        if strict_delta_out:
+            row["next_replay_strict_delta_out"] = strict_delta_out
+        row["next_replay_panel_args"] = replay_panel_args(row, args, strict_delta_out)
+
+
+def replay_strict_delta_output(
+    recommendation_out: Path | None,
+    variant_plan_out: Path | None,
+) -> str:
+    if variant_plan_out:
+        return f"{variant_plan_out.with_suffix('')}.strict_delta.tsv"
+    if recommendation_out:
+        return f"{recommendation_out.with_suffix('')}.strict_delta.tsv"
+    return ""
+
+
+def replay_panel_args(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    strict_delta_out: str,
+) -> str:
+    if not args.recommendation_out or not args.variant_plan_out or not strict_delta_out:
+        return ""
+    compare_variant = row.get("compare_variant", "")
+    if not compare_variant:
+        return ""
+    return shlex.join(
+        [
+            "--compare-variant",
+            "default",
+            "",
+            "--compare-variant-plan",
+            str(args.variant_plan_out),
+            "--variant-delta-new",
+            compare_variant,
+            "--variant-delta-summary-filter-groups",
+            str(args.recommendation_out),
+            "--variant-delta-summary-filter-group-next-stage",
+            SUMMARY_FILTER_GROUP_NEXT_STAGE,
+            "--variant-delta-require-summary-filter-group-candidate-delta-gates",
+            "--variant-delta-out",
+            strict_delta_out,
+        ]
+    )
 
 
 def recommendation_state(
@@ -535,19 +670,6 @@ def compare_variant_arg(compare_variant: str, compare_arg: str) -> str:
     return f"--compare-variant {shlex.quote(compare_variant)} {shlex.quote(compare_arg)}"
 
 
-def default_delta_gate() -> str:
-    return ";".join(
-        [
-            "read_terminal_support_rejected_replay_delta_kmer_improved_transcripts>=1",
-            "read_terminal_support_rejected_replay_delta_kmer_worsened_transcripts<=0",
-            "read_terminal_support_rejected_replay_delta_interval_worsened_transcripts<=0",
-            "read_terminal_support_rejected_replay_delta_terminal_gap_worsened_transcripts<=0",
-            "read_terminal_support_rejected_replay_delta_interval_50_delta>=0",
-            "read_terminal_support_rejected_replay_delta_full_interval_delta>=0",
-        ]
-    )
-
-
 def recommendation_score(row: dict[str, str]) -> float:
     return (
         parse_float(row.get("selected_added_bases_sum"))
@@ -574,6 +696,20 @@ def output_sort_key(row: dict[str, str]) -> tuple[int, str, str]:
         row.get("recommendation_rank", "") or "999999",
         row.get("variant", ""),
     )
+
+
+def combined_required_values(*groups: list[str]) -> str:
+    values: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for value in group:
+            for part in value.split(";"):
+                item = part.strip()
+                if not item or item in seen:
+                    continue
+                seen.add(item)
+                values.append(item)
+    return ";".join(values)
 
 
 def sum_run_int(runs: list[dict[str, object]], section: str, key: str) -> int:
