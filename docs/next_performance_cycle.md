@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 125 starts materializing the terminal mate-chain bridge/fill surface.
+  `bench/probe_partial_terminal_mate_chain_bridges.py` probes local read-graph
+  walks between terminal records and Cycle124 mate-chain records, tests both
+  mate orientations, selects unique non-overlapping bridges, and emits selected
+  bridge FASTA plus a replay FASTA. On the Cycle124 seed3 replay it checks
+  `64` oriented pairs, finds `3` ready bridges at `walk_k=17` with
+  `path_min_edge_count>=2`, and materializes `2` non-overlapping bridges. The
+  conservative replay drops the covered mate-chain records but retains the
+  terminal source record because terminal-to-mate bridges can be isoform-specific
+  extensions of a shared terminal fragment. Versus Cycle124, seed3 k-mer recall
+  improves from `0.08825648046046859` to `0.08832475872169439`, k-mer precision
+  stays `1.0`, uncontained contigs stay `0`, record count drops from `167` to
+  `166`, and full/full-contained recall still remains `0`. The Cycle124 guard
+  passes with `0` interval/k-mer/status/full-loss regressions and the broader
+  per-transcript delta shows `8` AT2G16970 isoforms with k-mer coverage
+  improvement. This is the first safe mate-chain-to-terminal path conversion,
+  but not yet full recovery; the next cycle should fill the remaining
+  `partial_terminal_mate_single_4 -> terminal` weak-overlap/gap or add
+  isoform-aware path selection so terminal-retaining bridge materialization can
+  move into the native assembler;
 - Cycle 124 compacts the Cycle 123 mate-derived left-prefix reads into exact
   overlap chains. `bench/materialize_partial_terminal_mate_chains.py` selects
   reciprocal-best suffix-prefix overlaps among mate-sequence candidates and
@@ -23,9 +43,8 @@ The local smoke dataset still shows the intended engineering profile:
   The Cycle123-vs-Cycle124 guard passes with `0` regressions, and the
   Cycle121-vs-Cycle124 guard still shows `6/6` interval/k-mer/largest-gap
   improvements. This reduces mate-derived record inflation but still leaves the
-  left-prefix evidence disconnected from the terminal record; the next cycle
-  should bridge or graph-fill between the mate chain and the existing
-  left-terminal anchor;
+  left-prefix evidence disconnected from the terminal record; Cycle 125 starts
+  closing that gap with read-supported mate-chain bridges;
 - Cycle 123 converts the Cycle 122 left-terminal pair-window evidence into
   mate-read sequence candidates. `bench/extract_partial_terminal_mate_sequences.py`
   reads terminal pair-window rows and matched read pairs, keeps the opposite

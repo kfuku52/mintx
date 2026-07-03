@@ -1,0 +1,654 @@
+#!/usr/bin/env python3
+"""Probe read-graph bridges between terminal records and mate-chain records."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+from probe_partial_terminal_walk_extensions import (
+    FastaRecord,
+    build_kmer_graph,
+    read_fasta,
+    read_fastx,
+    reverse_complement,
+    write_tsv,
+)
+from validate_partial_internal_local_walks import find_local_walk
+
+
+BRIDGE_FIELDS = [
+    "bridge_id",
+    "status",
+    "label",
+    "gene_id",
+    "transcripts",
+    "guard_roles",
+    "source_kind",
+    "source_record",
+    "source_component_record",
+    "source_orientation",
+    "source_bases",
+    "target_kind",
+    "target_record",
+    "target_component_record",
+    "target_orientation",
+    "target_bases",
+    "walk_k",
+    "source_seed",
+    "target_seed",
+    "walk_extension_bases",
+    "overlap_equivalent_bases",
+    "gap_equivalent_bases",
+    "paths_found",
+    "path_min_edge_count",
+    "states_visited",
+    "bridged_bases",
+    "bridge_sequence",
+    "materialization_ready",
+    "selected",
+    "materialized_record",
+    "selection_reason",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "input_terminal_rows",
+    "terminal_segments",
+    "mate_segments",
+    "candidate_pairs",
+    "ready_bridge_rows",
+    "selected_bridge_rows",
+    "no_local_walk_rows",
+    "ambiguous_rows",
+    "state_limit_rows",
+    "seed_too_short_rows",
+    "dropped_component_records",
+    "replay_records",
+    "replay_bases",
+    "walk_k",
+    "min_edge_count",
+    "ready_min_path_edge_count",
+    "max_extension_bases",
+    "terminal_pair_windows",
+    "component_fasta",
+    "mate_chains",
+    "left_reads",
+    "right_reads",
+    "out",
+    "selected_out",
+    "fasta_out",
+    "drop_list_out",
+    "replay_out",
+]
+
+
+@dataclass(frozen=True)
+class Segment:
+    kind: str
+    record: str
+    component_record: str
+    seq: str
+    label: str
+    gene_id: str
+    transcripts: str
+    guard_roles: str
+
+
+@dataclass(frozen=True)
+class OrientedSegment:
+    segment: Segment
+    orientation: str
+    seq: str
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--terminal-pair-windows", required=True, type=Path)
+    parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--mate-chains", required=True, type=Path)
+    parser.add_argument("--mate-chain-fasta", required=True, type=Path)
+    parser.add_argument("--label")
+    parser.add_argument("--side", choices=["left", "right", "both"], default="both")
+    parser.add_argument("--left", required=True, type=Path)
+    parser.add_argument("--right", required=True, type=Path)
+    parser.add_argument("--walk-k", type=int, default=17)
+    parser.add_argument("--min-edge-count", type=int, default=1)
+    parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
+    parser.add_argument("--max-extension-bases", type=int, default=80)
+    parser.add_argument("--max-states", type=int, default=200000)
+    parser.add_argument("--max-paths", type=int, default=2)
+    parser.add_argument(
+        "--mate-orientations",
+        choices=["plus", "both"],
+        default="both",
+        help="orientations to test for mate-chain records",
+    )
+    parser.add_argument(
+        "--require-safe",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="require safe guard role on both source and target before materialization",
+    )
+    parser.add_argument(
+        "--scan-revcomp-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="add observed and reverse-complement read orientations to the walk graph",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--selected-out", type=Path)
+    parser.add_argument("--fasta-out", type=Path)
+    parser.add_argument("--drop-list-out", type=Path)
+    parser.add_argument("--replay-out", type=Path)
+    parser.add_argument(
+        "--drop-terminal-records",
+        action="store_true",
+        help=(
+            "also drop terminal source/target records when writing replay FASTA; "
+            "by default terminal records are retained because terminal-to-mate "
+            "bridges can be isoform-specific extensions of a shared terminal fragment"
+        ),
+    )
+    args = parser.parse_args()
+
+    if args.walk_k <= 0:
+        parser.error("--walk-k must be positive")
+    if args.min_edge_count <= 0:
+        parser.error("--min-edge-count must be positive")
+    if args.ready_min_path_edge_count <= 0:
+        parser.error("--ready-min-path-edge-count must be positive")
+    if args.max_extension_bases <= 0:
+        parser.error("--max-extension-bases must be positive")
+    if args.max_paths <= 0:
+        parser.error("--max-paths must be positive")
+
+    component_records = read_fasta(args.component_fasta)
+    terminal_rows = filtered_terminal_rows(read_tsv(args.terminal_pair_windows), args)
+    mate_rows = filtered_mate_rows(read_tsv(args.mate_chains), args)
+    mate_fasta = {record.name: record for record in read_fasta(args.mate_chain_fasta)}
+    terminal_segments = build_terminal_segments(terminal_rows, component_records)
+    mate_segments = build_mate_segments(mate_rows, mate_fasta, component_records, args)
+    reads = read_fastx(args.left) + read_fastx(args.right)
+    graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
+
+    rows = probe_pairs(terminal_segments + mate_segments, graph, args)
+    rows.sort(key=row_sort_key)
+    for index, row in enumerate(rows, start=1):
+        row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
+
+    selected = select_materialization_rows(rows)
+    materialized = materialized_records(selected)
+    drops = dropped_component_records(selected, args.drop_terminal_records)
+    write_tsv(args.out, rows, BRIDGE_FIELDS)
+    if args.selected_out:
+        write_tsv(args.selected_out, selected, BRIDGE_FIELDS)
+    if args.fasta_out:
+        write_fasta_records(args.fasta_out, materialized)
+    if args.drop_list_out:
+        write_drop_list(args.drop_list_out, drops)
+    replay_records = replay_output_records(component_records, drops, materialized)
+    if args.replay_out:
+        write_fasta_records(args.replay_out, replay_records)
+    write_tsv(
+        args.summary_out,
+        [
+            summary_row(
+                terminal_rows,
+                terminal_segments,
+                mate_segments,
+                rows,
+                selected,
+                drops,
+                replay_records if args.replay_out else [],
+                args,
+            )
+        ],
+        SUMMARY_FIELDS,
+    )
+    return 0
+
+
+def filtered_terminal_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        if row.get("status") != "terminal_pair_window_candidate":
+            continue
+        if args.label and row.get("label", "") != args.label:
+            continue
+        if args.side != "both" and row.get("terminal_side", "") != args.side:
+            continue
+        if row.get("record_orientation", "+") != "+":
+            continue
+        if args.require_safe and not has_role(row, "safe"):
+            continue
+        out.append(row)
+    return out
+
+
+def filtered_mate_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        if row.get("status") not in {"chained", "unchained"}:
+            continue
+        if args.label and row.get("label", "") != args.label:
+            continue
+        if args.require_safe and not has_role(row, "safe"):
+            continue
+        out.append(row)
+    return out
+
+
+def build_terminal_segments(
+    rows: list[dict[str, str]],
+    component_records: list[FastaRecord],
+) -> list[Segment]:
+    grouped: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for row in rows:
+        key = (row.get("label", ""), row.get("gene_id", ""), row.get("terminal_record", ""))
+        grouped.setdefault(key, []).append(row)
+
+    segments: list[Segment] = []
+    for (label, gene_id, terminal_record), group in grouped.items():
+        record = find_component_record(component_records, terminal_record)
+        if record is None:
+            continue
+        segments.append(
+            Segment(
+                kind="terminal",
+                record=terminal_record,
+                component_record=record.name,
+                seq=record.seq,
+                label=label,
+                gene_id=gene_id,
+                transcripts=join_ordered(row.get("transcript", "") for row in group),
+                guard_roles=join_roles(group),
+            )
+        )
+    return segments
+
+
+def build_mate_segments(
+    rows: list[dict[str, str]],
+    mate_fasta: dict[str, FastaRecord],
+    component_records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> list[Segment]:
+    segments: list[Segment] = []
+    for row in rows:
+        output_id = row.get("output_id", "")
+        fasta = mate_fasta.get(output_id)
+        component = find_component_record(component_records, output_id)
+        if fasta is None and component is None:
+            continue
+        seq = (component or fasta).seq
+        component_record = component.name if component else output_id
+        segments.append(
+            Segment(
+                kind="mate",
+                record=output_id,
+                component_record=component_record,
+                seq=seq,
+                label=row.get("label", ""),
+                gene_id=row.get("gene_id", ""),
+                transcripts=row.get("transcripts", ""),
+                guard_roles=row.get("guard_roles", ""),
+            )
+        )
+    return segments
+
+
+def probe_pairs(
+    segments: list[Segment],
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    oriented = oriented_segments(segments, args)
+    for source in oriented:
+        for target in oriented:
+            if not eligible_pair(source, target):
+                continue
+            rows.append(probe_pair(source, target, graph, args))
+    return rows
+
+
+def oriented_segments(
+    segments: list[Segment],
+    args: argparse.Namespace,
+) -> list[OrientedSegment]:
+    out: list[OrientedSegment] = []
+    for segment in segments:
+        out.append(OrientedSegment(segment, "+", segment.seq))
+        if segment.kind == "mate" and args.mate_orientations == "both":
+            out.append(OrientedSegment(segment, "-", reverse_complement(segment.seq)))
+    return out
+
+
+def eligible_pair(source: OrientedSegment, target: OrientedSegment) -> bool:
+    if source.segment.component_record == target.segment.component_record:
+        return False
+    if source.segment.label != target.segment.label:
+        return False
+    if source.segment.gene_id != target.segment.gene_id:
+        return False
+    if source.segment.kind == "terminal" and target.segment.kind == "terminal":
+        return False
+    return True
+
+
+def probe_pair(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    if len(source.seq) < args.walk_k or len(target.seq) < args.walk_k:
+        return result_row(source, target, "seed_too_short", "", "", None, args)
+    source_seed = source.seq[-args.walk_k :]
+    target_seed = target.seq[: args.walk_k]
+    walk = find_local_walk(
+        graph,
+        source_seed,
+        target_seed,
+        args.max_extension_bases,
+        args.max_states,
+        args.max_paths,
+    )
+    if walk is None:
+        return result_row(source, target, "no_local_walk", source_seed, target_seed, None, args)
+    if walk.state_limit_hit:
+        return result_row(source, target, "state_limit", source_seed, target_seed, walk, args)
+    if walk.paths_found > 1:
+        return result_row(
+            source,
+            target,
+            "ambiguous_local_walk",
+            source_seed,
+            target_seed,
+            walk,
+            args,
+        )
+    status = "local_walk_bridge"
+    return result_row(source, target, status, source_seed, target_seed, walk, args)
+
+
+def result_row(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    status: str,
+    source_seed: str,
+    target_seed: str,
+    walk,
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    extension = walk.extension_bases if walk else 0
+    overlap_equivalent = max(0, args.walk_k - extension) if walk else 0
+    gap_equivalent = max(0, extension - args.walk_k) if walk else 0
+    sequence = bridge_sequence(source.seq, target.seq, walk.sequence, args.walk_k) if walk else ""
+    ready = (
+        status == "local_walk_bridge"
+        and walk is not None
+        and walk.min_edge_count >= args.ready_min_path_edge_count
+        and (not args.require_safe or both_safe(source.segment, target.segment))
+    )
+    return {
+        "bridge_id": "",
+        "status": status,
+        "label": source.segment.label,
+        "gene_id": source.segment.gene_id,
+        "transcripts": join_ordered([source.segment.transcripts, target.segment.transcripts]),
+        "guard_roles": join_ordered([source.segment.guard_roles, target.segment.guard_roles]),
+        "source_kind": source.segment.kind,
+        "source_record": source.segment.record,
+        "source_component_record": source.segment.component_record,
+        "source_orientation": source.orientation,
+        "source_bases": str(len(source.seq)),
+        "target_kind": target.segment.kind,
+        "target_record": target.segment.record,
+        "target_component_record": target.segment.component_record,
+        "target_orientation": target.orientation,
+        "target_bases": str(len(target.seq)),
+        "walk_k": str(args.walk_k),
+        "source_seed": source_seed,
+        "target_seed": target_seed,
+        "walk_extension_bases": str(extension),
+        "overlap_equivalent_bases": str(overlap_equivalent),
+        "gap_equivalent_bases": str(gap_equivalent),
+        "paths_found": str(walk.paths_found if walk else 0),
+        "path_min_edge_count": str(walk.min_edge_count if walk else 0),
+        "states_visited": str(walk.states_visited if walk else 0),
+        "bridged_bases": str(len(sequence)),
+        "bridge_sequence": sequence,
+        "materialization_ready": "true" if ready else "false",
+        "selected": "false",
+        "materialized_record": "",
+        "selection_reason": selection_reason(args) if ready else "",
+    }
+
+
+def bridge_sequence(source_seq: str, target_seq: str, walk_sequence: str, walk_k: int) -> str:
+    return source_seq + walk_sequence[walk_k:] + target_seq[walk_k:]
+
+
+def select_materialization_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    selected: list[dict[str, str]] = []
+    used_records: set[str] = set()
+    for row in sorted(
+        [row for row in rows if row.get("materialization_ready") == "true"],
+        key=selection_sort_key,
+    ):
+        source = row.get("source_component_record", "")
+        target = row.get("target_component_record", "")
+        if source in used_records or target in used_records:
+            continue
+        row["selected"] = "true"
+        row["materialized_record"] = f"partial_terminal_mate_bridge_{len(selected) + 1}"
+        selected.append(row)
+        used_records.add(source)
+        used_records.add(target)
+    return selected
+
+
+def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
+    records: list[FastaRecord] = []
+    for row in rows:
+        header = (
+            f"{row['materialized_record']} len={row['bridged_bases']}"
+            f" materialized_partial_terminal_mate_bridge=true"
+            f" label={row['label']}"
+            f" gene_id={row['gene_id']}"
+            f" source_record={row['source_component_record']}"
+            f" source_orientation={row['source_orientation']}"
+            f" target_record={row['target_component_record']}"
+            f" target_orientation={row['target_orientation']}"
+            f" walk_k={row['walk_k']}"
+            f" walk_extension_bases={row['walk_extension_bases']}"
+            f" overlap_equivalent_bases={row['overlap_equivalent_bases']}"
+            f" path_min_edge_count={row['path_min_edge_count']}"
+        )
+        records.append(FastaRecord(header, row["bridge_sequence"]))
+    return records
+
+
+def dropped_component_records(rows: list[dict[str, str]], drop_terminal_records: bool) -> set[str]:
+    drops: set[str] = set()
+    for row in rows:
+        if drop_terminal_records or row.get("source_kind") != "terminal":
+            drops.add(row.get("source_component_record", ""))
+        if drop_terminal_records or row.get("target_kind") != "terminal":
+            drops.add(row.get("target_component_record", ""))
+    return {record for record in drops if record}
+
+
+def replay_output_records(
+    component_records: list[FastaRecord],
+    drops: set[str],
+    materialized: list[FastaRecord],
+) -> list[FastaRecord]:
+    return [record for record in component_records if record.name not in drops] + materialized
+
+
+def summary_row(
+    terminal_rows: list[dict[str, str]],
+    terminal_segments: list[Segment],
+    mate_segments: list[Segment],
+    rows: list[dict[str, str]],
+    selected: list[dict[str, str]],
+    drops: set[str],
+    replay_records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    counts = Counter(row.get("status", "") for row in rows)
+    return {
+        "label": args.label or join_ordered(row.get("label", "") for row in terminal_rows),
+        "input_terminal_rows": str(len(terminal_rows)),
+        "terminal_segments": str(len(terminal_segments)),
+        "mate_segments": str(len(mate_segments)),
+        "candidate_pairs": str(len(rows)),
+        "ready_bridge_rows": str(
+            sum(row.get("materialization_ready") == "true" for row in rows)
+        ),
+        "selected_bridge_rows": str(len(selected)),
+        "no_local_walk_rows": str(counts.get("no_local_walk", 0)),
+        "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
+        "state_limit_rows": str(counts.get("state_limit", 0)),
+        "seed_too_short_rows": str(counts.get("seed_too_short", 0)),
+        "dropped_component_records": str(len(drops)),
+        "replay_records": str(len(replay_records) if replay_records else ""),
+        "replay_bases": str(sum(len(record.seq) for record in replay_records)) if replay_records else "",
+        "walk_k": str(args.walk_k),
+        "min_edge_count": str(args.min_edge_count),
+        "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
+        "max_extension_bases": str(args.max_extension_bases),
+        "terminal_pair_windows": str(args.terminal_pair_windows),
+        "component_fasta": str(args.component_fasta),
+        "mate_chains": str(args.mate_chains),
+        "left_reads": str(args.left),
+        "right_reads": str(args.right),
+        "out": str(args.out),
+        "selected_out": str(args.selected_out or ""),
+        "fasta_out": str(args.fasta_out or ""),
+        "drop_list_out": str(args.drop_list_out or ""),
+        "replay_out": str(args.replay_out or ""),
+    }
+
+
+def row_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, int, int, str, str]:
+    return (
+        0 if row.get("materialization_ready") == "true" else 1,
+        0 if "terminal" in {row.get("source_kind"), row.get("target_kind")} else 1,
+        negative_orientation_count(row),
+        -parse_int(row.get("path_min_edge_count", "0")),
+        parse_int(row.get("gap_equivalent_bases", "0")),
+        -parse_int(row.get("overlap_equivalent_bases", "0")),
+        row.get("source_record", ""),
+        row.get("target_record", ""),
+    )
+
+
+def selection_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, int, str, str]:
+    return (
+        0 if "terminal" in {row.get("source_kind"), row.get("target_kind")} else 1,
+        negative_orientation_count(row),
+        -parse_int(row.get("path_min_edge_count", "0")),
+        parse_int(row.get("gap_equivalent_bases", "0")),
+        -parse_int(row.get("overlap_equivalent_bases", "0")),
+        row.get("source_record", ""),
+        row.get("target_record", ""),
+    )
+
+
+def negative_orientation_count(row: dict[str, str]) -> int:
+    return int(row.get("source_orientation") == "-") + int(row.get("target_orientation") == "-")
+
+
+def find_component_record(records: list[FastaRecord], wanted: str) -> FastaRecord | None:
+    by_name = {record.name: record for record in records}
+    if wanted in by_name:
+        return by_name[wanted]
+    suffix = "|" + wanted
+    matches = [record for record in records if record.name.endswith(suffix)]
+    if len(matches) == 1:
+        return matches[0]
+    matches = [record for record in records if record.name.endswith(wanted)]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def selection_reason(args: argparse.Namespace) -> str:
+    safe = ";safe_rows>=1" if args.require_safe else ""
+    return (
+        f"walk_k={args.walk_k};unique_local_walk;"
+        f"path_min_edge_count>={args.ready_min_path_edge_count}{safe};"
+        "non_overlapping_source_records"
+    )
+
+
+def both_safe(left: Segment, right: Segment) -> bool:
+    return has_role_text(left.guard_roles, "safe") and has_role_text(right.guard_roles, "safe")
+
+
+def has_role(row: dict[str, str], role: str) -> bool:
+    return has_role_text(row.get("guard_roles", ""), role)
+
+
+def has_role_text(text: str, role: str) -> bool:
+    return role in text.split(";")
+
+
+def join_roles(rows: list[dict[str, str]]) -> str:
+    return join_ordered(
+        role
+        for row in rows
+        for role in row.get("guard_roles", "").split(";")
+        if role
+    )
+
+
+def join_ordered(values) -> str:
+    seen: set[str] = set()
+    out: list[str] = []
+    for value in values:
+        for part in str(value).split(";"):
+            if part and part not in seen:
+                seen.add(part)
+                out.append(part)
+    return ";".join(out)
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except ValueError:
+        return 0
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def write_drop_list(path: Path, drops: set[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in sorted(drops):
+            handle.write(record + "\n")
+
+
+def write_fasta_records(path: Path, records: list[FastaRecord]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in records:
+            handle.write(f">{record.header}\n")
+            for offset in range(0, len(record.seq), 80):
+                handle.write(record.seq[offset : offset + 80] + "\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

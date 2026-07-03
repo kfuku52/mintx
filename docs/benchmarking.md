@@ -4834,6 +4834,67 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 125 Performance Snapshot
+
+Cycle 125 starts the terminal mate-chain bridge/fill step directly. The new
+`bench/probe_partial_terminal_mate_chain_bridges.py` tool probes local read
+graph walks between the Cycle124 terminal record and mate-chain records, tests
+both mate orientations, selects unique non-overlapping bridges, writes selected
+bridge FASTA, and can produce a replay FASTA. Terminal records are retained by
+default because a terminal-to-mate bridge can be isoform-specific while the
+terminal fragment itself remains shared evidence for sibling isoforms.
+
+On the Cycle124 seed3 replay, the bridge probe checks `64` oriented source/target
+pairs and finds `3` ready read-supported bridges (`walk_k=17`,
+`path_min_edge_count>=2`). The non-overlapping selector materializes two bridge
+records: terminal-to-`partial_terminal_mate_chain_1` in reverse orientation and
+`partial_terminal_mate_single_2` to `partial_terminal_mate_single_4` in plus
+orientation. The conservative replay drops the three mate records that are
+covered by those bridges, retains the terminal record, and adds `411` bridge
+bases, yielding `166` records / `34376` bp.
+
+The Cycle125 replay is still not a full-recall conversion, but it does convert
+two previously separate mate/terminal fragments into read-supported paths
+without interval regression. Versus Cycle124, seed3 k-mer recall improves from
+`0.08825648046046859` to `0.08832475872169439`, k-mer precision remains `1.0`,
+uncontained contigs remain `0`, full/full-contained recall remains `0`, and
+the AT2G16970 guard passes with `0` interval/k-mer regressions and `0` full
+losses. The all-transcript delta shows `8` AT2G16970 isoforms with k-mer
+coverage improvement and `0` interval-worsened transcripts.
+
+Cycle 125 terminal-mate bridge audit:
+`work/readterm-terminal-mate-bridge-cycle125/`. The machine-readable cycle table
+is `work/readterm-terminal-mate-bridge-cycle125/cycle125_performance_summary.tsv`.
+Cycle 115 is the 10-cycle baseline and Cycle 124 is the previous cycle.
+
+| metric | Cycle 115 baseline | Cycle 124 previous | Cycle 125 current | delta Cycle 125 vs Cycle 124 | delta Cycle 125 vs Cycle 115 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| bridge candidate pairs | n/a | not evaluated | 64 | n/a | n/a |
+| ready read-graph bridge rows | n/a | not evaluated | 3 | n/a | n/a |
+| selected bridge rows | n/a | not evaluated | 2 | n/a | n/a |
+| selected bridge bases | n/a | not evaluated | 411 | n/a | n/a |
+| guard vs Cycle124 | n/a | not evaluated | pass, 0 interval/k-mer regressions | n/a | n/a |
+| retained guard vs Cycle121 | n/a | not evaluated | pass, 6/6 scoped interval/k-mer/gap improved | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay interval_covered_75 recall | n/a | 0.02666666666666667 | 0.02666666666666667 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1702960351969788 | 0.1702960351969788 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08825648046046859 | 0.08832475872169439 | 0.0000682782612257959 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 167 | 166 | -1 | n/a |
+| seed3 replay assembly bases | n/a | 34227 | 34376 | 149 | n/a |
+
 ## Cycle 124 Performance Snapshot
 
 Cycle 124 compacts the Cycle 123 mate-derived left-prefix reads into exact
