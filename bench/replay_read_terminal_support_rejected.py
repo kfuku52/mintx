@@ -28,11 +28,21 @@ SUMMARY_FIELDS = [
     "max_trimmed_extension_bases",
     "min_source_mean_cov",
     "max_component_introduced_novel_kmers",
+    "min_candidate_contains_same_component_records",
+    "min_candidate_contained_by_same_component_records",
+    "min_candidate_max_same_component_shared_fraction",
+    "min_candidate_terminal_same_component_shared_fraction",
     "pre_side_filter_selected_rows",
     "selection_min_sides_per_record",
     "selection_side_filtered_rows",
     "selection_side_filtered_records",
     "boundary_container_records_sum",
+    "selected_candidate_contains_same_component_records_sum",
+    "selected_candidate_contained_by_same_component_records_sum",
+    "selected_candidate_max_same_component_shared_rows",
+    "selected_candidate_terminal_same_component_shared_rows",
+    "selected_candidate_max_same_component_shared_fraction_max",
+    "selected_candidate_terminal_same_component_shared_fraction_max",
     "rejected_rows",
     "rejected_status",
     "rejected_boundary_source",
@@ -46,6 +56,10 @@ SUMMARY_FIELDS = [
     "rejected_source_bridge_support",
     "rejected_source_mean_cov",
     "rejected_component_novel_kmers",
+    "rejected_candidate_contains_same_component",
+    "rejected_candidate_contained_by_same_component",
+    "rejected_candidate_max_same_component_shared",
+    "rejected_candidate_terminal_same_component_shared",
     "rejected_record_idx",
     "rejected_sequence_relation",
 ]
@@ -182,6 +196,42 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-candidate-contains-same-component-records",
+        type=int,
+        default=0,
+        help=(
+            "minimum candidate_contains_same_component_records required; "
+            "zero disables this source-context guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-candidate-contained-by-same-component-records",
+        type=int,
+        default=0,
+        help=(
+            "minimum candidate_contained_by_same_component_records required; "
+            "zero disables this source-context guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-candidate-max-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum candidate_max_same_component_shared_fraction required; "
+            "zero disables this source-context guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-candidate-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum candidate_terminal_same_component_shared_fraction required; "
+            "zero disables this source-context guard"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -246,6 +296,10 @@ def main() -> int:
         args.max_trimmed_extension_bases,
         args.min_source_mean_cov,
         args.max_component_introduced_novel_kmers,
+        args.min_candidate_contains_same_component_records,
+        args.min_candidate_contained_by_same_component_records,
+        args.min_candidate_max_same_component_shared_fraction,
+        args.min_candidate_terminal_same_component_shared_fraction,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -342,6 +396,26 @@ def candidate_from_row(
         > args.max_component_introduced_novel_kmers
     ):
         return None, "component_novel_kmers"
+    if (
+        parse_int(row.get("candidate_contains_same_component_records", "0"))
+        < args.min_candidate_contains_same_component_records
+    ):
+        return None, "candidate_contains_same_component"
+    if (
+        parse_int(row.get("candidate_contained_by_same_component_records", "0"))
+        < args.min_candidate_contained_by_same_component_records
+    ):
+        return None, "candidate_contained_by_same_component"
+    if (
+        parse_float(row.get("candidate_max_same_component_shared_fraction", "0"))
+        < args.min_candidate_max_same_component_shared_fraction
+    ):
+        return None, "candidate_max_same_component_shared"
+    if (
+        parse_float(row.get("candidate_terminal_same_component_shared_fraction", "0"))
+        < args.min_candidate_terminal_same_component_shared_fraction
+    ):
+        return None, "candidate_terminal_same_component_shared"
     record_idx = parse_int(row.get("record_idx", "-1"))
     if record_idx < 0 or record_idx >= len(records):
         return None, "record_idx"
@@ -843,6 +917,10 @@ def write_summary(
     max_trimmed_extension_bases: int,
     min_source_mean_cov: float,
     max_component_introduced_novel_kmers: int,
+    min_candidate_contains_same_component_records: int,
+    min_candidate_contained_by_same_component_records: int,
+    min_candidate_max_same_component_shared_fraction: float,
+    min_candidate_terminal_same_component_shared_fraction: float,
     min_sides_per_record: int,
 ) -> None:
     prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
@@ -869,6 +947,18 @@ def write_summary(
         "max_component_introduced_novel_kmers": str(
             max_component_introduced_novel_kmers
         ),
+        "min_candidate_contains_same_component_records": str(
+            min_candidate_contains_same_component_records
+        ),
+        "min_candidate_contained_by_same_component_records": str(
+            min_candidate_contained_by_same_component_records
+        ),
+        "min_candidate_max_same_component_shared_fraction": format_number(
+            min_candidate_max_same_component_shared_fraction
+        ),
+        "min_candidate_terminal_same_component_shared_fraction": format_number(
+            min_candidate_terminal_same_component_shared_fraction
+        ),
         "pre_side_filter_selected_rows": str(len(selected_before_side_filter)),
         "selection_min_sides_per_record": str(min_sides_per_record),
         "selection_side_filtered_rows": str(
@@ -877,6 +967,74 @@ def write_summary(
         "selection_side_filtered_records": str(len(side_filtered_records)),
         "boundary_container_records_sum": str(
             sum(candidate.boundary_records for candidate in selected)
+        ),
+        "selected_candidate_contains_same_component_records_sum": str(
+            sum(
+                parse_int(
+                    candidate.row.get("candidate_contains_same_component_records", "0")
+                )
+                for candidate in selected
+            )
+        ),
+        "selected_candidate_contained_by_same_component_records_sum": str(
+            sum(
+                parse_int(
+                    candidate.row.get(
+                        "candidate_contained_by_same_component_records", "0"
+                    )
+                )
+                for candidate in selected
+            )
+        ),
+        "selected_candidate_max_same_component_shared_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if parse_float(
+                    candidate.row.get(
+                        "candidate_max_same_component_shared_fraction", "0"
+                    )
+                )
+                > 0
+            )
+        ),
+        "selected_candidate_terminal_same_component_shared_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if parse_float(
+                    candidate.row.get(
+                        "candidate_terminal_same_component_shared_fraction", "0"
+                    )
+                )
+                > 0
+            )
+        ),
+        "selected_candidate_max_same_component_shared_fraction_max": format_number(
+            max(
+                (
+                    parse_float(
+                        candidate.row.get(
+                            "candidate_max_same_component_shared_fraction", "0"
+                        )
+                    )
+                    for candidate in selected
+                ),
+                default=0.0,
+            )
+        ),
+        "selected_candidate_terminal_same_component_shared_fraction_max": format_number(
+            max(
+                (
+                    parse_float(
+                        candidate.row.get(
+                            "candidate_terminal_same_component_shared_fraction", "0"
+                        )
+                    )
+                    for candidate in selected
+                ),
+                default=0.0,
+            )
         ),
         "rejected_rows": str(sum(rejected.values())),
     }

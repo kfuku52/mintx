@@ -3250,3 +3250,68 @@ the exact-overlap stitch selector: generate or replay candidates specifically
 from same-component shared partials, then require source-context evidence before
 any low-coverage/longer-extension support-rejected replay is allowed to reach
 the stitch stage.
+
+## Cycle 73 Performance Snapshot
+
+Cycle 73 adds source-context gates to the support-rejected replay path without
+changing the accepted default. `bench/replay_read_terminal_support_rejected.py`
+can now require same-component contains/contained counts or same-component
+shared-fraction evidence before a replay candidate is eligible, and
+`bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py` forward those gates. The default values are zero,
+so the accepted Cycle 73 run is an intentional no-regression baseline for the
+new partial-to-full controls.
+
+The strict same-component probe is useful but not promotable. With a broader
+low-coverage replay ceiling plus `min max same-component shared fraction=0.45`
+and `min terminal same-component shared fraction=0.005`, the panel selected
+`0` replay rows and `0` stitches. It stayed safe (`k-mer precision=1`,
+`novel-kmer uncontained contigs=0`) but removed the two Cycle 72 safe stitches,
+lowering aggregate k-mer recall by `-0.0000887617395935` and mean transcript
+coverage by `-0.000105074006937`. In other words, a simple shared-fraction gate
+is too narrow; the next conversion step needs to target known partial containers
+and preserve the existing safe stitch fallback.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-sharedcontext-gates-default-cycle73/`. The
+machine-readable table is
+`work/degraded-recall-sharedcontext-gates-default-cycle73/cycle73_performance_summary.tsv`.
+Cycle 63 is the 10-cycle baseline and Cycle 72 is the previous cycle.
+
+| metric | Cycle 63 baseline | Cycle 72 previous | Cycle 73 current | delta Cycle 73 vs Cycle 72 | delta Cycle 73 vs Cycle 63 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.613333333333333 | 0.637777777777778 | 0.637777777777778 | 0 | +0.024444444444445 |
+| interval-covered transcripts | 553 | 575 | 575 | 0 | +22 |
+| interval-covered 25 recall | 0.253333333333333 | 0.255555555555556 | 0.255555555555556 | 0 | +0.002222222222223 |
+| interval-covered 50 recall | 0.0555555555555556 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.0011111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.154345926203864 | 0.159992708082545 | 0.159992708082545 | 0 | +0.005646781878681 |
+| k-mer recall | 0.0826701807211778 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0037166133527243 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 412 | 449 | 449 | 0 | +37 |
+| assembly bases | 83614 | 87973 | 87973 | 0 | +4359 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| replay selected same-component shared rows | n/a | n/a | 0 | n/a | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| stitch candidate report rows | n/a | 92 | 92 | 0 | n/a |
+| stitch candidate report selected rows | n/a | 2 | 2 | 0 | n/a |
+| candidate source-context truth-supported rows | n/a | 92 | 92 | 0 | n/a |
+| candidate source-context boundary rows | n/a | 0 | 0 | 0 | n/a |
+| candidate source-context same-component shared rows | n/a | 0 | 0 | 0 | n/a |
+| report min_len | 120 | 116 | 116 | 0 | -4 |
+| mean wall time, seconds | 0.174333333333333 | 0.189666666666667 | 0.196666666666667 | +0.007 | +0.022333333333334 |
+| max peak RSS, bytes | 41885696 | 33075200 | 38105088 | +5029888 | -3780608 |
+
+Cycle 73 does not improve headline recall, and that is the point of recording
+it plainly. It establishes the controllable gate needed for the real
+partial-to-full conversion work: join partial containers to candidate terminal
+extensions before replay, require the candidate to reduce a known terminal or
+internal gap, then let strict delta decide whether the resulting stitch is a
+true promotion instead of another short safe extension.

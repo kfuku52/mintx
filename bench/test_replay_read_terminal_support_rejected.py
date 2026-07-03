@@ -295,6 +295,80 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(selected_row["component_introduced_novel_kmers"], "4")
             self.assertEqual(selected_row["source_min_bridge_support"], "1")
 
+    def test_same_component_shared_context_gates_filter_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=6 path=a\nAAACCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "candidate_max_same_component_shared_fraction\t"
+                "candidate_terminal_same_component_shared_fraction\t"
+                "candidate_contains_same_component_records\t"
+                "candidate_contained_by_same_component_records\t"
+                "extension_sequence\toverlap\n"
+                "rt_lowmax\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCGGG\ttrue\t1\t1\t1\t0.25\t0.20\t0\t0\tGGG\t35\n"
+                "rt_lowterminal\t0\tsuffix\t1\t4\tlocal_pass\tsupport_rejected\t"
+                "AAACCCTTTT\ttrue\t1\t1\t1\t0.80\t0.02\t0\t0\tTTTT\t36\n"
+                "rt_keep\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCAAA\ttrue\t1\t1\t1\t0.70\t0.20\t1\t0\tAAA\t34\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--min-candidate-max-same-component-shared-fraction",
+                    "0.5",
+                    "--min-candidate-terminal-same-component-shared-fraction",
+                    "0.1",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCAAA")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["eligible_rows"], "1")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(
+                summary_row["rejected_candidate_max_same_component_shared"], "1"
+            )
+            self.assertEqual(
+                summary_row["rejected_candidate_terminal_same_component_shared"], "1"
+            )
+            self.assertEqual(
+                summary_row["selected_candidate_max_same_component_shared_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["selected_candidate_terminal_same_component_shared_rows"], "1"
+            )
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_keep")
+            self.assertEqual(
+                selected_row["candidate_max_same_component_shared_fraction"], "0.70"
+            )
+
     def test_max_trimmed_extension_bases_filters_long_singletons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

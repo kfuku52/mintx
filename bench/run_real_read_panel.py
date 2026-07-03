@@ -526,6 +526,30 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contains-same-component-records",
+        type=int,
+        default=None,
+        help="Forward a replay candidate same-component contains-record filter.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contained-by-same-component-records",
+        type=int,
+        default=None,
+        help="Forward a replay candidate contained-by-same-component filter.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-max-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help="Forward a replay candidate max same-component shared-fraction filter.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-terminal-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help="Forward a replay candidate terminal same-component shared-fraction filter.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch",
         nargs="?",
         const="auto",
@@ -3329,6 +3353,30 @@ def build_compare_cmd(
                 ),
             ]
         )
+    for value, option, formatter in [
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_min_candidate_contains_same_component_records,
+            "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contains-same-component-records",
+            str,
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_min_candidate_contained_by_same_component_records,
+            "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contained-by-same-component-records",
+            str,
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_min_candidate_max_same_component_shared_fraction,
+            "--mintx-component-read-terminal-support-rejected-replay-min-candidate-max-same-component-shared-fraction",
+            lambda item: f"{item:.12g}",
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_min_candidate_terminal_same_component_shared_fraction,
+            "--mintx-component-read-terminal-support-rejected-replay-min-candidate-terminal-same-component-shared-fraction",
+            lambda item: f"{item:.12g}",
+        ),
+    ]:
+        if value is not None:
+            cmd.extend([option, formatter(value)])
     if args.mintx_component_read_terminal_support_rejected_stitch:
         cmd.extend(
             [

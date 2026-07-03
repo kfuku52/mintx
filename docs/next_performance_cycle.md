@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 73 adds same-component source-context gates to the
+  support-rejected replay path and forwards them through compare plus both panel
+  runners. The accepted Arabidopsis degraded three-seed panel in
+  `work/degraded-recall-sharedcontext-gates-default-cycle73/` deliberately keeps
+  those gates disabled, so headline metrics remain flat versus Cycle 72:
+  full transcript recall `0.00111111111111111`, full/contained recall
+  `0.00111111111111111`, partial interval recall `0.637777777777778`,
+  mean transcript coverage `0.159992708082545`, k-mer recall
+  `0.0863867940739021`, k-mer precision `1`, and novel-kmer uncontained
+  contigs `0`. The strict same-component probe selected `0` replay rows and
+  `0` stitches, preserving precision but lowering k-mer recall by
+  `-0.0000887617395935`; it is rejected as too narrow. The next mutating cycle
+  should use the new gates as a target-aware worklist: identify known partial
+  containers, attach candidate terminal extensions that reduce a measured
+  terminal/internal gap, keep the current two safe stitches as fallback, and
+  promote only variants that improve the recall-failure backlog without
+  increasing uncontained or novel-kmer contigs;
 - Cycle 50 promotes the guarded source-sink selected-tail replay into the
   `degraded-recall` preset. On the focused Arabidopsis degraded three-seed
   panel in `work/degraded-recall-selected-tail-cycle50/`, the preset restores

@@ -1248,6 +1248,30 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contains-same-component-records",
+        type=int,
+        default=None,
+        help="forward --min-candidate-contains-same-component-records",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-contained-by-same-component-records",
+        type=int,
+        default=None,
+        help="forward --min-candidate-contained-by-same-component-records",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-max-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help="forward --min-candidate-max-same-component-shared-fraction",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-candidate-terminal-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help="forward --min-candidate-terminal-same-component-shared-fraction",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -4991,6 +5015,31 @@ def run_read_terminal_support_rejected_replay(
                 str(max_component_introduced_novel_kmers),
             ]
         )
+    for attr, option, formatter in [
+        (
+            "mintx_component_read_terminal_support_rejected_replay_min_candidate_contains_same_component_records",
+            "--min-candidate-contains-same-component-records",
+            str,
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_min_candidate_contained_by_same_component_records",
+            "--min-candidate-contained-by-same-component-records",
+            str,
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_min_candidate_max_same_component_shared_fraction",
+            "--min-candidate-max-same-component-shared-fraction",
+            lambda value: f"{value:.12g}",
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_min_candidate_terminal_same_component_shared_fraction",
+            "--min-candidate-terminal-same-component-shared-fraction",
+            lambda value: f"{value:.12g}",
+        ),
+    ]:
+        value = getattr(args, attr, None)
+        if value is not None:
+            cmd.extend([option, formatter(value)])
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",
