@@ -55,6 +55,8 @@ SUMMARY_FIELDS = [
     "selected_candidate_terminal_same_component_shared_rows",
     "selected_candidate_max_same_component_shared_fraction_max",
     "selected_candidate_terminal_same_component_shared_fraction_max",
+    "selected_path_anchor_append_rows",
+    "selected_path_anchor_append_bases",
     "rejected_rows",
     "rejected_status",
     "rejected_boundary_source",
@@ -121,6 +123,8 @@ class ReplayCandidate:
     side: str
     added: str
     selection_class: str = "primary"
+    sequence_mode: str = "extend_source"
+    candidate_sequence_relation: str = ""
 
     @property
     def added_bases(self) -> int:
@@ -359,6 +363,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--same-component-rescue-append-no-source-subsequence",
+        action="store_true",
+        help=(
+            "allow secondary same-component rescue rows whose candidate_sequence "
+            "does not contain the source sequence to be emitted as extra path-anchor "
+            "records instead of modifying the source record"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -545,9 +558,30 @@ def candidate_from_row(
     source = records[record_idx].seq.upper()
     if side == "prefix" and candidate_sequence.endswith(source):
         added = candidate_sequence[: -len(source)] if source else candidate_sequence
+        relation = "prefix_added"
     elif side == "suffix" and candidate_sequence.startswith(source):
         added = candidate_sequence[len(source) :]
+        relation = "suffix_added"
     else:
+        relation, _relation_added_bases = candidate_sequence_relation(row, records)
+        if (
+            selection_class == "same_component_rescue"
+            and args.same_component_rescue_append_no_source_subsequence
+            and relation == "no_source_subsequence"
+            and candidate_sequence
+        ):
+            return (
+                ReplayCandidate(
+                    row=row,
+                    record_idx=record_idx,
+                    side=side,
+                    added=candidate_sequence,
+                    selection_class="same_component_path_anchor_append",
+                    sequence_mode="append_candidate",
+                    candidate_sequence_relation=relation,
+                ),
+                "",
+            )
         return None, "sequence_relation"
     if len(added) <= 0:
         return None, "sequence_added_bases"
@@ -567,6 +601,7 @@ def candidate_from_row(
             side=side,
             added=added,
             selection_class=selection_class,
+            candidate_sequence_relation=relation,
         ),
         "",
     )
@@ -668,7 +703,12 @@ def same_component_rescue_filter_reason(
 def select_candidates(candidates: list[ReplayCandidate]) -> list[ReplayCandidate]:
     best: dict[tuple[int, str], ReplayCandidate] = {}
     for candidate in candidates:
-        key = (candidate.record_idx, candidate.side)
+        key = (
+            candidate.record_idx,
+            f"{candidate.side}:{candidate.sequence_mode}"
+            if candidate.sequence_mode == "append_candidate"
+            else candidate.side,
+        )
         current = best.get(key)
         if current is None or candidate_rank(candidate) > candidate_rank(current):
             best[key] = candidate
@@ -691,7 +731,7 @@ def filter_selected_by_record_sides(
     ]
 
 
-def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, str]:
+def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, int, str]:
     row = candidate.row
     novelty_priority = {
         "source_local_pass": 3,
@@ -699,6 +739,7 @@ def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, str]
         "global_pass": 1,
     }.get(row.get("novelty_status", ""), 0)
     return (
+        0 if candidate.sequence_mode == "append_candidate" else 1,
         candidate.boundary_records,
         novelty_priority,
         candidate.added_bases,
@@ -713,6 +754,8 @@ def apply_candidates(
 ) -> list[FastaRecord]:
     by_record: dict[int, dict[str, ReplayCandidate]] = {}
     for candidate in selected:
+        if candidate.sequence_mode == "append_candidate":
+            continue
         by_record.setdefault(candidate.record_idx, {})[candidate.side] = candidate
 
     out: list[FastaRecord] = []
@@ -727,6 +770,16 @@ def apply_candidates(
         )
         header = update_header(record.header, len(seq), prefix, suffix)
         out.append(FastaRecord(header, seq))
+    for candidate in selected:
+        if candidate.sequence_mode != "append_candidate":
+            continue
+        header = (
+            f"path_anchor_append_{candidate.candidate_id} "
+            f"len={candidate.added_bases} "
+            f"source_record_idx={candidate.record_idx} "
+            f"source_record_path={candidate.row.get('record_path', '')}"
+        )
+        out.append(FastaRecord(header, candidate.added))
     return out
 
 
@@ -781,6 +834,8 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
         "overlap",
         "compatible_support",
         "selection_class",
+        "sequence_mode",
+        "candidate_sequence_relation",
         "added_bases",
         "trimmed_minus_added_bases",
         "trimmed_extension_bases",
@@ -815,6 +870,10 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                     "overlap": row.get("overlap", ""),
                     "compatible_support": row.get("compatible_support", ""),
                     "selection_class": candidate.selection_class,
+                    "sequence_mode": candidate.sequence_mode,
+                    "candidate_sequence_relation": (
+                        candidate.candidate_sequence_relation
+                    ),
                     "added_bases": candidate.added_bases,
                     "trimmed_minus_added_bases": candidate.trimmed_minus_added_bases,
                     "trimmed_extension_bases": row.get("trimmed_extension_bases", ""),
@@ -1008,6 +1067,8 @@ def write_applied(
 ) -> None:
     by_record: dict[int, dict[str, ReplayCandidate]] = {}
     for candidate in selected:
+        if candidate.sequence_mode == "append_candidate":
+            continue
         by_record.setdefault(candidate.record_idx, {})[candidate.side] = candidate
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1259,8 +1320,14 @@ def write_summary(
     same_component_rescue_require_candidate_terminal_same_component_shared_path_relation: list[str],
     min_sides_per_record: int,
 ) -> None:
-    prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
-    suffix_patches = [candidate for candidate in selected if candidate.side == "suffix"]
+    source_patches = [
+        candidate for candidate in selected if candidate.sequence_mode != "append_candidate"
+    ]
+    path_anchor_appends = [
+        candidate for candidate in selected if candidate.sequence_mode == "append_candidate"
+    ]
+    prefix_patches = [candidate for candidate in source_patches if candidate.side == "prefix"]
+    suffix_patches = [candidate for candidate in source_patches if candidate.side == "suffix"]
     side_filtered_records = {
         candidate.record_idx
         for candidate in selected_before_side_filter
@@ -1270,8 +1337,8 @@ def write_summary(
         "candidate_rows": str(len(candidate_rows)),
         "eligible_rows": str(len(eligible)),
         "selected_rows": str(len(selected)),
-        "applied_rows": str(len({candidate.record_idx for candidate in selected})),
-        "patched_records": str(len({candidate.record_idx for candidate in selected})),
+        "applied_rows": str(len({candidate.record_idx for candidate in source_patches})),
+        "patched_records": str(len({candidate.record_idx for candidate in source_patches})),
         "prefix_patches": str(len(prefix_patches)),
         "suffix_patches": str(len(suffix_patches)),
         "prefix_added_bases": str(sum(candidate.added_bases for candidate in prefix_patches)),
@@ -1415,6 +1482,10 @@ def write_summary(
                 ),
                 default=0.0,
             )
+        ),
+        "selected_path_anchor_append_rows": str(len(path_anchor_appends)),
+        "selected_path_anchor_append_bases": str(
+            sum(candidate.added_bases for candidate in path_anchor_appends)
         ),
         "rejected_rows": str(sum(rejected.values())),
     }

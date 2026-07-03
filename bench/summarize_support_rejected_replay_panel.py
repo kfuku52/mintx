@@ -115,6 +115,9 @@ REPLAY_FLAG_COMPARE_ARGS = {
     "--allow-cross-component-boundary": (
         "--mintx-component-read-terminal-support-rejected-replay-allow-cross-component-boundary"
     ),
+    "--same-component-rescue-append-no-source-subsequence": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-append-no-source-subsequence"
+    ),
 }
 
 COMPARE_LABEL_FILTER_ARGS = {

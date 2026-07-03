@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 80 adds the first conservative graph-path-anchor rescue primitive for
+  Cycle 79's no-source-subsequence worklist. The support-rejected replay
+  helper now has
+  `--same-component-rescue-append-no-source-subsequence`, which keeps the
+  existing source record unchanged and emits a same-component path-relation
+  candidate as an extra contig only after the secondary rescue gates pass.
+  `bench/compare.py` forwards the option, and
+  `bench/run_real_panel.py`, `bench/run_real_read_panel.py`, and
+  `bench/summarize_support_rejected_replay_panel.py` preserve it in panel and
+  variant-plan handoffs. A loose path-anchor append probe improved k-mer recall but
+  admitted one truth-supported uncontained contig, so the accepted Cycle 80
+  probe adds `--min-source-bridge-support-sum 4`. On the Arabidopsis degraded
+  three-seed diagnostic in `work/degraded-recall-pathanchor-append-cycle80/`,
+  the bridge4 gate appends `2` path-anchor candidates / `679` bases across
+  two seeds, keeps k-mer precision `1`, uncontained contigs `0`, novel-kmer
+  uncontained contigs `0`, and truth-supported uncontained contigs `0`, and
+  improves k-mer recall from `0.0863867940739021` to
+  `0.0864106914653311` plus mean transcript coverage from
+  `0.159992708082545` to `0.160010698316418`. Full transcript recall and
+  full/contained recall remain flat at `0.00111111111111111`, and partial
+  interval recall remains `0.637777777777778`; however target terminal-gap
+  improvements rise from `28` to `29`, target interval-worsened transcripts
+  remain `0`, and target uncovered delta improves from `-250` to `-271`.
+  The next mutating step should turn the safe appended path-anchor fragments
+  into true source/isoform stitches so the gain moves from k-mer/coverage into
+  full/contained recall;
 - Cycle 79 turns the Cycle 78 no-new-row path-relation probe into an auditable
   rejected-candidate worklist for the actual partial-to-full conversion work.
   `bench/replay_read_terminal_support_rejected.py` now accepts

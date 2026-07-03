@@ -481,6 +481,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source=True,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary=False,
                 mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary=False,
+                mintx_component_read_terminal_support_rejected_replay_same_component_rescue_append_no_source_subsequence=True,
                 truth=None,
                 eval_k=3,
                 k=3,
@@ -530,6 +531,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 "--allow-non-boundary-source",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
+                "--same-component-rescue-append-no-source-subsequence",
                 result["read_terminal_support_rejected_replay_command"],
             )
             self.assertIn(

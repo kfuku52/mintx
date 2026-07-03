@@ -624,6 +624,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-append-no-source-subsequence",
+        action="store_true",
+        help="Forward secondary same-component no-source-subsequence append mode.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch",
         nargs="?",
         const="auto",
@@ -3563,6 +3568,10 @@ def build_compare_cmd(
                 "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
                 value,
             ]
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_append_no_source_subsequence:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-append-no-source-subsequence"
         )
     if args.mintx_component_read_terminal_support_rejected_stitch:
         cmd.extend(

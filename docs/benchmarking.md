@@ -3705,3 +3705,60 @@ Cycle 69 is the 10-cycle baseline and Cycle 78 is the previous cycle.
 | terminal-overlap >=20 bp truth-supported rows | n/a | n/a | 0 | n/a | n/a |
 | mean wall time, seconds | 0.210333333333333 | 0.2 | 0.2 | 0 | -0.010333333333333 |
 | max peak RSS, bytes | 37015552 | 36089856 | 36089856 | 0 | -925696 |
+
+## Cycle 80 Performance Snapshot
+
+Cycle 80 adds a conservative graph-path-anchor append primitive for the Cycle 79
+no-source-subsequence worklist. `bench/replay_read_terminal_support_rejected.py`
+now supports `--same-component-rescue-append-no-source-subsequence`: when a row
+passes the secondary same-component rescue gates but its candidate sequence does
+not contain the source sequence, the replayer can append that candidate as an
+extra path-anchor contig instead of modifying the source. `bench/compare.py`
+forwards the option, and both real-panel runners plus the replay recommendation
+aggregator preserve it in emitted compare args.
+
+The first loose append probe increased k-mer recall but admitted one
+truth-supported uncontained contig. The accepted Cycle 80 probe therefore keeps
+the path-relation gates from Cycle 78 and adds
+`--min-source-bridge-support-sum 4`. This selects two append candidates
+(`679` bases) across the three degraded Arabidopsis seeds, keeps precision and
+uncontained safety, and moves k-mer/coverage plus target-gap deltas. It is still
+not a full/contained recall gain; the next step is to convert these safe
+appended fragments into true graph-path-anchor stitches.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-pathanchor-append-cycle80/`. The machine-readable table is
+`work/degraded-recall-pathanchor-append-cycle80/cycle80_performance_summary.tsv`.
+Cycle 70 is the 10-cycle baseline and Cycle 79 is the previous cycle.
+
+| metric | Cycle 70 baseline | Cycle 79 previous | Cycle 80 current | delta Cycle 80 vs Cycle 79 | delta Cycle 80 vs Cycle 70 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.159992708082545 | 0.160010698316418 | +0.000017990233873 | +0.000017990233873 |
+| k-mer recall | 0.0863867940739021 | 0.0863867940739021 | 0.0864106914653311 | +0.000023897391429 | +0.000023897391429 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 449 | 451 | +2 | +2 |
+| assembly bases | 87973 | 87973 | 88652 | +679 | +679 |
+| support-rejected replay selected rows | 8 | 8 | 8 | 0 | 0 |
+| support-rejected replay added bases | 44 | 44 | 44 | 0 | 0 |
+| path-anchor append selected rows | n/a | n/a | 2 | n/a | n/a |
+| path-anchor append bases | n/a | n/a | 679 | n/a | n/a |
+| path-anchor append min source bridge support sum | n/a | n/a | 4 | n/a | n/a |
+| target terminal-gap-improved transcripts | n/a | 28 | 29 | +1 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -250 | -271 | -21 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| completion internal-gap bases delta | n/a | n/a | -66 | n/a | n/a |
+| completion uncovered-bases delta | n/a | n/a | -271 | n/a | n/a |
+| mean wall time, seconds | 0.201 | 0.2 | 0.2 | 0 | -0.001 |
+| max peak RSS, bytes | 35987456 | 36089856 | 36089856 | 0 | +102400 |

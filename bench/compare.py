@@ -1327,6 +1327,11 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-append-no-source-subsequence",
+        action="store_true",
+        help="forward --same-component-rescue-append-no-source-subsequence",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -5157,6 +5162,12 @@ def run_read_terminal_support_rejected_replay(
                 value,
             ]
         )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_append_no_source_subsequence",
+        False,
+    ):
+        cmd.append("--same-component-rescue-append-no-source-subsequence")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",
