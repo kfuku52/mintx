@@ -1385,6 +1385,28 @@ the next mutating target is no longer "replace the longer shared-prefix record":
 it is preserving or extending the remaining `15` candidate-only bases from the
 rescued source-to-sink sequence without inflating unsafe records.
 
+Cycle 40 is recorded under `work/source-sink-restore-sequence-cycle/`. Native
+MinTx now exposes the diagnostic opt-in
+`--component-source-sink-rescue-restore-sequence`, forwarded by compare as
+`--mintx-component-source-sink-rescue-restore-sequence`. It restores a
+`pair_rescued` final component record to the full source-sink candidate sequence
+only when the record is a terminal-contained prefix or suffix of the candidate
+after weak-terminal trimming, and reports
+`component_path_source_sink_rescue_restored_records` plus
+`component_path_source_sink_rescue_restored_bases`. On the same three-seed
+Arabidopsis degraded focus panel, `srcsink_pair90_restoreseq` restores the seed
+1 protected record by `15` bp (`restored_records=1`, `restored_bases=15`),
+keeps `21` records, raises assembly bases `7076 -> 7091`, nudges k-mer recall
+`0.020804386 -> 0.020814628`, and keeps precision `1.0`, contained-contig
+fraction `1.0`, and uncontained contigs `0`. The strict delta gate correctly
+rejects it because seed 1 mean transcript coverage drops
+`0.052878365 -> 0.051873728` and interval-covered transcripts drop `60 -> 59`
+(`interval_covered_recall -0.003333`). Seeds 2 and 3 remain no-ops. Do not
+promote this restore rule; the next cycle should use the restored-tail evidence
+to add a truth-free acceptance guard, likely requiring nondecreasing
+read-/k-mer-supported partial interval coverage rather than restoring every
+weak-terminal source-sink tail.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

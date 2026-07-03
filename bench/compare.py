@@ -548,6 +548,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-source-sink-rescue-restore-sequence",
+        action="store_true",
+        help=(
+            "restore pair-rescued source-to-sink component records to the full "
+            "candidate sequence when a terminal trim shortened the emitted record"
+        ),
+    )
+    parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="unitigs",
@@ -1853,6 +1861,11 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 *(
                     ["--component-source-sink-rescue-keep-terminal-overhang"]
                     if args.mintx_component_source_sink_rescue_keep_terminal_overhang
+                    else []
+                ),
+                *(
+                    ["--component-source-sink-rescue-restore-sequence"]
+                    if args.mintx_component_source_sink_rescue_restore_sequence
                     else []
                 ),
                 "--component-min-novel-edge-support",

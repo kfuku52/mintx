@@ -258,6 +258,10 @@ matching opt-in emission guard for these near-contained rescues. It keeps
 filter only after the normal near-pair, terminal-support, graph-fill, and
 bridge-support gates have passed; exact-contained records and unrelated
 component paths still use the normal filters.
+`--mintx-component-source-sink-rescue-restore-sequence` forwards the still
+stricter diagnostic restore pass. It can prove that terminal trimming removed
+candidate-only source-sink bases, but it must pass strict no-regression gates on
+partial interval recovery and mean transcript coverage before promotion.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,
