@@ -2594,3 +2594,59 @@ lowering the boundary blindly and instead stitch among these retained
 124-125 bp islands with an explicit same-component, mate-supported, or
 coverage-fit gate that can demonstrate conversion from partial coverage into
 full/contained records.
+
+## Cycle 63 Performance Snapshot
+
+Cycle 63 first tried to turn the newly retained short partials into actual
+bridge/stitch products. Boundary-join diagnostics with `max_patches=8`
+produced zero raw candidates in all three seeds. Post-read-terminal prefix
+graft at `40/40` also produced zero candidates. Lowering normal prefix/suffix
+graft to `40/40` produced one suffix-graft patch in seed 2, but that patch was
+truth-kmer-supported uncontained, so exact-graft broadening is rejected for now.
+Selected-tail post-stitch at overlap `8` remained metric-neutral. The accepted
+native change therefore keeps the Cycle 61 short-low-bridge guard and lowers
+`degraded-recall` component `min_len` from `124` to `120`, exposing more safe
+partial islands without admitting any uncontained records on the focused panel.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen120-cycle63/`. The machine-readable table is
+`work/degraded-recall-minlen120-cycle63/cycle63_performance_summary.tsv`.
+Cycle 53 is the 10-cycle comparison point.
+
+| metric | Cycle 53 baseline | Cycle 62 previous | Cycle 63 current | delta Cycle 63 vs Cycle 62 | delta Cycle 63 vs Cycle 53 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.537777777777778 | 0.582222222222222 | 0.613333333333333 | +0.031111111111111 | +0.0755555555555552 |
+| interval-covered transcripts | 485 | 525 | 553 | +28 | +68 |
+| interval-covered 25 recall | 0.235555555555556 | 0.244444444444444 | 0.253333333333333 | +0.00888888888888903 | +0.0177777777777774 |
+| interval-covered 50 recall | 0.0466666666666667 | 0.0533333333333333 | 0.0555555555555556 | +0.0022222222222223 | +0.00888888888888893 |
+| interval-covered 75 recall | 0.00444444444444444 | 0.00666666666666667 | 0.00777777777777778 | +0.00111111111111111 | +0.00333333333333334 |
+| mean transcript coverage | 0.140042011555613 | 0.149673829018583 | 0.154345926203864 | +0.004672097185281 | +0.0143039146482507 |
+| k-mer recall | 0.07375759168917 | 0.0794747580958103 | 0.0826701807211778 | +0.0031954226253675 | +0.00891258903200776 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| report min_len | 130 | 124 | 120 | -4 | -10 |
+| short low-bridge filtered paths | n/a | 1 | 2 | +1 | n/a |
+| short low-bridge max bases | n/a | 125 | 125 | 0 | n/a |
+| short low-bridge max bridge-support sum | n/a | 2 | 2 | 0 | n/a |
+| selected-tail restored records | 22 | 21 | 21 | 0 | -1 |
+| selected-tail restored bases | 255 | 240 | 240 | 0 | -15 |
+| read-terminal prefix added bases | 112 | 288 | 314 | +26 | +202 |
+| read-terminal suffix added bases | 180 | 182 | 200 | +18 | +20 |
+| read-terminal extended paths | 53 | 80 | 86 | +6 | +33 |
+| assembly records | 329 | 380 | 412 | +32 | +83 |
+| assembly bases | 74001 | 80038 | 83614 | +3576 | +9613 |
+| mean wall time, seconds | 0.201 | 0.182666666666667 | 0.174333333333333 | -0.008333333333334 | -0.026666666666667 |
+| max peak RSS, bytes | 29618176 | 35078144 | 41885696 | +6807552 | +12267520 |
+
+Cycle 63 is a strong partial-inclusive recall step, but still not a full-recall
+conversion. The short-record safety check found that all `<=120` bp emitted
+records were truth-contained across the three seeds, while the existing
+short-low-bridge guard filtered two risky bridged paths. The next cycle should
+use the larger set of retained `120-125` bp islands to build a truth-free
+mate/coverage-fit stitch selector; lowering `min_len` further should wait until
+that selector can explain which island pairs consolidate rather than merely add
+more isolated fragments.
