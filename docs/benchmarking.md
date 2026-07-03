@@ -4834,6 +4834,67 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 126 Performance Snapshot
+
+Cycle 126 closes the sub-k terminal overlap left by Cycle 125. The new
+`bench/materialize_partial_terminal_bridge_stitches.py` tool takes selected
+terminal-mate bridge records, selected terminal-pair windows, and the current
+replay FASTA, then materializes exact suffix-prefix micro-overlap stitches from
+bridge records into terminal records. The default replay policy drops only the
+source bridge that is superseded by a stitch and retains the terminal record,
+because the terminal fragment remains shared evidence for sibling isoforms.
+
+On the Cycle125 seed3 replay, the stitch materializer inspects `2`
+bridge-to-terminal pairs and selects one exact `6` bp overlap:
+`partial_terminal_mate_bridge_2 -> partial_terminal_extension_3`. This emits a
+`295` bp `partial_terminal_bridge_stitch_1` record, drops the superseded
+`partial_terminal_mate_bridge_2`, and keeps the terminal source record. The
+replay remains `166` records and grows from `34376` to `34525` bp.
+
+The Cycle126 replay is still not a full-recall conversion, but it extends one
+previously separate bridge/terminal pair into a longer truth-contained path.
+Versus Cycle125, seed3 k-mer recall improves from `0.08832475872169439` to
+`0.08838620915679761`, k-mer precision remains `1.0`, uncontained contigs
+remain `0`, full/full-contained recall remains `0`, and the AT2G16970 guard
+passes with `0` interval/k-mer regressions and `0` full losses. The
+per-transcript delta shows `8` AT2G16970 isoforms with k-mer coverage
+improvement and `0` interval-worsened transcripts.
+
+Cycle 126 terminal bridge-stitch audit:
+`work/readterm-terminal-bridge-stitch-cycle126/`. The machine-readable cycle
+table is
+`work/readterm-terminal-bridge-stitch-cycle126/cycle126_performance_summary.tsv`.
+Cycle 116 is the 10-cycle baseline and Cycle 125 is the previous cycle.
+
+| metric | Cycle 116 baseline | Cycle 125 previous | Cycle 126 current | delta Cycle 126 vs Cycle 125 | delta Cycle 126 vs Cycle 116 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| stitch candidate pairs | n/a | not evaluated | 2 | n/a | n/a |
+| ready micro-overlap stitch rows | n/a | not evaluated | 1 | n/a | n/a |
+| selected stitch rows | n/a | not evaluated | 1 | n/a | n/a |
+| selected stitch bases | n/a | not evaluated | 295 | n/a | n/a |
+| selected stitch overlap | n/a | not evaluated | 6 | n/a | n/a |
+| guard vs Cycle125 | n/a | not evaluated | pass, 0 interval/k-mer regressions | n/a | n/a |
+| retained guard vs Cycle124 | n/a | not evaluated | pass, 6/6 scoped k-mer improved | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay interval_covered_75 recall | n/a | 0.02666666666666667 | 0.02666666666666667 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1702960351969788 | 0.1702960351969788 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08832475872169439 | 0.08838620915679761 | 0.0000614504351032219 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 166 | 166 | 0 | n/a |
+| seed3 replay assembly bases | n/a | 34376 | 34525 | 149 | n/a |
+
 ## Cycle 125 Performance Snapshot
 
 Cycle 125 starts the terminal mate-chain bridge/fill step directly. The new

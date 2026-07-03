@@ -6,6 +6,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 126 materializes the sub-k terminal overlap left by Cycle 125.
+  `bench/materialize_partial_terminal_bridge_stitches.py` takes selected
+  terminal-mate bridge records plus terminal-pair rows and emits exact
+  suffix-prefix micro-overlap stitches into terminal records. On the Cycle125
+  seed3 replay it inspects `2` bridge-to-terminal pairs and selects one exact
+  `6` bp overlap, `partial_terminal_mate_bridge_2 ->
+  partial_terminal_extension_3`, producing one `295` bp
+  `partial_terminal_bridge_stitch_1` record. The replay drops only the
+  superseded source bridge and retains the shared terminal record. Versus
+  Cycle125, seed3 k-mer recall improves from `0.08832475872169439` to
+  `0.08838620915679761`, while mean transcript coverage, partial interval
+  recall, k-mer precision `1.0`, and uncontained contigs `0` are preserved.
+  The Cycle125 guard passes with `0` interval/k-mer/status/full-loss
+  regressions and `6/6` scoped k-mer-improved rows. This is still not full
+  recovery; the next cycle should promote the terminal-retaining bridge plus
+  micro-overlap stitch into a native isoform-aware path materializer, and then
+  test whether the retained terminal duplicate can be removed per isoform group
+  without losing shared terminal coverage;
 - Cycle 125 starts materializing the terminal mate-chain bridge/fill surface.
   `bench/probe_partial_terminal_mate_chain_bridges.py` probes local read-graph
   walks between terminal records and Cycle124 mate-chain records, tests both
@@ -21,11 +39,9 @@ The local smoke dataset still shows the intended engineering profile:
   `166`, and full/full-contained recall still remains `0`. The Cycle124 guard
   passes with `0` interval/k-mer/status/full-loss regressions and the broader
   per-transcript delta shows `8` AT2G16970 isoforms with k-mer coverage
-  improvement. This is the first safe mate-chain-to-terminal path conversion,
-  but not yet full recovery; the next cycle should fill the remaining
-  `partial_terminal_mate_single_4 -> terminal` weak-overlap/gap or add
-  isoform-aware path selection so terminal-retaining bridge materialization can
-  move into the native assembler;
+  improvement. This is the first safe mate-chain-to-terminal path conversion;
+  Cycle 126 fills the remaining `partial_terminal_mate_single_4 -> terminal`
+  weak-overlap/gap with a micro-overlap stitch;
 - Cycle 124 compacts the Cycle 123 mate-derived left-prefix reads into exact
   overlap chains. `bench/materialize_partial_terminal_mate_chains.py` selects
   reciprocal-best suffix-prefix overlaps among mate-sequence candidates and
