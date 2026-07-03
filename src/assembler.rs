@@ -3859,7 +3859,7 @@ fn read_terminal_extend_preset_values(
                 suffix_min_source_mean_cov: 0.0,
                 singleton_require_source_local: false,
                 max_iters: 20,
-                max_add_per_side: 6,
+                max_add_per_side: 8,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -31860,7 +31860,7 @@ mod tests {
                 singleton_require_source_local: false,
 
                 max_iters: 20,
-                max_add_per_side: 6,
+                max_add_per_side: 8,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,

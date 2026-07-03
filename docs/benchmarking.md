@@ -2179,3 +2179,61 @@ can now move again without reintroducing the truth-kmer-supported uncontained
 record that blocked minlen128/minlen125 before. The next partial-to-full lever
 should use the newly admitted 126-128 bp boundary fragments as guarded bridge
 anchors, rather than lowering `min_len` further.
+
+## Cycle 56 Performance Snapshot
+
+Cycle 56 follows the Cycle 55 terminal-extension diagnosis. The remaining
+high-coverage partial transcripts are dominated by left/source terminal gaps,
+so the `degraded-prefix1-partial-shared-prefix-shared-increase-source`
+read-terminal preset raises the prefix cap from `6` to `8` bases while keeping
+the suffix cap at `16` and retaining the Cycle 55 selected-tail
+`bridge_sum>=3` output guard. This is the safe edge of the current terminal
+extension boundary: cap `9` and cap `10` both emitted novel-kmer uncontained
+records.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-prefixcap8-cycle56/`. The machine-readable table is
+`work/degraded-recall-prefixcap8-cycle56/cycle56_performance_summary.tsv`.
+Cycle 46 is the 10-cycle comparison point; it used the older selected-similar
+tail replay focused panel, so metrics that were not captured in that artifact
+are left out of the comparison below.
+
+| metric | Cycle 46 baseline | Cycle 55 previous | Cycle 56 current | delta Cycle 56 vs Cycle 55 | delta Cycle 56 vs Cycle 46 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.182222222222 | 0.553333333333 | 0.553333333333 | 0 | +0.371111111111 |
+| interval-covered transcripts | 164 | 499 | 499 | 0 | +335 |
+| interval-covered 25 recall | n/a | 0.240000000000 | 0.240000000000 | 0 | n/a |
+| interval-covered 50 recall | n/a | 0.051111111111 | 0.051111111111 | 0 | n/a |
+| interval-covered 75 recall | 0.001111111111 | 0.006666666667 | 0.006666666667 | 0 | +0.005555555556 |
+| mean transcript coverage | 0.044103930000 | 0.145389828689 | 0.145507803943 | +0.000117975254 | +0.101403873943 |
+| k-mer recall | 0.018580791000 | 0.076315750543 | 0.076390856630 | +0.000075106087 | +0.057810065630 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| read-terminal prefix added bases | n/a | 121 | 187 | +66 | n/a |
+| read-terminal suffix added bases | n/a | 180 | 180 | 0 | n/a |
+| read-terminal extended paths | n/a | 56 | 65 | +9 | n/a |
+| selected-tail min bridge sum | 0 | 3 | 3 | 0 | +3 |
+| selected-tail bridge-sum filtered records | 0 | 6 | 6 | 0 | +6 |
+| selected-tail restored records | 6 | 17 | 17 | 0 | +11 |
+| selected-tail restored bases | 65 | 202 | 202 | 0 | +137 |
+| mean wall time, seconds | n/a | 0.163000000000 | 0.171333333333 | +0.008333333333 | n/a |
+| max peak RSS, bytes | n/a | 33107968 | 29650944 | -3457024 | n/a |
+
+Cycle 56 rejected/no-op probes:
+
+| probe | status | full/contained recall | partial interval recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 56 boundary join max-patches 8 | no-op | 0.001111111111 | 0.553333333333 | 0.145389828689 | 0.076315750543 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 56 read-terminal prefix cap 9 | rejected | 0.001111111111 | 0.553333333333 | 0.145321593607 | 0.076479618370 | 0.999819641730 | 2 | 2 | 0 |
+| Cycle 56 read-terminal prefix cap 10 | rejected | 0.001111111111 | 0.553333333333 | 0.145425372866 | 0.076559276341 | 0.999819822484 | 2 | 2 | 0 |
+
+Cycle 56 is a small terminal-extension improvement, not a full-recall
+conversion. It confirms that the current source-terminal extension guard can
+safely absorb two more prefix bases, but the next larger caps immediately
+create novel sequence. The next bridge/stitch cycle should therefore add a
+candidate-level guard for the cap9/10 rows rather than globally widening the
+cap again.
