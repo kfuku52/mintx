@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Summarize internal-bridge endpoint replacement/suppression candidates."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+
+FIELDS = [
+    "endpoint_record",
+    "endpoint_len",
+    "endpoint_sides",
+    "endpoint_kmers",
+    "redundant_kmers",
+    "kmer_redundant_fraction",
+    "kmer_redundant",
+    "containing_records",
+    "containing_record_count",
+    "containing_bridge_records",
+    "containing_bridge_record_count",
+    "containing_nonbridge_records",
+    "containing_nonbridge_record_count",
+    "applied_bridge_rows",
+    "applied_bridge_records",
+    "selected_rows",
+    "existing_sequence_rows",
+    "conflict_rows",
+    "filtered_pair_support_rows",
+    "filtered_low_pair_bridge_read_kmers_rows",
+    "materialized_endpoint_extension_rows",
+    "recommendation",
+    "recommendation_reason",
+]
+
+SUMMARY_FIELDS = [
+    "endpoint_rows",
+    "missing_endpoint_rows",
+    "kmer_redundant_rows",
+    "contained_endpoint_rows",
+    "contained_by_bridge_rows",
+    "contained_by_nonbridge_rows",
+    "automatic_suppression_rows",
+    "requires_interval_guard_rows",
+    "keep_unique_kmer_rows",
+    "k",
+    "assembly",
+    "applied",
+    "out",
+]
+
+
+@dataclass(frozen=True)
+class FastaRecord:
+    header: str
+    seq: str
+
+    @property
+    def name(self) -> str:
+        return self.header.split()[0] if self.header.split() else self.header
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assembly", required=True, type=Path)
+    parser.add_argument("--applied", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("-k", "--kmer-size", type=int, default=25)
+    args = parser.parse_args()
+
+    if args.kmer_size < 1:
+        parser.error("--kmer-size must be positive")
+
+    records = read_fasta(args.assembly)
+    applied_rows = read_tsv(args.applied)
+    rows = replacement_rows(records, applied_rows, args.kmer_size)
+    write_tsv(args.out, rows, FIELDS)
+    write_tsv(args.summary_out, [summary_row(rows, args)], SUMMARY_FIELDS)
+    print(args.out)
+    print(args.summary_out)
+    return 0
+
+
+def replacement_rows(
+    records: list[FastaRecord],
+    applied_rows: list[dict[str, str]],
+    k: int,
+) -> list[dict[str, str]]:
+    by_name = {record.name: record for record in records}
+    applied_bridge_records = {
+        row.get("output_record_name", "") or row.get("applied_id", "")
+        for row in applied_rows
+        if row.get("status") == "applied"
+    }
+    endpoints = endpoint_records(applied_rows)
+    rows = []
+    for endpoint in endpoints:
+        record = by_name.get(endpoint)
+        if record is None:
+            rows.append(missing_endpoint_row(endpoint, applied_rows, k))
+            continue
+        endpoint_kmers = kmers(record.seq, k)
+        redundant = endpoint_kmers & kmers_without(records, endpoint, k)
+        containing = containing_records(records, endpoint, record.seq)
+        containing_bridge = [name for name in containing if name in applied_bridge_records]
+        containing_nonbridge = [name for name in containing if name not in applied_bridge_records]
+        status_counts = Counter(
+            row.get("status", "")
+            for row in applied_rows
+            if row.get("left_record", "") == endpoint or row.get("right_record", "") == endpoint
+        )
+        applied_for_endpoint = [
+            row
+            for row in applied_rows
+            if row.get("status") == "applied"
+            and (row.get("left_record", "") == endpoint or row.get("right_record", "") == endpoint)
+        ]
+        recommendation, reason = recommendation_for(
+            endpoint_kmers=endpoint_kmers,
+            redundant_kmers=redundant,
+            containing=containing,
+            containing_bridge=containing_bridge,
+            containing_nonbridge=containing_nonbridge,
+        )
+        rows.append(
+            {
+                "endpoint_record": endpoint,
+                "endpoint_len": str(len(record.seq)),
+                "endpoint_sides": endpoint_sides(endpoint, applied_for_endpoint),
+                "endpoint_kmers": str(len(endpoint_kmers)),
+                "redundant_kmers": str(len(redundant)),
+                "kmer_redundant_fraction": format_fraction(len(redundant), len(endpoint_kmers)),
+                "kmer_redundant": "true" if len(redundant) == len(endpoint_kmers) else "false",
+                "containing_records": ";".join(containing),
+                "containing_record_count": str(len(containing)),
+                "containing_bridge_records": ";".join(containing_bridge),
+                "containing_bridge_record_count": str(len(containing_bridge)),
+                "containing_nonbridge_records": ";".join(containing_nonbridge),
+                "containing_nonbridge_record_count": str(len(containing_nonbridge)),
+                "applied_bridge_rows": str(len(applied_for_endpoint)),
+                "applied_bridge_records": ";".join(
+                    row.get("output_record_name", "") or row.get("applied_id", "")
+                    for row in applied_for_endpoint
+                ),
+                "selected_rows": str(sum(status_counts.values())),
+                "existing_sequence_rows": str(status_counts.get("existing_sequence", 0)),
+                "conflict_rows": str(status_counts.get("conflict", 0)),
+                "filtered_pair_support_rows": str(status_counts.get("filtered_pair_support", 0)),
+                "filtered_low_pair_bridge_read_kmers_rows": str(
+                    status_counts.get("filtered_low_pair_bridge_read_kmers", 0)
+                ),
+                "materialized_endpoint_extension_rows": str(
+                    status_counts.get("materialized_endpoint_extension", 0)
+                ),
+                "recommendation": recommendation,
+                "recommendation_reason": reason,
+            }
+        )
+    rows.sort(key=replacement_sort_key)
+    return rows
+
+
+def endpoint_records(applied_rows: list[dict[str, str]]) -> list[str]:
+    endpoints: list[str] = []
+    for row in applied_rows:
+        if row.get("status") != "applied":
+            continue
+        for field in ("left_record", "right_record"):
+            name = row.get(field, "")
+            if name and name not in endpoints:
+                endpoints.append(name)
+    return endpoints
+
+
+def missing_endpoint_row(endpoint: str, applied_rows: list[dict[str, str]], k: int) -> dict[str, str]:
+    selected = sum(
+        row.get("left_record", "") == endpoint or row.get("right_record", "") == endpoint
+        for row in applied_rows
+    )
+    return {
+        "endpoint_record": endpoint,
+        "endpoint_len": "0",
+        "endpoint_sides": "",
+        "endpoint_kmers": "0",
+        "redundant_kmers": "0",
+        "kmer_redundant_fraction": "1",
+        "kmer_redundant": "true",
+        "containing_records": "",
+        "containing_record_count": "0",
+        "containing_bridge_records": "",
+        "containing_bridge_record_count": "0",
+        "containing_nonbridge_records": "",
+        "containing_nonbridge_record_count": "0",
+        "applied_bridge_rows": "0",
+        "applied_bridge_records": "",
+        "selected_rows": str(selected),
+        "existing_sequence_rows": "0",
+        "conflict_rows": "0",
+        "filtered_pair_support_rows": "0",
+        "filtered_low_pair_bridge_read_kmers_rows": "0",
+        "materialized_endpoint_extension_rows": "0",
+        "recommendation": "missing_endpoint",
+        "recommendation_reason": f"endpoint record not found in assembly for k={k}",
+    }
+
+
+def recommendation_for(
+    endpoint_kmers: set[str],
+    redundant_kmers: set[str],
+    containing: list[str],
+    containing_bridge: list[str],
+    containing_nonbridge: list[str],
+) -> tuple[str, str]:
+    if len(redundant_kmers) != len(endpoint_kmers):
+        return "keep_unique_kmers", "endpoint has k-mers not represented by the remaining assembly"
+    if not containing:
+        return "kmer_redundant_not_contained", "endpoint k-mers are redundant but no full containing record exists"
+    if containing_nonbridge:
+        return "automatic_suppression_candidate", "endpoint is k-mer redundant and contained by a non-bridge record"
+    if containing_bridge:
+        return "requires_interval_guard", "endpoint is bridge-contained but may carry alternate interval evidence"
+    return "review", "endpoint requires manual replacement review"
+
+
+def endpoint_sides(endpoint: str, applied_rows: list[dict[str, str]]) -> str:
+    sides = []
+    if any(row.get("left_record", "") == endpoint for row in applied_rows):
+        sides.append("left")
+    if any(row.get("right_record", "") == endpoint for row in applied_rows):
+        sides.append("right")
+    return ";".join(sides)
+
+
+def containing_records(records: list[FastaRecord], endpoint: str, seq: str) -> list[str]:
+    rc = reverse_complement(seq)
+    out = []
+    for record in records:
+        if record.name == endpoint:
+            continue
+        if seq in record.seq or rc in record.seq:
+            out.append(record.name)
+    return out
+
+
+def kmers_without(records: list[FastaRecord], omitted: str, k: int) -> set[str]:
+    out: set[str] = set()
+    for record in records:
+        if record.name == omitted:
+            continue
+        out.update(kmers(record.seq, k))
+    return out
+
+
+def kmers(seq: str, k: int) -> set[str]:
+    seq = seq.upper()
+    if len(seq) < k:
+        return set()
+    return {
+        seq[idx : idx + k]
+        for idx in range(0, len(seq) - k + 1)
+        if "N" not in seq[idx : idx + k]
+    }
+
+
+def summary_row(rows: list[dict[str, str]], args: argparse.Namespace) -> dict[str, str]:
+    counts = Counter(row.get("recommendation", "") for row in rows)
+    return {
+        "endpoint_rows": str(len(rows)),
+        "missing_endpoint_rows": str(counts.get("missing_endpoint", 0)),
+        "kmer_redundant_rows": str(sum(row.get("kmer_redundant") == "true" for row in rows)),
+        "contained_endpoint_rows": str(sum(parse_int(row.get("containing_record_count", "0")) > 0 for row in rows)),
+        "contained_by_bridge_rows": str(sum(parse_int(row.get("containing_bridge_record_count", "0")) > 0 for row in rows)),
+        "contained_by_nonbridge_rows": str(sum(parse_int(row.get("containing_nonbridge_record_count", "0")) > 0 for row in rows)),
+        "automatic_suppression_rows": str(counts.get("automatic_suppression_candidate", 0)),
+        "requires_interval_guard_rows": str(counts.get("requires_interval_guard", 0)),
+        "keep_unique_kmer_rows": str(counts.get("keep_unique_kmers", 0)),
+        "k": str(args.kmer_size),
+        "assembly": str(args.assembly),
+        "applied": str(args.applied),
+        "out": str(args.out),
+    }
+
+
+def replacement_sort_key(row: dict[str, str]) -> tuple[int, int, str]:
+    rank = {
+        "automatic_suppression_candidate": 0,
+        "requires_interval_guard": 1,
+        "kmer_redundant_not_contained": 2,
+        "keep_unique_kmers": 3,
+        "missing_endpoint": 4,
+    }.get(row.get("recommendation", ""), 9)
+    return (
+        rank,
+        -parse_int(row.get("endpoint_len", "0")),
+        row.get("endpoint_record", ""),
+    )
+
+
+def read_fasta(path: Path) -> list[FastaRecord]:
+    records: list[FastaRecord] = []
+    header: str | None = None
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    records.append(FastaRecord(header, "".join(parts).upper()))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header is not None:
+        records.append(FastaRecord(header, "".join(parts).upper()))
+    return records
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def reverse_complement(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTN", "TGCAN"))[::-1]
+
+
+def format_fraction(numerator: int, denominator: int) -> str:
+    if denominator == 0:
+        return "1"
+    return f"{numerator / denominator:.12g}"
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except ValueError:
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

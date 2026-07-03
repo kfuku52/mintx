@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 148 turns the Cycle147 bridge products into a truth-free
+  replacement/suppression audit instead of adding yet more standalone records.
+  `bench/summarize_partial_internal_bridge_replacements.py` classifies the
+  `15` endpoints used by accepted internal bridges by endpoint k-mer
+  redundancy, bridge containment, and non-bridge containment. All `15` endpoint
+  rows are k-mer redundant and bridge-contained, but only `5` are also
+  contained by a non-bridge record. Those `5` are automatic suppression
+  candidates; the remaining `10` stay as `requires_interval_guard` because the
+  Cycle147 all-endpoint-drop diagnostic lowered partial interval recall. The
+  paired `bench/apply_partial_internal_bridge_replacements.py` suppresses only
+  candidates whose non-bridge container will remain after suppression. The
+  accepted replay removes `5` records / `1581` bases, defers `0` candidates, and
+  preserves every Cycle147 quality metric exactly: full and full-contained
+  recall remain `0`, partial interval recall remains `0.6533333333333333`,
+  interval-75 recall remains `0.04`, mean transcript coverage remains
+  `0.18687888485894846`, k-mer recall remains `0.09791444051085794`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`. Record/path isoform
+  inflation drops `0.8233333333333334 -> 0.8066666666666666`, and the
+  all-transcript delta guard passes with `0 / 300` interval, k-mer, or status
+  regressions. The next cycle should attack the `10` bridge-contained-only
+  endpoints directly: build an interval-preservation guard or mate/read-support
+  replacement proof for each one, then suppress only those whose transcript
+  interval contribution is fully covered by the longer bridge product;
 - Cycle 147 inspects the Cycle146 bridge products as compaction/reuse
   candidates. A direct endpoint-drop diagnostic is rejected: removing the
   `14` input endpoint records covered by the accepted Cycle146 bridges lowers

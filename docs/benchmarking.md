@@ -4834,6 +4834,74 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 148 Performance Snapshot
+
+Cycle 148 moves the partial-to-full work from purely additive bridge emission
+toward replacement/suppression of already-covered partial endpoints. The new
+`bench/summarize_partial_internal_bridge_replacements.py` report audits the
+endpoints used by the accepted Cycle147 internal bridges and classifies each
+one using truth-free evidence: endpoint k-mer redundancy, whether the full
+endpoint sequence is contained by a bridge product, and whether it is also
+contained by a non-bridge record. The paired
+`bench/apply_partial_internal_bridge_replacements.py` step then suppresses only
+automatic candidates whose non-bridge container will remain after suppression.
+
+The replacement report finds `15` bridge endpoint rows. All `15` have their
+k-mers represented elsewhere and are contained by bridge records, but only `5`
+are also contained by non-bridge records. Those `5` become automatic
+suppression candidates; the other `10` are deliberately left as
+`requires_interval_guard` because Cycle147 already showed that blanket endpoint
+dropping can reduce partial interval recall. Applying only the automatic set
+suppresses `5` records / `1581` bases and defers `0` candidates.
+
+This cycle does not yet convert partials into full transcripts: full recall and
+full/contained recall remain `0`. It does, however, prove a safe replacement
+primitive. The replay preserves partial interval recall, interval-75 recall,
+mean transcript coverage, k-mer recall, k-mer precision, and
+uncontained/path-chimeric counts exactly relative to Cycle147 while reducing
+record/path isoform inflation from `0.8233333333333334` to
+`0.8066666666666666`. The all-transcript delta guard passes across `300`
+truth transcripts with `0` interval, k-mer, or status regressions.
+
+Cycle 148 internal bridge endpoint replacement audit:
+`work/readterm-partial-to-full-cycle148/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle148/cycle148_performance_summary.tsv`.
+Cycle 138 is the explicit 10-cycle baseline and Cycle 147 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 138 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 0.58 | 174 | 36626 |
+| 147 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.8233333333333334 | 247 | 58451 |
+| 148 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.8066666666666666 | 242 | 56870 |
+
+| metric | Cycle 148 current | delta Cycle 148 vs Cycle 147 | delta Cycle 148 vs Cycle 138 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04 | 0 | +0.0133333333333333 |
+| seed3 replay mean transcript coverage | 0.18687888485894846 | 0 | +0.0132796696265501 |
+| seed3 replay k-mer recall | 0.09791444051085794 | 0 | +0.00935070787487326 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.8066666666666666 | -0.0166666666666667 | +0.226666666666667 |
+| seed3 replay assembly records | 242 | -5 | +68 |
+| seed3 replay assembly bases | 56870 | -1581 | +20244 |
+| replacement endpoint rows | 15 | n/a | n/a |
+| k-mer redundant endpoint rows | 15 | n/a | n/a |
+| bridge-contained endpoint rows | 15 | n/a | n/a |
+| non-bridge-contained endpoint rows | 5 | n/a | n/a |
+| automatic suppression rows | 5 | n/a | n/a |
+| requires-interval-guard rows | 10 | n/a | n/a |
+| suppressed records | 5 | +5 | n/a |
+| suppressed bases | 1581 | +1581 | n/a |
+| deferred suppression records | 0 | 0 | n/a |
+| all-transcript interval worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript status worsened rows | 0 / 300 | 0 | n/a |
+
 ## Cycle 147 Performance Snapshot
 
 Cycle 147 tests whether the remaining `record_reused` conflicts hide safe
