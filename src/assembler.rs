@@ -644,6 +644,18 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_read_terminal_extend_singleton_require_source_local: bool,
 
+    /// Replay support-rejected singleton read-terminal extensions only for exact same-component boundary containers.
+    #[arg(long)]
+    pub component_read_terminal_support_rejected_replay: bool,
+
+    /// Minimum trimmed extension bases for native support-rejected read-terminal replay.
+    #[arg(long, default_value_t = 1)]
+    pub component_read_terminal_support_rejected_replay_min_extension_bases: usize,
+
+    /// Maximum trimmed extension bases for native support-rejected read-terminal replay. Zero disables this ceiling.
+    #[arg(long, default_value_t = 60)]
+    pub component_read_terminal_support_rejected_replay_max_extension_bases: usize,
+
     /// Maximum iterative read-supported extension steps per final component record.
     #[arg(long, default_value_t = 20)]
     pub component_read_terminal_extend_max_iters: usize,
@@ -1886,6 +1898,16 @@ struct ComponentPathStats {
     read_terminal_extension_suffix_min_source_bridge_support_sum: i64,
     read_terminal_extension_suffix_min_source_mean_cov: f64,
     read_terminal_extension_singleton_require_source_local: bool,
+    read_terminal_support_rejected_replay: bool,
+    read_terminal_support_rejected_replay_min_extension_bases: usize,
+    read_terminal_support_rejected_replay_max_extension_bases: usize,
+    read_terminal_support_rejected_replay_boundary_container_records: usize,
+    read_terminal_support_rejected_replay_terminal_match_candidates: usize,
+    read_terminal_support_rejected_replay_extension_length_rejected_candidates: usize,
+    read_terminal_support_rejected_replay_restored_records: usize,
+    read_terminal_support_rejected_replay_restored_bases: usize,
+    read_terminal_support_rejected_replay_prefix_bases: usize,
+    read_terminal_support_rejected_replay_suffix_bases: usize,
     read_terminal_extension_max_iters: usize,
     read_terminal_extension_max_add_per_side: usize,
     read_terminal_extension_suffix_max_add_per_side: usize,
@@ -2249,6 +2271,9 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_extend_suffix_min_source_bridge_support_sum: i64,
     read_terminal_extend_suffix_min_source_mean_cov: f64,
     read_terminal_extend_singleton_require_source_local: bool,
+    read_terminal_support_rejected_replay: bool,
+    read_terminal_support_rejected_replay_min_extension_bases: usize,
+    read_terminal_support_rejected_replay_max_extension_bases: usize,
     read_terminal_extend_max_iters: usize,
     read_terminal_extend_max_add_per_side: usize,
     read_terminal_extend_suffix_max_add_per_side: usize,
@@ -2722,6 +2747,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         || args.component_tier_prefix.is_some()
         || args.component_read_terminal_candidates.is_some()
         || args.component_read_terminal_applied.is_some()
+        || args.component_read_terminal_support_rejected_replay
         || args.component_boundary_join_candidates.is_some();
     let component_inference_requested = component_output_requested
         || args.component_source_sink_candidates.is_some()
@@ -3133,6 +3159,12 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_read_terminal_extend_suffix_min_source_mean_cov,
                     read_terminal_extend_singleton_require_source_local: args
                         .component_read_terminal_extend_singleton_require_source_local,
+                    read_terminal_support_rejected_replay: args
+                        .component_read_terminal_support_rejected_replay,
+                    read_terminal_support_rejected_replay_min_extension_bases: args
+                        .component_read_terminal_support_rejected_replay_min_extension_bases,
+                    read_terminal_support_rejected_replay_max_extension_bases: args
+                        .component_read_terminal_support_rejected_replay_max_extension_bases,
                     read_terminal_extend_max_iters: args.component_read_terminal_extend_max_iters,
                     read_terminal_extend_max_add_per_side: args
                         .component_read_terminal_extend_max_add_per_side,
@@ -3980,6 +4012,7 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
         bail!("--component-approx-overlap-compact-min-overlap must be >= --component-approx-overlap-compact-seed-k");
     }
     if args.component_read_terminal_extend
+        || args.component_read_terminal_support_rejected_replay
         || args.component_read_terminal_candidates.is_some()
         || args.component_read_terminal_applied.is_some()
     {
@@ -4032,6 +4065,12 @@ fn validate_counter_args(args: &AssembleArgs) -> Result<()> {
             > i64::from(u32::MAX)
         {
             bail!("--component-read-terminal-extend-suffix-min-source-bridge-support-sum must fit in u32");
+        }
+        if args.component_read_terminal_support_rejected_replay_max_extension_bases > 0
+            && args.component_read_terminal_support_rejected_replay_max_extension_bases
+                < args.component_read_terminal_support_rejected_replay_min_extension_bases
+        {
+            bail!("--component-read-terminal-support-rejected-replay-max-extension-bases must be zero or >= --component-read-terminal-support-rejected-replay-min-extension-bases");
         }
         if !args
             .component_read_terminal_extend_suffix_min_source_mean_cov
@@ -6852,6 +6891,56 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_extend_singleton_require_source_local\t{}",
             paths.read_terminal_extension_singleton_require_source_local
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay\t{}",
+            paths.read_terminal_support_rejected_replay
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_min_extension_bases\t{}",
+            paths.read_terminal_support_rejected_replay_min_extension_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_max_extension_bases\t{}",
+            paths.read_terminal_support_rejected_replay_max_extension_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_boundary_container_records\t{}",
+            paths.read_terminal_support_rejected_replay_boundary_container_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_terminal_match_candidates\t{}",
+            paths.read_terminal_support_rejected_replay_terminal_match_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_extension_length_rejected_candidates\t{}",
+            paths.read_terminal_support_rejected_replay_extension_length_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_restored_records\t{}",
+            paths.read_terminal_support_rejected_replay_restored_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_restored_bases\t{}",
+            paths.read_terminal_support_rejected_replay_restored_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_prefix_bases\t{}",
+            paths.read_terminal_support_rejected_replay_prefix_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_support_rejected_replay_suffix_bases\t{}",
+            paths.read_terminal_support_rejected_replay_suffix_bases
         )?;
         writeln!(
             writer,
@@ -17623,6 +17712,17 @@ struct ReadTerminalCandidateContextStats {
 }
 
 #[derive(Clone, Copy, Default)]
+struct ReadTerminalSupportRejectedReplayStats {
+    boundary_container_records: usize,
+    terminal_match_candidates: usize,
+    extension_length_rejected_candidates: usize,
+    restored_records: usize,
+    restored_bases: usize,
+    prefix_bases: usize,
+    suffix_bases: usize,
+}
+
+#[derive(Clone, Copy, Default)]
 struct ReadTerminalSameComponentSharedGateResult {
     max_fraction_reject: bool,
     increase_reject: bool,
@@ -17930,6 +18030,153 @@ fn read_terminal_source_sequence_before_extension(
     } else {
         &sequence_after[..sequence_after.len() - extension_bases]
     }
+}
+
+fn replay_support_rejected_read_terminal_extensions(
+    records: &mut [PathSequenceRecord],
+    boundary_containers: &HashSet<(usize, Vec<u8>)>,
+    config: ReadTerminalExtendConfig<'_>,
+    min_extension_bases: usize,
+    max_extension_bases: usize,
+) -> Result<ReadTerminalSupportRejectedReplayStats> {
+    let mut stats = ReadTerminalSupportRejectedReplayStats::default();
+    if records.is_empty()
+        || boundary_containers.is_empty()
+        || config.k == 0
+        || config.min_anchor == 0
+        || config.max_overlap < config.min_anchor
+        || config.min_raw_kmer_count == 0
+        || config.max_add_per_side == 0
+        || (!config.direction.extends_prefix() && !config.direction.extends_suffix())
+    {
+        return Ok(stats);
+    }
+    let eligible_indices = records
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, record)| {
+            boundary_containers
+                .contains(&(record.component_id, record.seq.clone()))
+                .then_some(idx)
+        })
+        .collect::<Vec<_>>();
+    stats.boundary_container_records = eligible_indices.len();
+    if eligible_indices.is_empty() {
+        return Ok(stats);
+    }
+
+    let evidence = build_read_terminal_extend_evidence(config)?;
+    if evidence.reads.is_empty() {
+        return Ok(stats);
+    }
+    let context_records = records.to_vec();
+    let replay_config = ReadTerminalExtendConfig {
+        min_support: 1,
+        suffix_min_support: 1,
+        apply_extensions: true,
+        candidate_path: None,
+        applied_path: None,
+        ..config
+    };
+
+    for record_idx in eligible_indices {
+        let source_record = records[record_idx].clone();
+        let prefix_candidate = if config.direction.extends_prefix() && config.min_support > 1 {
+            best_read_prefix_extension(
+                &source_record,
+                record_idx,
+                &context_records,
+                &evidence,
+                replay_config,
+            )
+            .filter(|candidate| candidate.support == 1)
+        } else {
+            None
+        };
+        let suffix_min_support = config.effective_suffix_min_support();
+        let suffix_candidate = if config.direction.extends_suffix() && suffix_min_support > 1 {
+            best_read_suffix_extension(
+                &source_record,
+                record_idx,
+                &context_records,
+                &evidence,
+                replay_config,
+            )
+            .filter(|candidate| candidate.support == 1)
+        } else {
+            None
+        };
+
+        let mut sequence_after = source_record.seq.clone();
+        let mut prefix_bases = 0_usize;
+        let mut suffix_bases = 0_usize;
+        let mut path = source_record.path.clone();
+        if let Some(candidate) = prefix_candidate {
+            stats.terminal_match_candidates = stats.terminal_match_candidates.saturating_add(1);
+            let extension_bases = candidate.extension.len();
+            if read_terminal_support_rejected_extension_length_allowed(
+                extension_bases,
+                min_extension_bases,
+                max_extension_bases,
+            ) && extension_bases <= config.max_add_per_side
+            {
+                let mut patched = Vec::with_capacity(extension_bases + sequence_after.len());
+                patched.extend_from_slice(&candidate.extension);
+                patched.extend_from_slice(&sequence_after);
+                sequence_after = patched;
+                prefix_bases = extension_bases;
+                path = format!(
+                    "read_terminal_support_rejected_prefix:bases={},overlap={},support={}|{}",
+                    extension_bases, candidate.overlap, candidate.support, path
+                );
+            } else {
+                stats.extension_length_rejected_candidates =
+                    stats.extension_length_rejected_candidates.saturating_add(1);
+            }
+        }
+        if let Some(candidate) = suffix_candidate {
+            stats.terminal_match_candidates = stats.terminal_match_candidates.saturating_add(1);
+            let extension_bases = candidate.extension.len();
+            if read_terminal_support_rejected_extension_length_allowed(
+                extension_bases,
+                min_extension_bases,
+                max_extension_bases,
+            ) && extension_bases <= config.effective_suffix_max_add_per_side()
+            {
+                sequence_after.extend_from_slice(&candidate.extension);
+                suffix_bases = extension_bases;
+                path = format!(
+                    "read_terminal_support_rejected_suffix:bases={},overlap={},support={}|{}",
+                    extension_bases, candidate.overlap, candidate.support, path
+                );
+            } else {
+                stats.extension_length_rejected_candidates =
+                    stats.extension_length_rejected_candidates.saturating_add(1);
+            }
+        }
+
+        if prefix_bases > 0 || suffix_bases > 0 {
+            records[record_idx].seq = sequence_after;
+            records[record_idx].path = path;
+            stats.restored_records = stats.restored_records.saturating_add(1);
+            stats.prefix_bases = stats.prefix_bases.saturating_add(prefix_bases);
+            stats.suffix_bases = stats.suffix_bases.saturating_add(suffix_bases);
+            stats.restored_bases = stats
+                .restored_bases
+                .saturating_add(prefix_bases.saturating_add(suffix_bases));
+        }
+    }
+
+    Ok(stats)
+}
+
+fn read_terminal_support_rejected_extension_length_allowed(
+    extension_bases: usize,
+    min_extension_bases: usize,
+    max_extension_bases: usize,
+) -> bool {
+    extension_bases >= min_extension_bases
+        && (max_extension_bases == 0 || extension_bases <= max_extension_bases)
 }
 
 fn read_terminal_applied_tsv_row(
@@ -20922,7 +21169,8 @@ fn apply_boundary_join_patch_stage(
             max_candidates_per_component: config.boundary_join_max_candidates_per_component,
             max_selected_per_component: config.boundary_join_max_selected_per_component,
             collect_diagnostics: config.boundary_join_diagnostics,
-            collect_candidate_records: config.boundary_join_candidates_path.is_some(),
+            collect_candidate_records: config.boundary_join_candidates_path.is_some()
+                || config.read_terminal_support_rejected_replay,
         },
     );
     let containment_start = Instant::now();
@@ -21263,12 +21511,24 @@ fn boundary_join_effect_min_end_fraction(
 }
 
 fn boundary_join_path_metric_f64(path: &str, key: &str) -> Option<f64> {
+    boundary_join_path_field(path, key).and_then(|value| value.parse::<f64>().ok())
+}
+
+fn boundary_join_path_metric_usize(path: &str, key: &str) -> Option<usize> {
+    boundary_join_path_field(path, key).and_then(|value| value.parse::<usize>().ok())
+}
+
+fn boundary_join_path_field<'a>(path: &'a str, key: &str) -> Option<&'a str> {
     let mut needle = String::with_capacity(key.len() + 1);
     needle.push_str(key);
     needle.push('=');
-    path.split(['|', ',', ' '])
-        .find_map(|field| field.strip_prefix(&needle))
-        .and_then(|value| value.parse::<f64>().ok())
+    path.split(['|', ',', ' ']).find_map(|field| {
+        field.strip_prefix(&needle).or_else(|| {
+            field
+                .rsplit_once(':')
+                .and_then(|(_prefix, suffix)| suffix.strip_prefix(&needle))
+        })
+    })
 }
 
 fn boundary_join_existing_container(
@@ -21347,6 +21607,29 @@ fn annotate_boundary_join_existing_container(
         container.graph_fill_fraction,
         container.mean_cov
     );
+}
+
+fn boundary_join_exact_same_component_container_sequences(
+    diagnostics: &[BoundaryJoinCandidateDiagnostic],
+) -> HashSet<(usize, Vec<u8>)> {
+    diagnostics
+        .iter()
+        .filter(|diagnostic| {
+            diagnostic.status == BoundaryJoinCandidateStatus::ExistingContainedRejected
+                && boundary_join_path_field(&diagnostic.record.path, "container_relation")
+                    == Some("exact")
+                && boundary_join_path_field(&diagnostic.record.path, "container_component_match")
+                    == Some("true")
+                && boundary_join_path_metric_usize(&diagnostic.record.path, "container_idx")
+                    .is_some()
+        })
+        .map(|diagnostic| {
+            (
+                diagnostic.record.component_id,
+                diagnostic.record.seq.clone(),
+            )
+        })
+        .collect()
 }
 
 fn boundary_join_component_has_candidate_pair(
@@ -28615,6 +28898,8 @@ fn write_component_paths(
     let mut terminal_trimmed_paths = 0_usize;
     let mut terminal_trimmed_bases = 0_usize;
     let mut read_terminal_extend_stats = PathSequenceReadTerminalExtendStats::default();
+    let mut read_terminal_support_rejected_replay_stats =
+        ReadTerminalSupportRejectedReplayStats::default();
     let mut read_terminal_post_prefix_graft_containment_stats =
         PathSequenceContainmentFilterStats {
             contained_paths: 0,
@@ -29201,6 +29486,68 @@ fn write_component_paths(
         read_terminal_post_prefix_graft_containment_stats = containment_stats;
         write_timings.read_terminal_post_prefix_graft_ms = elapsed_ms(step_start);
     }
+    if config.read_terminal_support_rejected_replay {
+        let boundary_containers = boundary_join_exact_same_component_container_sequences(
+            &boundary_join_candidate_diagnostics,
+        );
+        read_terminal_support_rejected_replay_stats =
+            replay_support_rejected_read_terminal_extensions(
+                &mut records,
+                &boundary_containers,
+                ReadTerminalExtendConfig {
+                    left: config.read_terminal_extend_left,
+                    right: config.read_terminal_extend_right,
+                    revcomp_left: config.read_terminal_extend_revcomp_left,
+                    revcomp_right: config.read_terminal_extend_revcomp_right,
+                    select_mode: config.read_terminal_extend_select,
+                    k: config.read_terminal_extend_k,
+                    min_anchor: config.read_terminal_extend_min_anchor,
+                    max_overlap: config.read_terminal_extend_max_overlap,
+                    min_support: config.read_terminal_extend_min_support,
+                    suffix_min_support: config.read_terminal_extend_suffix_min_support,
+                    min_raw_kmer_count: config.read_terminal_extend_min_raw_kmer_count,
+                    min_novel_kmer_fraction: config.read_terminal_extend_min_novel_kmer_fraction,
+                    min_local_novel_kmer_fraction: config
+                        .read_terminal_extend_min_local_novel_kmer_fraction,
+                    min_source_bridge_support_sum: config
+                        .read_terminal_extend_min_source_bridge_support_sum,
+                    min_source_mean_cov: config.read_terminal_extend_min_source_mean_cov,
+                    suffix_min_source_bridge_support_sum: config
+                        .read_terminal_extend_suffix_min_source_bridge_support_sum,
+                    suffix_min_source_mean_cov: config
+                        .read_terminal_extend_suffix_min_source_mean_cov,
+                    singleton_require_source_local: config
+                        .read_terminal_extend_singleton_require_source_local,
+                    max_iters: 1,
+                    max_add_per_side: config.read_terminal_extend_max_add_per_side,
+                    suffix_max_add_per_side: config.read_terminal_extend_suffix_max_add_per_side,
+                    prefix_max_same_component_shared_fraction: config
+                        .read_terminal_extend_prefix_max_same_component_shared_fraction,
+                    suffix_max_same_component_shared_fraction: config
+                        .read_terminal_extend_suffix_max_same_component_shared_fraction,
+                    prefix_max_same_component_shared_fraction_increase: config
+                        .read_terminal_extend_prefix_max_same_component_shared_fraction_increase,
+                    suffix_max_same_component_shared_fraction_increase: config
+                        .read_terminal_extend_suffix_max_same_component_shared_fraction_increase,
+                    prefix_max_terminal_same_component_shared_fraction: config
+                        .read_terminal_extend_prefix_max_terminal_same_component_shared_fraction,
+                    suffix_max_terminal_same_component_shared_fraction: config
+                        .read_terminal_extend_suffix_max_terminal_same_component_shared_fraction,
+                    require_max_shared_path_relation: config
+                        .read_terminal_extend_require_max_shared_path_relation,
+                    prefix_min_contained_records: config
+                        .read_terminal_extend_prefix_min_contained_records,
+                    suffix_min_contained_records: config
+                        .read_terminal_extend_suffix_min_contained_records,
+                    direction: config.read_terminal_extend_direction,
+                    apply_extensions: true,
+                    candidate_path: None,
+                    applied_path: None,
+                },
+                config.read_terminal_support_rejected_replay_min_extension_bases,
+                config.read_terminal_support_rejected_replay_max_extension_bases,
+            )?;
+    }
     if config.source_sink_selected_tail_replay {
         source_sink_selected_tail_replay_stats =
             restore_source_sink_selected_similar_terminal_tails(
@@ -29383,6 +29730,25 @@ fn write_component_paths(
             .read_terminal_extend_suffix_min_source_mean_cov,
         read_terminal_extension_singleton_require_source_local: config
             .read_terminal_extend_singleton_require_source_local,
+        read_terminal_support_rejected_replay: config.read_terminal_support_rejected_replay,
+        read_terminal_support_rejected_replay_min_extension_bases: config
+            .read_terminal_support_rejected_replay_min_extension_bases,
+        read_terminal_support_rejected_replay_max_extension_bases: config
+            .read_terminal_support_rejected_replay_max_extension_bases,
+        read_terminal_support_rejected_replay_boundary_container_records:
+            read_terminal_support_rejected_replay_stats.boundary_container_records,
+        read_terminal_support_rejected_replay_terminal_match_candidates:
+            read_terminal_support_rejected_replay_stats.terminal_match_candidates,
+        read_terminal_support_rejected_replay_extension_length_rejected_candidates:
+            read_terminal_support_rejected_replay_stats.extension_length_rejected_candidates,
+        read_terminal_support_rejected_replay_restored_records:
+            read_terminal_support_rejected_replay_stats.restored_records,
+        read_terminal_support_rejected_replay_restored_bases:
+            read_terminal_support_rejected_replay_stats.restored_bases,
+        read_terminal_support_rejected_replay_prefix_bases:
+            read_terminal_support_rejected_replay_stats.prefix_bases,
+        read_terminal_support_rejected_replay_suffix_bases:
+            read_terminal_support_rejected_replay_stats.suffix_bases,
         read_terminal_extension_max_iters: config.read_terminal_extend_max_iters,
         read_terminal_extension_max_add_per_side: config.read_terminal_extend_max_add_per_side,
         read_terminal_extension_suffix_max_add_per_side: config
@@ -31243,6 +31609,91 @@ mod tests {
         path
     }
 
+    fn support_rejected_replay_test_config(left: &Path) -> ReadTerminalExtendConfig<'_> {
+        ReadTerminalExtendConfig {
+            left,
+            right: None,
+            revcomp_left: false,
+            revcomp_right: false,
+            k: 3,
+            min_anchor: 3,
+            max_overlap: 6,
+            min_support: 2,
+            suffix_min_support: 2,
+            min_raw_kmer_count: 1,
+            min_novel_kmer_fraction: 0.0,
+            min_local_novel_kmer_fraction: 0.0,
+            min_source_bridge_support_sum: 0,
+            min_source_mean_cov: 0.0,
+            suffix_min_source_bridge_support_sum: -1,
+            suffix_min_source_mean_cov: -1.0,
+            singleton_require_source_local: false,
+            max_iters: 4,
+            max_add_per_side: 20,
+            suffix_max_add_per_side: 0,
+            prefix_max_same_component_shared_fraction: 0.0,
+            suffix_max_same_component_shared_fraction: 0.0,
+            prefix_max_same_component_shared_fraction_increase: 0.0,
+            suffix_max_same_component_shared_fraction_increase: 0.0,
+            prefix_max_terminal_same_component_shared_fraction: 0.0,
+            suffix_max_terminal_same_component_shared_fraction: 0.0,
+            prefix_min_contained_records: 0,
+            suffix_min_contained_records: 0,
+            require_max_shared_path_relation: ReadTerminalPathRelationGuard::Any,
+            direction: ReadTerminalExtendDirection::Suffix,
+            select_mode: ReadTerminalExtendSelectMode::Overlap,
+            apply_extensions: true,
+            candidate_path: None,
+            applied_path: None,
+        }
+    }
+
+    #[test]
+    fn boundary_join_exact_same_component_container_sequences_parse_annotation() {
+        let exact = BoundaryJoinCandidateDiagnostic {
+            record: test_path_sequence_record(
+                2,
+                b"AAACCC",
+                "candidate|boundary_join_existing_container:container_idx=7,container_relation=exact,container_component_match=true",
+            ),
+            status: BoundaryJoinCandidateStatus::ExistingContainedRejected,
+        };
+        let prefix = BoundaryJoinCandidateDiagnostic {
+            record: test_path_sequence_record(
+                2,
+                b"CCCGGG",
+                "candidate|boundary_join_existing_container:container_idx=8,container_relation=prefix,container_component_match=true",
+            ),
+            status: BoundaryJoinCandidateStatus::ExistingContainedRejected,
+        };
+        let cross_component = BoundaryJoinCandidateDiagnostic {
+            record: test_path_sequence_record(
+                2,
+                b"GGGTTT",
+                "candidate|boundary_join_existing_container:container_idx=9,container_relation=exact,container_component_match=false",
+            ),
+            status: BoundaryJoinCandidateStatus::ExistingContainedRejected,
+        };
+        let selected = BoundaryJoinCandidateDiagnostic {
+            record: test_path_sequence_record(
+                2,
+                b"TTTAAA",
+                "candidate|boundary_join_existing_container:container_idx=10,container_relation=exact,container_component_match=true",
+            ),
+            status: BoundaryJoinCandidateStatus::Selected,
+        };
+
+        let sequences = boundary_join_exact_same_component_container_sequences(&[
+            exact,
+            prefix,
+            cross_component,
+            selected,
+        ]);
+
+        assert_eq!(sequences.len(), 1);
+        assert!(sequences.contains(&(2, b"AAACCC".to_vec())));
+    }
+
     #[test]
     fn read_terminal_preflight_skips_without_exact_overlap_candidate() {
         let fastq = write_test_fastq(
@@ -32739,6 +33190,60 @@ mod tests {
 
         let record = test_path_sequence_record(0, b"AAACCC", "record");
         assert!(best_read_suffix_extension(&record, 0, &[], &evidence, config).is_none());
+    }
+
+    #[test]
+    fn support_rejected_replay_restores_exact_boundary_singleton_suffix() {
+        let fastq = write_test_fastq("support-rejected-replay-suffix", &[&b"AAACCCGGG"[..]]);
+        let mut records = vec![test_path_sequence_record(0, b"AAACCC", "record")];
+        let boundary_containers = HashSet::from([(0, b"AAACCC".to_vec())]);
+
+        let stats = replay_support_rejected_read_terminal_extensions(
+            &mut records,
+            &boundary_containers,
+            support_rejected_replay_test_config(fastq.as_path()),
+            1,
+            60,
+        )
+        .unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(stats.boundary_container_records, 1);
+        assert_eq!(stats.terminal_match_candidates, 1);
+        assert_eq!(stats.extension_length_rejected_candidates, 0);
+        assert_eq!(stats.restored_records, 1);
+        assert_eq!(stats.restored_bases, 3);
+        assert_eq!(stats.prefix_bases, 0);
+        assert_eq!(stats.suffix_bases, 3);
+        assert_eq!(records[0].seq, b"AAACCCGGG");
+        assert!(records[0]
+            .path
+            .starts_with("read_terminal_support_rejected_suffix:bases=3"));
+    }
+
+    #[test]
+    fn support_rejected_replay_respects_max_extension_bases() {
+        let fastq = write_test_fastq("support-rejected-replay-length", &[&b"AAACCCGGG"[..]]);
+        let mut records = vec![test_path_sequence_record(0, b"AAACCC", "record")];
+        let boundary_containers = HashSet::from([(0, b"AAACCC".to_vec())]);
+
+        let stats = replay_support_rejected_read_terminal_extensions(
+            &mut records,
+            &boundary_containers,
+            support_rejected_replay_test_config(fastq.as_path()),
+            1,
+            2,
+        )
+        .unwrap();
+
+        remove_file(fastq).unwrap();
+        assert_eq!(stats.boundary_container_records, 1);
+        assert_eq!(stats.terminal_match_candidates, 1);
+        assert_eq!(stats.extension_length_rejected_candidates, 1);
+        assert_eq!(stats.restored_records, 0);
+        assert_eq!(stats.restored_bases, 0);
+        assert_eq!(records[0].seq, b"AAACCC");
+        assert_eq!(records[0].path, "record");
     }
 
     #[test]
@@ -42697,6 +43202,9 @@ mod tests {
             component_read_terminal_extend_suffix_min_source_bridge_support_sum: -1,
             component_read_terminal_extend_suffix_min_source_mean_cov: -1.0,
             component_read_terminal_extend_singleton_require_source_local: false,
+            component_read_terminal_support_rejected_replay: false,
+            component_read_terminal_support_rejected_replay_min_extension_bases: 1,
+            component_read_terminal_support_rejected_replay_max_extension_bases: 60,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_read_terminal_extend_suffix_max_add_per_side: 0,
@@ -42995,6 +43503,9 @@ mod tests {
             component_read_terminal_extend_suffix_min_source_bridge_support_sum: -1,
             component_read_terminal_extend_suffix_min_source_mean_cov: -1.0,
             component_read_terminal_extend_singleton_require_source_local: false,
+            component_read_terminal_support_rejected_replay: false,
+            component_read_terminal_support_rejected_replay_min_extension_bases: 1,
+            component_read_terminal_support_rejected_replay_max_extension_bases: 60,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_read_terminal_extend_suffix_max_add_per_side: 0,
@@ -43307,6 +43818,9 @@ mod tests {
             component_read_terminal_extend_suffix_min_source_bridge_support_sum: -1,
             component_read_terminal_extend_suffix_min_source_mean_cov: -1.0,
             component_read_terminal_extend_singleton_require_source_local: false,
+            component_read_terminal_support_rejected_replay: false,
+            component_read_terminal_support_rejected_replay_min_extension_bases: 1,
+            component_read_terminal_support_rejected_replay_max_extension_bases: 60,
             component_read_terminal_extend_max_iters: 20,
             component_read_terminal_extend_max_add_per_side: 1000,
             component_read_terminal_extend_suffix_max_add_per_side: 0,

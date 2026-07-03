@@ -127,6 +127,11 @@ class RunRealPanelTest(unittest.TestCase):
                     "prefix,suffix",
                     "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
                     "60",
+                    "--mintx-component-read-terminal-support-rejected-native-replay",
+                    "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases",
+                    "2",
+                    "--mintx-component-read-terminal-support-rejected-native-replay-max-extension-bases",
+                    "55",
                     "--mintx-component-read-terminal-mate-union-summary",
                     "auto",
                     "--mintx-component-read-terminal-mate-union-min-overlap",
@@ -276,6 +281,18 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases 60",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-native-replay",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases 2",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-native-replay-max-extension-bases 55",
                 commands[-1]["command"],
             )
             self.assertIn(

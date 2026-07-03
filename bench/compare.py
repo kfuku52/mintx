@@ -1200,6 +1200,29 @@ def main() -> int:
         action="store_true",
         help="forward --allow-cross-component-boundary to the support-rejected replayer",
     )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-native-replay",
+        action="store_true",
+        help=(
+            "enable MinTx native support-rejected singleton read-terminal replay "
+            "for exact same-component boundary containers"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases",
+        type=int,
+        default=1,
+        help="minimum trimmed extension bases for native support-rejected replay",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-native-replay-max-extension-bases",
+        type=int,
+        default=60,
+        help=(
+            "maximum trimmed extension bases for native support-rejected replay; "
+            "0 disables the ceiling"
+        ),
+    )
     parser.add_argument("--mintx-component-read-terminal-applied")
     parser.add_argument(
         "--mintx-component-read-terminal-applied-summary",
@@ -1804,6 +1827,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     or mintx_component_source_sink_candidate_output_value(args)
                     or mintx_component_source_sink_candidate_records_output_value(args)
                     or mintx_component_read_terminal_support_rejected_replay_requested(args)
+                    or args.mintx_component_read_terminal_support_rejected_native_replay
                     or mintx_source_sink_terminal_tail_replay_requested(args)
                     else []
                 ),
@@ -2171,6 +2195,21 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 "--component-read-terminal-post-prefix-graft-min-contained-records",
                 str(
                     args.mintx_component_read_terminal_post_prefix_graft_min_contained_records
+                ),
+                *(
+                    [
+                        "--component-read-terminal-support-rejected-replay",
+                        "--component-read-terminal-support-rejected-replay-min-extension-bases",
+                        str(
+                            args.mintx_component_read_terminal_support_rejected_native_replay_min_extension_bases
+                        ),
+                        "--component-read-terminal-support-rejected-replay-max-extension-bases",
+                        str(
+                            args.mintx_component_read_terminal_support_rejected_native_replay_max_extension_bases
+                        ),
+                    ]
+                    if args.mintx_component_read_terminal_support_rejected_native_replay
+                    else []
                 ),
                 *mintx_component_read_terminal_candidates_args(
                     mintx_component_read_terminal_candidate_output_value(args),

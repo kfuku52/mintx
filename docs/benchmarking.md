@@ -1785,3 +1785,53 @@ interval-50/75 counts did not move. Cycle 48 therefore improves the calibration
 control surface, not the headline recall: it keeps the known safe partial
 extension and gives the next native support-rejected bridge/extend/stitch cycle
 a bounded tail-length guard before promotion.
+
+## Cycle 49 Performance Snapshot
+
+Cycle 49 promotes the guarded support-rejected singleton read-terminal replay
+path into native MinTx as
+`--component-read-terminal-support-rejected-replay`. The native guard is opt-in:
+it consumes exact same-component boundary-container diagnostics, reruns only
+read-terminal candidates that would have been rejected solely by the configured
+support floor, and keeps the Cycle 48 length guard through
+`--component-read-terminal-support-rejected-replay-min-extension-bases` and
+`--component-read-terminal-support-rejected-replay-max-extension-bases` (default
+`1..60`, with max `0` disabling the ceiling). `bench/compare.py` forwards this
+as `--mintx-component-read-terminal-support-rejected-native-replay`, and both
+panel runners forward the same compare-level switch.
+
+Arabidopsis degraded three-seed focused panel:
+`work/readterm-support-rejected-native-cycle49/` compared against the Cycle 48
+max60 snapshot in
+`work/readterm-support-rejected-max-tail-cycle48/panel/panel_summary.tsv`.
+
+| metric | Cycle 48 support-rejected max60 sidecar | Cycle 49 native support-rejected max60 | delta Cycle 49 vs Cycle 48 |
+|---|---:|---:|---:|
+| sidecar selected rows | 0 | 0 | 0 |
+| sidecar added bases | 0 | 0 | 0 |
+| native exact-boundary container records | 0 | 0 | 0 |
+| native terminal-match candidates | 0 | 0 | 0 |
+| native restored records | 0 | 0 | 0 |
+| native restored bases | 0 | 0 | 0 |
+| full transcript recall | 0 | 0 | 0 |
+| full interval/truth-contained recall | 0 | 0 | 0 |
+| partial interval recall | 0.178888888889 | 0.178888888889 | 0 |
+| interval-covered transcripts | 161 | 161 | 0 |
+| interval-covered 75 transcripts | 1 | 1 | 0 |
+| mean transcript coverage | 0.0429739129933 | 0.0429739129933 | 0 |
+| k-mer recall | 0.0185068227053 | 0.0185068227053 | 0 |
+| k-mer precision | 1.000000 | 1.000000 | 0 |
+| uncontained contigs | 0 | 0 | 0 |
+| assembly records | 49 | 49 | 0 |
+| assembly bases | 17439 | 17439 | 0 |
+| mean wall time, seconds | 0.170 | 0.191667 | +0.021667 |
+| max peak RSS, bytes | 21245952 | 21106688 | -139264 |
+
+This focused panel is a safe no-op for the native replay: even with boundary
+diagnostic collection enabled for the Cycle 49 probe, there were no exact
+same-component boundary containers to replay (`native exact-boundary container
+records=0`). The mutating logic is therefore covered by unit tests and report
+counters, but the headline recall remains unchanged. The next performance
+cycle should widen the bridge/stitch source that marks eligible exact partial
+containers, then let this native replay apply only after those containers are
+observed.

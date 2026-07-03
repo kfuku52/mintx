@@ -535,6 +535,23 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-native-replay",
+        action="store_true",
+        help="Forward native MinTx support-rejected read-terminal replay.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases",
+        type=int,
+        default=1,
+        help="Forward native replay minimum extension bases.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-native-replay-max-extension-bases",
+        type=int,
+        default=60,
+        help="Forward native replay maximum extension bases; 0 disables the ceiling.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary",
         nargs="?",
         const="auto",
@@ -3239,6 +3256,20 @@ def build_compare_cmd(
                 "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
                 str(
                     args.mintx_component_read_terminal_support_rejected_replay_max_trimmed_extension_bases
+                ),
+            ]
+        )
+    if args.mintx_component_read_terminal_support_rejected_native_replay:
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-native-replay",
+                "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_native_replay_min_extension_bases
+                ),
+                "--mintx-component-read-terminal-support-rejected-native-replay-max-extension-bases",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_native_replay_max_extension_bases
                 ),
             ]
         )

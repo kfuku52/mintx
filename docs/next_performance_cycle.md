@@ -6,6 +6,20 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 49 adds native support-rejected singleton read-terminal replay behind
+  `--component-read-terminal-support-rejected-replay`, with the Cycle 48
+  `1..60` bp length guard preserved by min/max extension knobs and forwarded
+  through `bench/compare.py`, `bench/run_real_panel.py`, and
+  `bench/run_real_read_panel.py`. The focused Arabidopsis degraded three-seed
+  panel in `work/readterm-support-rejected-native-cycle49/` is a safe no-op
+  versus the Cycle 48 max60 sidecar snapshot: full transcript recall `0`,
+  full interval/truth-contained recall `0`, partial interval recall
+  `0.178888888889`, mean transcript coverage `0.0429739129933`, k-mer recall
+  `0.0185068227053`, k-mer precision `1.0`, uncontained contigs `0`, and
+  native exact-boundary/restored counters all `0`. The mutating path is covered
+  by unit tests, so the next performance cycle should widen the bridge/stitch
+  source that marks eligible exact partial containers before expecting headline
+  recall movement;
 - `bench/summarize_support_rejected_replay_variants.py` now ranks guarded
   read-terminal replay variants from their replay summary, truth evaluation, and
   per-transcript delta summaries. The Arabidopsis boundary-container replay in
