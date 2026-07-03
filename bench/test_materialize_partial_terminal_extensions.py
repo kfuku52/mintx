@@ -141,6 +141,105 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(summary)[0]["existing_sequence_rows"], "1")
             self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1", "existing"])
 
+    def test_read_kmer_safe_candidate_can_bypass_safe_role_requirement(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tregression_review\tcandidate\t"
+                "rec1\t+\tright\tGGGG\t4\t2\t4\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCCGGGG\n+\n############\n")
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "4",
+                    "--allow-read-kmer-safe",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGG")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["read_kmer_safety_status"], "pass")
+            self.assertEqual(applied_row["novel_extension_context_kmers"], "0")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["read_kmer_safety_promoted_rows"], "1")
+            self.assertEqual(summary_row["applied_regression_review_rows"], "1")
+
+    def test_read_kmer_safety_rejects_novel_extension_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tTTTT\t4\t2\t4\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCCGGGG\n+\n############\n")
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "read_kmer_unsafe")
+            self.assertEqual(applied_row["read_kmer_safety_status"], "fail")
+            self.assertGreater(int(applied_row["novel_extension_context_kmers"]), 0)
+            self.assertEqual(read_tsv(summary)[0]["read_kmer_safety_rejected_rows"], "1")
+            self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1"])
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

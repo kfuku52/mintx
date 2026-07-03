@@ -4834,6 +4834,71 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 131 Performance Snapshot
+
+Cycle 131 turns the Cycle130 diagnostic terminal-extension chain into a
+truth-free safety-gated replay. `bench/materialize_partial_terminal_extensions.py`
+now accepts read FASTQ/FASTA inputs plus `--read-kmer-safety-k`; it checks the
+new terminal-extension boundary context against read-observed k-mers before a
+candidate can be materialized. With `--allow-read-kmer-safe`, a non-safe-role
+candidate can bypass the safe-role requirement only when the added context has
+no more than the configured novel read k-mers and satisfies the configured read
+k-mer support fraction. `bench/summarize_partial_terminal_targets.py` also
+gains `--role-source-targets`, so repeated terminal-target refreshes preserve
+previous safe/regression/calibration labels without narrowing the gene-scoped
+target surface.
+
+On the Cycle130 seed3 replay, the refreshed AT2G16970 terminal surface has
+`16` terminal-side targets and `5` read-supported right-extension candidates.
+The leading candidate extends the Cycle130 `partial_terminal_extension_1`
+record by another `31` bases from `4` supporting reads. The Cycle131
+materializer runs with `read_kmer_safety_k=25`, `max_extension_novel_read_kmers=0`,
+and `min_extension_read_kmer_support_fraction=1.0`; all `31` extension-context
+25-mers are read-observed, so the regression-review row is promoted by
+read-kmer safety. The four remaining candidate rows are existing sequences
+after deduplication.
+
+The result is still a partial-to-longer-partial gain rather than full recovery.
+Full and full/contained recall remain `0`, partial interval recall remains
+`0.6533333333333333`, and k-mer recall remains `0.08841352046128793`.
+Mean transcript coverage rises from `0.17049009616047409` to
+`0.17073264458351725`; k-mer precision remains `1.0`, uncontained contigs
+remain `0`, and path-chimeric records remain `0`. Across AT2G16970,
+AT2G16970.5, AT2G16970.6, and AT2G16970.8 each gain `31` covered bases;
+interval coverage improves for `3 / 8` isoforms and worsens for `0 / 8`, with
+no k-mer/status/full-loss regression.
+
+Cycle 131 read-kmer-safe terminal-extension audit:
+`work/readterm-partial-to-full-cycle131/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle131/cycle131_performance_summary.tsv`.
+Cycle 121 is the 10-cycle baseline and Cycle 130 is the previous cycle.
+
+| metric | Cycle 121 baseline | Cycle 130 previous | Cycle 131 current | delta Cycle 131 vs Cycle 130 | delta Cycle 131 vs Cycle 121 |
+|---|---:|---:|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0.6533333333333333 | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.013333333333333334 | 0.02666666666666667 | 0.02666666666666667 | 0 | +0.013333333333333336 |
+| seed3 replay mean transcript coverage | 0.1671474829777671 | 0.17049009616047409 | 0.17073264458351725 | +0.00024254842304316 | +0.00358516160575015 |
+| seed3 replay k-mer recall | 0.08790826132821701 | 0.08841352046128793 | 0.08841352046128793 | 0 | +0.00050525913307092 |
+| seed3 replay k-mer precision | 1.0 | 1.0 | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay assembly records | 163 | 167 | 168 | +1 | +5 |
+| seed3 replay assembly bases | 33890 | 34948 | 35076 | +128 | +1186 |
+| terminal targets | n/a | n/a | 16 | n/a | n/a |
+| terminal extension candidate rows | n/a | n/a | 5 | n/a | n/a |
+| terminal extension selected regression-review rows | n/a | n/a | 2 | n/a | n/a |
+| read-kmer-safe candidate rows | n/a | n/a | 5 | n/a | n/a |
+| read-kmer-safety promoted rows | n/a | n/a | 1 | n/a | n/a |
+| read-kmer-safety rejected rows | n/a | n/a | 0 | n/a | n/a |
+| applied terminal-extension rows | n/a | 1 | 1 | 0 | n/a |
+| existing-sequence rows | n/a | 2 | 4 | +2 | n/a |
+| AT2G16970 interval-improved rows | n/a | 3 / 8 | 3 / 8 | 0 | n/a |
+| AT2G16970 interval-worsened rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+| AT2G16970 k-mer-improved rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+| AT2G16970 full-loss rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+
 ## Cycle 130 Performance Snapshot
 
 Cycle 130 moves the partial-to-full terminal-extension path through the next

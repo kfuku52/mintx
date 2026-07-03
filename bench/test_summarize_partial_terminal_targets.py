@@ -116,6 +116,50 @@ class SummarizePartialTerminalTargetsTest(unittest.TestCase):
             self.assertEqual(read_tsv(out), [])
             self.assertEqual(read_tsv(summary)[0]["terminal_targets"], "0")
 
+    def test_role_source_reuses_roles_without_narrowing_gene_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            role_source = root / "prior_targets.tsv"
+            role_source.write_text(
+                "transcript\tguard_roles\n"
+                "tx1\tsafe;calibration\n"
+            )
+            per_tx = root / "per_transcript.tsv"
+            per_tx.write_text(
+                "transcript\tgene_id\tlength\tstatus\tinterval_coverage\t"
+                "kmer_coverage\tleft_gap_bases\tright_gap_bases\t"
+                "largest_gap_bases\thits\n"
+                "tx1\tgene1\t100\tpartial\t0.70\t0.80\t0\t5\t5\t"
+                "recA:1-95:+\n"
+                "tx2\tgene1\t100\tpartial\t0.60\t0.70\t0\t7\t7\t"
+                "recB:1-93:+\n"
+            )
+            out = root / "terminal.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--gene-id",
+                    "gene1",
+                    "--role-source-targets",
+                    str(role_source),
+                    "--per-transcript",
+                    str(per_tx),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            by_tx = {row["transcript"]: row for row in read_tsv(out)}
+            self.assertEqual(set(by_tx), {"tx1", "tx2"})
+            self.assertEqual(by_tx["tx1"]["guard_roles"], "safe;calibration")
+            self.assertEqual(by_tx["tx2"]["guard_roles"], "")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

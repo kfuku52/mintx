@@ -83,6 +83,13 @@ def main() -> int:
         type=Path,
         help="experiment worklist TSV with safe/regression transcript sets",
     )
+    parser.add_argument(
+        "--role-source-targets",
+        action="append",
+        default=[],
+        type=Path,
+        help="prior terminal-target TSV whose transcript guard_roles should be reused",
+    )
     parser.add_argument("--gene-id", action="append", default=[])
     parser.add_argument("--transcript", action="append", default=[])
     parser.add_argument("--min-gap-bases", type=int, default=1)
@@ -122,6 +129,7 @@ def load_targets(args: argparse.Namespace) -> dict[str, set[str]]:
         "safe": set(),
         "regression_review": set(),
         "calibration": set(),
+        "role_overrides": {},
     }
     if args.experiment_worklist:
         for row in read_tsv(args.experiment_worklist):
@@ -132,6 +140,16 @@ def load_targets(args: argparse.Namespace) -> dict[str, set[str]]:
                 values = split_values(row.get(field, ""))
                 targets[role].update(values)
                 targets["transcripts"].update(values)
+    role_overrides: dict[str, set[str]] = {}
+    for path in args.role_source_targets:
+        for row in read_tsv(path):
+            transcript = row.get("transcript", "")
+            if not transcript:
+                continue
+            for role in split_values(row.get("guard_roles", "")):
+                if role in {"safe", "regression_review", "calibration"}:
+                    role_overrides.setdefault(transcript, set()).add(role)
+    targets["role_overrides"] = role_overrides
     return targets
 
 
@@ -262,6 +280,9 @@ def parse_hits(raw: str) -> list[Hit]:
 
 
 def guard_roles(transcript: str, targets: dict[str, set[str]]) -> str:
+    role_overrides = targets.get("role_overrides", {})
+    if isinstance(role_overrides, dict) and transcript in role_overrides:
+        return ";".join(role for role, _field in ROLE_FIELDS if role in role_overrides[transcript])
     roles = [role for role, _field in ROLE_FIELDS if transcript in targets.get(role, set())]
     return ";".join(roles)
 

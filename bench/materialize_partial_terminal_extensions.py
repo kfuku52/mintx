@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,11 @@ APPLIED_FIELDS = [
     "read_support",
     "overlap_bases",
     "output_record_name",
+    "read_kmer_safety_status",
+    "read_kmer_safety_k",
+    "extension_context_kmers",
+    "novel_extension_context_kmers",
+    "extension_read_kmer_support_fraction",
     "reject_reason",
 ]
 
@@ -42,9 +48,12 @@ SUMMARY_FIELDS = [
     "missing_record_rows",
     "unsupported_orientation_rows",
     "existing_sequence_rows",
+    "read_kmer_safety_rejected_rows",
     "applied_safe_rows",
     "applied_regression_review_rows",
     "applied_calibration_rows",
+    "read_kmer_safe_rows",
+    "read_kmer_safety_promoted_rows",
     "top_gene",
     "top_transcripts",
     "top_terminal_record",
@@ -52,6 +61,11 @@ SUMMARY_FIELDS = [
     "top_extension_bases",
     "top_read_support",
     "require_safe",
+    "allow_read_kmer_safe",
+    "read_kmer_safety_enabled",
+    "read_kmer_safety_k",
+    "max_extension_novel_read_kmers",
+    "min_extension_read_kmer_support_fraction",
     "out",
     "applied_out",
 ]
@@ -70,20 +84,65 @@ class FastaRecord:
         return self.header.split()[0] if self.header.split() else self.header
 
 
+@dataclass(frozen=True)
+class ReadKmerSafety:
+    status: str
+    k: int
+    context_kmers: int
+    novel_kmers: int
+    support_fraction: float
+
+    @property
+    def passes(self) -> bool:
+        return self.status in {"disabled", "pass"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--component-fasta", required=True, type=Path)
     parser.add_argument("--terminal-extensions", required=True, type=Path)
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
+    parser.add_argument("--left", type=Path, help="left/single-end FASTQ/FASTA reads for read-kmer safety")
+    parser.add_argument("--right", type=Path, help="right paired FASTQ/FASTA reads for read-kmer safety")
     parser.add_argument("--require-safe", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument(
+        "--allow-read-kmer-safe",
+        action="store_true",
+        help="allow non-safe-role candidates when extension-boundary k-mers pass read-kmer safety",
+    )
+    parser.add_argument(
+        "--read-kmer-safety-k",
+        type=int,
+        default=0,
+        help="check added terminal-extension context k-mers of this length; 0 disables",
+    )
+    parser.add_argument("--max-extension-novel-read-kmers", type=int, default=0)
+    parser.add_argument("--min-extension-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
+        "--scan-revcomp-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="include observed and reverse-complement read orientations in read-kmer safety",
+    )
     parser.add_argument("--record-prefix", default="partial_terminal_extension")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     args = parser.parse_args()
 
+    if args.read_kmer_safety_k < 0:
+        parser.error("--read-kmer-safety-k must be non-negative")
+    if args.read_kmer_safety_k > 0 and not args.left and not args.right:
+        parser.error("--read-kmer-safety-k requires --left or --right reads")
+
     records = read_fasta(args.component_fasta)
+    reads = []
+    if args.left:
+        reads.extend(read_fastx(args.left))
+    if args.right:
+        reads.extend(read_fastx(args.right))
+    read_kmers = build_read_kmer_set(reads, args.read_kmer_safety_k, args.scan_revcomp_reads)
     candidates = [
         row
         for row in read_tsv(args.terminal_extensions)
@@ -91,7 +150,7 @@ def main() -> int:
         and (not args.label or row.get("label", "") == args.label)
         and (args.side == "both" or row.get("terminal_side", "") == args.side)
     ]
-    output, applied = materialize(records, candidates, args)
+    output, applied = materialize(records, candidates, read_kmers, args)
     write_fasta(args.out, output)
     write_tsv(args.applied_out, applied, APPLIED_FIELDS)
     write_tsv(args.summary_out, [summary_row(records, candidates, output, applied, args)], SUMMARY_FIELDS)
@@ -101,6 +160,7 @@ def main() -> int:
 def materialize(
     records: list[FastaRecord],
     candidates: list[dict[str, str]],
+    read_kmers: set[str],
     args: argparse.Namespace,
 ) -> tuple[list[FastaRecord], list[dict[str, str]]]:
     by_name = {record.name: record for record in records}
@@ -112,9 +172,6 @@ def materialize(
 
     for row in candidates:
         terminal = by_name.get(row.get("terminal_record", ""))
-        if args.require_safe and not has_role(row, "safe"):
-            applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required"))
-            continue
         if terminal is None:
             applied_rows.append(report_row(row, "", "missing_record", "missing_terminal_record"))
             continue
@@ -123,11 +180,24 @@ def materialize(
             applied_rows.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
             continue
         seq = extended_sequence(terminal_seq, row)
+        safety = extension_read_kmer_safety(terminal_seq, row, read_kmers, args)
+        read_kmer_promoted = (
+            args.allow_read_kmer_safe
+            and args.read_kmer_safety_k > 0
+            and safety.passes
+            and not has_role(row, "safe")
+        )
+        if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
+            applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required", safety))
+            continue
+        if args.read_kmer_safety_k > 0 and not safety.passes:
+            applied_rows.append(report_row(row, "", "read_kmer_unsafe", "extension_read_kmer_safety_failed", safety))
+            continue
         if not seq:
-            applied_rows.append(report_row(row, "", "missing_record", "empty_extension_sequence"))
+            applied_rows.append(report_row(row, "", "missing_record", "empty_extension_sequence", safety))
             continue
         if seq in seen_sequences:
-            applied_rows.append(report_row(row, "", "existing_sequence", "extended_sequence_already_present"))
+            applied_rows.append(report_row(row, "", "existing_sequence", "extended_sequence_already_present", safety))
             continue
 
         applied_count += 1
@@ -135,8 +205,41 @@ def materialize(
         used_names.add(output_name)
         seen_sequences.add(seq)
         output.append(FastaRecord(extended_header(output_name, row, len(seq)), seq))
-        applied_rows.append(report_row(row, output_name, "applied", ""))
+        applied_rows.append(report_row(row, output_name, "applied", "", safety))
     return output, applied_rows
+
+
+def extension_read_kmer_safety(
+    terminal_seq: str,
+    row: dict[str, str],
+    read_kmers: set[str],
+    args: argparse.Namespace,
+) -> ReadKmerSafety:
+    k = args.read_kmer_safety_k
+    if k <= 0:
+        return ReadKmerSafety("disabled", 0, 0, 0, 1.0)
+    context = extension_context(terminal_seq, row, k)
+    context_kmers = kmers(context, k)
+    if not context_kmers:
+        return ReadKmerSafety("pass", k, 0, 0, 1.0)
+    supported = len(context_kmers & read_kmers)
+    novel = len(context_kmers) - supported
+    fraction = supported / len(context_kmers)
+    status = (
+        "pass"
+        if novel <= args.max_extension_novel_read_kmers
+        and fraction >= args.min_extension_read_kmer_support_fraction
+        else "fail"
+    )
+    return ReadKmerSafety(status, k, len(context_kmers), novel, fraction)
+
+
+def extension_context(terminal_seq: str, row: dict[str, str], k: int) -> str:
+    extension = row.get("extension_sequence", "").upper()
+    flank = max(0, k - 1)
+    if row.get("terminal_side", "") == "left":
+        return extension + terminal_seq[:flank]
+    return terminal_seq[-flank:] + extension
 
 
 def extended_sequence(terminal_seq: str, row: dict[str, str]) -> str:
@@ -153,7 +256,9 @@ def report_row(
     output_name: str,
     status: str,
     reject_reason: str,
+    safety: ReadKmerSafety | None = None,
 ) -> dict[str, str]:
+    safety = safety or ReadKmerSafety("not_evaluated", 0, 0, 0, 1.0)
     return {
         "applied_id": output_name,
         "status": status,
@@ -170,6 +275,11 @@ def report_row(
         "read_support": row.get("read_support", ""),
         "overlap_bases": row.get("overlap_bases", ""),
         "output_record_name": output_name,
+        "read_kmer_safety_status": safety.status,
+        "read_kmer_safety_k": str(safety.k),
+        "extension_context_kmers": str(safety.context_kmers),
+        "novel_extension_context_kmers": str(safety.novel_kmers),
+        "extension_read_kmer_support_fraction": f"{safety.support_fraction:.12g}",
         "reject_reason": reject_reason,
     }
 
@@ -184,6 +294,11 @@ def summary_row(
     counts = Counter(row.get("status", "") for row in applied_rows)
     applied = [row for row in applied_rows if row.get("status") == "applied"]
     top = applied[0] if applied else {}
+    read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safety_status") == "pass"
+    ]
     return {
         "input_records": str(len(input_records)),
         "input_bases": str(sum(len(record.seq) for record in input_records)),
@@ -197,9 +312,19 @@ def summary_row(
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
+        "read_kmer_safety_rejected_rows": str(counts.get("read_kmer_unsafe", 0)),
         "applied_safe_rows": str(sum(has_role(row, "safe") for row in applied)),
         "applied_regression_review_rows": str(sum(has_role(row, "regression_review") for row in applied)),
         "applied_calibration_rows": str(sum(has_role(row, "calibration") for row in applied)),
+        "read_kmer_safe_rows": str(len(read_kmer_safe)),
+        "read_kmer_safety_promoted_rows": str(
+            sum(
+                row.get("status") == "applied"
+                and row.get("read_kmer_safety_status") == "pass"
+                and not has_role(row, "safe")
+                for row in applied
+            )
+        ),
         "top_gene": top.get("gene_id", ""),
         "top_transcripts": top.get("transcripts", ""),
         "top_terminal_record": top.get("terminal_record", ""),
@@ -207,6 +332,11 @@ def summary_row(
         "top_extension_bases": top.get("extension_bases", ""),
         "top_read_support": top.get("read_support", ""),
         "require_safe": "true" if args.require_safe else "false",
+        "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
+        "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
+        "read_kmer_safety_k": str(args.read_kmer_safety_k),
+        "max_extension_novel_read_kmers": str(args.max_extension_novel_read_kmers),
+        "min_extension_read_kmer_support_fraction": str(args.min_extension_read_kmer_support_fraction),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
@@ -236,6 +366,35 @@ def orient_sequence(seq: str, orientation: str) -> str | None:
 
 def reverse_complement(seq: str) -> str:
     return seq.translate(DNA_COMPLEMENT)[::-1].upper()
+
+
+def build_read_kmer_set(reads: list[str], k: int, scan_revcomp: bool) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for read in reads:
+        for seq in oriented_reads(read, scan_revcomp):
+            out.update(kmers(seq, k))
+    return out
+
+
+def kmers(seq: str, k: int) -> set[str]:
+    seq = seq.upper()
+    if k <= 0 or len(seq) < k:
+        return set()
+    return {
+        seq[idx : idx + k]
+        for idx in range(0, len(seq) - k + 1)
+        if "N" not in seq[idx : idx + k]
+    }
+
+
+def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
+    seq = seq.upper()
+    if not scan_revcomp:
+        return [seq]
+    rc = reverse_complement(seq)
+    return [seq] if rc == seq else [seq, rc]
 
 
 def extended_header(name: str, row: dict[str, str], seq_len: int) -> str:
@@ -287,6 +446,53 @@ def write_fasta(path: Path, records: list[FastaRecord]) -> None:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fastx(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences(handle)
+        return read_fasta_sequences(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_sequences(handle) -> list[str]:
+    reads: list[str] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(seq)
+
+
+def read_fasta_sequences(handle) -> list[str]:
+    records: list[str] = []
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if parts:
+                records.append("".join(parts).upper())
+                parts = []
+        else:
+            parts.append(line)
+    if parts:
+        records.append("".join(parts).upper())
+    return records
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:

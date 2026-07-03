@@ -6,6 +6,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 131 makes the Cycle130 reverse-terminal chain safer to promote by
+  adding read-kmer safety to
+  `bench/materialize_partial_terminal_extensions.py`. With
+  `--read-kmer-safety-k 25 --max-extension-novel-read-kmers 0`
+  `--min-extension-read-kmer-support-fraction 1.0 --allow-read-kmer-safe`, a
+  non-safe-role terminal extension can bypass the safe-role requirement only
+  when every added boundary/extension 25-mer is read-observed. The cycle also
+  adds `--role-source-targets` to
+  `bench/summarize_partial_terminal_targets.py`, preserving prior
+  safe/regression/calibration labels while refreshing a gene-scoped target
+  surface. On the Cycle130 seed3 replay, the refreshed AT2G16970 surface has
+  `16` terminal targets and `5` right-extension candidates. One
+  regression-review row extends `partial_terminal_extension_1` by another
+  `31` bases from `4` supporting reads; all `31` extension-context 25-mers are
+  read-observed, so it is materialized as a read-kmer-safe promoted row while
+  four duplicate candidates are skipped as existing sequences. Full and
+  full/contained recall remain `0`, partial interval recall remains
+  `0.6533333333333333`, k-mer recall remains `0.08841352046128793`, mean
+  transcript coverage rises to `0.17073264458351725`, precision remains `1.0`,
+  and uncontained/path-chimeric counts remain `0`. AT2G16970 interval coverage
+  improves for `3 / 8` isoforms and worsens for `0 / 8`; the next cycle should
+  try to join this longer right-terminal fragment back into a safe left-gap or
+  internal-bridge closure rather than adding another standalone suffix-only
+  fragment;
 - Cycle 130 opens the next partial-to-full terminal-extension surface by making
   `bench/probe_partial_terminal_extensions.py` and the new
   `bench/materialize_partial_terminal_extensions.py` handle
