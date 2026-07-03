@@ -217,8 +217,9 @@ def main() -> int:
         help=(
             "truth-free replay profile. Use open_terminal to audit the Cycle 100 "
             "read-terminal surface: support_rejected rows with not_required "
-            "novelty and no boundary-container requirement. Defaults to the "
-            "older guarded boundary-container replay profile."
+            "novelty and no boundary-container requirement, or "
+            "open_terminal_max5 for the Cycle 101 safe short-tail band. "
+            "Defaults to the older guarded boundary-container replay profile."
         ),
     )
     parser.add_argument(
@@ -564,12 +565,14 @@ def apply_surface_profile(args: argparse.Namespace) -> None:
     args.surface_profile = profile
     if profile == "default":
         return
-    if profile != "open_terminal":
+    if profile not in {"open_terminal", "open_terminal_max5"}:
         raise SystemExit(f"unknown --surface-profile: {args.surface_profile}")
     if not args.status:
         args.status = ["support_rejected"]
     if not args.novelty_status:
         args.novelty_status = sorted(OPEN_TERMINAL_NOVELTY_STATUSES)
+    if profile == "open_terminal_max5":
+        args.max_trimmed_extension_bases = 5
     args.min_boundary_container_records = 0
     args.allow_non_boundary_source = True
     args.allow_non_exact_boundary = True

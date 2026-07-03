@@ -233,6 +233,65 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             rejected_rows = read_tsv(rejected)
             self.assertEqual(rejected_rows[0]["reject_reason"], "status")
 
+    def test_open_terminal_max5_surface_profile_caps_short_tails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=6 path=a\n"
+                "AAACCC\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_short\t0\tsuffix\t1\t5\tnot_required\tsupport_rejected\t"
+                "AAACCCTTTTT\tfalse\t0\t0\t0\t0\tTTTTT\t35\n"
+                "rt_long\t0\tprefix\t1\t6\tnot_required\tsupport_rejected\t"
+                "GGGGGGAAACCC\tfalse\t0\t0\t0\t0\tGGGGGG\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--surface-profile",
+                    "open_terminal_max5",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCTTTTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["surface_profile"], "open_terminal_max5")
+            self.assertEqual(summary_row["max_trimmed_extension_bases"], "5")
+            self.assertEqual(summary_row["eligible_rows"], "1")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_short")
+            rejected_rows = {row["candidate_id"]: row for row in read_tsv(rejected)}
+            self.assertEqual(rejected_rows["rt_long"]["reject_reason"], "extension_bases")
+
     def test_copy_source_extension_rows_preserves_source_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1180,7 +1180,8 @@ def main() -> int:
         help=(
             "forward --surface-profile to replay_read_terminal_support_rejected.py. "
             "Use open_terminal to audit Cycle 100-style support_rejected "
-            "not_required rows without requiring a boundary-container source."
+            "not_required rows without requiring a boundary-container source, "
+            "or open_terminal_max5 for the Cycle 101 safe short-tail band."
         ),
     )
     parser.add_argument(

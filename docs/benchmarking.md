@@ -4834,6 +4834,59 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 102 Performance Snapshot
+
+Cycle 102 promotes the safe short-tail replay band from Cycle 101 into a named
+profile. `bench/replay_read_terminal_support_rejected.py --surface-profile
+open_terminal_max5` now opens the same support-rejected/not-required
+read-terminal surface as `open_terminal`, disables the boundary-container
+requirement, and applies the five-base trimmed-extension ceiling internally.
+`bench/compare.py` can forward this through the existing
+`--mintx-component-read-terminal-support-rejected-replay-surface-profile`
+option, so a compare variant can request the short-tail band by name.
+
+The named profile reproduces the Cycle 101 `open_patch_max5` candidate set
+exactly on the three degraded Arabidopsis seeds. This is a reproducibility and
+handoff step rather than a new headline recall gain: `16` selected rows,
+`45` added bases, `61` changed transcripts, `32` interval-improved
+transcripts, `0` interval-worsened transcripts, `24` terminal-gap
+improvements, no k-mer precision loss, and no uncontained-contig increase.
+The next mutating step is to run `open_terminal_max5` as a normal compare
+variant and use pair/bridge evidence to widen beyond the five-base tail ceiling.
+
+Cycle 102 named open-terminal max5 profile audit:
+`work/readterm-open-terminal-max5-profile-cycle102/`. The machine-readable
+table is
+`work/readterm-open-terminal-max5-profile-cycle102/cycle102_performance_summary.tsv`.
+Cycle 92 is the 10-cycle baseline and Cycle 101 is the previous cycle.
+
+| metric | Cycle 92 baseline | Cycle 101 previous | Cycle 102 current | delta Cycle 102 vs Cycle 101 | delta Cycle 102 vs Cycle 92 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| open-terminal profile forwarded by compare | n/a | true | true | unchanged | n/a |
+| named max5 profile available | n/a | false | true | +1 | n/a |
+| named max5 matches Cycle 101 selected candidates | n/a | n/a | true | n/a | n/a |
+| max5 selected rows | n/a | 16 | 16 | 0 | n/a |
+| max5 added bases | n/a | 45 | 45 | 0 | n/a |
+| max5 changed transcripts | n/a | 61 | 61 | 0 | n/a |
+| max5 interval-improved transcripts | n/a | 32 | 32 | 0 | n/a |
+| max5 interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| max5 terminal-gap improved transcripts | n/a | not recorded | 24 | n/a | n/a |
+| max5 terminal-gap worsened transcripts | n/a | not recorded | 0 | n/a | n/a |
+| max5 mean coverage delta mean | n/a | 0.0000542133082958 | 0.0000542133082958 | 0 | n/a |
+| max5 k-mer recall delta mean | n/a | 0.0000512086959194 | 0.0000512086959194 | 0 | n/a |
+| max5 precision delta min | n/a | 0 | 0 | 0 | n/a |
+| max5 uncontained contig delta sum | n/a | 0 | 0 | 0 | n/a |
+| candidate surface recommendation | n/a | not evaluated | promote_open_terminal_max5_named_profile | n/a | n/a |
+
 ## Cycle 101 Performance Snapshot
 
 Cycle 101 makes the Cycle 100 read-terminal surface actionable as a replay

@@ -6,6 +6,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 102 promotes the Cycle 101 short-tail replay band from an ad hoc
+  `open_terminal` plus `--max-trimmed-extension-bases 5` command into the named
+  `open_terminal_max5` surface profile. The profile sets the same
+  support-rejected/not-required, non-boundary terminal surface and enforces the
+  short-tail ceiling inside `bench/replay_read_terminal_support_rejected.py`;
+  `bench/compare.py` can forward the profile through the existing
+  `--mintx-component-read-terminal-support-rejected-replay-surface-profile`
+  option. Replaying the named profile under
+  `work/readterm-open-terminal-max5-profile-cycle102/` exactly matches the
+  Cycle 101 `open_patch_max5` selected candidates across seeds 1-3: `16`
+  selected rows, `45` added bases, `61` changed transcripts, `32`
+  interval-improved transcripts, `0` interval-worsened transcripts, `24`
+  terminal-gap improvements, no precision loss, and no uncontained-contig
+  increase. Headline full recall remains unchanged; the next cycle should now
+  run this named profile as a normal compare variant, then attach pair/bridge
+  evidence to longer open-terminal tails before widening past five bases;
 - Cycle 101 turns the Cycle 100 read-terminal surface diagnosis into an
   executable calibration profile. `bench/replay_read_terminal_support_rejected.py`
   now accepts `--surface-profile open_terminal`, which truth-free opens the
