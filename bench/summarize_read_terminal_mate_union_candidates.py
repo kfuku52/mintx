@@ -34,6 +34,8 @@ RECORD_FIELDS = [
     "path_shared_units",
     "path_source_unique_units",
     "path_mate_unique_units",
+    "path_one_ended_branch_risk",
+    "path_one_ended_divergence_units",
     "source_bases",
     "mate_bases",
     "anchor_bases",
@@ -146,6 +148,10 @@ SUMMARY_FIELDS = [
     "extra_one_ended_path_same_truth_hit",
     "extra_one_ended_path_changed_truth_hit",
     "extra_one_ended_path_truth_hit_evaluated",
+    "extra_one_ended_path_branch_risk_rows",
+    "extra_one_ended_path_branch_risk_candidate_truth_uncontained",
+    "extra_one_ended_path_branch_risk_truth_class_worsened",
+    "extra_one_ended_path_branch_risk_coverage_worsened",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -272,6 +278,7 @@ def main() -> int:
     parser.add_argument("--max-extra-one-ended-path-terminal-gap-worsened", type=float)
     parser.add_argument("--max-extra-one-ended-path-coverage-worsened", type=float)
     parser.add_argument("--max-extra-one-ended-path-changed-truth-hit", type=float)
+    parser.add_argument("--max-extra-one-ended-path-branch-risk-rows", type=float)
     parser.add_argument("--max-truth-class-worsened", type=float)
     parser.add_argument("--max-terminal-gap-worsened", type=float)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -739,6 +746,20 @@ def summarize_group(
     extra_one_ended_path_truth_hit_counts = Counter(
         truth_hit_delta_class(row) for row in extra_one_ended_path_rows
     )
+    extra_one_ended_path_branch_risk_rows = branch_risk_rows(
+        extra_one_ended_path_rows
+    )
+    extra_one_ended_path_branch_risk_candidate_counts = Counter(
+        row.get("candidate_truth_class", "")
+        for row in extra_one_ended_path_branch_risk_rows
+    )
+    extra_one_ended_path_branch_risk_delta_counts = Counter(
+        row.get("truth_class_delta", "")
+        for row in extra_one_ended_path_branch_risk_rows
+    )
+    extra_one_ended_path_branch_risk_coverage_delta_counts = Counter(
+        coverage_delta_class(row) for row in extra_one_ended_path_branch_risk_rows
+    )
     sequences = {row.get("candidate_sequence_key", "") for row in rows}
     sequences.discard("")
     return {
@@ -891,6 +912,24 @@ def summarize_group(
                 1
                 for row in extra_one_ended_path_rows
                 if truth_hit_delta_class(row) in {"same", "changed"}
+            )
+        ),
+        "extra_one_ended_path_branch_risk_rows": str(
+            len(extra_one_ended_path_branch_risk_rows)
+        ),
+        "extra_one_ended_path_branch_risk_candidate_truth_uncontained": str(
+            extra_one_ended_path_branch_risk_candidate_counts.get(
+                "truth_uncontained",
+                0,
+            )
+        ),
+        "extra_one_ended_path_branch_risk_truth_class_worsened": str(
+            extra_one_ended_path_branch_risk_delta_counts.get("worsened", 0)
+        ),
+        "extra_one_ended_path_branch_risk_coverage_worsened": str(
+            extra_one_ended_path_branch_risk_coverage_delta_counts.get(
+                "worsened",
+                0,
             )
         ),
         "truth_class_improved": str(delta_counts.get("improved", 0)),
@@ -1224,6 +1263,11 @@ def recommendation_status(
             "extra_one_ended_path_changed_truth_hit_above_max",
         ),
         (
+            "extra_one_ended_path_branch_risk_rows",
+            args.max_extra_one_ended_path_branch_risk_rows,
+            "extra_one_ended_path_branch_risk_rows_above_max",
+        ),
+        (
             "truth_class_worsened",
             args.max_truth_class_worsened,
             "truth_class_worsened_above_max",
@@ -1277,6 +1321,7 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         -number(row.get("extra_one_ended_path_candidate_truth_uncontained", "")),
         -number(row.get("extra_one_ended_path_coverage_worsened", "")),
         -number(row.get("extra_one_ended_path_changed_truth_hit", "")),
+        -number(row.get("extra_one_ended_path_branch_risk_rows", "")),
         -number(row.get("extra_truth_class_worsened", "")),
         -number(row.get("extra_candidate_truth_uncontained", "")),
         -number(row.get("truth_class_worsened", "")),
@@ -1336,6 +1381,21 @@ def one_ended_path_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
 
 def one_ended_path_relation(relation: str) -> bool:
     return relation in {"shared_prefix", "shared_suffix"}
+
+
+def branch_risk_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [row for row in rows if branch_risk_row(row)]
+
+
+def branch_risk_row(row: dict[str, str]) -> bool:
+    raw_flag = row.get("path_one_ended_branch_risk", "")
+    if raw_flag:
+        return parse_int(raw_flag) > 0
+    return (
+        one_ended_path_relation(row.get("path_relation", ""))
+        and number(row.get("path_source_unique_units", "")) > 0
+        and number(row.get("path_mate_unique_units", "")) > 0
+    )
 
 
 def coverage_delta_class(row: dict[str, str]) -> str:

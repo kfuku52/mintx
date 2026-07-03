@@ -74,6 +74,10 @@ SUM_FIELDS = [
     "extra_one_ended_path_same_truth_hit",
     "extra_one_ended_path_changed_truth_hit",
     "extra_one_ended_path_truth_hit_evaluated",
+    "extra_one_ended_path_branch_risk_rows",
+    "extra_one_ended_path_branch_risk_candidate_truth_uncontained",
+    "extra_one_ended_path_branch_risk_truth_class_worsened",
+    "extra_one_ended_path_branch_risk_coverage_worsened",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -313,6 +317,7 @@ def main() -> int:
     parser.add_argument("--max-extra-one-ended-path-terminal-gap-worsened", type=float, default=0.0)
     parser.add_argument("--max-extra-one-ended-path-coverage-worsened", type=float, default=0.0)
     parser.add_argument("--max-extra-one-ended-path-changed-truth-hit", type=float, default=0.0)
+    parser.add_argument("--max-extra-one-ended-path-branch-risk-rows", type=float, default=0.0)
     parser.add_argument("--max-truth-class-worsened", type=float, default=0.0)
     parser.add_argument("--max-terminal-gap-worsened", type=float, default=0.0)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -868,6 +873,11 @@ def recommendation_status(
             "extra_one_ended_path_changed_truth_hit_above_max",
         ),
         (
+            "extra_one_ended_path_branch_risk_rows",
+            args.max_extra_one_ended_path_branch_risk_rows,
+            "extra_one_ended_path_branch_risk_rows_above_max",
+        ),
+        (
             "truth_class_worsened",
             args.max_truth_class_worsened,
             "truth_class_worsened_above_max",
@@ -1023,6 +1033,7 @@ def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         parse_float(row.get("extra_one_ended_path_truth_class_worsened", "")),
         parse_float(row.get("extra_one_ended_path_coverage_worsened", "")),
         parse_float(row.get("extra_one_ended_path_changed_truth_hit", "")),
+        parse_float(row.get("extra_one_ended_path_branch_risk_rows", "")),
         -parse_float(row.get("terminal_gap_improved", "")),
         -parse_float(row.get("truth_class_improved", "")),
         parse_float(row.get("truth_class_worsened", "")),
@@ -1063,6 +1074,7 @@ def recommendation_score(row: dict[str, str]) -> float:
         - parse_float(row.get("extra_one_ended_path_candidate_truth_uncontained", ""))
         - parse_float(row.get("extra_one_ended_path_coverage_worsened", "")) * 4.0
         - parse_float(row.get("extra_one_ended_path_changed_truth_hit", "")) * 4.0
+        - parse_float(row.get("extra_one_ended_path_branch_risk_rows", "")) * 4.0
         - parse_float(row.get("extra_truth_class_worsened", "")) * 4.0
         - parse_float(row.get("extra_candidate_truth_uncontained", "")) / 2.0
         - parse_float(row.get("truth_class_worsened", "")) * 8.0

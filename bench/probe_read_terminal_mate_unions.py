@@ -69,6 +69,8 @@ CANDIDATE_FIELDS = [
     "path_shared_units",
     "path_source_unique_units",
     "path_mate_unique_units",
+    "path_one_ended_branch_risk",
+    "path_one_ended_divergence_units",
     "source_bases",
     "mate_bases",
     "mate_shared_bases",
@@ -108,6 +110,9 @@ SUMMARY_FIELDS = [
     "path_one_ended_terminal_rows",
     "path_shared_prefix_rows",
     "path_shared_suffix_rows",
+    "path_one_ended_branch_risk_rows",
+    "path_one_ended_divergence_units_median",
+    "path_one_ended_divergence_units_max",
     "path_internal_variant_rows",
     "path_terminal_overlap_rows",
     "overlap_bases_min",
@@ -1043,6 +1048,20 @@ def component_mate_scan_relation_allowed(
     raise ValueError(f"unknown component mate scan kind: {scan_kind}")
 
 
+def one_ended_branch_risk(path_relation: PathRelation) -> bool:
+    return (
+        path_relation.relation in {"shared_prefix", "shared_suffix"}
+        and path_relation.source_unique_units > 0
+        and path_relation.mate_unique_units > 0
+    )
+
+
+def one_ended_divergence_units(path_relation: PathRelation) -> float:
+    if path_relation.relation not in {"shared_prefix", "shared_suffix"}:
+        return 0.0
+    return path_relation.source_unique_units + path_relation.mate_unique_units
+
+
 def candidate_row(
     row: dict[str, str],
     source: Path,
@@ -1120,6 +1139,12 @@ def candidate_row(
             path_relation.source_unique_units
         ),
         "path_mate_unique_units": format_optional_float(path_relation.mate_unique_units),
+        "path_one_ended_branch_risk": str(
+            int(one_ended_branch_risk(path_relation))
+        ),
+        "path_one_ended_divergence_units": format_optional_float(
+            one_ended_divergence_units(path_relation)
+        ),
         "source_bases": str(len(source_seq)),
         "mate_bases": str(len(mate_seq)),
         "mate_shared_bases": mate_shared_bases,
@@ -1350,6 +1375,15 @@ def summarize_status_rows(
         ),
         "path_shared_prefix_rows": str(path_relation_counts.get("shared_prefix", 0)),
         "path_shared_suffix_rows": str(path_relation_counts.get("shared_suffix", 0)),
+        "path_one_ended_branch_risk_rows": str(
+            sum(parse_int(row.get("path_one_ended_branch_risk", "0")) for row in rows)
+        ),
+        "path_one_ended_divergence_units_median": format_optional_float(
+            median_float(rows, "path_one_ended_divergence_units")
+        ),
+        "path_one_ended_divergence_units_max": format_optional_float(
+            max_float(rows, "path_one_ended_divergence_units")
+        ),
         "path_internal_variant_rows": str(
             path_relation_counts.get("internal_variant_same_ends", 0)
         ),

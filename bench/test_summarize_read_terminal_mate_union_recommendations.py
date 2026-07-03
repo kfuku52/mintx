@@ -62,6 +62,7 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_one_ended_path_coverage_delta_evaluated="1",
                         extra_one_ended_path_same_truth_hit="1",
                         extra_one_ended_path_truth_hit_evaluated="1",
+                        extra_one_ended_path_branch_risk_rows="1",
                         truth_class_improved="1",
                         terminal_gap_improved="1",
                         terminal_gap_delta_evaluated="2",
@@ -115,6 +116,7 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_one_ended_path_coverage_delta_evaluated="1",
                         extra_one_ended_path_same_truth_hit="1",
                         extra_one_ended_path_truth_hit_evaluated="1",
+                        extra_one_ended_path_branch_risk_rows="1",
                         truth_class_improved="2",
                         terminal_gap_improved="2",
                         terminal_gap_delta_evaluated="3",
@@ -207,6 +209,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     "0",
                     "--max-extra-one-ended-path-changed-truth-hit",
                     "0",
+                    "--max-extra-one-ended-path-branch-risk-rows",
+                    "2",
                     "--min-coverage-delta-median",
                     "0.05",
                 ],
@@ -266,6 +270,19 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(row["extra_one_ended_path_same_truth_hit"], "2")
             self.assertEqual(row["extra_one_ended_path_changed_truth_hit"], "0")
             self.assertEqual(row["extra_one_ended_path_truth_hit_evaluated"], "2")
+            self.assertEqual(row["extra_one_ended_path_branch_risk_rows"], "2")
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_candidate_truth_uncontained"],
+                "0",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_truth_class_worsened"],
+                "0",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_coverage_worsened"],
+                "0",
+            )
             self.assertEqual(row["extra_one_ended_path_candidate_truth_support_rate"], "1")
             self.assertEqual(row["extra_one_ended_path_truth_class_improvement_rate"], "1")
             self.assertEqual(row["extra_one_ended_path_terminal_gap_improvement_rate"], "1")
@@ -711,6 +728,10 @@ def recommendation_row(
     extra_one_ended_path_same_truth_hit: str = "0",
     extra_one_ended_path_changed_truth_hit: str = "0",
     extra_one_ended_path_truth_hit_evaluated: str = "0",
+    extra_one_ended_path_branch_risk_rows: str = "0",
+    extra_one_ended_path_branch_risk_candidate_truth_uncontained: str = "0",
+    extra_one_ended_path_branch_risk_truth_class_worsened: str = "0",
+    extra_one_ended_path_branch_risk_coverage_worsened: str = "0",
     truth_class_improved: str = "0",
     terminal_gap_improved: str = "1",
     terminal_gap_delta_evaluated: str = "1",
@@ -854,6 +875,18 @@ def recommendation_row(
         ),
         "extra_one_ended_path_truth_hit_evaluated": (
             extra_one_ended_path_truth_hit_evaluated
+        ),
+        "extra_one_ended_path_branch_risk_rows": (
+            extra_one_ended_path_branch_risk_rows
+        ),
+        "extra_one_ended_path_branch_risk_candidate_truth_uncontained": (
+            extra_one_ended_path_branch_risk_candidate_truth_uncontained
+        ),
+        "extra_one_ended_path_branch_risk_truth_class_worsened": (
+            extra_one_ended_path_branch_risk_truth_class_worsened
+        ),
+        "extra_one_ended_path_branch_risk_coverage_worsened": (
+            extra_one_ended_path_branch_risk_coverage_worsened
         ),
         "truth_class_improved": truth_class_improved,
         "truth_class_worsened": "0",

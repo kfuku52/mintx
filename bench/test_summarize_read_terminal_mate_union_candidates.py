@@ -22,7 +22,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             candidates.write_text(
                 "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
                 "union_mode\tapplied_id\trecord_idx\tcomponent_id\tside\t"
-                "mate_record_id\tpath_relation\tsource_bases\tmate_bases\tanchor_bases\t"
+                "mate_record_id\tpath_relation\tpath_shared_units\t"
+                "path_source_unique_units\tpath_mate_unique_units\t"
+                "path_one_ended_branch_risk\tpath_one_ended_divergence_units\t"
+                "source_bases\tmate_bases\tanchor_bases\t"
                 "overlap_bases\tadded_bases\tcandidate_bases\t"
                 "candidate_contains_component_records\t"
                 "candidate_contains_extra_component_records\t"
@@ -31,10 +34,12 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "candidate_contains_extra_anchor_score\tcandidate_sequence\n"
                 "cand1\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tsample_rta1\t1\t7\tprefix\t"
-                "MinTx_cp2\tmate_extends_source_suffix\t100\t120\t80\t80\t20\t120\t2\t1\t80\t160\t80\tAAAACCCC\n"
+                "MinTx_cp2\tmate_extends_source_suffix\t0\t0\t0\t0\t0\t"
+                "100\t120\t80\t80\t20\t120\t2\t1\t80\t160\t80\tAAAACCCC\n"
                 "cand2\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "mate_left_source_right\tsample_rta2\t2\t7\tsuffix\t"
-                "MinTx_cp3\tinternal_variant_same_ends\t90\t105\t70\t70\t15\t105\t1\t0\t70\t70\t0\tCCCCGGGG\n"
+                "MinTx_cp3\tinternal_variant_same_ends\t0\t0\t0\t0\t0\t"
+                "90\t105\t70\t70\t15\t105\t1\t0\t70\t70\t0\tCCCCGGGG\n"
             )
             candidate_per_record = root / "candidate.per_record.tsv"
             candidate_per_record.write_text(
@@ -171,7 +176,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             candidates.write_text(
                 "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
                 "union_mode\tapplied_id\trecord_idx\tcomponent_id\tside\t"
-                "mate_record_id\tpath_relation\tsource_bases\tmate_bases\tanchor_bases\t"
+                "mate_record_id\tpath_relation\tpath_shared_units\t"
+                "path_source_unique_units\tpath_mate_unique_units\t"
+                "path_one_ended_branch_risk\tpath_one_ended_divergence_units\t"
+                "source_bases\tmate_bases\tanchor_bases\t"
                 "overlap_bases\tadded_bases\tcandidate_bases\t"
                 "candidate_contains_component_records\t"
                 "candidate_contains_extra_component_records\t"
@@ -180,13 +188,16 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "candidate_contains_extra_anchor_score\tcandidate_sequence\n"
                 "bad1\tsequence_after_max_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tbad_source\t1\t7\tprefix\t"
-                "MinTx_cp2\tinternal_variant_same_ends\t100\t120\t80\t80\t20\t120\t1\t0\t80\t80\t0\tAAAACCCC\n"
+                "MinTx_cp2\tinternal_variant_same_ends\t0\t0\t0\t0\t0\t"
+                "100\t120\t80\t80\t20\t120\t1\t0\t80\t80\t0\tAAAACCCC\n"
                 "good1\textension_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tgood_source\t2\t8\tprefix\t"
-                "MinTx_cp3\tmate_extends_source_suffix\t100\t140\t90\t90\t40\t140\t2\t1\t90\t180\t90\tGGGGTTTT\n"
+                "MinTx_cp3\tmate_extends_source_suffix\t0\t0\t0\t0\t0\t"
+                "100\t140\t90\t90\t40\t140\t2\t1\t90\t180\t90\tGGGGTTTT\n"
                 "good2\textension_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tgood_source2\t3\t8\tprefix\t"
-                "MinTx_cp4\tshared_prefix\t100\t150\t85\t85\t50\t150\t2\t1\t85\t170\t85\tTTTTGGGG\n"
+                "MinTx_cp4\tshared_prefix\t1\t1\t1\t1\t2\t"
+                "100\t150\t85\t85\t50\t150\t2\t1\t85\t170\t85\tTTTTGGGG\n"
             )
             candidate_per_record = root / "candidate.per_record.tsv"
             candidate_per_record.write_text(
@@ -314,6 +325,19 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["extra_one_ended_path_same_truth_hit"], "1")
             self.assertEqual(rows[0]["extra_one_ended_path_changed_truth_hit"], "0")
             self.assertEqual(rows[0]["extra_one_ended_path_truth_hit_evaluated"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_branch_risk_rows"], "1")
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_candidate_truth_uncontained"],
+                "0",
+            )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_truth_class_worsened"],
+                "0",
+            )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_coverage_worsened"],
+                "0",
+            )
             self.assertEqual(rows[0]["truth_class_improved"], "2")
             self.assertEqual(rows[0]["terminal_gap_improved"], "2")
             self.assertEqual(
@@ -530,6 +554,44 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertIn(
                 "extra_one_ended_path_coverage_improved_below_min",
                 one_ended_coverage_rejected[0]["recommendation_reason"],
+            )
+
+            failed_one_ended_branch_risk = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.one_ended_branch_risk_rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.one_ended_branch_risk_rejected.tsv"),
+                    "--min-extra-one-ended-path-candidate-truth-supported",
+                    "1",
+                    "--max-extra-one-ended-path-branch-risk-rows",
+                    "0",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed_one_ended_branch_risk.returncode, 0)
+            one_ended_branch_risk_rejected = read_tsv(
+                root / "recommendations.one_ended_branch_risk_rejected.tsv"
+            )
+            self.assertEqual(
+                one_ended_branch_risk_rejected[0]["recommended"],
+                "false",
+            )
+            self.assertIn(
+                "extra_one_ended_path_branch_risk_rows_above_max",
+                one_ended_branch_risk_rejected[0]["recommendation_reason"],
             )
 
 

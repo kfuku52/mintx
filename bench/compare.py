@@ -1742,6 +1742,11 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
         type=float,
         default=0.0,
@@ -6601,6 +6606,10 @@ def read_terminal_mate_union_summary_command(
             "--max-extra-one-ended-path-changed-truth-hit",
         ),
         (
+            "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_rows",
+            "--max-extra-one-ended-path-branch-risk-rows",
+        ),
+        (
             "mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened",
             "--max-truth-class-worsened",
         ),
@@ -6770,6 +6779,22 @@ def read_terminal_mate_union_summary_metrics(
             "extra_one_ended_path_truth_hit_evaluated",
             "extra_one_ended_path_truth_hit_evaluated",
         ),
+        (
+            "extra_one_ended_path_branch_risk_rows",
+            "extra_one_ended_path_branch_risk_rows",
+        ),
+        (
+            "extra_one_ended_path_branch_risk_candidate_truth_uncontained",
+            "extra_one_ended_path_branch_risk_candidate_truth_uncontained",
+        ),
+        (
+            "extra_one_ended_path_branch_risk_truth_class_worsened",
+            "extra_one_ended_path_branch_risk_truth_class_worsened",
+        ),
+        (
+            "extra_one_ended_path_branch_risk_coverage_worsened",
+            "extra_one_ended_path_branch_risk_coverage_worsened",
+        ),
         ("truth_class_improved", "truth_class_improved"),
         ("truth_class_worsened", "truth_class_worsened"),
         ("terminal_gap_improved", "terminal_gap_improved"),
@@ -6890,6 +6915,10 @@ def read_terminal_mate_union_summary_metrics(
             (
                 "extra_one_ended_path_changed_truth_hit",
                 "recommended_extra_one_ended_path_changed_truth_hit",
+            ),
+            (
+                "extra_one_ended_path_branch_risk_rows",
+                "recommended_extra_one_ended_path_branch_risk_rows",
             ),
             ("truth_class_improved", "recommended_truth_class_improved"),
             ("truth_class_worsened", "recommended_truth_class_worsened"),

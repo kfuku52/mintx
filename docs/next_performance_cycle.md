@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 91 adds a truth-free branch-risk diagnostic for one-ended mate-union
+  candidates before using them as partial-to-full stitch inputs. The probe now
+  emits `path_one_ended_branch_risk` and
+  `path_one_ended_divergence_units` for `shared_prefix`/`shared_suffix` path
+  pairs where both the source and mate retain unique path units. The candidate
+  and aggregate mate-union summarizers report
+  `extra_one_ended_path_branch_risk_*` counters and expose
+  `--max-extra-one-ended-path-branch-risk-rows`; `bench/compare.py`,
+  `bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward the
+  same gate. Replaying the Arabidopsis one-ended scan under
+  `work/readterm-mate-union-branch-risk-cycle91/` keeps the same `248` probe
+  rows / `200` FASTA records as Cycle 90, but explains the unsafe subset more
+  cleanly: all `4` extra one-ended rows are branch-risk rows, all `4` are
+  truth-uncontained, `2` worsen truth class, and all `4` worsen coverage. The
+  aggregate remains `false/no_recommendation`, and headline full transcript
+  recall, full/contained recall, partial interval recall, mean transcript
+  coverage, and k-mer recall are flat versus Cycle 90. This says the current
+  shared-prefix/suffix one-ended worklist is not ready for mutation; the next
+  real partial-to-full step needs to resolve the divergent unique path side
+  with paired-read bridge/consolidation evidence before stitching;
 - Cycle 90 adds coverage-retention and truth-hit-retention gates for the
   one-ended mate-union subset from Cycle 89. The candidate and aggregate
   mate-union summarizers now report `extra_one_ended_path_coverage_*` and

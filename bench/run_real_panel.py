@@ -954,6 +954,11 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
         type=float,
         default=0.0,
@@ -1814,6 +1819,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-changed-truth-hit",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-branch-risk-rows",
         type=float,
         default=0.0,
     )
@@ -3970,6 +3980,8 @@ def build_compare_cmd(
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_coverage_worsened:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-changed-truth-hit",
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_changed_truth_hit:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-rows",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_rows:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
@@ -5139,6 +5151,8 @@ def build_read_terminal_mate_union_recommendations_cmd(
         f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_coverage_worsened:.12g}",
         "--max-extra-one-ended-path-changed-truth-hit",
         f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_changed_truth_hit:.12g}",
+        "--max-extra-one-ended-path-branch-risk-rows",
+        f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_branch_risk_rows:.12g}",
         "--max-truth-class-worsened",
         f"{args.read_terminal_mate_union_recommendations_max_truth_class_worsened:.12g}",
         "--max-terminal-gap-worsened",

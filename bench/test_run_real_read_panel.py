@@ -235,6 +235,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "0",
                     "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-changed-truth-hit",
                     "0",
+                    "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-rows",
+                    "0",
                     "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-terminal-gap-worsened",
                     "0",
                     "--mintx-component-read-terminal-mate-union-summary-max-candidate-uncontained-novel",
@@ -468,6 +470,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-changed-truth-hit 0",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-rows 0",
                 commands[2]["command"],
             )
             self.assertIn(
@@ -919,6 +925,8 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-coverage-worsened",
                     "0",
                     "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-changed-truth-hit",
+                    "0",
+                    "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-branch-risk-rows",
                     "0",
                     "--read-terminal-mate-union-recommendations-max-candidate-uncontained-novel",
                     "0",
@@ -1808,6 +1816,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--max-extra-one-ended-path-changed-truth-hit 0",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--max-extra-one-ended-path-branch-risk-rows 0",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn(

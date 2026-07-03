@@ -321,6 +321,8 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
             )
             self.assertEqual(extension["mate_record_id"], "MinTx_cp3")
             self.assertEqual(extension["path_relation"], "shared_prefix")
+            self.assertEqual(extension["path_one_ended_branch_risk"], "1")
+            self.assertEqual(extension["path_one_ended_divergence_units"], "2.000000")
             self.assertEqual(extension["candidate_sequence"], "GGGAAAACCCCTTTT")
             self.assertEqual(extension["candidate_contains_extra_component_records"], "1")
             self.assertEqual(extension["candidate_contains_extra_component_record_ids"], "MinTx_cp4")
@@ -334,6 +336,15 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
             ]
             self.assertEqual(scan_summary["path_one_ended_terminal_rows"], "1")
             self.assertEqual(scan_summary["path_shared_prefix_rows"], "1")
+            self.assertEqual(scan_summary["path_one_ended_branch_risk_rows"], "1")
+            self.assertEqual(
+                scan_summary["path_one_ended_divergence_units_median"],
+                "2.000000",
+            )
+            self.assertEqual(
+                scan_summary["path_one_ended_divergence_units_max"],
+                "2.000000",
+            )
             self.assertEqual(scan_summary["candidate_contains_extra_component_records_max"], "1.000000")
 
 

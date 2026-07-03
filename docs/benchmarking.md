@@ -4369,3 +4369,61 @@ Cycle 80 is the 10-cycle baseline and Cycle 89 is the previous cycle.
 | mate-union extra one-ended coverage-worsened rows | n/a | not evaluated | 4 | n/a | n/a |
 | mate-union extra one-ended same-truth-hit rows | n/a | not evaluated | 0 | n/a | n/a |
 | one-ended coverage-retention recommended | n/a | not evaluated | false | n/a | n/a |
+
+## Cycle 91 Performance Snapshot
+
+Cycle 91 adds a path-divergence branch-risk gate to the one-ended mate-union
+worklist. `bench/probe_read_terminal_mate_unions.py` now marks
+`shared_prefix`/`shared_suffix` candidates as
+`path_one_ended_branch_risk=1` when both source and mate keep unique path units,
+and records `path_one_ended_divergence_units`. The candidate and aggregate
+mate-union summarizers expose `extra_one_ended_path_branch_risk_*` counters and
+`--max-extra-one-ended-path-branch-risk-rows`; `bench/compare.py`,
+`bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward that
+gate.
+
+Replaying the Cycle 90 Arabidopsis one-ended component scan under the new gate
+keeps the same `248` probe rows / `200` FASTA records, but explains the unsafe
+subset more directly. The `4` extra one-ended rows are all branch-risk rows,
+all `4` are truth-uncontained, `2` worsen truth class, and all `4` worsen
+coverage. The aggregate remains `false/no_recommendation`, and headline full,
+full/contained, partial, mean-coverage, and k-mer metrics are flat versus Cycle
+90. This cycle is therefore a selector/safety step for partial-to-full
+conversion: shared-prefix/suffix one-ended joins need paired-read bridge or
+consolidation evidence that resolves the divergent unique path side before
+they can be used as mutating stitches.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-branch-risk-cycle91/`. The
+machine-readable table is
+`work/readterm-mate-union-branch-risk-cycle91/cycle91_performance_summary.tsv`.
+Cycle 81 is the 10-cycle baseline and Cycle 90 is the previous cycle.
+
+| metric | Cycle 81 baseline | Cycle 90 previous | Cycle 91 current | delta Cycle 91 vs Cycle 90 | delta Cycle 91 vs Cycle 81 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160081878871973 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000197760627291 |
+| k-mer recall | 0.0864550723351279 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000128590725309 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 452 | 460 | 460 | 0 | +8 |
+| assembly bases | 88775 | 91185 | 91185 | 0 | +2410 |
+| mate-union probe rows | n/a | 248 | 248 | 0 | n/a |
+| mate-union FASTA records | n/a | 200 | 200 | 0 | n/a |
+| probe one-ended branch-risk rows | n/a | not evaluated | 100 | n/a | n/a |
+| component-scan branch-risk candidate rows | n/a | not evaluated | 14 | n/a | n/a |
+| max one-ended divergence units | n/a | not evaluated | 8 | n/a | n/a |
+| mate-union extra one-ended rows | n/a | 4 | 4 | 0 | n/a |
+| extra one-ended branch-risk rows | n/a | not evaluated | 4 | n/a | n/a |
+| branch-risk truth-uncontained rows | n/a | not evaluated | 4 | n/a | n/a |
+| branch-risk truth-class worsened rows | n/a | not evaluated | 2 | n/a | n/a |
+| branch-risk coverage-worsened rows | n/a | not evaluated | 4 | n/a | n/a |
+| one-ended branch-risk recommended | n/a | not evaluated | false | n/a | n/a |
