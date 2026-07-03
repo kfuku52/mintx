@@ -32,6 +32,7 @@ STITCH_FIELDS = [
     "overlap_bases",
     "stitched_bases",
     "stitch_sequence",
+    "terminal_contained_in_stitch",
     "materialization_ready",
     "selected",
     "materialized_record",
@@ -55,6 +56,9 @@ SUMMARY_FIELDS = [
     "max_overlap",
     "drop_source_bridges",
     "drop_terminal_records",
+    "terminal_drop_policy",
+    "terminal_contained_stitch_rows",
+    "terminal_dropped_records",
     "selected_bridges",
     "bridge_fasta",
     "terminal_pair_windows",
@@ -101,6 +105,16 @@ def main() -> int:
     parser.add_argument("--max-overlap", type=int, default=16)
     parser.add_argument("--drop-source-bridges", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--drop-terminal-records", action="store_true")
+    parser.add_argument(
+        "--terminal-drop-policy",
+        choices=["retain", "always", "contained"],
+        default="retain",
+        help=(
+            "terminal replay handling: retain terminal records, always drop selected "
+            "target terminals, or drop only when the selected stitch contains the "
+            "entire terminal sequence"
+        ),
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--selected-out", type=Path)
@@ -127,7 +141,8 @@ def main() -> int:
 
     selected = select_rows(rows)
     materialized = materialized_records(selected)
-    drops = dropped_component_records(selected, args.drop_source_bridges, args.drop_terminal_records)
+    terminal_drop_policy = "always" if args.drop_terminal_records else args.terminal_drop_policy
+    drops = dropped_component_records(selected, args.drop_source_bridges, terminal_drop_policy)
     replay_records = replay_output_records(component_records, drops, materialized)
 
     write_tsv(args.out, rows, STITCH_FIELDS)
@@ -151,6 +166,7 @@ def main() -> int:
                 selected,
                 drops,
                 replay_records if args.replay_out else [],
+                terminal_drop_policy,
                 args,
             )
         ],
@@ -271,6 +287,7 @@ def probe_stitch(
     overlap = suffix_prefix_overlap(bridge.seq, terminal.seq, args.min_overlap)
     ready = args.min_overlap <= overlap <= args.max_overlap
     sequence = bridge.seq + terminal.seq[overlap:] if ready else ""
+    terminal_contained = ready and terminal.seq in sequence
     status = "micro_overlap_stitch" if ready else "no_micro_overlap"
     return {
         "stitch_id": "",
@@ -288,6 +305,7 @@ def probe_stitch(
         "overlap_bases": str(overlap),
         "stitched_bases": str(len(sequence)),
         "stitch_sequence": sequence,
+        "terminal_contained_in_stitch": "true" if terminal_contained else "false",
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
         "materialized_record": "",
@@ -331,15 +349,23 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
 def dropped_component_records(
     rows: list[dict[str, str]],
     drop_source_bridges: bool,
-    drop_terminal_records: bool,
+    terminal_drop_policy: str,
 ) -> set[str]:
     drops: set[str] = set()
     for row in rows:
         if drop_source_bridges:
             drops.add(row.get("source_component_record", ""))
-        if drop_terminal_records:
+        if should_drop_terminal(row, terminal_drop_policy):
             drops.add(row.get("target_component_record", ""))
     return {record for record in drops if record}
+
+
+def should_drop_terminal(row: dict[str, str], terminal_drop_policy: str) -> bool:
+    if terminal_drop_policy == "always":
+        return True
+    if terminal_drop_policy == "contained":
+        return row.get("terminal_contained_in_stitch") == "true"
+    return False
 
 
 def replay_output_records(
@@ -359,6 +385,7 @@ def summary_row(
     selected: list[dict[str, str]],
     drops: set[str],
     replay_records: list[FastaRecord],
+    terminal_drop_policy: str,
     args: argparse.Namespace,
 ) -> dict[str, str]:
     counts = Counter(row.get("status", "") for row in rows)
@@ -378,7 +405,14 @@ def summary_row(
         "min_overlap": str(args.min_overlap),
         "max_overlap": str(args.max_overlap),
         "drop_source_bridges": "true" if args.drop_source_bridges else "false",
-        "drop_terminal_records": "true" if args.drop_terminal_records else "false",
+        "drop_terminal_records": "true" if terminal_drop_policy == "always" else "false",
+        "terminal_drop_policy": terminal_drop_policy,
+        "terminal_contained_stitch_rows": str(
+            sum(row.get("terminal_contained_in_stitch") == "true" for row in selected)
+        ),
+        "terminal_dropped_records": str(
+            sum(should_drop_terminal(row, terminal_drop_policy) for row in selected)
+        ),
         "selected_bridges": str(args.selected_bridges),
         "bridge_fasta": str(args.bridge_fasta),
         "terminal_pair_windows": str(args.terminal_pair_windows),

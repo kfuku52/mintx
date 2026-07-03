@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 127 converts the Cycle126 terminal-retention observation into a
+  contained-terminal drop policy. `bench/materialize_partial_terminal_bridge_stitches.py`
+  now accepts `--terminal-drop-policy contained`, dropping a selected target
+  terminal only when the materialized stitch contains the full terminal
+  sequence. On the Cycle126 seed3 replay, the selected `295` bp
+  `partial_terminal_bridge_stitch_1` contains all of
+  `partial_terminal_extension_3`, so the contained-drop replay removes both the
+  superseded source bridge and the retained terminal duplicate. This preserves
+  Cycle126 quality exactly: seed3 k-mer recall stays
+  `0.08838620915679761`, mean transcript coverage stays
+  `0.1702960351969788`, k-mer precision stays `1.0`, uncontained contigs stay
+  `0`, and the Cycle126 guard has `0` interval/k-mer/status/full-loss
+  regressions. Replay size drops from `166` records / `34525` bp to `165`
+  records / `34370` bp. This finishes the local terminal duplicate cleanup; the
+  next cycle should stop spending effort on this already-contained span and
+  seek a downstream/internal bridge that can change interval coverage or full
+  recall;
 - Cycle 126 materializes the sub-k terminal overlap left by Cycle 125.
   `bench/materialize_partial_terminal_bridge_stitches.py` takes selected
   terminal-mate bridge records plus terminal-pair rows and emits exact
@@ -20,10 +37,8 @@ The local smoke dataset still shows the intended engineering profile:
   recall, k-mer precision `1.0`, and uncontained contigs `0` are preserved.
   The Cycle125 guard passes with `0` interval/k-mer/status/full-loss
   regressions and `6/6` scoped k-mer-improved rows. This is still not full
-  recovery; the next cycle should promote the terminal-retaining bridge plus
-  micro-overlap stitch into a native isoform-aware path materializer, and then
-  test whether the retained terminal duplicate can be removed per isoform group
-  without losing shared terminal coverage;
+  recovery; Cycle 127 proves that the retained terminal duplicate can be removed
+  when the stitch contains the whole terminal sequence;
 - Cycle 125 starts materializing the terminal mate-chain bridge/fill surface.
   `bench/probe_partial_terminal_mate_chain_bridges.py` probes local read-graph
   walks between terminal records and Cycle124 mate-chain records, tests both

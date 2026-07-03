@@ -4834,6 +4834,65 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 127 Performance Snapshot
+
+Cycle 127 turns the Cycle126 terminal-retention safety finding into an explicit
+contained-terminal drop policy. `bench/materialize_partial_terminal_bridge_stitches.py`
+now supports `--terminal-drop-policy contained`, which drops a selected terminal
+record only when the materialized stitch contains the entire terminal sequence.
+This is a replay-inflation guard for the native path materializer: keep shared
+terminal evidence by default, but remove exact duplicates when the stitched path
+already carries the terminal fragment.
+
+On the Cycle126 seed3 stitch surface, the selected `295` bp
+`partial_terminal_bridge_stitch_1` contains the full
+`partial_terminal_extension_3` sequence. The contained-drop replay removes both
+the superseded `partial_terminal_mate_bridge_2` and the retained terminal
+duplicate, leaving the same stitched path as the sole representative of that
+terminal span. Replay size drops from `166` records / `34525` bp to `165`
+records / `34370` bp.
+
+The Cycle127 replay preserves Cycle126 quality exactly: seed3 k-mer recall
+remains `0.08838620915679761`, mean transcript coverage remains
+`0.1702960351969788`, k-mer precision remains `1.0`, uncontained contigs remain
+`0`, and full/full-contained recall remains `0`. The Cycle126 guard passes with
+`0` interval/k-mer/status/full-loss regressions; the all-transcript delta is
+empty, confirming this is a duplicate-removal cycle rather than a new recovery
+gain.
+
+Cycle 127 contained-terminal-drop audit:
+`work/readterm-terminal-stitch-drop-cycle127/`. The machine-readable cycle table
+is `work/readterm-terminal-stitch-drop-cycle127/cycle127_performance_summary.tsv`.
+Cycle 117 is the 10-cycle baseline and Cycle 126 is the previous cycle.
+
+| metric | Cycle 117 baseline | Cycle 126 previous | Cycle 127 current | delta Cycle 127 vs Cycle 126 | delta Cycle 127 vs Cycle 117 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal drop policy | n/a | retain | contained | n/a | n/a |
+| terminal-contained stitch rows | n/a | not evaluated | 1 | n/a | n/a |
+| terminal records dropped | n/a | 0 | 1 | 1 | n/a |
+| selected stitch rows | n/a | 1 | 1 | 0 | n/a |
+| guard vs Cycle126 | n/a | not evaluated | pass, 0 regressions | n/a | n/a |
+| retained guard vs Cycle125 | n/a | not evaluated | pass, 6/6 scoped k-mer improved | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay interval_covered_75 recall | n/a | 0.02666666666666667 | 0.02666666666666667 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1702960351969788 | 0.1702960351969788 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08838620915679761 | 0.08838620915679761 | 0 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 166 | 165 | -1 | n/a |
+| seed3 replay assembly bases | n/a | 34525 | 34370 | -155 | n/a |
+
 ## Cycle 126 Performance Snapshot
 
 Cycle 126 closes the sub-k terminal overlap left by Cycle 125. The new

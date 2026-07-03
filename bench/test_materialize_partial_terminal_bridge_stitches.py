@@ -92,11 +92,81 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             self.assertEqual(summary_row["dropped_component_records"], "1")
             self.assertEqual(summary_row["replay_records"], "3")
             self.assertEqual(summary_row["drop_terminal_records"], "false")
+            self.assertEqual(summary_row["terminal_drop_policy"], "retain")
+            self.assertEqual(summary_row["terminal_contained_stitch_rows"], "1")
+            self.assertEqual(summary_row["terminal_dropped_records"], "0")
 
             self.assertEqual(read_fasta(stitch_fasta)[0][1], "AAAACCCCGGGG")
             self.assertEqual(drops.read_text().splitlines(), ["bridgeA"])
             replay_names = [record[0].split()[0] for record in read_fasta(replay)]
             self.assertEqual(replay_names, ["terminalA", "other", "partial_terminal_bridge_stitch_1"])
+
+    def test_contained_policy_drops_terminal_that_is_inside_stitch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nCCCCGGGG\n"
+                ">other\nTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(">bridgeA\nAAAACCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\n"
+            )
+            summary = root / "summary.tsv"
+            drops = root / "drops.txt"
+            replay = root / "replay.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--terminal-drop-policy",
+                    "contained",
+                    "--out",
+                    str(root / "stitches.tsv"),
+                    "--summary-out",
+                    str(summary),
+                    "--drop-list-out",
+                    str(drops),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["terminal_drop_policy"], "contained")
+            self.assertEqual(summary_row["terminal_contained_stitch_rows"], "1")
+            self.assertEqual(summary_row["terminal_dropped_records"], "1")
+            self.assertEqual(summary_row["dropped_component_records"], "2")
+            self.assertEqual(drops.read_text().splitlines(), ["bridgeA", "terminalA"])
+            replay_names = [record[0].split()[0] for record in read_fasta(replay)]
+            self.assertEqual(replay_names, ["other", "partial_terminal_bridge_stitch_1"])
 
     def test_reports_no_overlap_without_selected_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
