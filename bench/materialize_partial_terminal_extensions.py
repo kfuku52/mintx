@@ -50,6 +50,9 @@ SUMMARY_FIELDS = [
     "output_bases",
     "added_records",
     "added_bases",
+    "suppressed_terminal_records",
+    "suppressed_terminal_bases",
+    "suppressed_terminal_record_names",
     "filtered_role_rows",
     "filtered_support_rows",
     "filtered_support_margin_rows",
@@ -82,6 +85,7 @@ SUMMARY_FIELDS = [
     "min_candidate_distant_support_margin",
     "min_candidate_overlap_bases",
     "min_candidate_gap_closed_fraction",
+    "suppress_extended_terminal_records",
     "out",
     "applied_out",
 ]
@@ -187,6 +191,11 @@ def main() -> int:
         default=True,
         help="include observed and reverse-complement read orientations in read-kmer safety",
     )
+    parser.add_argument(
+        "--suppress-extended-terminal-records",
+        action="store_true",
+        help="omit input terminal records when an applied extension contains the source sequence",
+    )
     parser.add_argument("--record-prefix", default="partial_terminal_extension")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
@@ -222,10 +231,14 @@ def main() -> int:
         and (not args.label or row.get("label", "") == args.label)
         and (args.side == "both" or row.get("terminal_side", "") == args.side)
     ]
-    output, applied = materialize(records, candidates, read_kmers, args)
+    output, applied, suppressed = materialize(records, candidates, read_kmers, args)
     write_fasta(args.out, output)
     write_tsv(args.applied_out, applied, APPLIED_FIELDS)
-    write_tsv(args.summary_out, [summary_row(records, candidates, output, applied, args)], SUMMARY_FIELDS)
+    write_tsv(
+        args.summary_out,
+        [summary_row(records, candidates, output, applied, suppressed, args)],
+        SUMMARY_FIELDS,
+    )
     return 0
 
 
@@ -234,7 +247,7 @@ def materialize(
     candidates: list[dict[str, str]],
     read_kmers: set[str],
     args: argparse.Namespace,
-) -> tuple[list[FastaRecord], list[dict[str, str]]]:
+) -> tuple[list[FastaRecord], list[dict[str, str]], list[FastaRecord]]:
     by_name = {record.name: record for record in records}
     seen_sequences = {record.seq for record in records}
     used_names = set(by_name)
@@ -242,6 +255,7 @@ def materialize(
     applied_rows: list[dict[str, str]] = []
     applied_count = 0
     prepared: list[PreparedCandidate] = []
+    suppressed_names: set[str] = set()
 
     for row in candidates:
         terminal = by_name.get(row.get("terminal_record", ""))
@@ -316,7 +330,24 @@ def materialize(
         seen_sequences.add(primary.seq)
         output.append(FastaRecord(extended_header(output_name, row, len(primary.seq)), primary.seq))
         applied_rows.append(report_row(row, output_name, "applied", "", safety))
-    return output, applied_rows
+        terminal = by_name.get(primary.row.get("terminal_record", ""))
+        if (
+            args.suppress_extended_terminal_records
+            and terminal is not None
+            and source_contained_by_extension(terminal.seq, primary.seq)
+        ):
+            suppressed_names.add(terminal.name)
+
+    suppressed_records = [record for record in records if record.name in suppressed_names]
+    if suppressed_names:
+        output = [record for record in output if record.name not in suppressed_names]
+    return output, applied_rows, suppressed_records
+
+
+def source_contained_by_extension(source_seq: str, extended_seq: str) -> bool:
+    source = source_seq.upper()
+    extended = extended_seq.upper()
+    return source in extended or reverse_complement(source) in extended
 
 
 def group_equivalent_candidates(candidates: list[PreparedCandidate]) -> list[list[PreparedCandidate]]:
@@ -438,6 +469,7 @@ def summary_row(
     candidates: list[dict[str, str]],
     output_records: list[FastaRecord],
     applied_rows: list[dict[str, str]],
+    suppressed_records: list[FastaRecord],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     counts = Counter(row.get("status", "") for row in applied_rows)
@@ -460,6 +492,9 @@ def summary_row(
             sum(len(record.seq) for record in output_records)
             - sum(len(record.seq) for record in input_records)
         ),
+        "suppressed_terminal_records": str(len(suppressed_records)),
+        "suppressed_terminal_bases": str(sum(len(record.seq) for record in suppressed_records)),
+        "suppressed_terminal_record_names": ";".join(record.name for record in suppressed_records),
         "filtered_role_rows": str(counts.get("filtered_role", 0)),
         "filtered_support_rows": str(counts.get("filtered_support", 0)),
         "filtered_support_margin_rows": str(counts.get("filtered_support_margin", 0)),
@@ -503,6 +538,9 @@ def summary_row(
         ),
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
+        "suppress_extended_terminal_records": (
+            "true" if args.suppress_extended_terminal_records else "false"
+        ),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }

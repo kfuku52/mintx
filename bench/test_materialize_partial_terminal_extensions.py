@@ -447,6 +447,59 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "1")
             self.assertEqual(summary_row["min_candidate_gap_closed_fraction"], "0.1")
 
+    def test_can_suppress_terminal_record_contained_by_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">rec1\n"
+                "AAAACCCC\n"
+                ">rec2\n"
+                "TTTT\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--suppress-extended-terminal-records",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual([row[0].split()[0] for row in records], ["rec2", "partial_terminal_extension_1"])
+            self.assertEqual(records[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["added_records"], "0")
+            self.assertEqual(summary_row["added_bases"], "2")
+            self.assertEqual(summary_row["suppressed_terminal_records"], "1")
+            self.assertEqual(summary_row["suppressed_terminal_bases"], "8")
+            self.assertEqual(summary_row["suppressed_terminal_record_names"], "rec1")
+            self.assertEqual(summary_row["suppress_extended_terminal_records"], "true")
+
     def test_read_kmer_safe_candidate_can_bypass_safe_role_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

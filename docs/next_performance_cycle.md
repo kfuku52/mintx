@@ -6,6 +6,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 151 turns the Cycle150 terminal-extension products into replacement
+  records when they fully contain the source terminal sequence. The terminal
+  materializer now accepts `--suppress-extended-terminal-records`, and the
+  focused replay applies the same `3` terminal extensions while suppressing
+  `3` covered source records / `1699` bases. Net output relative to the Cycle149
+  guarded-suppressed input is `0` records and `+125` bases; relative to Cycle150
+  it removes the duplicated source records while preserving the Cycle150
+  interval-75 recall (`0.04666666666666667`), mean transcript coverage
+  (`0.18728804880555222`), and k-mer recall (`0.0981363448598418`). Record/path
+  isoform inflation improves `0.7966666666666666 -> 0.7866666666666666`, the
+  all-transcript guard has `0 / 300` interval, k-mer, status, or full-loss
+  regressions versus Cycle150, and the replay retains the `7 / 300` interval and
+  `7 / 300` k-mer improvements versus Cycle149. The next cycle needs to push
+  beyond replacement bookkeeping: use the compact Cycle151 assembly to re-probe
+  the remaining tiny AT3G63400 and AT4G10925 right gaps plus the unresolved
+  AT1G30814 left/right gaps, or build an in-place bridge-product replacement
+  path that merges terminal extension sequence directly into the longer bridge
+  products;
 - Cycle 150 returns from pure compaction to coverage gain around the remaining
   guarded endpoints. `bench/materialize_partial_terminal_extensions.py` now
   accepts `--min-candidate-gap-closed-fraction`, so focused terminal replays can

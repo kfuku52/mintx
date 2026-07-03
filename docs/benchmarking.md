@@ -4834,6 +4834,75 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 151 Performance Snapshot
+
+Cycle 151 turns the Cycle150 terminal-extension products into true replacement
+records instead of leaving them as additive standalone records. The terminal
+materializer now accepts `--suppress-extended-terminal-records`, which omits an
+input terminal record only when an applied extension product contains that
+source sequence in forward or reverse-complement orientation. This keeps the
+Cycle150 terminal coverage gain while removing the source records already
+covered by the longer extension products.
+
+The accepted replay uses the same Cycle150 terminal gates (`support_margin >= 2`,
+`distant_support_margin >= 2`, overlap `>= 15`, gap-closed fraction `>= 0.1`,
+and read-kmer safety with `0` novel 25-mers). It applies the same `3` terminal
+extensions, but suppresses the three source records:
+`MinTx_cp14`, `partial_internal_bridge_7`, and `partial_terminal_extension_49`.
+The net output change from the Cycle149 input is `0` records and `+125` bases;
+relative to Cycle150, this removes `3` records and `1699` bases.
+
+Full and full/contained recall still remain `0`. Relative to Cycle150, every
+transcript-level quality metric is unchanged: partial interval recall remains
+`0.6533333333333333`, interval-75 recall remains
+`0.04666666666666667`, mean transcript coverage remains
+`0.18728804880555222`, k-mer recall remains `0.0981363448598418`, precision
+remains `1.0`, and uncontained/path-chimeric records remain `0`/`0`. Record and
+path isoform inflation improve from `0.7966666666666666` back to
+`0.7866666666666666`. The Cycle150 all-transcript delta guard passes with `0`
+interval, k-mer, status, or full-loss regressions; against Cycle149, the replay
+retains the `7 / 300` interval and `7 / 300` k-mer improvements introduced by
+Cycle150.
+
+Cycle 151 terminal source suppression audit:
+`work/readterm-partial-to-full-cycle151/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle151/cycle151_performance_summary.tsv`.
+Cycle 141 is the explicit 10-cycle baseline and Cycle 150 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 141 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.03333333333333333 | 0.17403991610531575 | 0.08856373263598469 | 1.0 | 0 | 0 | 0.5866666666666667 | 176 | 37410 |
+| 150 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18728804880555222 | 0.0981363448598418 | 1.0 | 0 | 0 | 0.7966666666666666 | 239 | 57192 |
+| 151 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18728804880555222 | 0.0981363448598418 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55493 |
+
+| metric | Cycle 151 current | delta Cycle 151 vs Cycle 150 | delta Cycle 151 vs Cycle 141 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | +0.0133333333333333 |
+| seed3 replay mean transcript coverage | 0.18728804880555222 | 0 | +0.0132481327002365 |
+| seed3 replay k-mer recall | 0.0981363448598418 | 0 | +0.00957261222385711 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7866666666666666 | -0.01 | +0.2 |
+| seed3 replay assembly records | 236 | -3 | +60 |
+| seed3 replay assembly bases | 55493 | -1699 | +18083 |
+| terminal applied rows | 3 | 0 | n/a |
+| terminal net added records | 0 | -3 | n/a |
+| terminal net added bases | 125 | -1699 | n/a |
+| suppressed terminal records | 3 | +3 | n/a |
+| suppressed terminal bases | 1699 | +1699 | n/a |
+| terminal read-kmer promoted rows | 3 | 0 | n/a |
+| all-transcript interval worsened rows vs Cycle150 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle150 | 0 / 300 | 0 | n/a |
+| all-transcript status worsened rows vs Cycle150 | 0 / 300 | 0 | n/a |
+| all-transcript full-loss rows vs Cycle150 | 0 / 300 | 0 | n/a |
+| retained interval improvements vs Cycle149 | 7 / 300 | 0 | n/a |
+| retained k-mer improvements vs Cycle149 | 7 / 300 | 0 | n/a |
+
 ## Cycle 150 Performance Snapshot
 
 Cycle 150 stops treating the remaining bridge endpoints as only a compaction
