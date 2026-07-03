@@ -4484,3 +4484,60 @@ Cycle 82 is the 10-cycle baseline and Cycle 91 is the previous cycle.
 | branch-risk extra anchor score max | n/a | not evaluated | 664 | n/a | n/a |
 | branch-risk divergence max gate | n/a | not evaluated | 5 | n/a | n/a |
 | one-ended branch-divergence recommended | n/a | not evaluated | false | n/a | n/a |
+
+## Cycle 93 Performance Snapshot
+
+Cycle 93 moves the branch-divergence filter toward a mutating
+partial-to-full replay input. The candidate and aggregate mate-union
+summarizers now count `one_ended_branch_risk_rescue_*` rows: one-ended
+branch-risk union candidates with divergence units at most `4`, improved
+coverage, and no truth-class worsening. They also add min/max gates for rescue
+row count, rescue truth-class improvements, rescue truth-class worsening,
+rescue coverage worsening, and rescue divergence max; `bench/compare.py`,
+`bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward those
+options.
+
+The Arabidopsis component scan finds a narrow rescue subset inside the broader
+unsafe branch-risk space. The rank-1 aggregate recommendation is
+`component_one_ended_terminal_scan` / `anchor_union_candidate`, with `3`
+rescue rows, `1` truth-class improved row, `3` coverage-improved rows, `0`
+rescue truth-class worsened rows, `0` rescue coverage-worsened rows, and
+divergence max `4`. Headline full, full/contained, partial, mean-coverage,
+and k-mer metrics are flat versus Cycle 92 because this cycle deliberately
+builds the row-level replay worklist rather than applying the mutation. The
+next cycle should materialize and replay only these rescue rows; the enclosing
+candidate group still has unsafe rows and should not be promoted wholesale.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-branch-rescue-cycle93/`. The
+machine-readable table is
+`work/readterm-mate-union-branch-rescue-cycle93/cycle93_performance_summary.tsv`.
+Cycle 83 is the 10-cycle baseline and Cycle 92 is the previous cycle.
+
+| metric | Cycle 83 baseline | Cycle 92 previous | Cycle 93 current | delta Cycle 93 vs Cycle 92 | delta Cycle 93 vs Cycle 83 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.256666666666667 | 0.256666666666667 | 0.256666666666667 | 0 | 0 |
+| interval-covered 50 recall | 0.0577777777777778 | 0.0577777777777778 | 0.0577777777777778 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865654555241096 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000018207536327 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 90940 | 91185 | 91185 | 0 | +245 |
+| mate-union probe rows | n/a | 248 | 248 | 0 | n/a |
+| mate-union FASTA records | n/a | 200 | 200 | 0 | n/a |
+| branch-risk rescue rows | n/a | not evaluated | 3 | n/a | n/a |
+| branch-risk rescue candidate truth-supported rows | n/a | not evaluated | 1 | n/a | n/a |
+| branch-risk rescue truth-class improved rows | n/a | not evaluated | 1 | n/a | n/a |
+| branch-risk rescue truth-class worsened rows | n/a | not evaluated | 0 | n/a | n/a |
+| branch-risk rescue coverage-improved rows | n/a | not evaluated | 3 | n/a | n/a |
+| branch-risk rescue coverage-worsened rows | n/a | not evaluated | 0 | n/a | n/a |
+| branch-risk rescue divergence max | n/a | not evaluated | 4 | n/a | n/a |
+| branch-risk rescue worklist recommended | n/a | not evaluated | true | n/a | n/a |

@@ -6,6 +6,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 93 adds a low-divergence one-ended branch-risk rescue worklist for the
+  partial-to-full conversion path. The candidate and aggregate mate-union
+  summarizers now count `one_ended_branch_risk_rescue_*` rows: actual union
+  candidates with one-ended branch risk, divergence units at most `4`,
+  coverage improvement, and no truth-class worsening. They expose
+  `--min-one-ended-branch-risk-rescue-rows`,
+  `--min-one-ended-branch-risk-rescue-truth-class-improved`,
+  `--max-one-ended-branch-risk-rescue-truth-class-worsened`,
+  `--max-one-ended-branch-risk-rescue-coverage-worsened`, and
+  `--max-one-ended-branch-risk-rescue-divergence-units`; `bench/compare.py`,
+  `bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward the
+  same gates. On `work/readterm-mate-union-branch-rescue-cycle93/`, the
+  row-level rescue worklist recommends
+  `component_one_ended_terminal_scan`/`anchor_union_candidate` with `3` rescue
+  rows, `1` truth-class improved row, `3` coverage-improved rows, `0` rescue
+  worsened rows, and divergence max `4`. Headline full transcript recall,
+  full/contained recall, partial interval recall, mean transcript coverage,
+  and k-mer recall are flat versus Cycle 92. This is not yet a broad
+  mate-union mutation because the enclosing group still contains unsafe rows;
+  the next cycle should materialize and replay only these rescue rows, not the
+  whole group;
 - Cycle 92 turns the Cycle 91 binary branch-risk gate into a more usable
   divergence selector for partial-to-full bridge work. The candidate and
   aggregate mate-union summarizers now report

@@ -1688,6 +1688,16 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-one-ended-branch-risk-rescue-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-one-ended-branch-risk-rescue-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -1748,6 +1758,18 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-divergence-units",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-truth-class-worsened",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-coverage-worsened",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-divergence-units",
         type=float,
     )
     parser.add_argument(
@@ -6555,6 +6577,22 @@ def read_terminal_mate_union_summary_command(
                 0.0,
             )
         ),
+        "--min-one-ended-branch-risk-rescue-rows",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_one_ended_branch_risk_rescue_rows",
+                0.0,
+            )
+        ),
+        "--min-one-ended-branch-risk-rescue-truth-class-improved",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_one_ended_branch_risk_rescue_truth_class_improved",
+                0.0,
+            )
+        ),
         "--min-truth-class-improved",
         str(
             getattr(
@@ -6616,6 +6654,18 @@ def read_terminal_mate_union_summary_command(
         (
             "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_divergence_units",
             "--max-extra-one-ended-path-branch-risk-divergence-units",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_one_ended_branch_risk_rescue_truth_class_worsened",
+            "--max-one-ended-branch-risk-rescue-truth-class-worsened",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_one_ended_branch_risk_rescue_coverage_worsened",
+            "--max-one-ended-branch-risk-rescue-coverage-worsened",
+        ),
+        (
+            "mintx_component_read_terminal_mate_union_summary_max_one_ended_branch_risk_rescue_divergence_units",
+            "--max-one-ended-branch-risk-rescue-divergence-units",
         ),
         (
             "mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened",
@@ -6819,6 +6869,34 @@ def read_terminal_mate_union_summary_metrics(
             "extra_one_ended_path_branch_risk_extra_anchor_score_max",
             "extra_one_ended_path_branch_risk_extra_anchor_score_max",
         ),
+        (
+            "one_ended_branch_risk_rescue_rows",
+            "one_ended_branch_risk_rescue_rows",
+        ),
+        (
+            "one_ended_branch_risk_rescue_candidate_truth_supported",
+            "one_ended_branch_risk_rescue_candidate_truth_supported",
+        ),
+        (
+            "one_ended_branch_risk_rescue_truth_class_improved",
+            "one_ended_branch_risk_rescue_truth_class_improved",
+        ),
+        (
+            "one_ended_branch_risk_rescue_truth_class_worsened",
+            "one_ended_branch_risk_rescue_truth_class_worsened",
+        ),
+        (
+            "one_ended_branch_risk_rescue_coverage_improved",
+            "one_ended_branch_risk_rescue_coverage_improved",
+        ),
+        (
+            "one_ended_branch_risk_rescue_coverage_worsened",
+            "one_ended_branch_risk_rescue_coverage_worsened",
+        ),
+        (
+            "one_ended_branch_risk_rescue_divergence_units_max",
+            "one_ended_branch_risk_rescue_divergence_units_max",
+        ),
         ("truth_class_improved", "truth_class_improved"),
         ("truth_class_worsened", "truth_class_worsened"),
         ("terminal_gap_improved", "terminal_gap_improved"),
@@ -6951,6 +7029,22 @@ def read_terminal_mate_union_summary_metrics(
             (
                 "extra_one_ended_path_branch_risk_extra_anchor_score_max",
                 "recommended_extra_one_ended_path_branch_risk_extra_anchor_score_max",
+            ),
+            (
+                "one_ended_branch_risk_rescue_rows",
+                "recommended_one_ended_branch_risk_rescue_rows",
+            ),
+            (
+                "one_ended_branch_risk_rescue_truth_class_improved",
+                "recommended_one_ended_branch_risk_rescue_truth_class_improved",
+            ),
+            (
+                "one_ended_branch_risk_rescue_coverage_improved",
+                "recommended_one_ended_branch_risk_rescue_coverage_improved",
+            ),
+            (
+                "one_ended_branch_risk_rescue_divergence_units_max",
+                "recommended_one_ended_branch_risk_rescue_divergence_units_max",
             ),
             ("truth_class_improved", "recommended_truth_class_improved"),
             ("truth_class_worsened", "recommended_truth_class_worsened"),

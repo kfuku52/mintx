@@ -900,6 +900,16 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-one-ended-branch-risk-rescue-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-one-ended-branch-risk-rescue-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -960,6 +970,18 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-divergence-units",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-truth-class-worsened",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-coverage-worsened",
+        type=float,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-divergence-units",
         type=float,
     )
     parser.add_argument(
@@ -1773,6 +1795,16 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-one-ended-branch-risk-rescue-rows",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-one-ended-branch-risk-rescue-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -1833,6 +1865,18 @@ def main() -> int:
     )
     parser.add_argument(
         "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-branch-risk-divergence-units",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-one-ended-branch-risk-rescue-truth-class-worsened",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-one-ended-branch-risk-rescue-coverage-worsened",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-one-ended-branch-risk-rescue-divergence-units",
         type=float,
     )
     parser.add_argument(
@@ -3968,6 +4012,10 @@ def build_compare_cmd(
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_coverage_improved:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-same-truth-hit",
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_same_truth_hit:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-one-ended-branch-risk-rescue-rows",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_one_ended_branch_risk_rescue_rows:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-one-ended-branch-risk-rescue-truth-class-improved",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_one_ended_branch_risk_rescue_truth_class_improved:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_truth_class_improved:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
@@ -4008,6 +4056,23 @@ def build_compare_cmd(
                     f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_divergence_units:.12g}",
                 ]
             )
+        optional_mate_union_summary_limits = [
+            (
+                args.mintx_component_read_terminal_mate_union_summary_max_one_ended_branch_risk_rescue_truth_class_worsened,
+                "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-truth-class-worsened",
+            ),
+            (
+                args.mintx_component_read_terminal_mate_union_summary_max_one_ended_branch_risk_rescue_coverage_worsened,
+                "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-coverage-worsened",
+            ),
+            (
+                args.mintx_component_read_terminal_mate_union_summary_max_one_ended_branch_risk_rescue_divergence_units,
+                "--mintx-component-read-terminal-mate-union-summary-max-one-ended-branch-risk-rescue-divergence-units",
+            ),
+        ]
+        for value, flag in optional_mate_union_summary_limits:
+            if value is not None:
+                cmd.extend([flag, f"{value:.12g}"])
         for mate_kind in args.mintx_component_read_terminal_mate_union_mate_kind:
             cmd.extend(
                 [
@@ -5149,6 +5214,10 @@ def build_read_terminal_mate_union_recommendations_cmd(
         f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_coverage_improved:.12g}",
         "--min-extra-one-ended-path-same-truth-hit",
         f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_same_truth_hit:.12g}",
+        "--min-one-ended-branch-risk-rescue-rows",
+        f"{args.read_terminal_mate_union_recommendations_min_one_ended_branch_risk_rescue_rows:.12g}",
+        "--min-one-ended-branch-risk-rescue-truth-class-improved",
+        f"{args.read_terminal_mate_union_recommendations_min_one_ended_branch_risk_rescue_truth_class_improved:.12g}",
         "--min-truth-class-improved",
         f"{args.read_terminal_mate_union_recommendations_min_truth_class_improved:.12g}",
         "--min-terminal-gap-improved",
@@ -5188,6 +5257,23 @@ def build_read_terminal_mate_union_recommendations_cmd(
                 f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_branch_risk_divergence_units:.12g}",
             ]
         )
+    optional_recommendation_limits = [
+        (
+            args.read_terminal_mate_union_recommendations_max_one_ended_branch_risk_rescue_truth_class_worsened,
+            "--max-one-ended-branch-risk-rescue-truth-class-worsened",
+        ),
+        (
+            args.read_terminal_mate_union_recommendations_max_one_ended_branch_risk_rescue_coverage_worsened,
+            "--max-one-ended-branch-risk-rescue-coverage-worsened",
+        ),
+        (
+            args.read_terminal_mate_union_recommendations_max_one_ended_branch_risk_rescue_divergence_units,
+            "--max-one-ended-branch-risk-rescue-divergence-units",
+        ),
+    ]
+    for value, flag in optional_recommendation_limits:
+        if value is not None:
+            cmd.extend([flag, f"{value:.12g}"])
     if args.read_terminal_mate_union_recommendations_per_run_out:
         cmd.extend(
             [

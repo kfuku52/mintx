@@ -157,6 +157,14 @@ SUMMARY_FIELDS = [
     "extra_one_ended_path_branch_risk_source_unique_units_max",
     "extra_one_ended_path_branch_risk_mate_unique_units_max",
     "extra_one_ended_path_branch_risk_extra_anchor_score_max",
+    "one_ended_branch_risk_rescue_rows",
+    "one_ended_branch_risk_rescue_candidate_truth_supported",
+    "one_ended_branch_risk_rescue_truth_class_improved",
+    "one_ended_branch_risk_rescue_truth_class_worsened",
+    "one_ended_branch_risk_rescue_coverage_improved",
+    "one_ended_branch_risk_rescue_coverage_worsened",
+    "one_ended_branch_risk_rescue_divergence_units_median",
+    "one_ended_branch_risk_rescue_divergence_units_max",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -272,6 +280,8 @@ def main() -> int:
     parser.add_argument("--min-extra-one-ended-path-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-extra-one-ended-path-coverage-improved", type=float, default=0.0)
     parser.add_argument("--min-extra-one-ended-path-same-truth-hit", type=float, default=0.0)
+    parser.add_argument("--min-one-ended-branch-risk-rescue-rows", type=float, default=0.0)
+    parser.add_argument("--min-one-ended-branch-risk-rescue-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
@@ -285,6 +295,9 @@ def main() -> int:
     parser.add_argument("--max-extra-one-ended-path-changed-truth-hit", type=float)
     parser.add_argument("--max-extra-one-ended-path-branch-risk-rows", type=float)
     parser.add_argument("--max-extra-one-ended-path-branch-risk-divergence-units", type=float)
+    parser.add_argument("--max-one-ended-branch-risk-rescue-truth-class-worsened", type=float)
+    parser.add_argument("--max-one-ended-branch-risk-rescue-coverage-worsened", type=float)
+    parser.add_argument("--max-one-ended-branch-risk-rescue-divergence-units", type=float)
     parser.add_argument("--max-truth-class-worsened", type=float)
     parser.add_argument("--max-terminal-gap-worsened", type=float)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -766,6 +779,20 @@ def summarize_group(
     extra_one_ended_path_branch_risk_coverage_delta_counts = Counter(
         coverage_delta_class(row) for row in extra_one_ended_path_branch_risk_rows
     )
+    one_ended_branch_risk_rescue_rows = branch_risk_rescue_rows(
+        one_ended_path_rows(rows)
+    )
+    one_ended_branch_risk_rescue_candidate_counts = Counter(
+        row.get("candidate_truth_class", "")
+        for row in one_ended_branch_risk_rescue_rows
+    )
+    one_ended_branch_risk_rescue_delta_counts = Counter(
+        row.get("truth_class_delta", "")
+        for row in one_ended_branch_risk_rescue_rows
+    )
+    one_ended_branch_risk_rescue_coverage_delta_counts = Counter(
+        coverage_delta_class(row) for row in one_ended_branch_risk_rescue_rows
+    )
     sequences = {row.get("candidate_sequence_key", "") for row in rows}
     sequences.discard("")
     return {
@@ -975,6 +1002,43 @@ def summarize_group(
                 max_float(
                     extra_one_ended_path_branch_risk_rows,
                     "candidate_contains_extra_anchor_score",
+                )
+            )
+        ),
+        "one_ended_branch_risk_rescue_rows": str(
+            len(one_ended_branch_risk_rescue_rows)
+        ),
+        "one_ended_branch_risk_rescue_candidate_truth_supported": str(
+            one_ended_branch_risk_rescue_candidate_counts.get(
+                "truth_supported",
+                0,
+            )
+        ),
+        "one_ended_branch_risk_rescue_truth_class_improved": str(
+            one_ended_branch_risk_rescue_delta_counts.get("improved", 0)
+        ),
+        "one_ended_branch_risk_rescue_truth_class_worsened": str(
+            one_ended_branch_risk_rescue_delta_counts.get("worsened", 0)
+        ),
+        "one_ended_branch_risk_rescue_coverage_improved": str(
+            one_ended_branch_risk_rescue_coverage_delta_counts.get("improved", 0)
+        ),
+        "one_ended_branch_risk_rescue_coverage_worsened": str(
+            one_ended_branch_risk_rescue_coverage_delta_counts.get("worsened", 0)
+        ),
+        "one_ended_branch_risk_rescue_divergence_units_median": (
+            format_optional_float(
+                median_float(
+                    one_ended_branch_risk_rescue_rows,
+                    "path_one_ended_divergence_units",
+                )
+            )
+        ),
+        "one_ended_branch_risk_rescue_divergence_units_max": (
+            format_optional_float(
+                max_float(
+                    one_ended_branch_risk_rescue_rows,
+                    "path_one_ended_divergence_units",
                 )
             )
         ),
@@ -1249,6 +1313,16 @@ def recommendation_status(
             "extra_one_ended_path_same_truth_hit_below_min",
         ),
         (
+            "one_ended_branch_risk_rescue_rows",
+            args.min_one_ended_branch_risk_rescue_rows,
+            "one_ended_branch_risk_rescue_rows_below_min",
+        ),
+        (
+            "one_ended_branch_risk_rescue_truth_class_improved",
+            args.min_one_ended_branch_risk_rescue_truth_class_improved,
+            "one_ended_branch_risk_rescue_truth_class_improved_below_min",
+        ),
+        (
             "truth_class_improved",
             args.min_truth_class_improved,
             "truth_class_improved_below_min",
@@ -1319,6 +1393,21 @@ def recommendation_status(
             "extra_one_ended_path_branch_risk_divergence_units_above_max",
         ),
         (
+            "one_ended_branch_risk_rescue_truth_class_worsened",
+            args.max_one_ended_branch_risk_rescue_truth_class_worsened,
+            "one_ended_branch_risk_rescue_truth_class_worsened_above_max",
+        ),
+        (
+            "one_ended_branch_risk_rescue_coverage_worsened",
+            args.max_one_ended_branch_risk_rescue_coverage_worsened,
+            "one_ended_branch_risk_rescue_coverage_worsened_above_max",
+        ),
+        (
+            "one_ended_branch_risk_rescue_divergence_units_max",
+            args.max_one_ended_branch_risk_rescue_divergence_units,
+            "one_ended_branch_risk_rescue_divergence_units_above_max",
+        ),
+        (
             "truth_class_worsened",
             args.max_truth_class_worsened,
             "truth_class_worsened_above_max",
@@ -1357,6 +1446,8 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("extra_one_ended_path_truth_class_improved", "")),
         number(row.get("extra_one_ended_path_coverage_improved", "")),
         number(row.get("extra_one_ended_path_same_truth_hit", "")),
+        number(row.get("one_ended_branch_risk_rescue_truth_class_improved", "")),
+        number(row.get("one_ended_branch_risk_rescue_coverage_improved", "")),
         number(row.get("candidate_truth_supported", "")),
         number(row.get("extra_candidate_truth_supported", "")),
         number(row.get("extra_terminal_path_candidate_truth_supported", "")),
@@ -1374,6 +1465,9 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         -number(row.get("extra_one_ended_path_changed_truth_hit", "")),
         -number(row.get("extra_one_ended_path_branch_risk_rows", "")),
         -number(row.get("extra_one_ended_path_branch_risk_divergence_units_max", "")),
+        -number(row.get("one_ended_branch_risk_rescue_truth_class_worsened", "")),
+        -number(row.get("one_ended_branch_risk_rescue_coverage_worsened", "")),
+        -number(row.get("one_ended_branch_risk_rescue_divergence_units_max", "")) / 4.0,
         -number(row.get("extra_truth_class_worsened", "")),
         -number(row.get("extra_candidate_truth_uncontained", "")),
         -number(row.get("truth_class_worsened", "")),
@@ -1437,6 +1531,23 @@ def one_ended_path_relation(relation: str) -> bool:
 
 def branch_risk_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     return [row for row in rows if branch_risk_row(row)]
+
+
+def branch_risk_rescue_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [row for row in rows if branch_risk_rescue_row(row)]
+
+
+def branch_risk_rescue_row(row: dict[str, str]) -> bool:
+    return (
+        branch_risk_row(row)
+        and row.get("candidate_status", "") in {
+            "anchor_union_candidate",
+            "union_candidate",
+        }
+        and number(row.get("path_one_ended_divergence_units", "")) <= 4
+        and coverage_delta_class(row) == "improved"
+        and row.get("truth_class_delta", "") != "worsened"
+    )
 
 
 def branch_risk_row(row: dict[str, str]) -> bool:

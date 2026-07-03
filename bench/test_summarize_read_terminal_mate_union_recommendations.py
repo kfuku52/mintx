@@ -68,6 +68,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_one_ended_path_branch_risk_source_unique_units_max="1",
                         extra_one_ended_path_branch_risk_mate_unique_units_max="1",
                         extra_one_ended_path_branch_risk_extra_anchor_score_max="85",
+                        one_ended_branch_risk_rescue_rows="1",
+                        one_ended_branch_risk_rescue_candidate_truth_supported="1",
+                        one_ended_branch_risk_rescue_truth_class_improved="1",
+                        one_ended_branch_risk_rescue_coverage_improved="1",
+                        one_ended_branch_risk_rescue_divergence_units_median="2",
+                        one_ended_branch_risk_rescue_divergence_units_max="2",
                         truth_class_improved="1",
                         terminal_gap_improved="1",
                         terminal_gap_delta_evaluated="2",
@@ -127,6 +133,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_one_ended_path_branch_risk_source_unique_units_max="3",
                         extra_one_ended_path_branch_risk_mate_unique_units_max="2",
                         extra_one_ended_path_branch_risk_extra_anchor_score_max="90",
+                        one_ended_branch_risk_rescue_rows="1",
+                        one_ended_branch_risk_rescue_candidate_truth_supported="1",
+                        one_ended_branch_risk_rescue_truth_class_improved="1",
+                        one_ended_branch_risk_rescue_coverage_improved="1",
+                        one_ended_branch_risk_rescue_divergence_units_median="4",
+                        one_ended_branch_risk_rescue_divergence_units_max="4",
                         truth_class_improved="2",
                         terminal_gap_improved="2",
                         terminal_gap_delta_evaluated="3",
@@ -223,6 +235,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     "2",
                     "--max-extra-one-ended-path-branch-risk-divergence-units",
                     "4",
+                    "--min-one-ended-branch-risk-rescue-rows",
+                    "2",
+                    "--min-one-ended-branch-risk-rescue-truth-class-improved",
+                    "2",
+                    "--max-one-ended-branch-risk-rescue-divergence-units",
+                    "4",
                     "--min-coverage-delta-median",
                     "0.05",
                 ],
@@ -314,6 +332,27 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 row["extra_one_ended_path_branch_risk_extra_anchor_score_max"],
                 "90",
+            )
+            self.assertEqual(row["one_ended_branch_risk_rescue_rows"], "2")
+            self.assertEqual(
+                row["one_ended_branch_risk_rescue_candidate_truth_supported"],
+                "2",
+            )
+            self.assertEqual(
+                row["one_ended_branch_risk_rescue_truth_class_improved"],
+                "2",
+            )
+            self.assertEqual(
+                row["one_ended_branch_risk_rescue_coverage_improved"],
+                "2",
+            )
+            self.assertEqual(
+                row["one_ended_branch_risk_rescue_divergence_units_max"],
+                "4",
+            )
+            self.assertEqual(
+                row["one_ended_branch_risk_rescue_divergence_units_median_mean"],
+                "3",
             )
             self.assertEqual(row["extra_one_ended_path_candidate_truth_support_rate"], "1")
             self.assertEqual(row["extra_one_ended_path_truth_class_improvement_rate"], "1")
@@ -769,6 +808,14 @@ def recommendation_row(
     extra_one_ended_path_branch_risk_source_unique_units_max: str = "0",
     extra_one_ended_path_branch_risk_mate_unique_units_max: str = "0",
     extra_one_ended_path_branch_risk_extra_anchor_score_max: str = "0",
+    one_ended_branch_risk_rescue_rows: str = "0",
+    one_ended_branch_risk_rescue_candidate_truth_supported: str = "0",
+    one_ended_branch_risk_rescue_truth_class_improved: str = "0",
+    one_ended_branch_risk_rescue_truth_class_worsened: str = "0",
+    one_ended_branch_risk_rescue_coverage_improved: str = "0",
+    one_ended_branch_risk_rescue_coverage_worsened: str = "0",
+    one_ended_branch_risk_rescue_divergence_units_median: str = "0",
+    one_ended_branch_risk_rescue_divergence_units_max: str = "0",
     truth_class_improved: str = "0",
     terminal_gap_improved: str = "1",
     terminal_gap_delta_evaluated: str = "1",
@@ -939,6 +986,28 @@ def recommendation_row(
         ),
         "extra_one_ended_path_branch_risk_extra_anchor_score_max": (
             extra_one_ended_path_branch_risk_extra_anchor_score_max
+        ),
+        "one_ended_branch_risk_rescue_rows": one_ended_branch_risk_rescue_rows,
+        "one_ended_branch_risk_rescue_candidate_truth_supported": (
+            one_ended_branch_risk_rescue_candidate_truth_supported
+        ),
+        "one_ended_branch_risk_rescue_truth_class_improved": (
+            one_ended_branch_risk_rescue_truth_class_improved
+        ),
+        "one_ended_branch_risk_rescue_truth_class_worsened": (
+            one_ended_branch_risk_rescue_truth_class_worsened
+        ),
+        "one_ended_branch_risk_rescue_coverage_improved": (
+            one_ended_branch_risk_rescue_coverage_improved
+        ),
+        "one_ended_branch_risk_rescue_coverage_worsened": (
+            one_ended_branch_risk_rescue_coverage_worsened
+        ),
+        "one_ended_branch_risk_rescue_divergence_units_median": (
+            one_ended_branch_risk_rescue_divergence_units_median
+        ),
+        "one_ended_branch_risk_rescue_divergence_units_max": (
+            one_ended_branch_risk_rescue_divergence_units_max
         ),
         "truth_class_improved": truth_class_improved,
         "truth_class_worsened": "0",
