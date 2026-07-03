@@ -4834,6 +4834,79 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 150 Performance Snapshot
+
+Cycle 150 stops treating the remaining bridge endpoints as only a compaction
+problem and reopens terminal extension around the still-guarded genes
+`AT1G30814`, `AT3G63400`, and `AT4G10925`. The terminal materializer now accepts
+`--min-candidate-gap-closed-fraction`, allowing a replay to require that each
+read-supported terminal extension closes a meaningful fraction of the remaining
+terminal gap before grouping and materialization. This is paired with the
+Cycle143-style safety gates: support margin `>= 2`, distant support margin
+`>= 2`, read-kmer safety with `0` novel 25-mers and support fraction `1.0`, plus
+a relaxed but guarded terminal overlap floor of `15` bases.
+
+The focused target pass emits `24` terminal targets from `13` transcript rows
+and finds `20` read-supported candidates. The accepted replay applies `3`
+read-kmer-safe terminal extensions: `10` bp on the right side of
+`partial_internal_bridge_7` for four AT4G10925 isoforms, `55` bp on the right
+side of `partial_terminal_extension_49` for AT3G63400.1/.3, and `60` bp on the
+right side of the AT1G30814 `cp14` record for AT1G30814.2. The replay adds
+`3` records / `1824` bases.
+
+Full and full/contained recall remain `0`, so this is not yet a full-transcript
+conversion. It is, however, the first post-compaction cycle that moves coverage
+again: relative to Cycle149, interval-75 recall improves
+`0.04 -> 0.04666666666666667`, mean transcript coverage improves
+`0.18687888485894846 -> 0.18728804880555222`, and k-mer recall improves
+`0.09791444051085794 -> 0.0981363448598418`. K-mer precision remains `1.0`,
+and uncontained/path-chimeric records remain `0`/`0`. The all-transcript delta
+guard passes across all `300` truth transcripts with `7` interval improvements,
+`7` k-mer improvements, and `0` interval, k-mer, status, or full-loss
+regressions.
+
+Cycle 150 remaining-endpoint terminal extension audit:
+`work/readterm-partial-to-full-cycle150/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle150/cycle150_performance_summary.tsv`.
+Cycle 140 is the explicit 10-cycle baseline and Cycle 149 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 140 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.03333333333333333 | 0.17403991610531575 | 0.08856373263598469 | 1.0 | 0 | 0 | 0.5866666666666667 | 176 | 37410 |
+| 149 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55368 |
+| 150 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18728804880555222 | 0.0981363448598418 | 1.0 | 0 | 0 | 0.7966666666666666 | 239 | 57192 |
+
+| metric | Cycle 150 current | delta Cycle 150 vs Cycle 149 | delta Cycle 150 vs Cycle 140 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | +0.00666666666666667 | +0.0133333333333333 |
+| seed3 replay mean transcript coverage | 0.18728804880555222 | +0.000409163946603758 | +0.0132481327002365 |
+| seed3 replay k-mer recall | 0.0981363448598418 | +0.000221904348983851 | +0.00957261222385711 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7966666666666666 | +0.01 | +0.21 |
+| seed3 replay assembly records | 239 | +3 | +63 |
+| seed3 replay assembly bases | 57192 | +1824 | +19782 |
+| terminal target rows | 13 | n/a | n/a |
+| terminal candidate rows | 20 | n/a | n/a |
+| terminal read-supported rows | 20 | n/a | n/a |
+| terminal applied rows | 3 | +3 | n/a |
+| terminal added bases | 1824 | +1824 | n/a |
+| terminal support-margin filtered rows | 13 | n/a | n/a |
+| terminal overlap filtered rows | 0 | n/a | n/a |
+| terminal gap-closed filtered rows | 0 | n/a | n/a |
+| terminal read-kmer promoted rows | 3 | +3 | n/a |
+| all-transcript interval improved rows | 7 / 300 | +7 | n/a |
+| all-transcript interval worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript k-mer improved rows | 7 / 300 | +7 | n/a |
+| all-transcript k-mer worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript status worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript full-loss rows | 0 / 300 | 0 | n/a |
+
 ## Cycle 149 Performance Snapshot
 
 Cycle 149 narrows the remaining Cycle148 `requires_interval_guard` bucket.

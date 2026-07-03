@@ -55,6 +55,7 @@ SUMMARY_FIELDS = [
     "filtered_support_margin_rows",
     "filtered_distant_support_margin_rows",
     "filtered_overlap_rows",
+    "filtered_gap_closed_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
     "existing_sequence_rows",
@@ -80,6 +81,7 @@ SUMMARY_FIELDS = [
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
     "min_candidate_overlap_bases",
+    "min_candidate_gap_closed_fraction",
     "out",
     "applied_out",
 ]
@@ -171,6 +173,15 @@ def main() -> int:
         help="require each candidate row to have at least this terminal overlap before grouping",
     )
     parser.add_argument(
+        "--min-candidate-gap-closed-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "require each candidate row to close at least this fraction of its terminal gap "
+            "before grouping"
+        ),
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -192,6 +203,8 @@ def main() -> int:
         parser.error("--min-candidate-distant-support-margin must be non-negative")
     if args.min_candidate_overlap_bases < 0:
         parser.error("--min-candidate-overlap-bases must be non-negative")
+    if args.min_candidate_gap_closed_fraction < 0:
+        parser.error("--min-candidate-gap-closed-fraction must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--read-kmer-safety-k requires --left or --right reads")
 
@@ -271,6 +284,11 @@ def materialize(
         if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
             applied_rows.append(
                 report_row(row, "", "filtered_overlap", "min_candidate_overlap_bases", safety)
+            )
+            continue
+        if parse_float(row.get("gap_closed_fraction", "0")) < args.min_candidate_gap_closed_fraction:
+            applied_rows.append(
+                report_row(row, "", "filtered_gap_closed", "min_candidate_gap_closed_fraction", safety)
             )
             continue
         if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
@@ -449,6 +467,7 @@ def summary_row(
             counts.get("filtered_distant_support_margin", 0)
         ),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
+        "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
@@ -483,6 +502,7 @@ def summary_row(
             args.min_candidate_distant_support_margin
         ),
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
+        "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
@@ -547,6 +567,13 @@ def parse_int(value: object) -> int:
         return int(str(value))
     except ValueError:
         return 0
+
+
+def parse_float(value: object) -> float:
+    try:
+        return float(str(value))
+    except ValueError:
+        return 0.0
 
 
 def orient_sequence(seq: str, orientation: str) -> str | None:

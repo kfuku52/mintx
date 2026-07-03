@@ -6,6 +6,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 150 returns from pure compaction to coverage gain around the remaining
+  guarded endpoints. `bench/materialize_partial_terminal_extensions.py` now
+  accepts `--min-candidate-gap-closed-fraction`, so focused terminal replays can
+  require a candidate to close a meaningful fraction of the terminal gap before
+  materialization. On the Cycle149 guarded-suppressed assembly, focused targets
+  for `AT1G30814`, `AT3G63400`, and `AT4G10925` emit `24` terminal targets from
+  `13` transcript rows and `20` read-supported candidates. With support margin
+  `>= 2`, distant support margin `>= 2`, overlap `>= 15`, gap-closed fraction
+  `>= 0.1`, and read-kmer safety requiring `0` novel 25-mers, the accepted
+  replay applies `3` terminal extensions / `1824` bases. Full and
+  full-contained recall remain `0`, but interval-75 recall improves
+  `0.04 -> 0.04666666666666667`, mean transcript coverage improves
+  `0.18687888485894846 -> 0.18728804880555222`, and k-mer recall improves
+  `0.09791444051085794 -> 0.0981363448598418`, with
+  precision/uncontained/path-chimeric still `1.0`/`0`/`0`. The all-transcript
+  guard passes with `7 / 300` interval improvements, `7 / 300` k-mer
+  improvements, and no regressions. The next cycle should try to stitch these
+  new terminal extension products back into their longer bridge products rather
+  than leaving them as standalone records: start with AT3G63400
+  `partial_terminal_extension_73` and AT4G10925 `partial_terminal_extension_72`,
+  where the right gap is now only `34` and `2` bases respectively;
 - Cycle 149 splits the Cycle148 `requires_interval_guard` bucket with a
   truth-free filtered-support rule. `bench/summarize_partial_internal_bridge_replacements.py`
   now emits `guarded_suppression_candidate` for bridge-contained endpoints that
