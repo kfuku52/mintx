@@ -4834,6 +4834,72 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 143 Performance Snapshot
+
+Cycle 143 broadens the safe terminal-extension path from the AT2G16970-focused
+Cycle142 replay to all partial transcripts in the seed3 panel. The new
+implementation is a terminal materializer overlap gate:
+`bench/materialize_partial_terminal_extensions.py` now accepts
+`--min-candidate-overlap-bases`, reports `filtered_overlap_rows`, and records
+the configured threshold in the materialization summary. This lets the broad
+terminal rescue require a minimum exact terminal anchor in addition to strict
+extension-context read-kmer safety and positive support margins.
+
+The rejected broad diagnostic is useful context: applying all read-kmer-safe
+terminal candidates with support/distant margin >=1 adds one full transcript,
+but precision falls to `0.9971937933311323` and `7` uncontained/path-chimeric
+records appear. Tightening to support/distant margin >=3 is safe but smaller.
+The accepted Cycle143 operating point is support/distant margin >=2 plus
+`--min-candidate-overlap-bases 17`. It applies `62` terminal records from
+`317` candidate rows, filters `185` by support margin and `10` by overlap, and
+keeps `0` read-kmer safety rejections among accepted rows.
+
+The headline full and partial-count metrics still do not move: full recall and
+full/contained recall remain `0`, partial interval recall remains
+`0.6533333333333333`, and interval-75 recall remains
+`0.03666666666666667`. The improvement is in partial depth/quality: mean
+transcript coverage rises from Cycle142 `0.17475354409969954` to
+`0.18345497420441012`, and k-mer recall rises from `0.088696875245375` to
+`0.09520037962713242`, while k-mer precision stays `1.0` and
+uncontained/path-chimeric counts stay `0`/`0`. The per-transcript delta guard
+passes on the scoped applied set: `110 / 112` transcript rows improve interval
+coverage, `110 / 112` improve k-mer coverage, `21` improve largest gap, and
+there are `0` interval/k-mer/status/full regressions.
+
+Cycle 143 broad terminal replay audit:
+`work/readterm-partial-to-full-cycle143/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle143/cycle143_performance_summary.tsv`.
+Cycle 133 is the 10-cycle baseline and Cycle 142 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 133 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17232108732142296 | 0.08841352046128793 | 1.0 | 0 | 0 | 170 | 35682 |
+| 142 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.17475354409969954 | 0.088696875245375 | 1.0 | 0 | 0 | 177 | 37788 |
+| 143 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.18345497420441012 | 0.09520037962713242 | 1.0 | 0 | 0 | 239 | 53336 |
+
+| metric | Cycle 143 current | delta Cycle 143 vs Cycle 142 | delta Cycle 143 vs Cycle 133 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.03666666666666667 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.18345497420441012 | +0.00870143010471058 | +0.0111338868829872 |
+| seed3 replay k-mer recall | 0.09520037962713242 | +0.00650350438175741 | +0.00678685916584448 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 239 | +62 | +69 |
+| seed3 replay assembly bases | 53336 | +15548 | +17654 |
+| terminal target rows | 370 | n/a | n/a |
+| terminal extension candidate rows | 317 | n/a | n/a |
+| terminal applied rows | 62 | +61 | +61 |
+| terminal filtered support-margin rows | 185 | n/a | n/a |
+| terminal filtered overlap rows | 10 | +10 | n/a |
+| scoped interval improved rows | 110 / 112 | +110 | n/a |
+| scoped k-mer improved rows | 110 / 112 | +110 | n/a |
+| scoped largest-gap improved rows | 21 / 112 | +21 | n/a |
+| scoped full-loss rows | 0 / 112 | 0 | n/a |
+
 ## Cycle 142 Performance Snapshot
 
 Cycle 142 moves the terminal-left partial-to-full path past the Cycle140/141

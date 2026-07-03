@@ -6,6 +6,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 143 broadens the safe terminal-extension replay from AT2G16970 to all
+  partial transcripts in the seed3 panel. `bench/materialize_partial_terminal_extensions.py`
+  now accepts `--min-candidate-overlap-bases`, reports
+  `filtered_overlap_rows`, and records `min_candidate_overlap_bases` in the
+  materialization summary. The rejected broad diagnostic is explicit: accepting
+  all read-kmer-safe terminal candidates with support/distant margin `>=1`
+  finds one full transcript but drops precision to `0.9971937933311323` and
+  adds `7` uncontained/path-chimeric records. The accepted Cycle143 gate uses
+  support/distant margin `>=2`, extension-context 25-mer novelty `0`, and
+  terminal overlap `>=17`. It applies `62` records from `317` candidate rows,
+  filters `185` rows by support margin and `10` by overlap, and keeps
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`. Full/full-contained
+  recall remain `0`, partial interval recall remains `0.6533333333333333`,
+  and interval-75 recall remains `0.03666666666666667`, but mean transcript
+  coverage improves `0.17475354409969954 -> 0.18345497420441012` and k-mer
+  recall improves `0.088696875245375 -> 0.09520037962713242`. The scoped
+  per-transcript delta guard passes: `110 / 112` rows improve interval
+  coverage, `110 / 112` improve k-mer coverage, `21` improve largest gap, and
+  there are no interval/k-mer/status/full regressions. The next cycle should
+  start from `replay_cycle143_all_terminal_margin2_overlap17.fa`, regenerate
+  bridge targets globally, and look for strict zero-novel internal bridges that
+  consolidate these broader terminal partials into fewer longer records or move
+  interval-75/full-contained recall rather than just adding more terminal
+  fragments;
 - Cycle 142 breaks the terminal-left support-margin tie with a paired-read
   consistency signal instead of relaxing safety. `bench/probe_partial_terminal_extensions.py`
   now reports `near_conflicting_read_count`, `distant_conflicting_read_count`,

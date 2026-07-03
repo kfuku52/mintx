@@ -54,6 +54,7 @@ SUMMARY_FIELDS = [
     "filtered_support_rows",
     "filtered_support_margin_rows",
     "filtered_distant_support_margin_rows",
+    "filtered_overlap_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
     "existing_sequence_rows",
@@ -78,6 +79,7 @@ SUMMARY_FIELDS = [
     "min_candidate_read_support",
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
+    "min_candidate_overlap_bases",
     "out",
     "applied_out",
 ]
@@ -163,6 +165,12 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-candidate-overlap-bases",
+        type=int,
+        default=0,
+        help="require each candidate row to have at least this terminal overlap before grouping",
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -182,6 +190,8 @@ def main() -> int:
         parser.error("--min-candidate-support-margin must be non-negative")
     if args.min_candidate_distant_support_margin < 0:
         parser.error("--min-candidate-distant-support-margin must be non-negative")
+    if args.min_candidate_overlap_bases < 0:
+        parser.error("--min-candidate-overlap-bases must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--read-kmer-safety-k requires --left or --right reads")
 
@@ -256,6 +266,11 @@ def materialize(
                     "min_candidate_distant_support_margin",
                     safety,
                 )
+            )
+            continue
+        if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
+            applied_rows.append(
+                report_row(row, "", "filtered_overlap", "min_candidate_overlap_bases", safety)
             )
             continue
         if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
@@ -433,6 +448,7 @@ def summary_row(
         "filtered_distant_support_margin_rows": str(
             counts.get("filtered_distant_support_margin", 0)
         ),
+        "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
@@ -466,6 +482,7 @@ def summary_row(
         "min_candidate_distant_support_margin": str(
             args.min_candidate_distant_support_margin
         ),
+        "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
