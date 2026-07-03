@@ -4834,6 +4834,72 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 146 Performance Snapshot
+
+Cycle 146 lowers the internal-bridge pair-support floor only where an additional
+read-kmer evidence guard can separate safe low-support bridges from short
+wrong-junction joins. `bench/materialize_partial_internal_bridges.py` now
+accepts `--low-pair-support-below` and
+`--min-low-pair-bridge-read-kmers`, reports
+`filtered_low_pair_bridge_read_kmers_rows`, and records the configured low-pair
+cutoff and bridge read-kmer floor in the materialization summary.
+
+The Cycle145 diagnostic with `pair_support >= 10` and the endpoint-extension
+guard applied `8` bridges, but the AT3G55380 bridge had only `17`
+bridge-read-kmer windows, introduced `34` novel assembly 25-mers, and created
+`1` uncontained/path-chimeric record. The accepted Cycle146 replay keeps the
+Cycle145 endpoint guard, lowers the pair floor to `10`, and applies the low-pair
+branch only below `pair_support < 20` with `bridge_read_kmers >= 40`. This
+filters `58` low-pair/short-bridge rows, including AT3G55380, while admitting
+two additional safe bridges: AT5G61960 (`pair_support=12`,
+`bridge_read_kmers=89`) and AT1G30814 (`pair_support=10`,
+`bridge_read_kmers=41`).
+
+Full and full/contained recall remain `0`, and partial interval recall remains
+`0.6533333333333333`; interval-75 recall is unchanged from Cycle145 at `0.04`.
+The new safe bridges still move partial depth: mean transcript coverage improves
+from `0.18539761422669337` to `0.1868689903036029`, and k-mer recall improves
+from `0.09698927007124837` to `0.09775057268391603`. K-mer precision remains
+`1.0`, with uncontained/path-chimeric counts still `0`/`0`. The delta guard
+against Cycle145 passes for `7` applied genes: `2 / 7` scoped rows improve
+interval and k-mer coverage, with no interval, k-mer, status, or full-loss
+regressions.
+
+Cycle 146 low-pair bridge-read-kmer replay audit:
+`work/readterm-partial-to-full-cycle146/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle146/cycle146_performance_summary.tsv`.
+Cycle 136 is the 10-cycle baseline and Cycle 145 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 136 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+| 145 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18539761422669337 | 0.09698927007124837 | 1.0 | 0 | 0 | 244 | 55995 |
+| 146 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.1868689903036029 | 0.09775057268391603 | 1.0 | 0 | 0 | 246 | 57831 |
+
+| metric | Cycle 146 current | delta Cycle 146 vs Cycle 145 | delta Cycle 146 vs Cycle 136 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04 | 0 | +0.0133333333333333 |
+| seed3 replay mean transcript coverage | 0.1868689903036029 | +0.00147137607690953 | +0.0132697750712046 |
+| seed3 replay k-mer recall | 0.09775057268391603 | +0.000761302612667658 | +0.00918684004793134 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 246 | +2 | +72 |
+| seed3 replay assembly bases | 57831 | +1836 | +21205 |
+| bridge target rows | 143 | 0 | n/a |
+| pair-window candidate rows | 2860 | 0 | n/a |
+| strict local-walk selected rows | 664 | 0 | n/a |
+| internal applied rows | 7 | +2 | +7 |
+| internal filtered pair-support rows | 412 | -178 | n/a |
+| low-pair bridge-read-kmer rejected rows | 58 | +58 | n/a |
+| short materialized-endpoint rejected rows | 40 | +38 | n/a |
+| scoped interval improved rows | 2 / 7 | +2 | n/a |
+| scoped k-mer improved rows | 2 / 7 | +2 | n/a |
+| scoped full-loss rows | 0 / 7 | 0 | n/a |
+
 ## Cycle 145 Performance Snapshot
 
 Cycle 145 refines the Cycle144 internal-bridge endpoint guard. Cycle144's

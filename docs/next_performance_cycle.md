@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 146 lowers the internal bridge pair-support floor only under an
+  additional bridge read-kmer evidence guard. A diagnostic with
+  `pair_support >= 10` plus the Cycle145 endpoint-extension guard applies `8`
+  bridges but admits the short AT3G55380 bridge (`pair_support=16`,
+  `bridge_read_kmers=17`), which drops precision to `0.9988152484493693` and
+  adds `1` uncontained/path-chimeric record. The accepted replay uses
+  `bench/materialize_partial_internal_bridges.py --min-selected-pair-support 10
+  --low-pair-support-below 20 --min-low-pair-bridge-read-kmers 40
+  --min-materialized-endpoint-extension-bases 10`, filtering `58`
+  low-pair/short-bridge rows while admitting AT5G61960
+  (`pair_support=12`, `bridge_read_kmers=89`) and AT1G30814
+  (`pair_support=10`, `bridge_read_kmers=41`). It applies `7` bridges total,
+  filters `412` rows by the hard pair floor, rejects `40` short materialized
+  endpoints, skips `107` already-present sequences and `40` endpoint conflicts,
+  and keeps precision/uncontained/path-chimeric at `1.0`/`0`/`0`. Full and
+  full-contained recall remain `0`, partial interval recall remains
+  `0.6533333333333333`, and interval-75 recall remains `0.04`, but mean
+  transcript coverage improves `0.18539761422669337 -> 0.1868689903036029` and
+  k-mer recall improves `0.09698927007124837 -> 0.09775057268391603`. The
+  Cycle145 delta guard passes with `2 / 7` interval and k-mer improvements and
+  no regressions. The next cycle should stop treating every safe bridge as a
+  standalone additive record: inspect the `107` existing-sequence rows and the
+  repeated endpoint conflicts to decide which longer bridge products should
+  replace or suppress shorter partial records so coverage can convert into
+  full/contained recall rather than only mean/k-mer gains;
 - Cycle 145 replaces Cycle144's coarse materialized-endpoint rejection with a
   narrower terminal-endpoint extension-length guard. The diagnostic pair-support
   sweep shows why the pair floor should stay at `20`: dropping to `16` admits one

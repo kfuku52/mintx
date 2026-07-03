@@ -554,6 +554,81 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "1")
             self.assertEqual(summary_row["min_materialized_endpoint_extension_bases"], "10")
 
+    def test_low_pair_support_bridge_read_kmer_floor_filters_short_low_pair_bridge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">low_short_left\n"
+                "AAAACCCC\n"
+                ">low_short_right\n"
+                "GGGGTTTT\n"
+                ">high_short_left\n"
+                "TTTTCCCC\n"
+                ">high_short_right\n"
+                "CCCCAAAA\n"
+                ">low_long_left\n"
+                "ACACACAC\n"
+                ">low_long_right\n"
+                "TGTGTGTG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\tbridge_read_kmers\t"
+                "transcripts\tbridged_len\n"
+                "low_short\tseedA\tgene1\tlow_short_left\tlow_short_right\tTT\t2\t2\t8\t2\t"
+                "16\t1\t1\t0\t1\t17\ttx1\t18\n"
+                "high_short\tseedA\tgene1\thigh_short_left\thigh_short_right\tAA\t2\t2\t8\t2\t"
+                "22\t1\t1\t0\t1\t17\ttx2\t18\n"
+                "low_long\tseedA\tgene1\tlow_long_left\tlow_long_right\tGG\t2\t2\t8\t2\t"
+                "12\t1\t1\t0\t1\t41\ttx3\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--min-selected-pair-support",
+                    "10",
+                    "--low-pair-support-below",
+                    "20",
+                    "--min-low-pair-bridge-read-kmers",
+                    "40",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(
+                [row["status"] for row in rows],
+                ["filtered_low_pair_bridge_read_kmers", "applied", "applied"],
+            )
+            self.assertEqual(rows[0]["selected_id"], "low_short")
+            self.assertEqual(rows[0]["reject_reason"], "min_low_pair_bridge_read_kmers")
+            self.assertEqual(rows[1]["selected_id"], "high_short")
+            self.assertEqual(rows[2]["selected_id"], "low_long")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_low_pair_bridge_read_kmers_rows"], "1")
+            self.assertEqual(summary_row["applied_rows"], "2")
+            self.assertEqual(summary_row["low_pair_support_below"], "20")
+            self.assertEqual(summary_row["min_low_pair_bridge_read_kmers"], "40")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

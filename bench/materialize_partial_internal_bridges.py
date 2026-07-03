@@ -64,6 +64,7 @@ SUMMARY_FIELDS = [
     "existing_sequence_rows",
     "conflict_rows",
     "filtered_pair_support_rows",
+    "filtered_low_pair_bridge_read_kmers_rows",
     "materialized_endpoint_rejected_rows",
     "materialized_endpoint_extension_rejected_rows",
     "junction_read_kmer_safety_rejected_rows",
@@ -82,6 +83,8 @@ SUMMARY_FIELDS = [
     "top_read_support",
     "top_pair_support",
     "min_selected_pair_support",
+    "low_pair_support_below",
+    "min_low_pair_bridge_read_kmers",
     "reject_materialized_endpoints",
     "min_materialized_endpoint_extension_bases",
     "junction_read_kmer_safety_enabled",
@@ -137,6 +140,24 @@ def main() -> int:
         help="reject selected bridge rows whose pair_support is below this value",
     )
     parser.add_argument(
+        "--low-pair-support-below",
+        type=int,
+        default=0,
+        help=(
+            "apply --min-low-pair-bridge-read-kmers to selected rows with "
+            "pair_support below this value; 0 disables the low-pair branch"
+        ),
+    )
+    parser.add_argument(
+        "--min-low-pair-bridge-read-kmers",
+        type=int,
+        default=0,
+        help=(
+            "for selected rows with pair_support below --low-pair-support-below, "
+            "reject rows whose bridge_read_kmers is below this value"
+        ),
+    )
+    parser.add_argument(
         "--min-materialized-endpoint-extension-bases",
         type=int,
         default=0,
@@ -167,6 +188,12 @@ def main() -> int:
         parser.error("--max-junction-novel-read-kmers must be non-negative")
     if args.min_selected_pair_support < 0:
         parser.error("--min-selected-pair-support must be non-negative")
+    if args.low_pair_support_below < 0:
+        parser.error("--low-pair-support-below must be non-negative")
+    if args.min_low_pair_bridge_read_kmers < 0:
+        parser.error("--min-low-pair-bridge-read-kmers must be non-negative")
+    if args.min_low_pair_bridge_read_kmers > 0 and args.low_pair_support_below <= 0:
+        parser.error("--min-low-pair-bridge-read-kmers requires --low-pair-support-below > 0")
     if args.min_materialized_endpoint_extension_bases < 0:
         parser.error("--min-materialized-endpoint-extension-bases must be non-negative")
     if args.junction_read_kmer_safety_k > 0 and not args.left and not args.right:
@@ -221,6 +248,18 @@ def materialize(
                     "",
                     "filtered_pair_support",
                     "min_selected_pair_support",
+                    left_record,
+                    right_record,
+                )
+            )
+            continue
+        if low_pair_bridge_read_kmers_too_low(row, args):
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_low_pair_bridge_read_kmers",
+                    "min_low_pair_bridge_read_kmers",
                     left_record,
                     right_record,
                 )
@@ -422,6 +461,9 @@ def summary_row(
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
         "filtered_pair_support_rows": str(counts.get("filtered_pair_support", 0)),
+        "filtered_low_pair_bridge_read_kmers_rows": str(
+            counts.get("filtered_low_pair_bridge_read_kmers", 0)
+        ),
         "materialized_endpoint_rejected_rows": str(counts.get("materialized_endpoint", 0)),
         "materialized_endpoint_extension_rejected_rows": str(
             counts.get("materialized_endpoint_extension", 0)
@@ -460,6 +502,8 @@ def summary_row(
         "top_read_support": top.get("read_support", ""),
         "top_pair_support": top.get("pair_support", ""),
         "min_selected_pair_support": str(args.min_selected_pair_support),
+        "low_pair_support_below": str(args.low_pair_support_below),
+        "min_low_pair_bridge_read_kmers": str(args.min_low_pair_bridge_read_kmers),
         "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
         "min_materialized_endpoint_extension_bases": str(
             args.min_materialized_endpoint_extension_bases
@@ -479,6 +523,17 @@ def is_materialized_partial_record(record: FastaRecord | None) -> bool:
     return any(
         token.startswith("materialized_partial_") and token.endswith("=true")
         for token in record.header.split()
+    )
+
+
+def low_pair_bridge_read_kmers_too_low(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if args.low_pair_support_below <= 0 or args.min_low_pair_bridge_read_kmers <= 0:
+        return False
+    pair_support = parse_int(row.get("pair_support", "0"))
+    bridge_read_kmers = parse_int(row.get("bridge_read_kmers", "0"))
+    return (
+        pair_support < args.low_pair_support_below
+        and bridge_read_kmers < args.min_low_pair_bridge_read_kmers
     )
 
 
