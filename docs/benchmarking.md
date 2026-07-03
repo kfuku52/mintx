@@ -2353,3 +2353,60 @@ discarded. The next cycle should broaden this selector with mate/bridge
 consistency so more singleton terminal extensions can be distinguished from
 the two bridge-free novel-kmer failures without lowering the raw guard
 globally.
+
+## Cycle 59 Performance Snapshot
+
+Cycle 59 broadens the Cycle 58 cap10 extra-prefix selector with paired-read
+mate consistency. When a prefix extension is beyond the previous safe cap of
+`8` and fails the raw-count-2 guard, it may now be rescued if the supporting
+read's mate has an exact `60` bp match inside the source path. This remains a
+de novo guard: it uses only read-pair consistency against the current source
+sequence, not the truth reference. In the cap10-open diagnostic set, this
+mate-60 guard covered eight truth-contained extra-prefix rows and neither of
+the two novel-kmer uncontained rows; one of those rows overlapped the Cycle 58
+bridge rescue, so the new run adds seven mate-specific rescued extensions.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-prefixcap10-mate-rescue-cycle59/`. The machine-readable
+table is
+`work/degraded-recall-prefixcap10-mate-rescue-cycle59/cycle59_performance_summary.tsv`.
+Cycle 49 is the 10-cycle comparison point.
+
+| metric | Cycle 49 baseline | Cycle 58 previous | Cycle 59 current | delta Cycle 59 vs Cycle 58 | delta Cycle 59 vs Cycle 49 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.178888888889 | 0.553333333333 | 0.553333333333 | 0 | +0.374444444444 |
+| interval-covered transcripts | 161 | 499 | 499 | 0 | +338 |
+| interval-covered 25 recall | n/a | 0.240000000000 | 0.240000000000 | 0 | n/a |
+| interval-covered 50 recall | n/a | 0.051111111111 | 0.051111111111 | 0 | n/a |
+| interval-covered 75 recall | n/a | 0.006666666667 | 0.006666666667 | 0 | n/a |
+| mean transcript coverage | 0.042973912993 | 0.145509579631 | 0.145644562132 | +0.000134982501 | +0.102670649139 |
+| k-mer recall | 0.018506822705 | 0.076390856630 | 0.076467100689 | +0.000076244058 | +0.057960277984 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| read-terminal prefix cap | n/a | 10 | 10 | 0 | n/a |
+| read-terminal prefix extra-raw rejected extensions | n/a | 340 | 200 | -140 | n/a |
+| read-terminal prefix bridge-rescued extensions | n/a | 2 | 2 | 0 | n/a |
+| read-terminal prefix mate-rescued extensions | n/a | n/a | 7 | n/a | n/a |
+| read-terminal prefix added bases | n/a | 205 | 272 | +67 | n/a |
+| read-terminal suffix added bases | n/a | 180 | 180 | 0 | n/a |
+| read-terminal extended paths | n/a | 67 | 74 | +7 | n/a |
+| selected-tail min bridge sum | n/a | 3 | 3 | 0 | n/a |
+| selected-tail bridge-sum rejected candidates | n/a | 23 | 23 | 0 | n/a |
+| selected-tail bridge-sum filtered records | n/a | 6 | 6 | 0 | n/a |
+| selected-tail restored records | 0 | 15 | 15 | 0 | +15 |
+| selected-tail restored bases | 0 | 184 | 184 | 0 | +184 |
+| assembly bases | 17439 | 76728 | 76795 | +67 | +59356 |
+| mean wall time, seconds | 0.191666666667 | 0.195666666667 | 0.203000000000 | +0.007333333333 | +0.011333333333 |
+| max peak RSS, bytes | 21106688 | 30154752 | 28397568 | -1757184 | +7290880 |
+
+Cycle 59 is a genuine small recall-signal improvement, but still not a
+full-transcript breakthrough. It keeps full and partial interval recall flat,
+while improving mean transcript coverage and k-mer recall without losing
+precision or emitting uncontained records. The next bridge/extend/stitch step
+should use the same mate-consistency primitive to test longer terminal rescue
+or to stitch complementary partials, because this cycle shows that mate
+evidence can safely admit a larger subset than bridge support alone.

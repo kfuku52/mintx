@@ -1899,6 +1899,7 @@ struct ComponentPathStats {
     read_terminal_prefix_same_component_path_relation_rejected_extensions: usize,
     read_terminal_prefix_extra_raw_rejected_extensions: usize,
     read_terminal_prefix_extra_raw_bridge_rescued_extensions: usize,
+    read_terminal_prefix_extra_raw_mate_rescued_extensions: usize,
     read_terminal_extension_prefix_max_same_component_shared_fraction: f64,
     read_terminal_extension_prefix_max_same_component_shared_fraction_increase: f64,
     read_terminal_extension_prefix_max_terminal_same_component_shared_fraction: f64,
@@ -6862,6 +6863,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_prefix_extra_raw_bridge_rescued_extensions\t{}",
             paths.read_terminal_prefix_extra_raw_bridge_rescued_extensions
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_prefix_extra_raw_mate_rescued_extensions\t{}",
+            paths.read_terminal_prefix_extra_raw_mate_rescued_extensions
         )?;
         writeln!(
             writer,
@@ -17500,6 +17506,7 @@ struct PathSequenceReadTerminalExtendStats {
     prefix_same_component_path_relation_rejected_extensions: usize,
     prefix_extra_raw_rejected_extensions: usize,
     prefix_extra_raw_bridge_rescued_extensions: usize,
+    prefix_extra_raw_mate_rescued_extensions: usize,
     suffix_same_component_shared_rejected_extensions: usize,
     suffix_same_component_shared_increase_rejected_extensions: usize,
     suffix_terminal_same_component_shared_rejected_extensions: usize,
@@ -17749,6 +17756,7 @@ impl ReadTerminalExtendConfig<'_> {
 
 struct ReadTerminalExtendEvidence {
     reads: Vec<Vec<u8>>,
+    mate_reads: Vec<Option<Vec<u8>>>,
     prefix_index: HashMap<Vec<u8>, Vec<usize>>,
     suffix_index: HashMap<Vec<u8>, Vec<usize>>,
     raw_kmer_counts: Vec<(u64, u32)>,
@@ -17756,6 +17764,7 @@ struct ReadTerminalExtendEvidence {
 
 struct ReadTerminalExtendEvidenceBuilder {
     reads: Vec<Vec<u8>>,
+    mate_reads: Vec<Option<Vec<u8>>>,
     prefix_index: HashMap<Vec<u8>, Vec<usize>>,
     suffix_index: HashMap<Vec<u8>, Vec<usize>>,
     raw_kmers: Vec<u64>,
@@ -17985,18 +17994,29 @@ fn extend_path_sequence_prefixes_with_reads(
                                 &applied.extension,
                                 config,
                             );
+                        let extra_raw_mate_rescued = !extra_raw_bridge_rescued
+                            && read_terminal_prefix_extra_raw_guard_mate_rescued(
+                                &record.seq,
+                                &applied.extension,
+                                applied.overlap,
+                                &evidence,
+                                config,
+                            );
                         if read_terminal_prefix_extra_raw_guard_rejects(
                             &record.seq,
                             &applied.extension,
                             &evidence.raw_kmer_counts,
                             config,
-                            extra_raw_bridge_rescued,
+                            extra_raw_bridge_rescued || extra_raw_mate_rescued,
                         ) {
                             stats.prefix_extra_raw_rejected_extensions += 1;
                             continue;
                         }
                         if extra_raw_bridge_rescued {
                             stats.prefix_extra_raw_bridge_rescued_extensions += 1;
+                        }
+                        if extra_raw_mate_rescued {
+                            stats.prefix_extra_raw_mate_rescued_extensions += 1;
                         }
                         let extension_bases = applied.extension.len();
                         let source_bases = record.seq.len();
@@ -18212,6 +18232,7 @@ fn read_terminal_same_component_shared_gate_result(
 const READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES: usize = 8;
 const READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_MIN_COUNT: u32 = 2;
 const READ_TERMINAL_PREFIX_EXTRA_RAW_BRIDGE_RESCUE_MIN_SUM: u32 = 3;
+const READ_TERMINAL_PREFIX_EXTRA_RAW_MATE_RESCUE_MIN_BASES: usize = 60;
 
 fn read_terminal_prefix_extra_raw_guard_bridge_rescued(
     record: &PathSequenceRecord,
@@ -18222,6 +18243,47 @@ fn read_terminal_prefix_extra_raw_guard_bridge_rescued(
         && config.min_raw_kmer_count <= 1
         && extension.len() > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
         && record.bridge_support_sum >= READ_TERMINAL_PREFIX_EXTRA_RAW_BRIDGE_RESCUE_MIN_SUM
+}
+
+fn read_terminal_prefix_extra_raw_guard_mate_rescued(
+    seq: &[u8],
+    extension: &[u8],
+    overlap: usize,
+    evidence: &ReadTerminalExtendEvidence,
+    config: ReadTerminalExtendConfig<'_>,
+) -> bool {
+    if config.max_add_per_side <= READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        || config.min_raw_kmer_count > 1
+        || extension.len() <= READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        || overlap < config.min_anchor
+        || seq.len() < overlap
+    {
+        return false;
+    }
+    let anchor = &seq[overlap - config.min_anchor..overlap];
+    let Some(read_indices) = evidence.suffix_index.get(anchor) else {
+        return false;
+    };
+    read_indices.iter().any(|&read_idx| {
+        let Some(read) = evidence.reads.get(read_idx) else {
+            return false;
+        };
+        if read.len() <= overlap || read[read.len() - overlap..] != seq[..overlap] {
+            return false;
+        }
+        let candidate_extension = &read[..read.len() - overlap];
+        if !prefix_extensions_compatible(extension, candidate_extension) {
+            return false;
+        }
+        let Some(Some(mate)) = evidence.mate_reads.get(read_idx) else {
+            return false;
+        };
+        read_terminal_has_exact_subsequence_match(
+            mate,
+            seq,
+            READ_TERMINAL_PREFIX_EXTRA_RAW_MATE_RESCUE_MIN_BASES,
+        )
+    })
 }
 
 fn read_terminal_prefix_extra_raw_guard_rejects(
@@ -18242,6 +18304,30 @@ fn read_terminal_prefix_extra_raw_guard_rejects(
             config.k,
             READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_MIN_COUNT,
         )
+}
+
+fn read_terminal_has_exact_subsequence_match(read: &[u8], seq: &[u8], min_bases: usize) -> bool {
+    if min_bases == 0 {
+        return true;
+    }
+    if read.len() < min_bases || seq.len() < min_bases {
+        return false;
+    }
+    let max_len = read.len().min(seq.len());
+    for len in (min_bases..=max_len).rev() {
+        for start in 0..=read.len() - len {
+            if contains_subslice(seq, &read[start..start + len]) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && needle.len() <= haystack.len()
+        && haystack.windows(needle.len()).any(|window| window == needle)
 }
 
 fn read_terminal_source_sequence_before_extension(
@@ -19519,16 +19605,26 @@ fn build_read_terminal_extend_evidence(
 ) -> Result<ReadTerminalExtendEvidence> {
     let mut builder = ReadTerminalExtendEvidenceBuilder {
         reads: Vec::new(),
+        mate_reads: Vec::new(),
         prefix_index: HashMap::new(),
         suffix_index: HashMap::new(),
         raw_kmers: Vec::new(),
     };
-    add_read_terminal_extend_sequences(config.left, config.revcomp_left, config, &mut builder)?;
     if let Some(right) = config.right {
-        add_read_terminal_extend_sequences(right, config.revcomp_right, config, &mut builder)?;
+        add_paired_read_terminal_extend_sequences(
+            config.left,
+            config.revcomp_left,
+            right,
+            config.revcomp_right,
+            config,
+            &mut builder,
+        )?;
+    } else {
+        add_read_terminal_extend_sequences(config.left, config.revcomp_left, config, &mut builder)?;
     }
     Ok(ReadTerminalExtendEvidence {
         reads: builder.reads,
+        mate_reads: builder.mate_reads,
         prefix_index: builder.prefix_index,
         suffix_index: builder.suffix_index,
         raw_kmer_counts: compress_raw_read_kmers(builder.raw_kmers),
@@ -19544,35 +19640,80 @@ fn add_read_terminal_extend_sequences(
     let mut reader = fastx::FastxReader::from_path(path)?;
     let mut seq = Vec::new();
     while reader.next_sequence_into(&mut seq)? {
-        let oriented = if revcomp {
-            dna::revcomp(&seq)
-        } else {
-            let mut out = seq.clone();
-            out.make_ascii_uppercase();
-            out
-        };
-        if oriented.len() <= config.min_anchor || !is_acgt_sequence(&oriented) {
-            continue;
-        }
-        add_raw_read_kmers(&oriented, config.k, &mut evidence.raw_kmers);
-        let read_idx = evidence.reads.len();
-        if config.direction.extends_suffix() {
-            evidence
-                .prefix_index
-                .entry(oriented[..config.min_anchor].to_vec())
-                .or_default()
-                .push(read_idx);
-        }
-        if config.direction.extends_prefix() {
-            evidence
-                .suffix_index
-                .entry(oriented[oriented.len() - config.min_anchor..].to_vec())
-                .or_default()
-                .push(read_idx);
-        }
-        evidence.reads.push(oriented);
+        let oriented = orient_read_terminal_sequence(&seq, revcomp);
+        add_read_terminal_extend_sequence(oriented, None, config, evidence);
     }
     Ok(())
+}
+
+fn add_paired_read_terminal_extend_sequences(
+    left: &Path,
+    revcomp_left: bool,
+    right: &Path,
+    revcomp_right: bool,
+    config: ReadTerminalExtendConfig<'_>,
+    evidence: &mut ReadTerminalExtendEvidenceBuilder,
+) -> Result<()> {
+    let mut left_reader = fastx::FastxReader::from_path(left)?;
+    let mut right_reader = fastx::FastxReader::from_path(right)?;
+    let mut left_seq = Vec::new();
+    let mut right_seq = Vec::new();
+    loop {
+        let has_left = left_reader.next_sequence_into(&mut left_seq)?;
+        let has_right = right_reader.next_sequence_into(&mut right_seq)?;
+        if has_left != has_right {
+            bail!("paired read files have different record counts");
+        }
+        if !has_left {
+            break;
+        }
+        let left_oriented = orient_read_terminal_sequence(&left_seq, revcomp_left);
+        let right_oriented = orient_read_terminal_sequence(&right_seq, revcomp_right);
+        let left_mate = is_acgt_sequence(&right_oriented).then_some(right_oriented.clone());
+        let right_mate = is_acgt_sequence(&left_oriented).then_some(left_oriented.clone());
+        add_read_terminal_extend_sequence(left_oriented, left_mate, config, evidence);
+        add_read_terminal_extend_sequence(right_oriented, right_mate, config, evidence);
+    }
+    Ok(())
+}
+
+fn orient_read_terminal_sequence(seq: &[u8], revcomp: bool) -> Vec<u8> {
+    if revcomp {
+        dna::revcomp(seq)
+    } else {
+        let mut out = seq.to_vec();
+        out.make_ascii_uppercase();
+        out
+    }
+}
+
+fn add_read_terminal_extend_sequence(
+    oriented: Vec<u8>,
+    mate: Option<Vec<u8>>,
+    config: ReadTerminalExtendConfig<'_>,
+    evidence: &mut ReadTerminalExtendEvidenceBuilder,
+) {
+    if oriented.len() <= config.min_anchor || !is_acgt_sequence(&oriented) {
+        return;
+    }
+    add_raw_read_kmers(&oriented, config.k, &mut evidence.raw_kmers);
+    let read_idx = evidence.reads.len();
+    if config.direction.extends_suffix() {
+        evidence
+            .prefix_index
+            .entry(oriented[..config.min_anchor].to_vec())
+            .or_default()
+            .push(read_idx);
+    }
+    if config.direction.extends_prefix() {
+        evidence
+            .suffix_index
+            .entry(oriented[oriented.len() - config.min_anchor..].to_vec())
+            .or_default()
+            .push(read_idx);
+    }
+    evidence.reads.push(oriented);
+    evidence.mate_reads.push(mate);
 }
 
 fn is_acgt_sequence(seq: &[u8]) -> bool {
@@ -30249,6 +30390,8 @@ fn write_component_paths(
             .prefix_extra_raw_rejected_extensions,
         read_terminal_prefix_extra_raw_bridge_rescued_extensions: read_terminal_extend_stats
             .prefix_extra_raw_bridge_rescued_extensions,
+        read_terminal_prefix_extra_raw_mate_rescued_extensions: read_terminal_extend_stats
+            .prefix_extra_raw_mate_rescued_extensions,
         read_terminal_suffix_same_component_shared_rejected_extensions: read_terminal_extend_stats
             .suffix_same_component_shared_rejected_extensions,
         read_terminal_suffix_same_component_shared_increase_rejected_extensions:
@@ -33531,6 +33674,7 @@ mod tests {
     fn read_terminal_prefix_extension_uses_suffix_overlap() {
         let mut evidence = ReadTerminalExtendEvidence {
             reads: vec![b"AAACCC".to_vec(), b"AAACCC".to_vec()],
+            mate_reads: vec![None, None],
             prefix_index: HashMap::new(),
             suffix_index: HashMap::new(),
             raw_kmer_counts: test_raw_read_kmer_counts(&[&b"AAACCC"[..], &b"AAACCC"[..]], 3),
@@ -33587,6 +33731,7 @@ mod tests {
     fn read_terminal_singleton_prefix_requires_source_local_when_configured() {
         let mut evidence = ReadTerminalExtendEvidence {
             reads: vec![b"AAACCC".to_vec()],
+            mate_reads: vec![None],
             prefix_index: HashMap::new(),
             suffix_index: HashMap::new(),
             raw_kmer_counts: test_raw_read_kmer_counts(&[&b"AAACCC"[..]], 3),
@@ -33644,6 +33789,7 @@ mod tests {
     fn read_terminal_prefix_extension_trims_unsupported_outer_bases() {
         let mut evidence = ReadTerminalExtendEvidence {
             reads: vec![b"GAAACCC".to_vec(), b"AAACCC".to_vec(), b"AAACCC".to_vec()],
+            mate_reads: vec![None, None, None],
             prefix_index: HashMap::new(),
             suffix_index: HashMap::new(),
             raw_kmer_counts: test_raw_read_kmer_counts(
@@ -33701,6 +33847,7 @@ mod tests {
     fn read_terminal_suffix_extension_uses_prefix_overlap() {
         let mut evidence = ReadTerminalExtendEvidence {
             reads: vec![b"CCCGGG".to_vec(), b"CCCGGG".to_vec()],
+            mate_reads: vec![None, None],
             prefix_index: HashMap::new(),
             suffix_index: HashMap::new(),
             raw_kmer_counts: test_raw_read_kmer_counts(&[&b"CCCGGG"[..], &b"CCCGGG"[..]], 3),
@@ -33756,6 +33903,7 @@ mod tests {
     fn read_terminal_suffix_extension_respects_suffix_min_support() {
         let mut evidence = ReadTerminalExtendEvidence {
             reads: vec![b"CCCGGG".to_vec()],
+            mate_reads: vec![None],
             prefix_index: HashMap::new(),
             suffix_index: HashMap::new(),
             raw_kmer_counts: test_raw_read_kmer_counts(&[&b"CCCGGG"[..], &b"CCCGGG"[..]], 3),
