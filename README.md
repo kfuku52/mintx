@@ -395,6 +395,14 @@ their boundary records, and ranks the smallest guarded terminal actions before
 the next read-supported extend probe. This is the handoff from
 partial-to-longer-partial bridge validation to partial-to-full terminal
 completion.
+Use `bench/probe_partial_terminal_extensions.py` on those terminal-target rows
+to test whether matched reads directly extend the left or right boundary
+record. The probe requires exact terminal read/record overlap, scans observed
+and reverse-complement read orientation by default, keeps unsupported rows in
+the TSV, and can emit extended candidate FASTA records for a replay
+`evaluate_sim.py` pass. Its summary separates safe, regression-review, and
+calibration candidates plus left/right activity, so a short terminal gain can
+be checked before stitching the extension back onto a longer partial bridge.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require

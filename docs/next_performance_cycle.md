@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 118 probes the Cycle 117 terminal targets against the matched seed3
+  reads instead of guessing the next stitch. `bench/probe_partial_terminal_extensions.py`
+  consumes the terminal-target TSV, the Cycle 116 local-walk replay FASTA, and
+  the oriented read pair files, then emits exact terminal-overlap extension
+  rows plus candidate FASTA. With `min_anchor=35`, all `12` AT2G16970 terminal
+  target rows have read-supported candidates: `6` right and `6` left. The top
+  safe candidate extends `MinTx_cp82` on the right by `27` bp with read support
+  `2` and overlap `48`, while the shared left-prefix candidate extends
+  `MinTx_cp70` by `9` bp with support `1`. Appending unique terminal-extension
+  candidates to the seed3 Cycle 116 replay keeps full/full-contained recall
+  unchanged, keeps k-mer precision `1.0`, keeps uncontained contigs `0`, raises
+  seed3 mean transcript coverage by `0.0003451563190078888`, and raises seed3
+  k-mer recall by `0.00017069565306450374`. For the top safe transcripts
+  `AT2G16970.2`, `.3`, and `.5`, the right terminal gap shrinks from `61` to
+  `34` bp and the left gap shrinks from `437` to `428` bp. This is still
+  partial-to-longer-partial movement, not a full transcript. The next cycle
+  should stitch these terminal extensions onto the larger
+  `partial_internal_bridge_1/2` records, then run the AT2G16970 delta guard
+  before any native default promotion;
 - Cycle 117 converts the post-local-walk AT2G16970 partials from Cycle 116 into
   terminal-extension targets. `bench/summarize_partial_terminal_targets.py`
   consumes the Cycle 109 experiment worklist plus labeled per-transcript

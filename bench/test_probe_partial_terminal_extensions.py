@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Tests for probe_partial_terminal_extensions.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("probe_partial_terminal_extensions.py")
+
+
+class ProbePartialTerminalExtensionsTest(unittest.TestCase):
+    def test_recovers_right_terminal_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nAAAACCCC\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe;calibration\tright\t4\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text(
+                "@r1\nCCCCGGGG\n+\n########\n"
+                "@r2\nCCCCGG\n+\n######\n"
+            )
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "extensions.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["status"], "candidate")
+            self.assertEqual(rows[0]["terminal_side"], "right")
+            self.assertEqual(rows[0]["extension_sequence"], "GGGG")
+            self.assertEqual(rows[0]["read_support"], "2")
+            self.assertEqual(rows[0]["exact_read_support"], "1")
+            self.assertEqual(rows[0]["extended_len"], "12")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["selected_safe_rows"], "1")
+            self.assertEqual(summary_row["right_candidate_rows"], "1")
+            self.assertEqual(summary_row["top_transcript"], "tx1")
+
+            fasta_rows = read_fasta(fasta)
+            self.assertEqual(fasta_rows[0][1], "AAAACCCCGGGG")
+
+    def test_recovers_left_terminal_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nCCCCGGGG\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tregression_review\tleft\t4\t"
+                "rec1\t+\tleft_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCC\n+\n########\n")
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["status"], "candidate")
+            self.assertEqual(rows[0]["terminal_side"], "left")
+            self.assertEqual(rows[0]["extension_sequence"], "AAAA")
+            self.assertEqual(rows[0]["read_support"], "1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_regression_review_rows"], "1")
+            self.assertEqual(summary_row["left_candidate_rows"], "1")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records = []
+    header = ""
+    parts = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(parts)))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header:
+        records.append((header, "".join(parts)))
+    return records
+
+
+if __name__ == "__main__":
+    unittest.main()

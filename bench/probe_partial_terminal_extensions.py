@@ -1,0 +1,680 @@
+#!/usr/bin/env python3
+"""Probe read-supported terminal extensions for partial transcript targets."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import re
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+
+CANDIDATE_FIELDS = [
+    "candidate_id",
+    "label",
+    "gene_id",
+    "transcript",
+    "guard_roles",
+    "status",
+    "terminal_action",
+    "terminal_side",
+    "gap_bases",
+    "terminal_record",
+    "record_orientation",
+    "anchor_bases",
+    "overlap_bases",
+    "extension_bases",
+    "extension_sequence",
+    "read_support",
+    "exact_read_support",
+    "conflicting_read_count",
+    "supported_overlap_count",
+    "min_supported_overlap",
+    "max_supported_overlap",
+    "support_profile",
+    "record_len",
+    "extended_len",
+    "extended_record_name",
+    "terminal_priority_score",
+    "source_target_row",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "target_rows",
+    "eligible_rows",
+    "missing_record_rows",
+    "unsupported_orientation_rows",
+    "candidate_rows",
+    "read_supported_rows",
+    "selected_rows",
+    "selected_safe_rows",
+    "selected_regression_review_rows",
+    "selected_calibration_rows",
+    "right_candidate_rows",
+    "left_candidate_rows",
+    "top_gene",
+    "top_transcript",
+    "top_terminal_side",
+    "top_terminal_record",
+    "top_extension_bases",
+    "top_read_support",
+    "top_overlap_bases",
+    "max_gap_bases",
+    "min_anchor",
+    "max_overlap",
+    "max_extension_bases",
+    "min_read_support",
+    "component_fasta",
+    "left_reads",
+    "right_reads",
+    "out",
+    "fasta_out",
+]
+
+
+DNA_COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+
+
+@dataclass(frozen=True)
+class FastaRecord:
+    header: str
+    seq: str
+
+    @property
+    def name(self) -> str:
+        return self.header.split()[0] if self.header.split() else self.header
+
+
+@dataclass(frozen=True)
+class ExtensionSupport:
+    read_support: int
+    exact_read_support: int
+    conflicting_read_count: int
+    overlap_bases: int
+    extension_sequence: str
+    supported_overlap_count: int
+    min_supported_overlap: int
+    max_supported_overlap: int
+    support_profile: str
+
+    @property
+    def extension_bases(self) -> int:
+        return len(self.extension_sequence)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--terminal-targets", required=True, type=Path)
+    parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--label", help="only probe target rows with this label")
+    parser.add_argument("--side", choices=["left", "right", "both"], default="both")
+    parser.add_argument("--left", type=Path, help="left/single-end FASTQ/FASTA reads")
+    parser.add_argument("--right", type=Path, help="right paired FASTQ/FASTA reads")
+    parser.add_argument("--min-anchor", type=int, default=35)
+    parser.add_argument("--max-overlap", type=int, default=100)
+    parser.add_argument("--max-extension-bases", type=int, default=120)
+    parser.add_argument("--min-read-support", type=int, default=1)
+    parser.add_argument("--max-profile-entries", type=int, default=20)
+    parser.add_argument(
+        "--scan-revcomp-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="scan each read in observed and reverse-complement orientation",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--fasta-out", type=Path)
+    args = parser.parse_args()
+
+    if args.min_anchor <= 0:
+        parser.error("--min-anchor must be positive")
+    if args.max_overlap < args.min_anchor:
+        parser.error("--max-overlap must be at least --min-anchor")
+    if args.max_extension_bases <= 0:
+        parser.error("--max-extension-bases must be positive")
+    if args.min_read_support <= 0:
+        parser.error("--min-read-support must be positive")
+
+    records = read_fasta_by_name(args.component_fasta)
+    targets = [
+        row
+        for row in read_tsv(args.terminal_targets)
+        if (not args.label or row.get("label", "") == args.label)
+        and (args.side == "both" or row.get("terminal_side", "") == args.side)
+    ]
+    reads = []
+    if args.left:
+        reads.extend(read_fastx(args.left))
+    if args.right:
+        reads.extend(read_fastx(args.right))
+
+    rows: list[dict[str, str]] = []
+    extended_records: dict[str, FastaRecord] = {}
+    counters = Counter()
+    for row_index, row in enumerate(targets, start=1):
+        out_row, extended = probe_target_row(row, row_index, records, reads, args)
+        counters[out_row["status"]] += 1
+        rows.append(out_row)
+        if extended is not None:
+            extended_records[out_row["source_target_row"]] = extended
+
+    rows.sort(key=candidate_sort_key)
+    for rank, row in enumerate(rows, start=1):
+        if row.get("status") == "candidate":
+            row["candidate_id"] = f"partial_terminal_extension_{rank}"
+            if row.get("extended_record_name"):
+                row["extended_record_name"] = row["candidate_id"]
+
+    write_tsv(args.out, rows, CANDIDATE_FIELDS)
+    if args.fasta_out:
+        write_fasta(args.fasta_out, refresh_extended_record_names(extended_records, rows))
+    write_tsv(args.summary_out, [summary_row(targets, rows, counters, args)], SUMMARY_FIELDS)
+    return 0
+
+
+def probe_target_row(
+    row: dict[str, str],
+    row_index: int,
+    records: dict[str, FastaRecord],
+    reads: list[str],
+    args: argparse.Namespace,
+) -> tuple[dict[str, str], FastaRecord | None]:
+    record = records.get(row.get("terminal_record", ""))
+    if record is None:
+        return candidate_row(row, row_index, "missing_record", empty_support(), record, args), None
+    if row.get("record_orientation", "+") != "+":
+        return candidate_row(
+            row,
+            row_index,
+            "unsupported_orientation",
+            empty_support(),
+            record,
+            args,
+        ), None
+
+    support = terminal_support(
+        record.seq,
+        row.get("terminal_side", ""),
+        reads,
+        args.min_anchor,
+        args.max_overlap,
+        args.max_extension_bases,
+        args.max_profile_entries,
+        args.scan_revcomp_reads,
+    )
+    status = (
+        "candidate"
+        if support.read_support >= args.min_read_support
+        else "unsupported"
+    )
+    out = candidate_row(row, row_index, status, support, record, args)
+    if status != "candidate":
+        return out, None
+    extended_seq = (
+        support.extension_sequence + record.seq
+        if row.get("terminal_side", "") == "left"
+        else record.seq + support.extension_sequence
+    )
+    return out, FastaRecord(extended_header(out, row, record), extended_seq)
+
+
+def terminal_support(
+    seq: str,
+    side: str,
+    reads: list[str],
+    min_anchor: int,
+    max_overlap: int,
+    max_extension_bases: int,
+    max_profile_entries: int,
+    scan_revcomp: bool,
+) -> ExtensionSupport:
+    observed: list[tuple[str, int]] = []
+    for read in reads:
+        best = best_read_extension(
+            seq,
+            side,
+            read,
+            min_anchor,
+            max_overlap,
+            max_extension_bases,
+            scan_revcomp,
+        )
+        if best:
+            observed.append(best)
+    if not observed:
+        return empty_support()
+
+    exact_counts: Counter[str] = Counter(extension for extension, _overlap in observed)
+    overlap_by_extension: dict[str, int] = {}
+    for extension, overlap in observed:
+        overlap_by_extension[extension] = max(overlap_by_extension.get(extension, 0), overlap)
+
+    best_extension = ""
+    best_rank: tuple[int, int, int, str] | None = None
+    best_support = 0
+    best_conflicts = 0
+    for extension in sorted(exact_counts):
+        support = sum(
+            compatible_extension(extension, other, side=side)
+            for other, _overlap in observed
+        )
+        conflicts = len(observed) - support
+        rank = (
+            support,
+            len(extension),
+            overlap_by_extension.get(extension, 0),
+            extension,
+        )
+        if best_rank is None or rank > best_rank:
+            best_rank = rank
+            best_extension = extension
+            best_support = support
+            best_conflicts = conflicts
+
+    overlaps = [overlap for _extension, overlap in observed]
+    profile_items = []
+    for extension, exact_support in exact_counts.items():
+        compatible_support = sum(
+            compatible_extension(extension, other, side=side)
+            for other, _overlap in observed
+        )
+        profile_items.append(
+            (
+                compatible_support,
+                exact_support,
+                overlap_by_extension.get(extension, 0),
+                extension,
+            )
+        )
+    profile_items.sort(key=lambda item: (-item[0], -len(item[3]), -item[2], item[3]))
+    return ExtensionSupport(
+        read_support=best_support,
+        exact_read_support=exact_counts[best_extension],
+        conflicting_read_count=best_conflicts,
+        overlap_bases=overlap_by_extension.get(best_extension, 0),
+        extension_sequence=best_extension,
+        supported_overlap_count=len(set(overlaps)),
+        min_supported_overlap=min(overlaps),
+        max_supported_overlap=max(overlaps),
+        support_profile=";".join(
+            f"{overlap}:{exact}:{compatible}:{extension}"
+            for compatible, exact, overlap, extension in profile_items[:max_profile_entries]
+        ),
+    )
+
+
+def best_read_extension(
+    seq: str,
+    side: str,
+    read: str,
+    min_anchor: int,
+    max_overlap: int,
+    max_extension_bases: int,
+    scan_revcomp: bool,
+) -> tuple[str, int] | None:
+    best: tuple[str, int] | None = None
+    for oriented in oriented_reads(read, scan_revcomp):
+        match = best_oriented_read_extension(
+            seq,
+            side,
+            oriented,
+            min_anchor,
+            max_overlap,
+            max_extension_bases,
+        )
+        if match is None:
+            continue
+        if best is None or (match[1], len(match[0]), match[0]) > (
+            best[1],
+            len(best[0]),
+            best[0],
+        ):
+            best = match
+    return best
+
+
+def best_oriented_read_extension(
+    seq: str,
+    side: str,
+    read: str,
+    min_anchor: int,
+    max_overlap: int,
+    max_extension_bases: int,
+) -> tuple[str, int] | None:
+    max_candidate_overlap = min(max_overlap, len(seq), len(read) - 1)
+    for overlap in range(max_candidate_overlap, min_anchor - 1, -1):
+        if side == "right" and read.startswith(seq[-overlap:]):
+            extension = read[overlap:]
+        elif side == "left" and read.endswith(seq[:overlap]):
+            extension = read[:-overlap]
+        else:
+            continue
+        if 0 < len(extension) <= max_extension_bases:
+            return extension, overlap
+    return None
+
+
+def compatible_extension(left: str, right: str, *, side: str) -> bool:
+    if side == "left":
+        return left.endswith(right) or right.endswith(left)
+    return left.startswith(right) or right.startswith(left)
+
+
+def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
+    seq = seq.upper()
+    if not scan_revcomp:
+        return [seq]
+    rc = reverse_complement(seq)
+    return [seq] if rc == seq else [seq, rc]
+
+
+def candidate_row(
+    row: dict[str, str],
+    row_index: int,
+    status: str,
+    support: ExtensionSupport,
+    record: FastaRecord | None,
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    record_len = len(record.seq) if record else 0
+    extended_len = record_len + support.extension_bases if status == "candidate" else 0
+    return {
+        "candidate_id": f"target_row_{row_index}",
+        "label": row.get("label", args.label or ""),
+        "gene_id": row.get("gene_id", ""),
+        "transcript": row.get("transcript", ""),
+        "guard_roles": row.get("guard_roles", ""),
+        "status": status,
+        "terminal_action": row.get("terminal_action", ""),
+        "terminal_side": row.get("terminal_side", ""),
+        "gap_bases": row.get("gap_bases", ""),
+        "terminal_record": row.get("terminal_record", ""),
+        "record_orientation": row.get("record_orientation", ""),
+        "anchor_bases": str(support.overlap_bases),
+        "overlap_bases": str(support.overlap_bases),
+        "extension_bases": str(support.extension_bases),
+        "extension_sequence": support.extension_sequence,
+        "read_support": str(support.read_support),
+        "exact_read_support": str(support.exact_read_support),
+        "conflicting_read_count": str(support.conflicting_read_count),
+        "supported_overlap_count": str(support.supported_overlap_count),
+        "min_supported_overlap": str(support.min_supported_overlap),
+        "max_supported_overlap": str(support.max_supported_overlap),
+        "support_profile": support.support_profile,
+        "record_len": str(record_len),
+        "extended_len": str(extended_len),
+        "extended_record_name": "candidate" if status == "candidate" else "",
+        "terminal_priority_score": priority_score(row, status, support),
+        "source_target_row": str(row_index),
+    }
+
+
+def priority_score(
+    row: dict[str, str],
+    status: str,
+    support: ExtensionSupport,
+) -> str:
+    status_bonus = 1000.0 if status == "candidate" else 0.0
+    role_bonus = 100.0 if "safe" in row.get("guard_roles", "").split(";") else 0.0
+    coverage = parse_float(row.get("interval_coverage", "0"))
+    kmer = parse_float(row.get("kmer_coverage", "0"))
+    gap = parse_int(row.get("gap_bases", "0"))
+    score = (
+        status_bonus
+        + role_bonus
+        + support.read_support * 20.0
+        + support.exact_read_support * 5.0
+        + support.overlap_bases
+        + support.extension_bases / 10.0
+        + coverage * 100.0
+        + kmer * 25.0
+        - gap / 100.0
+    )
+    return f"{score:.6f}"
+
+
+def candidate_sort_key(row: dict[str, str]) -> tuple[float, int, int, str, str, str]:
+    return (
+        -parse_float(row.get("terminal_priority_score", "0")),
+        parse_int(row.get("gap_bases", "0")),
+        -parse_int(row.get("extension_bases", "0")),
+        row.get("gene_id", ""),
+        row.get("transcript", ""),
+        row.get("terminal_side", ""),
+    )
+
+
+def summary_row(
+    targets: list[dict[str, str]],
+    candidates: list[dict[str, str]],
+    counters: Counter[str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    selected = [row for row in candidates if row.get("status") == "candidate"]
+    top = selected[0] if selected else {}
+    return {
+        "label": args.label or unique_join(row.get("label", "") for row in targets),
+        "target_rows": str(len(targets)),
+        "eligible_rows": str(
+            len(targets)
+            - counters.get("missing_record", 0)
+            - counters.get("unsupported_orientation", 0)
+        ),
+        "missing_record_rows": str(counters.get("missing_record", 0)),
+        "unsupported_orientation_rows": str(counters.get("unsupported_orientation", 0)),
+        "candidate_rows": str(counters.get("candidate", 0)),
+        "read_supported_rows": str(counters.get("candidate", 0)),
+        "selected_rows": str(len(selected)),
+        "selected_safe_rows": str(count_role(selected, "safe")),
+        "selected_regression_review_rows": str(count_role(selected, "regression_review")),
+        "selected_calibration_rows": str(count_role(selected, "calibration")),
+        "right_candidate_rows": str(
+            sum(row.get("terminal_side") == "right" for row in selected)
+        ),
+        "left_candidate_rows": str(
+            sum(row.get("terminal_side") == "left" for row in selected)
+        ),
+        "top_gene": top.get("gene_id", ""),
+        "top_transcript": top.get("transcript", ""),
+        "top_terminal_side": top.get("terminal_side", ""),
+        "top_terminal_record": top.get("terminal_record", ""),
+        "top_extension_bases": top.get("extension_bases", "0" if candidates else ""),
+        "top_read_support": top.get("read_support", "0" if candidates else ""),
+        "top_overlap_bases": top.get("overlap_bases", "0" if candidates else ""),
+        "max_gap_bases": str(
+            max((parse_int(row.get("gap_bases", "0")) for row in candidates), default=0)
+        ),
+        "min_anchor": str(args.min_anchor),
+        "max_overlap": str(args.max_overlap),
+        "max_extension_bases": str(args.max_extension_bases),
+        "min_read_support": str(args.min_read_support),
+        "component_fasta": str(args.component_fasta),
+        "left_reads": str(args.left or ""),
+        "right_reads": str(args.right or ""),
+        "out": str(args.out),
+        "fasta_out": str(args.fasta_out or ""),
+    }
+
+
+def refresh_extended_record_names(
+    extended_records: dict[str, FastaRecord],
+    candidates: list[dict[str, str]],
+) -> list[FastaRecord]:
+    out: list[FastaRecord] = []
+    for row in candidates:
+        if row.get("status") != "candidate":
+            continue
+        record = extended_records.get(row.get("source_target_row", ""))
+        if record is None:
+            continue
+        name = row.get("candidate_id", "")
+        header = re.sub(r"^\S+", name, record.header, count=1)
+        out.append(FastaRecord(header, record.seq))
+    return out
+
+
+def extended_header(
+    row_out: dict[str, str],
+    row: dict[str, str],
+    record: FastaRecord,
+) -> str:
+    return (
+        f"{row_out['extended_record_name']} len={row_out['extended_len']}"
+        f" label={row_out['label']}"
+        f" gene_id={row_out['gene_id']}"
+        f" transcript={row_out['transcript']}"
+        f" terminal_record={record.name}"
+        f" terminal_side={row_out['terminal_side']}"
+        f" gap_bases={row.get('gap_bases', '')}"
+        f" overlap_bases={row_out['overlap_bases']}"
+        f" extension_bases={row_out['extension_bases']}"
+        f" read_support={row_out['read_support']}"
+    )
+
+
+def empty_support() -> ExtensionSupport:
+    return ExtensionSupport(
+        read_support=0,
+        exact_read_support=0,
+        conflicting_read_count=0,
+        overlap_bases=0,
+        extension_sequence="",
+        supported_overlap_count=0,
+        min_supported_overlap=0,
+        max_supported_overlap=0,
+        support_profile="",
+    )
+
+
+def count_role(rows: list[dict[str, str]], role: str) -> int:
+    return sum(role in row.get("guard_roles", "").split(";") for row in rows)
+
+
+def unique_join(values) -> str:
+    return ";".join(sorted({value for value in values if value}))
+
+
+def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:
+    return {record.name: record for record in read_fasta(path)}
+
+
+def read_fasta(path: Path) -> list[FastaRecord]:
+    records: list[FastaRecord] = []
+    header: str | None = None
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    records.append(FastaRecord(header, "".join(parts).upper()))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header is not None:
+        records.append(FastaRecord(header, "".join(parts).upper()))
+    return records
+
+
+def read_fastx(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences(handle)
+        return read_fasta_sequences(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_sequences(handle) -> list[str]:
+    reads: list[str] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(seq)
+
+
+def read_fasta_sequences(handle) -> list[str]:
+    records: list[str] = []
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if parts:
+                records.append("".join(parts).upper())
+                parts.clear()
+        else:
+            parts.append(line)
+    if parts:
+        records.append("".join(parts).upper())
+    return records
+
+
+def reverse_complement(seq: str) -> str:
+    return seq.translate(DNA_COMPLEMENT)[::-1].upper()
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fields,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def write_fasta(path: Path, records: list[FastaRecord]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in records:
+            handle.write(f">{record.header}\n")
+            for offset in range(0, len(record.seq), 80):
+                handle.write(record.seq[offset : offset + 80] + "\n")
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except ValueError:
+        return 0
+
+
+def parse_float(raw: str) -> float:
+    try:
+        return float(raw)
+    except ValueError:
+        return 0.0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

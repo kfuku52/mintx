@@ -4834,6 +4834,61 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 118 Performance Snapshot
+
+Cycle 118 tests the Cycle 117 terminal-extension targets against matched reads.
+`bench/probe_partial_terminal_extensions.py` consumes the terminal-target TSV,
+the Cycle 116 local-walk replay FASTA, and FASTQ reads, then emits exact
+terminal-overlap extension candidates plus optional candidate FASTA. Unsupported
+rows remain in the TSV, while the summary separates safe, regression-review,
+calibration, left, and right candidate activity.
+
+On the Cycle 116 seed3 local-walk replay, all `12` AT2G16970 terminal target
+rows have read-supported candidates at `min_anchor=35`: `6` right-terminal and
+`6` left-terminal candidates. The top safe candidate extends `MinTx_cp82` on
+the right by `27` bp with read support `2` and overlap `48`; the left-prefix
+candidate extends `MinTx_cp70` by `9` bp with support `1`. Appending the unique
+candidate sequences to the seed3 replay adds `3` records / `939` bp after exact
+deduplication, keeps k-mer precision at `1.0`, keeps uncontained contigs at
+`0`, raises seed3 mean transcript coverage by `0.0003451563190078888`, and
+raises seed3 k-mer recall by `0.00017069565306450374`. Full/full-contained
+recall remains unchanged. For the top safe transcripts `AT2G16970.2`,
+`AT2G16970.3`, and `AT2G16970.5`, the right terminal gap shrinks from `61` to
+`34` bp and the left gap shrinks from `437` to `428` bp.
+
+Cycle 118 terminal-extension audit:
+`work/readterm-partial-terminal-extension-cycle118/`. The machine-readable
+cycle table is
+`work/readterm-partial-terminal-extension-cycle118/cycle118_performance_summary.tsv`.
+Cycle 108 is the 10-cycle baseline and Cycle 117 is the previous cycle.
+
+| metric | Cycle 108 baseline | Cycle 117 previous | Cycle 118 current | delta Cycle 118 vs Cycle 117 | delta Cycle 118 vs Cycle 108 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal-extension target rows | n/a | not evaluated | 12 | n/a | n/a |
+| terminal-extension candidates | n/a | not evaluated | 12 | n/a | n/a |
+| safe terminal-extension candidates | n/a | not evaluated | 6 | n/a | n/a |
+| right / left candidates | n/a | not evaluated | 6 / 6 | n/a | n/a |
+| top terminal extension | n/a | not evaluated | AT2G16970.2 right MinTx_cp82 +27 bp support 2 | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1667087480995133 | 0.1670539044185212 | +0.0003451563190078888 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08761466480494608 | 0.08778536045801058 | +0.00017069565306450374 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| AT2G16970.2 right / left gaps | n/a | 61 / 437 | 34 / 428 | -27 / -9 | n/a |
+| AT2G16970.3 right / left gaps | n/a | 61 / 437 | 34 / 428 | -27 / -9 | n/a |
+| AT2G16970.5 right / left gaps | n/a | 61 / 437 | 34 / 428 | -27 / -9 | n/a |
+
 ## Cycle 117 Performance Snapshot
 
 Cycle 117 moves the partial-to-full work from an already validated internal
