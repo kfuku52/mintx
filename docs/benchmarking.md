@@ -4834,6 +4834,80 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 139 Performance Snapshot
+
+Cycle 139 attacks the partial-to-full conversion bottleneck by widening the
+pair-window candidate surface instead of relaxing the read-kmer gates. The
+internal pair-window probe now accepts `--max-windows-per-target`, emits
+`window_rank`, and records the configured limit in the summary TSV. The default
+is still `1`, preserving the previous best-window behavior unless a replay asks
+for more candidates.
+
+On the Cycle138 accepted seed3 replay, AT2G16970 still has `5` bridge targets.
+Running the probe with `--max-windows-per-target 10` expands this to `50`
+pair-window candidates: `40` safe-role rows, `20` regression-review rows, and
+`40` calibration rows. The strict local-walk validator still requires bridge
+read-kmer safety and final left/bridge/right junction-context safety at 25-mers
+with `0` novel k-mers. From the wider surface it validates `3` exact-gap rows,
+selects `2` junction-safe rows, and rejects `18` rows at the final junction
+gate. The materializer applies one new sequence and skips the duplicate selected
+row as an existing sequence.
+
+The applied record is `partial_internal_bridge_3`, a `497` bp sequence from
+`partial_terminal_extension_7` into cp83 with a `125` bp internal bridge. Its
+bridge has `101` read-observed 25-mers and `0` novel bridge 25-mers; its final
+junction context has `149` read-observed 25-mers and `0` novel junction-context
+25-mers. This is a real safe bridge across the same cp83 endpoint family, but
+it passes the final junction gate that rejected the previous unsafe cp83
+candidates.
+
+The accepted replay is still not full recovery: full recall and full/contained
+recall remain `0`, and partial interval recall remains
+`0.6533333333333333`. The useful movement is partial-to-nearer-full: interval-75
+recall rises from `0.02666666666666667` to `0.03`, mean transcript coverage
+rises from `0.17359921523239835` to `0.17391511111311608`, k-mer recall remains
+`0.08856373263598469`, precision remains `1.0`, and
+uncontained/path-chimeric counts remain `0`/`0`. In AT2G16970, interval
+coverage improves for `1 / 8` isoforms and worsens for `0 / 8`; AT2G16970.5
+moves from `0.6702047005307051` to `0.7649734647460197`, gaining `125`
+covered bases and crossing the 75% interval threshold.
+
+Cycle 139 top-N pair-window internal bridge audit:
+`work/readterm-partial-to-full-cycle139/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle139/cycle139_performance_summary.tsv`.
+Cycle 129 is the 10-cycle baseline and Cycle 138 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 129 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.1703179650215402 | 0.08841352046128793 | 1.0 | 0 | 0 | 166 | 34851 |
+| 138 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+| 139 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03 | 0.17391511111311608 | 0.08856373263598469 | 1.0 | 0 | 0 | 175 | 37123 |
+
+| metric | Cycle 139 current | delta Cycle 139 vs Cycle 138 | delta Cycle 139 vs Cycle 129 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.03 | +0.0033333333333333305 | +0.0033333333333333305 |
+| seed3 replay mean transcript coverage | 0.17391511111311608 | +0.00031589588071773145 | +0.0035971460915758813 |
+| seed3 replay k-mer recall | 0.08856373263598469 | 0 | +0.00015021217469675385 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 175 | +1 | +9 |
+| seed3 replay assembly bases | 37123 | +497 | +2272 |
+| bridge gaps | 5 | n/a | n/a |
+| pair-window candidate rows | 50 | +45 | n/a |
+| max windows per target | 10 | +9 | n/a |
+| materialization-ready rows | 2 | +2 | n/a |
+| junction-safety rejected rows | 18 | +16 | n/a |
+| internal selected rows | 2 | +2 | n/a |
+| internal applied rows | 1 | +1 | n/a |
+| internal existing-sequence rows | 1 | +1 | n/a |
+| AT2G16970 interval-improved rows | 1 / 8 | +1 | n/a |
+| AT2G16970 interval75-gain rows | 1 / 8 | +1 | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | 0 | n/a |
+
 ## Cycle 138 Performance Snapshot
 
 Cycle 138 moves the final-junction read-kmer safety check from materialization

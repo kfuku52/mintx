@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 139 expands the partial-internal pair-window probe from a single best
+  window per bridge target to a ranked top-N surface.
+  `bench/probe_partial_internal_pair_windows.py` now accepts
+  `--max-windows-per-target`, emits `window_rank`, records
+  `max_windows_per_target` in the summary, and keeps the old default at `1`.
+  On the Cycle138 accepted seed3 replay, `--max-windows-per-target 10` expands
+  the AT2G16970 bridge surface from `5` to `50` pair-window candidates. Strict
+  validation still requires `0` novel bridge 25-mers and `0` novel final
+  junction-context 25-mers. The wider surface produces `3` validated exact-gap
+  rows, `2` materialization-ready selected rows, and `18` final-junction safety
+  rejections. Materialization applies one new `497` bp
+  `partial_internal_bridge_3` record with a `125` bp bridge from
+  `partial_terminal_extension_7` into cp83; the bridge has `101 / 101`
+  read-observed bridge 25-mers and the final junction context has `149 / 149`
+  read-observed 25-mers. Full/full-contained recall remain `0`, partial
+  interval recall remains `0.6533333333333333`, and k-mer recall remains
+  `0.08856373263598469`, but interval-75 recall improves from
+  `0.02666666666666667` to `0.03` and mean transcript coverage improves from
+  `0.17359921523239835` to `0.17391511111311608`. Precision, uncontained
+  contigs, and path-chimeric records stay at `1.0`/`0`/`0`. AT2G16970.5 gains
+  `125` covered bases and crosses the 75% interval threshold, with `0 / 8`
+  interval regressions and `0 / 8` full losses. The next cycle should keep the
+  zero-novel final-junction gate and use the top-N surface to search the
+  remaining cp82-side and terminal-left gaps, prioritizing non-existing
+  sequences that extend an already-covered interval instead of more standalone
+  partial records;
 - Cycle 138 moves the final-junction read-kmer gate from materialization into
   local-walk validation and selection. `bench/validate_partial_internal_local_walks.py`
   now accepts `--junction-read-kmer-safety-k`,

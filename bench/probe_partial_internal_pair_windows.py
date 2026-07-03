@@ -13,6 +13,7 @@ from pathlib import Path
 
 WINDOW_FIELDS = [
     "row_id",
+    "window_rank",
     "label",
     "gene_id",
     "transcript",
@@ -64,6 +65,7 @@ SUMMARY_FIELDS = [
     "max_anchor",
     "max_left_offset",
     "max_right_offset",
+    "max_windows_per_target",
     "min_pair_support",
     "component_fasta",
     "left_reads",
@@ -108,6 +110,12 @@ def main() -> int:
     parser.add_argument("--max-anchor", type=int, default=16)
     parser.add_argument("--max-left-offset", type=int, default=75)
     parser.add_argument("--max-right-offset", type=int, default=75)
+    parser.add_argument(
+        "--max-windows-per-target",
+        type=int,
+        default=1,
+        help="emit up to this many ranked pair-window candidates per bridge target",
+    )
     parser.add_argument("--min-pair-support", type=int, default=1)
     parser.add_argument("--max-profile-entries", type=int, default=20)
     parser.add_argument(
@@ -119,6 +127,9 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     args = parser.parse_args()
+
+    if args.max_windows_per_target < 1:
+        parser.error("--max-windows-per-target must be at least 1")
 
     records = read_fasta_by_name(args.component_fasta)
     targets = [
@@ -138,9 +149,10 @@ def main() -> int:
     rows: list[dict[str, str]] = []
     counters = Counter()
     for row_index, row in enumerate(targets, start=1):
-        out = probe_target_row(row, row_index, records, pair_index, args)
-        counters[out["status"]] += 1
-        rows.append(out)
+        out_rows = probe_target_rows(row, row_index, records, pair_index, args)
+        for out in out_rows:
+            counters[out["status"]] += 1
+            rows.append(out)
     rows.sort(key=window_sort_key)
     for rank, row in enumerate(rows, start=1):
         row["row_id"] = f"pair_window_{rank}"
@@ -149,23 +161,23 @@ def main() -> int:
     return 0
 
 
-def probe_target_row(
+def probe_target_rows(
     row: dict[str, str],
     row_index: int,
     records: dict[str, FastaRecord],
     pair_index: dict[int, dict[str, set[int]]],
     args: argparse.Namespace,
-) -> dict[str, str]:
+) -> list[dict[str, str]]:
     left = records.get(row.get("left_record", ""))
     right = records.get(row.get("right_record", ""))
     if left is None or right is None:
-        return window_row(row, row_index, "missing_record", empty_support(), left, right)
+        return [window_row(row, row_index, 0, "missing_record", empty_support(), left, right)]
     left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
     right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
     if left_seq is None or right_seq is None:
-        return window_row(row, row_index, "unsupported_orientation", empty_support(), left, right)
+        return [window_row(row, row_index, 0, "unsupported_orientation", empty_support(), left, right)]
 
-    support = best_window_support(
+    supports = top_window_supports(
         left_seq,
         right_seq,
         pair_index,
@@ -174,16 +186,22 @@ def probe_target_row(
         args.max_left_offset,
         args.max_right_offset,
         args.max_profile_entries,
+        args.max_windows_per_target,
     )
-    status = (
-        "pair_window_candidate"
-        if support.pair_support >= args.min_pair_support
-        else "unsupported"
-    )
-    return window_row(row, row_index, status, support, left, right)
+    if not supports:
+        return [window_row(row, row_index, 0, "unsupported", empty_support(), left, right)]
+    candidate_supports = [
+        support for support in supports if support.pair_support >= args.min_pair_support
+    ]
+    if not candidate_supports:
+        return [window_row(row, row_index, 0, "unsupported", supports[0], left, right)]
+    return [
+        window_row(row, row_index, rank, "pair_window_candidate", support, left, right)
+        for rank, support in enumerate(candidate_supports, start=1)
+    ]
 
 
-def best_window_support(
+def top_window_supports(
     left: str,
     right: str,
     pair_index: dict[int, dict[str, set[int]]],
@@ -192,8 +210,9 @@ def best_window_support(
     max_left_offset: int,
     max_right_offset: int,
     max_profile_entries: int,
-) -> WindowSupport:
-    best = empty_support()
+    max_windows_per_target: int,
+) -> list[WindowSupport]:
+    candidates: list[WindowSupport] = []
     exact_boundary = 0
     profile: list[tuple[int, int, int, int]] = []
     supported_window_count = 0
@@ -233,23 +252,28 @@ def best_window_support(
                     supported_window_count=0,
                     pair_support_profile="",
                 )
-                if window_support_rank(candidate) > window_support_rank(best):
-                    best = candidate
-    if best.pair_support <= 0:
-        return best
+                candidates.append(candidate)
+    if not candidates:
+        return []
     profile.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
-    return WindowSupport(
-        pair_support=best.pair_support,
-        anchor_bases=best.anchor_bases,
-        left_anchor_offset=best.left_anchor_offset,
-        right_anchor_offset=best.right_anchor_offset,
-        exact_boundary_pair_support=exact_boundary,
-        supported_window_count=supported_window_count,
-        pair_support_profile=";".join(
-            f"{anchor}:{left_offset}:{right_offset}:{support}"
-            for support, anchor, left_offset, right_offset in profile[:max_profile_entries]
-        ),
+    profile_text = ";".join(
+        f"{anchor}:{left_offset}:{right_offset}:{support}"
+        for support, anchor, left_offset, right_offset in profile[:max_profile_entries]
     )
+    candidates.sort(key=window_support_rank, reverse=True)
+    top = candidates[:max_windows_per_target]
+    return [
+        WindowSupport(
+            pair_support=support.pair_support,
+            anchor_bases=support.anchor_bases,
+            left_anchor_offset=support.left_anchor_offset,
+            right_anchor_offset=support.right_anchor_offset,
+            exact_boundary_pair_support=exact_boundary,
+            supported_window_count=supported_window_count,
+            pair_support_profile=profile_text,
+        )
+        for support in top
+    ]
 
 
 def build_pair_kmer_index(
@@ -308,6 +332,7 @@ def orient_sequence(seq: str, orientation: str) -> str | None:
 def window_row(
     row: dict[str, str],
     row_index: int,
+    window_rank: int,
     status: str,
     support: WindowSupport,
     left: FastaRecord | None,
@@ -317,6 +342,7 @@ def window_row(
     right_len = len(right.seq) if right else 0
     return {
         "row_id": f"target_row_{row_index}",
+        "window_rank": str(window_rank),
         "label": row.get("label", ""),
         "gene_id": row.get("gene_id", ""),
         "transcript": row.get("transcript", ""),
@@ -434,6 +460,7 @@ def summary_row(
         "max_anchor": str(args.max_anchor),
         "max_left_offset": str(args.max_left_offset),
         "max_right_offset": str(args.max_right_offset),
+        "max_windows_per_target": str(args.max_windows_per_target),
         "min_pair_support": str(args.min_pair_support),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
