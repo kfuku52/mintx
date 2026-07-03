@@ -1897,6 +1897,7 @@ struct ComponentPathStats {
     read_terminal_prefix_same_component_shared_increase_rejected_extensions: usize,
     read_terminal_prefix_terminal_same_component_shared_rejected_extensions: usize,
     read_terminal_prefix_same_component_path_relation_rejected_extensions: usize,
+    read_terminal_prefix_extra_raw_rejected_extensions: usize,
     read_terminal_extension_prefix_max_same_component_shared_fraction: f64,
     read_terminal_extension_prefix_max_same_component_shared_fraction_increase: f64,
     read_terminal_extension_prefix_max_terminal_same_component_shared_fraction: f64,
@@ -3859,7 +3860,7 @@ fn read_terminal_extend_preset_values(
                 suffix_min_source_mean_cov: 0.0,
                 singleton_require_source_local: false,
                 max_iters: 20,
-                max_add_per_side: 8,
+                max_add_per_side: 10,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -6850,6 +6851,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_prefix_same_component_path_relation_rejected_extensions\t{}",
             paths.read_terminal_prefix_same_component_path_relation_rejected_extensions
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_prefix_extra_raw_rejected_extensions\t{}",
+            paths.read_terminal_prefix_extra_raw_rejected_extensions
         )?;
         writeln!(
             writer,
@@ -17486,6 +17492,7 @@ struct PathSequenceReadTerminalExtendStats {
     prefix_same_component_shared_increase_rejected_extensions: usize,
     prefix_terminal_same_component_shared_rejected_extensions: usize,
     prefix_same_component_path_relation_rejected_extensions: usize,
+    prefix_extra_raw_rejected_extensions: usize,
     suffix_same_component_shared_rejected_extensions: usize,
     suffix_same_component_shared_increase_rejected_extensions: usize,
     suffix_terminal_same_component_shared_rejected_extensions: usize,
@@ -17965,6 +17972,15 @@ fn extend_path_sequence_prefixes_with_reads(
                         && added_prefix.saturating_add(applied.extension.len())
                             <= config.max_add_per_side
                     {
+                        if read_terminal_prefix_extra_raw_guard_rejects(
+                            &record.seq,
+                            &applied.extension,
+                            &evidence.raw_kmer_counts,
+                            config,
+                        ) {
+                            stats.prefix_extra_raw_rejected_extensions += 1;
+                            continue;
+                        }
                         let extension_bases = applied.extension.len();
                         let source_bases = record.seq.len();
                         let record_path = record.path.clone();
@@ -18174,6 +18190,27 @@ fn read_terminal_same_component_shared_gate_result(
         path_relation_reject,
         contained_records_reject,
     }
+}
+
+const READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES: usize = 8;
+const READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_MIN_COUNT: u32 = 2;
+
+fn read_terminal_prefix_extra_raw_guard_rejects(
+    seq: &[u8],
+    extension: &[u8],
+    raw_kmer_counts: &[(u64, u32)],
+    config: ReadTerminalExtendConfig<'_>,
+) -> bool {
+    config.max_add_per_side > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        && config.min_raw_kmer_count <= 1
+        && extension.len() > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        && !prefix_extension_kmers_supported(
+            extension,
+            seq,
+            raw_kmer_counts,
+            config.k,
+            READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_MIN_COUNT,
+        )
 }
 
 fn read_terminal_source_sequence_before_extension(
@@ -30177,6 +30214,8 @@ fn write_component_paths(
             read_terminal_extend_stats.prefix_terminal_same_component_shared_rejected_extensions,
         read_terminal_prefix_same_component_path_relation_rejected_extensions:
             read_terminal_extend_stats.prefix_same_component_path_relation_rejected_extensions,
+        read_terminal_prefix_extra_raw_rejected_extensions: read_terminal_extend_stats
+            .prefix_extra_raw_rejected_extensions,
         read_terminal_suffix_same_component_shared_rejected_extensions: read_terminal_extend_stats
             .suffix_same_component_shared_rejected_extensions,
         read_terminal_suffix_same_component_shared_increase_rejected_extensions:
@@ -31860,7 +31899,7 @@ mod tests {
                 singleton_require_source_local: false,
 
                 max_iters: 20,
-                max_add_per_side: 8,
+                max_add_per_side: 10,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,

@@ -2237,3 +2237,65 @@ safely absorb two more prefix bases, but the next larger caps immediately
 create novel sequence. The next bridge/stitch cycle should therefore add a
 candidate-level guard for the cap9/10 rows rather than globally widening the
 cap again.
+
+## Cycle 57 Performance Snapshot
+
+Cycle 57 attacks the cap9/10 terminal-extension boundary directly. The
+`degraded-prefix1-partial-shared-prefix-shared-increase-source` preset now
+opens the prefix cap to `10`, but read-terminal prefix extensions longer than
+the previous safe cap of `8` are rejected unless all extension-introduced
+k-mers have raw read count at least `2`. This is an apply-time safety guard for
+the two novel-kmer uncontained records seen in Cycle 56 cap9/10 probes.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-prefixcap10-extra-raw-cycle57/`. The machine-readable
+table is
+`work/degraded-recall-prefixcap10-extra-raw-cycle57/cycle57_performance_summary.tsv`.
+Cycle 47 is the 10-cycle comparison point.
+
+| metric | Cycle 47 baseline | Cycle 56 previous | Cycle 57 current | delta Cycle 57 vs Cycle 56 | delta Cycle 57 vs Cycle 47 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.182222222222 | 0.553333333333 | 0.553333333333 | 0 | +0.371111111111 |
+| interval-covered transcripts | 164 | 499 | 499 | 0 | +335 |
+| interval-covered 25 recall | n/a | 0.240000000000 | 0.240000000000 | 0 | n/a |
+| interval-covered 50 recall | n/a | 0.051111111111 | 0.051111111111 | 0 | n/a |
+| interval-covered 75 recall | 0.001111111111 | 0.006666666667 | 0.006666666667 | 0 | +0.005555555556 |
+| mean transcript coverage | 0.044103930000 | 0.145507803943 | 0.145507803943 | 0 | +0.101403873943 |
+| k-mer recall | 0.018580791000 | 0.076390856630 | 0.076390856630 | 0 | +0.057810065630 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| read-terminal prefix cap | n/a | 8 | 10 | +2 | n/a |
+| read-terminal prefix extra-raw rejected extensions | n/a | n/a | 380 | n/a | n/a |
+| read-terminal prefix added bases | n/a | 187 | 187 | 0 | n/a |
+| read-terminal suffix added bases | n/a | 180 | 180 | 0 | n/a |
+| read-terminal extended paths | n/a | 65 | 65 | 0 | n/a |
+| selected-tail min bridge sum | 0 | 3 | 3 | 0 | +3 |
+| selected-tail bridge-sum rejected candidates | 0 | 23 | 23 | 0 | +23 |
+| selected-tail bridge-sum filtered records | 0 | 6 | 6 | 0 | +6 |
+| selected-tail restored records | 6 | 17 | 17 | 0 | +11 |
+| selected-tail restored bases | 65 | 202 | 202 | 0 | +137 |
+| mean wall time, seconds | n/a | 0.171333333333 | 0.222666666667 | +0.051333333333 | n/a |
+| max peak RSS, bytes | n/a | 29650944 | 28463104 | -1187840 | n/a |
+
+Cycle 57 guard probes:
+
+| probe | status | full/contained recall | partial interval recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 57 cap10 open | rejected | 0.001111111111 | 0.553333333333 | 0.145425372866 | 0.076559276341 | 0.999819822484 | 2 | 2 | 0 |
+| Cycle 57 cap10 relation guard | rejected | 0.001111111111 | 0.553333333333 | 0.145429656255 | 0.076564966197 | 0.999819822484 | 2 | 2 | 0 |
+| Cycle 57 cap10 contained-record guard | safe but dominated | 0.001111111111 | 0.553333333333 | 0.145359209217 | 0.076201953441 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 57 cap10 global raw2 | safe but dominated | 0.001111111111 | 0.552222222222 | 0.145155506375 | 0.075934530251 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 57 cap10 extra-raw guard | accepted, no metric gain | 0.001111111111 | 0.553333333333 | 0.145507803943 | 0.076390856630 | 1.000000000000 | 0 | 0 | 0 |
+
+Cycle 57 is not a performance gain over Cycle 56. Its value is diagnostic and
+safety-oriented: it proves that the cap9/10 novel-kmer failures are singleton
+terminal additions without enough independent raw support, and it records that
+a raw-count guard prevents those failures but currently rejects all extra
+prefix opportunities beyond 8 bp. The next partial-to-full step should not
+make this raw guard looser blindly; it should add read-pair/mate-consistency
+or bridge/stitch evidence so singleton terminal additions can be distinguished
+from cross-transcript boundary sequence before they are promoted.
