@@ -140,6 +140,7 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
             out = root / "stitched.fa"
             summary = root / "summary.tsv"
             selected_out = root / "stitched.selected.tsv"
+            candidates_out = root / "stitched.candidates.tsv"
 
             subprocess.run(
                 [
@@ -155,6 +156,8 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected_out),
+                    "--candidates-out",
+                    str(candidates_out),
                     "--min-overlap-bases",
                     "3",
                     "--left",
@@ -181,6 +184,15 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
             self.assertEqual(summary_row["stitched_rows"], "1")
             self.assertEqual(summary_row["rejected_junction_read_support"], "1")
             self.assertEqual(summary_row["selected_junction_read_support_sum"], "1")
+
+            candidate_rows = read_tsv(candidates_out)
+            self.assertEqual(
+                [(row["target_record_idx"], row["status"]) for row in candidate_rows],
+                [("1", "selected"), ("2", "rejected_junction_read_support")],
+            )
+            self.assertEqual(candidate_rows[0]["selected"], "true")
+            self.assertEqual(candidate_rows[1]["selected"], "false")
+            self.assertEqual(candidate_rows[1]["junction_read_support"], "0")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

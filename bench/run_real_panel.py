@@ -597,6 +597,12 @@ def main() -> int:
         help="Forward the stitch maximum junction read-support anchor.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-candidates",
+        nargs="?",
+        const="auto",
+        help="Forward support-rejected stitch candidate diagnostics.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="Forward support-rejected stitch target-record dropping.",
@@ -3379,6 +3385,13 @@ def build_compare_cmd(
                 ),
             ]
         )
+        if args.mintx_component_read_terminal_support_rejected_stitch_candidates:
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-support-rejected-stitch-candidates",
+                    args.mintx_component_read_terminal_support_rejected_stitch_candidates,
+                ]
+            )
     if args.mintx_component_read_terminal_support_rejected_stitch_as_assembly:
         cmd.append(
             "--mintx-component-read-terminal-support-rejected-stitch-as-assembly"

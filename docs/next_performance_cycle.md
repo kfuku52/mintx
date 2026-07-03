@@ -1614,6 +1614,25 @@ or multi-read junction consensus. Do not promote a rescued `6-7` bp stitch
 unless the three-seed panel keeps zero novel-uncontained contigs and shows a
 positive interval or k-mer delta.
 
+Cycle 69 is recorded under
+`work/degraded-recall-supportrejected-stitch4-readsupport-cycle69/`. The
+support-rejected stitch pass now writes an accepted/rejected candidate TSV via
+`--mintx-component-read-terminal-support-rejected-stitch-candidates auto`, and
+the panel runners forward that diagnostic. Lowering the guarded stitch threshold
+to `min_overlap_bases=4` while keeping `min_junction_read_support=1` safely
+adds one seed 3 stitch (`4` bp overlap, `129` added bases, one `16` bp-anchor
+junction read). The three-seed panel selects `2` stitch rows / `239` bases,
+reports `10` overlap-eligible candidates, rejects `8` for missing junction read
+support, raises k-mer recall
+`0.0863640346534935 -> 0.0863867940739021`, and keeps precision `1.0` with zero
+uncontained and zero novel-kmer uncontained contigs. Full/full-contained and
+partial interval recall remain flat. The next cycle should use the candidate TSV
+as the actual worklist: compare selected versus rejected short-overlap rows and
+try one additional truth-free rescue signal, preferably multi-read junction
+consensus or pair placement. Do not lower below `4` bp overlap unless the new
+signal rejects the current unsupported rows and preserves zero novel-uncontained
+contigs.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

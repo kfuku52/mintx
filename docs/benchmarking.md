@@ -2966,3 +2966,72 @@ cycle should consume the newly rejected rows directly: add a candidate report fo
 unsupported short-overlap stitches, then test whether pair placement, local
 partial-container relation, or multi-read junction consensus can rescue any of
 them while preserving zero novel-uncontained contigs.
+
+## Cycle 69 Performance Snapshot
+
+Cycle 69 turns the Cycle 68 short-overlap probe into an inspectable selector.
+`bench/stitch_support_rejected_replay.py` now accepts `--candidates-out` and
+writes every overlap-eligible support-rejected stitch candidate with its status
+(`selected`, `rejected_junction_read_support`, or conflict/length rejection),
+junction read support, anchor, source/target indexes, and carried source
+evidence. `bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py` forward this as
+`--mintx-component-read-terminal-support-rejected-stitch-candidates auto`, so
+the same diagnostics are emitted in normal panel runs.
+
+The accepted Cycle 69 setting lowers the read-supported stitch overlap threshold
+again, from `6` to `4`, while keeping `min_junction_read_support=1` over anchors
+`10..60`. This safely promotes one extra seed 3 stitch: `mintx_rt268` stitches
+record `82` into target `81` through a `4` bp exact overlap, with one
+`16` bp-anchor junction read and `129` target-only bases. Across the three
+focused seeds the selector now reports `10` candidate rows, selects `2`, rejects
+`8` for missing junction support, keeps k-mer precision at `1.0`, and keeps both
+uncontained and novel-kmer uncontained contigs at `0`. Full/full-contained and
+partial interval recall remain flat, but k-mer recall improves slightly over
+Cycle 68.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-stitch4-readsupport-cycle69/`. The
+machine-readable table is
+`work/degraded-recall-supportrejected-stitch4-readsupport-cycle69/cycle69_performance_summary.tsv`.
+Cycle 59 is the comparison point and Cycle 68 is the previous cycle.
+
+| metric | Cycle 59 baseline | Cycle 68 previous | Cycle 69 current | delta Cycle 69 vs Cycle 68 | delta Cycle 69 vs Cycle 59 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.553333333333333 | 0.637777777777778 | 0.637777777777778 | 0 | +0.0844444444444447 |
+| interval-covered transcripts | 499 | 575 | 575 | 0 | +76 |
+| interval-covered 25 recall | 0.24 | 0.255555555555556 | 0.255555555555556 | 0 | +0.015555555555556 |
+| interval-covered 50 recall | 0.0511111111111111 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.00555555555555558 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.145644562132154 | 0.159992708082545 | 0.159992708082545 | 0 | +0.0143481459503911 |
+| k-mer recall | 0.0764671006888139 | 0.0863640346534935 | 0.0863867940739021 | +2.2759420408594e-05 | +0.00991969338508823 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 355 | 449 | 449 | 0 | +94 |
+| assembly bases | 76795 | 87844 | 87973 | +129 | +11178 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| support-rejected stitch rows | n/a | 1 | 2 | +1 | n/a |
+| support-rejected stitch added bases | n/a | 110 | 239 | +129 | n/a |
+| support-rejected stitch min overlap | n/a | 6 | 4 | -2 | n/a |
+| stitch min junction read support | n/a | 1 | 1 | 0 | n/a |
+| stitch junction-supported rows | n/a | 1 | 2 | +1 | n/a |
+| stitch selected junction support sum | n/a | 3 | 4 | +1 | n/a |
+| stitch rejected junction support | n/a | 2 | 8 | +6 | n/a |
+| stitch candidate report rows | n/a | n/a | 10 | n/a | n/a |
+| stitch candidate report selected rows | n/a | n/a | 2 | n/a | n/a |
+| report min_len | 126 | 116 | 116 | 0 | -10 |
+| mean wall time, seconds | 0.203 | 0.209333333333333 | 0.210333333333333 | +0.001 | +0.00733333333333303 |
+| max peak RSS, bytes | 28397568 | 38215680 | 37015552 | -1200128 | +8617984 |
+
+This is a small but real safety-preserving stitch gain. It still does not move
+full or partial interval recall, so the bottleneck remains converting these
+localized k-mer gains into longer transcript intervals. The new candidate TSVs
+are the next work surface: use them to compare selected versus rejected
+short-overlap candidates, then add either multi-read consensus, pair-placement
+support, or local partial-container evidence before lowering the overlap
+threshold further or promoting more target-only bases.

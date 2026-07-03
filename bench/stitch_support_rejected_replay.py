@@ -58,6 +58,26 @@ SELECTED_FIELDS = [
     "target_header",
 ]
 
+CANDIDATE_FIELDS = [
+    "candidate_id",
+    "status",
+    "selected",
+    "source_record_idx",
+    "target_record_idx",
+    "source_record_path",
+    "target_record_name",
+    "overlap_bases",
+    "added_bases",
+    "junction_read_support",
+    "junction_anchor",
+    "junction_bridge_sequence",
+    "source_extension_bases",
+    "source_mean_cov",
+    "component_introduced_novel_kmers",
+    "source_header",
+    "target_header",
+]
+
 
 @dataclass(frozen=True)
 class FastaRecord:
@@ -92,6 +112,11 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--selected-out", type=Path)
+    parser.add_argument(
+        "--candidates-out",
+        type=Path,
+        help="write accepted and rejected stitch candidate diagnostics",
+    )
     parser.add_argument("--min-overlap-bases", type=int, default=8)
     parser.add_argument(
         "--max-overlap-bases",
@@ -131,19 +156,23 @@ def main() -> int:
     selected_rows = read_tsv(args.selected)
     reads = read_oriented_reads(args)
     candidates: list[StitchCandidate] = []
+    candidate_reports: list[dict[str, str]] = []
     rejected = Counter()
     for row in selected_rows:
-        row_candidates, row_rejected = candidates_from_selected_row(
+        row_candidates, row_rejected, row_reports = candidates_from_selected_row(
             row, records, reads, args
         )
         rejected.update(row_rejected)
         candidates.extend(row_candidates)
+        candidate_reports.extend(row_reports)
 
     stitched = select_nonconflicting(candidates, rejected)
     patched = apply_stitches(records, stitched, args.drop_targets)
     write_fasta(args.out, patched)
     if args.selected_out:
         write_selected(args.selected_out, records, stitched)
+    if args.candidates_out:
+        write_candidate_report(args.candidates_out, candidate_reports, stitched)
     write_summary(args.summary_out, records, selected_rows, candidates, stitched, rejected, args)
     return 0
 
@@ -153,17 +182,18 @@ def candidates_from_selected_row(
     records: list[FastaRecord],
     reads: list[str],
     args: argparse.Namespace,
-) -> tuple[list[StitchCandidate], Counter[str]]:
+) -> tuple[list[StitchCandidate], Counter[str], list[dict[str, str]]]:
     rejected = Counter()
     if row.get("side", "") != "suffix":
         rejected["side"] += 1
-        return [], rejected
+        return [], rejected, []
     source_idx = parse_int(row.get("record_idx", "-1"))
     if source_idx < 0 or source_idx >= len(records):
         rejected["record_idx"] += 1
-        return [], rejected
+        return [], rejected, []
     source = records[source_idx].seq
     out: list[StitchCandidate] = []
+    reports: list[dict[str, str]] = []
     best_overlap = 0
     for target_idx, target in enumerate(records):
         if target_idx == source_idx:
@@ -177,6 +207,20 @@ def candidates_from_selected_row(
             continue
         if args.max_added_bases > 0 and added_bases > args.max_added_bases:
             rejected["added_bases"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    overlap,
+                    added_bases,
+                    0,
+                    0,
+                    "",
+                    "rejected_added_bases",
+                )
+            )
             continue
         support, anchor, bridge_sequence = junction_read_support(
             source,
@@ -188,7 +232,35 @@ def candidates_from_selected_row(
         )
         if support < args.min_junction_read_support:
             rejected["junction_read_support"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    overlap,
+                    added_bases,
+                    support,
+                    anchor,
+                    bridge_sequence,
+                    "rejected_junction_read_support",
+                )
+            )
             continue
+        reports.append(
+            candidate_report_row(
+                row,
+                records,
+                source_idx,
+                target_idx,
+                overlap,
+                added_bases,
+                support,
+                anchor,
+                bridge_sequence,
+                "candidate",
+            )
+        )
         out.append(
             StitchCandidate(
                 row=row,
@@ -203,7 +275,44 @@ def candidates_from_selected_row(
         )
     if not out and best_overlap < args.min_overlap_bases:
         rejected["overlap"] += 1
-    return out, rejected
+    return out, rejected, reports
+
+
+def candidate_report_row(
+    row: dict[str, str],
+    records: list[FastaRecord],
+    source_idx: int,
+    target_idx: int,
+    overlap: int,
+    added_bases: int,
+    support: int,
+    anchor: int,
+    bridge_sequence: str,
+    status: str,
+) -> dict[str, str]:
+    source = records[source_idx]
+    target = records[target_idx]
+    return {
+        "candidate_id": row.get("candidate_id", ""),
+        "status": status,
+        "selected": "false",
+        "source_record_idx": str(source_idx),
+        "target_record_idx": str(target_idx),
+        "source_record_path": row.get("record_path", ""),
+        "target_record_name": target.name,
+        "overlap_bases": str(overlap),
+        "added_bases": str(added_bases),
+        "junction_read_support": str(support),
+        "junction_anchor": str(anchor),
+        "junction_bridge_sequence": bridge_sequence,
+        "source_extension_bases": row.get("added_bases", ""),
+        "source_mean_cov": row.get("source_mean_cov", ""),
+        "component_introduced_novel_kmers": row.get(
+            "component_introduced_novel_kmers", ""
+        ),
+        "source_header": source.header,
+        "target_header": target.header,
+    }
 
 
 def junction_read_support(
@@ -469,6 +578,36 @@ def write_selected(
                     "target_header": target.header,
                 }
             )
+
+
+def write_candidate_report(
+    path: Path,
+    candidate_reports: list[dict[str, str]],
+    stitched: list[StitchCandidate],
+) -> None:
+    selected_keys = {
+        (candidate.candidate_id, str(candidate.source_idx), str(candidate.target_idx))
+        for candidate in stitched
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=CANDIDATE_FIELDS, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for report in candidate_reports:
+            out = dict(report)
+            key = (
+                out.get("candidate_id", ""),
+                out.get("source_record_idx", ""),
+                out.get("target_record_idx", ""),
+            )
+            if out.get("status") == "candidate" and key in selected_keys:
+                out["status"] = "selected"
+                out["selected"] = "true"
+            elif out.get("status") == "candidate":
+                out["status"] = "rejected_conflict"
+            writer.writerow({field: out.get(field, "") for field in CANDIDATE_FIELDS})
 
 
 def write_summary(

@@ -1320,6 +1320,15 @@ def main() -> int:
         help="maximum source/target anchor searched for stitch read support",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-candidates",
+        nargs="?",
+        const="auto",
+        help=(
+            "write support-rejected stitch accepted/rejected candidate diagnostics; "
+            "use auto for mintx.component_read_terminal_support_rejected_stitch.candidates.tsv"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="drop stitched target records from the support-rejected stitch FASTA",
@@ -5038,6 +5047,18 @@ def run_read_terminal_support_rejected_stitch(
     stitched_selected_path = (
         run_dir / "mintx.component_read_terminal_support_rejected_stitch.selected.tsv"
     )
+    candidates_value = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_candidates",
+        None,
+    )
+    candidates_path = None
+    if candidates_value:
+        candidates_path = (
+            run_dir / "mintx.component_read_terminal_support_rejected_stitch.candidates.tsv"
+            if candidates_value == "auto"
+            else Path(candidates_value)
+        )
     log_path = run_dir / "mintx.component_read_terminal_support_rejected_stitch.log"
     result = {
         "read_terminal_support_rejected_stitch_status": "",
@@ -5049,6 +5070,9 @@ def run_read_terminal_support_rejected_stitch(
         "read_terminal_support_rejected_stitch_summary": str(summary_path),
         "read_terminal_support_rejected_stitch_selected": str(
             stitched_selected_path
+        ),
+        "read_terminal_support_rejected_stitch_candidates": str(
+            candidates_path or ""
         ),
         "read_terminal_support_rejected_stitch_log": str(log_path),
         "read_terminal_support_rejected_stitch_command": "",
@@ -5124,6 +5148,8 @@ def run_read_terminal_support_rejected_stitch(
             )
         ),
     ]
+    if candidates_path is not None:
+        cmd.extend(["--candidates-out", str(candidates_path)])
     if getattr(args, "left", None):
         cmd.extend(["--left", str(args.left)])
     if getattr(args, "right", None):
