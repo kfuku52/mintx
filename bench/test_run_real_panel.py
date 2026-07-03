@@ -127,6 +127,17 @@ class RunRealPanelTest(unittest.TestCase):
                     "prefix,suffix",
                     "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
                     "60",
+                    "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction",
+                    "0.45",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+                    "0.005",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-source-mean-cov",
+                    "1.5",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers",
+                    "30",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
+                    "30",
                     "--mintx-component-read-terminal-support-rejected-native-replay",
                     "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases",
                     "2",
@@ -281,6 +292,30 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases 60",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction 0.45",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction 0.005",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-source-mean-cov 1.5",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers 30",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases 30",
                 commands[-1]["command"],
             )
             self.assertIn(

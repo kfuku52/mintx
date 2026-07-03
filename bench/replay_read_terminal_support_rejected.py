@@ -32,11 +32,21 @@ SUMMARY_FIELDS = [
     "min_candidate_contained_by_same_component_records",
     "min_candidate_max_same_component_shared_fraction",
     "min_candidate_terminal_same_component_shared_fraction",
+    "allow_shorter_sequence_added_bases",
+    "same_component_rescue_min_candidate_max_same_component_shared_fraction",
+    "same_component_rescue_min_candidate_terminal_same_component_shared_fraction",
+    "same_component_rescue_min_source_mean_cov",
+    "same_component_rescue_max_component_introduced_novel_kmers",
+    "same_component_rescue_max_trimmed_extension_bases",
     "pre_side_filter_selected_rows",
     "selection_min_sides_per_record",
     "selection_side_filtered_rows",
     "selection_side_filtered_records",
     "boundary_container_records_sum",
+    "eligible_same_component_rescue_rows",
+    "selected_same_component_rescue_rows",
+    "selected_shorter_sequence_added_bases_rows",
+    "selected_trimmed_minus_added_bases_sum",
     "selected_candidate_contains_same_component_records_sum",
     "selected_candidate_contained_by_same_component_records_sum",
     "selected_candidate_max_same_component_shared_rows",
@@ -62,6 +72,7 @@ SUMMARY_FIELDS = [
     "rejected_candidate_terminal_same_component_shared",
     "rejected_record_idx",
     "rejected_sequence_relation",
+    "rejected_sequence_added_bases",
 ]
 
 
@@ -77,6 +88,7 @@ class ReplayCandidate:
     record_idx: int
     side: str
     added: str
+    selection_class: str = "primary"
 
     @property
     def added_bases(self) -> int:
@@ -89,6 +101,14 @@ class ReplayCandidate:
     @property
     def candidate_id(self) -> str:
         return self.row.get("candidate_id", "")
+
+    @property
+    def trimmed_extension_bases(self) -> int:
+        return parse_int(self.row.get("trimmed_extension_bases", "0"))
+
+    @property
+    def trimmed_minus_added_bases(self) -> int:
+        return max(0, self.trimmed_extension_bases - self.added_bases)
 
 
 def main() -> int:
@@ -232,6 +252,57 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-shorter-sequence-added-bases",
+        action="store_true",
+        help=(
+            "allow same-component rescue rows to add fewer bases than "
+            "trimmed_extension_bases when candidate_sequence still has a concrete "
+            "prefix/suffix relation; primary rows keep exact-length matching"
+        ),
+    )
+    parser.add_argument(
+        "--same-component-rescue-min-candidate-max-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "enable a secondary rescue gate for candidates with at least this "
+            "candidate_max_same_component_shared_fraction; zero disables rescue"
+        ),
+    )
+    parser.add_argument(
+        "--same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum candidate_terminal_same_component_shared_fraction for the "
+            "secondary same-component rescue gate"
+        ),
+    )
+    parser.add_argument(
+        "--same-component-rescue-min-source-mean-cov",
+        type=float,
+        default=0.0,
+        help="minimum source_mean_cov for secondary same-component rescue rows",
+    )
+    parser.add_argument(
+        "--same-component-rescue-max-component-introduced-novel-kmers",
+        type=int,
+        default=0,
+        help=(
+            "maximum component_introduced_novel_kmers for secondary same-component "
+            "rescue rows; zero disables this ceiling"
+        ),
+    )
+    parser.add_argument(
+        "--same-component-rescue-max-trimmed-extension-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum trimmed_extension_bases for secondary same-component rescue "
+            "rows; zero disables this ceiling"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -300,6 +371,12 @@ def main() -> int:
         args.min_candidate_contained_by_same_component_records,
         args.min_candidate_max_same_component_shared_fraction,
         args.min_candidate_terminal_same_component_shared_fraction,
+        args.allow_shorter_sequence_added_bases,
+        args.same_component_rescue_min_candidate_max_same_component_shared_fraction,
+        args.same_component_rescue_min_candidate_terminal_same_component_shared_fraction,
+        args.same_component_rescue_min_source_mean_cov,
+        args.same_component_rescue_max_component_introduced_novel_kmers,
+        args.same_component_rescue_max_trimmed_extension_bases,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -373,11 +450,6 @@ def candidate_from_row(
     trimmed_extension_bases = parse_int(row.get("trimmed_extension_bases", "0"))
     if trimmed_extension_bases < args.min_trimmed_extension_bases:
         return None, "extension_bases"
-    if (
-        args.max_trimmed_extension_bases > 0
-        and trimmed_extension_bases > args.max_trimmed_extension_bases
-    ):
-        return None, "extension_bases"
     support = parse_int(row.get("compatible_support", "0"))
     if support < args.min_compatible_support:
         return None, "support"
@@ -388,34 +460,13 @@ def candidate_from_row(
         < args.min_source_bridge_support_sum
     ):
         return None, "source_bridge_support"
-    if parse_float(row.get("source_mean_cov", "0")) < args.min_source_mean_cov:
-        return None, "source_mean_cov"
-    if (
-        args.max_component_introduced_novel_kmers > 0
-        and parse_int(row.get("component_introduced_novel_kmers", "0"))
-        > args.max_component_introduced_novel_kmers
-    ):
-        return None, "component_novel_kmers"
-    if (
-        parse_int(row.get("candidate_contains_same_component_records", "0"))
-        < args.min_candidate_contains_same_component_records
-    ):
-        return None, "candidate_contains_same_component"
-    if (
-        parse_int(row.get("candidate_contained_by_same_component_records", "0"))
-        < args.min_candidate_contained_by_same_component_records
-    ):
-        return None, "candidate_contained_by_same_component"
-    if (
-        parse_float(row.get("candidate_max_same_component_shared_fraction", "0"))
-        < args.min_candidate_max_same_component_shared_fraction
-    ):
-        return None, "candidate_max_same_component_shared"
-    if (
-        parse_float(row.get("candidate_terminal_same_component_shared_fraction", "0"))
-        < args.min_candidate_terminal_same_component_shared_fraction
-    ):
-        return None, "candidate_terminal_same_component_shared"
+    primary_reason = primary_filter_reason(row, args)
+    selection_class = "primary"
+    if primary_reason:
+        rescue_reason = same_component_rescue_filter_reason(row, args)
+        if rescue_reason:
+            return None, primary_reason
+        selection_class = "same_component_rescue"
     record_idx = parse_int(row.get("record_idx", "-1"))
     if record_idx < 0 or record_idx >= len(records):
         return None, "record_idx"
@@ -427,9 +478,104 @@ def candidate_from_row(
         added = candidate_sequence[len(source) :]
     else:
         return None, "sequence_relation"
-    if len(added) != parse_int(row.get("trimmed_extension_bases", "0")):
-        return None, "sequence_relation"
-    return ReplayCandidate(row=row, record_idx=record_idx, side=side, added=added), ""
+    if len(added) <= 0:
+        return None, "sequence_added_bases"
+    allow_shorter_added = (
+        args.allow_shorter_sequence_added_bases
+        and selection_class == "same_component_rescue"
+    )
+    if allow_shorter_added:
+        if len(added) > trimmed_extension_bases:
+            return None, "sequence_added_bases"
+    elif len(added) != trimmed_extension_bases:
+        return None, "sequence_added_bases"
+    return (
+        ReplayCandidate(
+            row=row,
+            record_idx=record_idx,
+            side=side,
+            added=added,
+            selection_class=selection_class,
+        ),
+        "",
+    )
+
+
+def primary_filter_reason(row: dict[str, str], args: argparse.Namespace) -> str:
+    trimmed_extension_bases = parse_int(row.get("trimmed_extension_bases", "0"))
+    if (
+        args.max_trimmed_extension_bases > 0
+        and trimmed_extension_bases > args.max_trimmed_extension_bases
+    ):
+        return "extension_bases"
+    if parse_float(row.get("source_mean_cov", "0")) < args.min_source_mean_cov:
+        return "source_mean_cov"
+    if (
+        args.max_component_introduced_novel_kmers > 0
+        and parse_int(row.get("component_introduced_novel_kmers", "0"))
+        > args.max_component_introduced_novel_kmers
+    ):
+        return "component_novel_kmers"
+    if (
+        parse_int(row.get("candidate_contains_same_component_records", "0"))
+        < args.min_candidate_contains_same_component_records
+    ):
+        return "candidate_contains_same_component"
+    if (
+        parse_int(row.get("candidate_contained_by_same_component_records", "0"))
+        < args.min_candidate_contained_by_same_component_records
+    ):
+        return "candidate_contained_by_same_component"
+    if (
+        parse_float(row.get("candidate_max_same_component_shared_fraction", "0"))
+        < args.min_candidate_max_same_component_shared_fraction
+    ):
+        return "candidate_max_same_component_shared"
+    if (
+        parse_float(row.get("candidate_terminal_same_component_shared_fraction", "0"))
+        < args.min_candidate_terminal_same_component_shared_fraction
+    ):
+        return "candidate_terminal_same_component_shared"
+    return ""
+
+
+def same_component_rescue_filter_reason(
+    row: dict[str, str], args: argparse.Namespace
+) -> str:
+    min_max_shared = (
+        args.same_component_rescue_min_candidate_max_same_component_shared_fraction
+    )
+    if min_max_shared <= 0.0:
+        return "candidate_max_same_component_shared"
+    if (
+        parse_float(row.get("candidate_max_same_component_shared_fraction", "0"))
+        < min_max_shared
+    ):
+        return "candidate_max_same_component_shared"
+    if (
+        parse_float(row.get("candidate_terminal_same_component_shared_fraction", "0"))
+        < args.same_component_rescue_min_candidate_terminal_same_component_shared_fraction
+    ):
+        return "candidate_terminal_same_component_shared"
+    if (
+        parse_float(row.get("source_mean_cov", "0"))
+        < args.same_component_rescue_min_source_mean_cov
+    ):
+        return "source_mean_cov"
+    if (
+        args.same_component_rescue_max_component_introduced_novel_kmers > 0
+        and parse_int(row.get("component_introduced_novel_kmers", "0"))
+        > args.same_component_rescue_max_component_introduced_novel_kmers
+    ):
+        return "component_novel_kmers"
+    trimmed_extension_bases = parse_int(row.get("trimmed_extension_bases", "0"))
+    if (
+        args.same_component_rescue_max_trimmed_extension_bases > 0
+        and trimmed_extension_bases
+        > args.same_component_rescue_max_trimmed_extension_bases
+    ):
+        return "extension_bases"
+    return ""
 
 
 def select_candidates(candidates: list[ReplayCandidate]) -> list[ReplayCandidate]:
@@ -547,7 +693,9 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
         "side",
         "overlap",
         "compatible_support",
+        "selection_class",
         "added_bases",
+        "trimmed_minus_added_bases",
         "trimmed_extension_bases",
         "boundary_container_records",
         "novelty_status",
@@ -579,7 +727,9 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                     "side": candidate.side,
                     "overlap": row.get("overlap", ""),
                     "compatible_support": row.get("compatible_support", ""),
+                    "selection_class": candidate.selection_class,
                     "added_bases": candidate.added_bases,
+                    "trimmed_minus_added_bases": candidate.trimmed_minus_added_bases,
                     "trimmed_extension_bases": row.get("trimmed_extension_bases", ""),
                     "boundary_container_records": candidate.boundary_records,
                     "novelty_status": row.get("novelty_status", ""),
@@ -921,6 +1071,12 @@ def write_summary(
     min_candidate_contained_by_same_component_records: int,
     min_candidate_max_same_component_shared_fraction: float,
     min_candidate_terminal_same_component_shared_fraction: float,
+    allow_shorter_sequence_added_bases: bool,
+    same_component_rescue_min_candidate_max_same_component_shared_fraction: float,
+    same_component_rescue_min_candidate_terminal_same_component_shared_fraction: float,
+    same_component_rescue_min_source_mean_cov: float,
+    same_component_rescue_max_component_introduced_novel_kmers: int,
+    same_component_rescue_max_trimmed_extension_bases: int,
     min_sides_per_record: int,
 ) -> None:
     prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
@@ -959,6 +1115,24 @@ def write_summary(
         "min_candidate_terminal_same_component_shared_fraction": format_number(
             min_candidate_terminal_same_component_shared_fraction
         ),
+        "allow_shorter_sequence_added_bases": (
+            "true" if allow_shorter_sequence_added_bases else "false"
+        ),
+        "same_component_rescue_min_candidate_max_same_component_shared_fraction": format_number(
+            same_component_rescue_min_candidate_max_same_component_shared_fraction
+        ),
+        "same_component_rescue_min_candidate_terminal_same_component_shared_fraction": format_number(
+            same_component_rescue_min_candidate_terminal_same_component_shared_fraction
+        ),
+        "same_component_rescue_min_source_mean_cov": format_number(
+            same_component_rescue_min_source_mean_cov
+        ),
+        "same_component_rescue_max_component_introduced_novel_kmers": str(
+            same_component_rescue_max_component_introduced_novel_kmers
+        ),
+        "same_component_rescue_max_trimmed_extension_bases": str(
+            same_component_rescue_max_trimmed_extension_bases
+        ),
         "pre_side_filter_selected_rows": str(len(selected_before_side_filter)),
         "selection_min_sides_per_record": str(min_sides_per_record),
         "selection_side_filtered_rows": str(
@@ -967,6 +1141,26 @@ def write_summary(
         "selection_side_filtered_records": str(len(side_filtered_records)),
         "boundary_container_records_sum": str(
             sum(candidate.boundary_records for candidate in selected)
+        ),
+        "eligible_same_component_rescue_rows": str(
+            sum(
+                1
+                for candidate in eligible
+                if candidate.selection_class == "same_component_rescue"
+            )
+        ),
+        "selected_same_component_rescue_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if candidate.selection_class == "same_component_rescue"
+            )
+        ),
+        "selected_shorter_sequence_added_bases_rows": str(
+            sum(1 for candidate in selected if candidate.trimmed_minus_added_bases > 0)
+        ),
+        "selected_trimmed_minus_added_bases_sum": str(
+            sum(candidate.trimmed_minus_added_bases for candidate in selected)
         ),
         "selected_candidate_contains_same_component_records_sum": str(
             sum(

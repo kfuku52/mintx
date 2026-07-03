@@ -550,6 +550,41 @@ def main() -> int:
         help="Forward a replay candidate terminal same-component shared-fraction filter.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
+        action="store_true",
+        help="Forward replay acceptance of shorter sequence-derived added bases.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help="Forward the secondary same-component rescue max-shared floor.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help="Forward the secondary same-component rescue terminal-shared floor.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-source-mean-cov",
+        type=float,
+        default=None,
+        help="Forward the secondary same-component rescue source coverage floor.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers",
+        type=int,
+        default=None,
+        help="Forward the secondary same-component rescue component novelty ceiling.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
+        type=int,
+        default=None,
+        help="Forward the secondary same-component rescue trimmed-extension ceiling.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch",
         nargs="?",
         const="auto",
@@ -3373,6 +3408,39 @@ def build_compare_cmd(
             args.mintx_component_read_terminal_support_rejected_replay_min_candidate_terminal_same_component_shared_fraction,
             "--mintx-component-read-terminal-support-rejected-replay-min-candidate-terminal-same-component-shared-fraction",
             lambda item: f"{item:.12g}",
+        ),
+    ]:
+        if value is not None:
+            cmd.extend([option, formatter(value)])
+    if args.mintx_component_read_terminal_support_rejected_replay_allow_shorter_sequence_added_bases:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases"
+        )
+    for value, option, formatter in [
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_min_candidate_max_same_component_shared_fraction,
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction",
+            lambda item: f"{item:.12g}",
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_min_candidate_terminal_same_component_shared_fraction,
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+            lambda item: f"{item:.12g}",
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_min_source_mean_cov,
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-source-mean-cov",
+            lambda item: f"{item:.12g}",
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_max_component_introduced_novel_kmers,
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers",
+            str,
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_max_trimmed_extension_bases,
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
+            str,
         ),
     ]:
         if value is not None:

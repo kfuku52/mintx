@@ -3315,3 +3315,68 @@ partial-to-full conversion work: join partial containers to candidate terminal
 extensions before replay, require the candidate to reduce a known terminal or
 internal gap, then let strict delta decide whether the resulting stitch is a
 true promotion instead of another short safe extension.
+
+## Cycle 74 Performance Snapshot
+
+Cycle 74 makes the support-rejected replay gate more target-aware while keeping
+the accepted assembly setting unchanged. The replayer now has a secondary
+same-component rescue class: primary safe rows still use the exact Cycle 73
+filters, while rows that fail those filters can be admitted only through a
+separate same-component shared/terminal-shared gate. Shorter
+`candidate_sequence`-derived added bases are allowed only for those rescue rows,
+so the existing high-confidence fallback path is not silently broadened.
+`bench/compare.py` and both panel runners forward the new rescue knobs.
+
+The rescue probe selected one new same-component rescue row on seed 3
+(`mintx_rt10`, `14` actual added bases from a `26` bp trimmed extension). It
+preserved k-mer precision `1` and novel-kmer uncontained contigs `0`, and raised
+aggregate k-mer recall by only `+0.0000022759420409` versus Cycle 73. However,
+it lowered mean transcript coverage by `-0.001270530009205`, worsened the
+replay delta's interval-50 count on seed 3, and increased terminal/largest gap
+summaries for affected transcripts. That probe is rejected. The accepted Cycle
+74 row leaves rescue disabled and is a no-regression baseline for the new gate.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-samecomponent-rescue-default-cycle74/`. The
+machine-readable table is
+`work/degraded-recall-samecomponent-rescue-default-cycle74/cycle74_performance_summary.tsv`.
+Cycle 64 is the 10-cycle baseline and Cycle 73 is the previous cycle.
+
+| metric | Cycle 64 baseline | Cycle 73 previous | Cycle 74 current | delta Cycle 74 vs Cycle 73 | delta Cycle 74 vs Cycle 64 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.623333333333333 | 0.637777777777778 | 0.637777777777778 | 0 | +0.014444444444445 |
+| interval-covered transcripts | 562 | 575 | 575 | 0 | +13 |
+| interval-covered 25 recall | 0.254444444444444 | 0.255555555555556 | 0.255555555555556 | 0 | +0.001111111111112 |
+| interval-covered 50 recall | 0.0555555555555556 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.0011111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.156710002281452 | 0.159992708082545 | 0.159992708082545 | 0 | +0.003282705801093 |
+| k-mer recall | 0.0841506810187572 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0022361130551449 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 427 | 449 | 449 | 0 | +22 |
+| assembly bases | 85275 | 87973 | 87973 | 0 | +2698 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| rescue replay selected rows | n/a | n/a | 0 | n/a | n/a |
+| shorter-added rescue rows | n/a | n/a | 0 | n/a | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| stitch candidate report rows | n/a | 92 | 92 | 0 | n/a |
+| stitch candidate report selected rows | n/a | 2 | 2 | 0 | n/a |
+| candidate source-context truth-supported rows | n/a | 92 | 92 | 0 | n/a |
+| candidate source-context boundary rows | n/a | 0 | 0 | 0 | n/a |
+| candidate source-context same-component shared rows | n/a | 0 | 0 | 0 | n/a |
+| report min_len | 118 | 116 | 116 | 0 | -2 |
+| mean wall time, seconds | 0.184 | 0.196666666666667 | 0.190666666666667 | -0.006 | +0.006666666666667 |
+| max peak RSS, bytes | 33771520 | 38105088 | 34660352 | -3444736 | +888832 |
+
+The important result is that same-component terminal sharing alone is still not
+enough to promote a partial-to-full conversion. The next cycle should join the
+rescue candidate to replay-delta or recall-failure opportunity evidence before
+promotion: require nonnegative interval-50/75 movement, no terminal/largest-gap
+worsening, and preferably a measured reduction in a known terminal/internal gap
+instead of accepting a row just because it shares same-component sequence.

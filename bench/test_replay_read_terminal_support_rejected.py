@@ -369,6 +369,97 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                 selected_row["candidate_max_same_component_shared_fraction"], "0.70"
             )
 
+    def test_same_component_rescue_keeps_primary_fallback_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=6 path=a\nAAACCC\n"
+                ">rec2 len=6 path=b\nGGGTTT\n"
+                ">rec3 len=6 path=c\nCCCGGG\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "candidate_max_same_component_shared_fraction\t"
+                "candidate_terminal_same_component_shared_fraction\t"
+                "component_introduced_novel_kmers\tsource_mean_cov\t"
+                "extension_sequence\toverlap\n"
+                "rt_primary\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCAAA\ttrue\t1\t1\t1\t0\t0\t3\t5.0\tAAA\t35\n"
+                "rt_rescue\t1\tsuffix\t1\t8\tlocal_pass\tsupport_rejected\t"
+                "GGGTTTCCCC\ttrue\t1\t1\t1\t0.75\t0.25\t8\t1.0\tCCCCCCCC\t34\n"
+                "rt_primary_short\t2\tsuffix\t1\t5\tlocal_pass\tsupport_rejected\t"
+                "CCCGGGTTTT\ttrue\t1\t1\t1\t0\t0\t3\t5.0\tTTTTT\t33\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--min-source-mean-cov",
+                    "4",
+                    "--max-component-introduced-novel-kmers",
+                    "5",
+                    "--max-trimmed-extension-bases",
+                    "5",
+                    "--allow-shorter-sequence-added-bases",
+                    "--same-component-rescue-min-candidate-max-same-component-shared-fraction",
+                    "0.5",
+                    "--same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+                    "0.1",
+                    "--same-component-rescue-max-component-introduced-novel-kmers",
+                    "10",
+                    "--same-component-rescue-max-trimmed-extension-bases",
+                    "10",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCAAA")
+            self.assertEqual(parsed[1][1], "GGGTTTCCCC")
+            self.assertEqual(parsed[2][1], "CCCGGG")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["eligible_rows"], "2")
+            self.assertEqual(summary_row["selected_rows"], "2")
+            self.assertEqual(summary_row["eligible_same_component_rescue_rows"], "1")
+            self.assertEqual(summary_row["selected_same_component_rescue_rows"], "1")
+            self.assertEqual(
+                summary_row["selected_shorter_sequence_added_bases_rows"], "1"
+            )
+            self.assertEqual(summary_row["selected_trimmed_minus_added_bases_sum"], "4")
+            self.assertEqual(summary_row["rejected_sequence_added_bases"], "1")
+
+            selected_rows = {
+                row["candidate_id"]: row for row in read_tsv(selected)
+            }
+            self.assertEqual(selected_rows["rt_primary"]["selection_class"], "primary")
+            self.assertEqual(
+                selected_rows["rt_rescue"]["selection_class"],
+                "same_component_rescue",
+            )
+            self.assertEqual(
+                selected_rows["rt_rescue"]["trimmed_minus_added_bases"], "4"
+            )
+
     def test_max_trimmed_extension_bases_filters_long_singletons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

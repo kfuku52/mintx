@@ -1272,6 +1272,45 @@ def main() -> int:
         help="forward --min-candidate-terminal-same-component-shared-fraction",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
+        action="store_true",
+        help="forward --allow-shorter-sequence-added-bases",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-max-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help=(
+            "forward --same-component-rescue-min-candidate-max-same-component-shared-fraction"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+        type=float,
+        default=None,
+        help=(
+            "forward --same-component-rescue-min-candidate-terminal-same-component-shared-fraction"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-min-source-mean-cov",
+        type=float,
+        default=None,
+        help="forward --same-component-rescue-min-source-mean-cov",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers",
+        type=int,
+        default=None,
+        help="forward --same-component-rescue-max-component-introduced-novel-kmers",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
+        type=int,
+        default=None,
+        help="forward --same-component-rescue-max-trimmed-extension-bases",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -5035,6 +5074,42 @@ def run_read_terminal_support_rejected_replay(
             "mintx_component_read_terminal_support_rejected_replay_min_candidate_terminal_same_component_shared_fraction",
             "--min-candidate-terminal-same-component-shared-fraction",
             lambda value: f"{value:.12g}",
+        ),
+    ]:
+        value = getattr(args, attr, None)
+        if value is not None:
+            cmd.extend([option, formatter(value)])
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_allow_shorter_sequence_added_bases",
+        False,
+    ):
+        cmd.append("--allow-shorter-sequence-added-bases")
+    for attr, option, formatter in [
+        (
+            "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_min_candidate_max_same_component_shared_fraction",
+            "--same-component-rescue-min-candidate-max-same-component-shared-fraction",
+            lambda value: f"{value:.12g}",
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_min_candidate_terminal_same_component_shared_fraction",
+            "--same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+            lambda value: f"{value:.12g}",
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_min_source_mean_cov",
+            "--same-component-rescue-min-source-mean-cov",
+            lambda value: f"{value:.12g}",
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_max_component_introduced_novel_kmers",
+            "--same-component-rescue-max-component-introduced-novel-kmers",
+            str,
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_max_trimmed_extension_bases",
+            "--same-component-rescue-max-trimmed-extension-bases",
+            str,
         ),
     ]:
         value = getattr(args, attr, None)

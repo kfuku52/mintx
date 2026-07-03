@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 74 adds a secondary same-component rescue class to
+  `bench/replay_read_terminal_support_rejected.py` and forwards the controls
+  through compare plus both panel runners. Primary support-rejected replay rows
+  keep Cycle 73's exact source/candidate added-length requirement; only rescue
+  rows can use shorter sequence-derived added bases, and only after passing
+  same-component max-shared plus terminal-shared gates. The accepted Arabidopsis
+  degraded three-seed panel in
+  `work/degraded-recall-samecomponent-rescue-default-cycle74/` keeps rescue
+  disabled, so headline metrics remain flat versus Cycle 73: full transcript
+  recall `0.00111111111111111`, full/contained recall
+  `0.00111111111111111`, partial interval recall `0.637777777777778`, mean
+  transcript coverage `0.159992708082545`, k-mer recall `0.0863867940739021`,
+  k-mer precision `1`, and novel-kmer uncontained contigs `0`. The rescue probe
+  selected one new same-component row and preserved precision, but raised
+  aggregate k-mer recall by only `+0.0000022759420409` while lowering mean
+  transcript coverage by `-0.001270530009205`; it is rejected. The next cycle
+  should not promote same-component sharing by itself. It should join rescue
+  candidates to replay-delta or recall-failure opportunity evidence and require
+  no interval-50/75 regression, no terminal/largest-gap worsening, and a direct
+  reduction of a known partial gap before a row can become accepted;
 - Cycle 73 adds same-component source-context gates to the
   support-rejected replay path and forwards them through compare plus both panel
   runners. The accepted Arabidopsis degraded three-seed panel in
