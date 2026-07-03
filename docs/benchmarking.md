@@ -4834,6 +4834,78 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 137 Performance Snapshot
+
+Cycle 137 makes the terminal-to-internal chaining guard more specific. Cycle
+136 blocked freshly materialized terminal records as internal bridge endpoints;
+that was safe, but it did not explain whether a future staged bridge was
+sequence-supported at the actual new junctions. `bench/materialize_partial_internal_bridges.py`
+now accepts `--junction-read-kmer-safety-k`, `--max-junction-novel-read-kmers`,
+and `--min-junction-read-kmer-support-fraction`. When enabled, it builds read
+k-mers from `--left/--right` reads and checks the final
+left-endpoint/bridge/right-endpoint junction context before emitting a new
+internal bridge record. Applied TSV rows now include
+`junction_read_kmer_safety_status`, `junction_context_kmers`,
+`novel_junction_context_kmers`, and `junction_read_kmer_support_fraction`.
+
+On the Cycle136 accepted seed3 replay, the AT2G16970 bridge surface remains
+`5` bridge gaps, `5` pair-window candidates, and `2` selected local-walk rows.
+Both selected rows are the terminal-to-cp83 chain that Cycle136 blocked by
+endpoint class. With `--junction-read-kmer-safety-k 25`,
+`--max-junction-novel-read-kmers 0`, and support fraction `1.0`, Cycle137
+rejects both rows as `junction_read_kmer_unsafe`: each has `133`
+junction-context 25-mers, `24` novel junction-context 25-mers, and support
+fraction `0.81954887218`. This is the exact missing evidence that the bridge
+body-only safety check could not see; the bridge sequence itself still has `85`
+read-observed 25-mers and `0` novel bridge 25-mers.
+
+The accepted replay is therefore a clean no-op relative to Cycle136: full
+recall, full/contained recall, partial interval recall, interval-75 recall,
+mean transcript coverage, k-mer recall, precision, uncontained contigs, and
+path-chimeric records are unchanged. That is intentional here: Cycle137 turns a
+class-level "do not chain fresh endpoints" stop into a truth-free final-junction
+test that can safely allow a future terminal-to-internal chain if both new
+junctions are read-supported.
+
+Cycle 137 final-junction internal bridge audit:
+`work/readterm-partial-to-full-cycle137/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle137/cycle137_performance_summary.tsv`.
+Cycle 127 is the 10-cycle baseline and Cycle 136 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 127 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.1702960351969788 | 0.08838620915679761 | 1.0 | 0 | 0 | 165 | 34370 |
+| 136 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+| 137 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+
+| metric | Cycle 137 current | delta Cycle 137 vs Cycle 136 | delta Cycle 137 vs Cycle 127 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.02666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.17359921523239835 | 0 | +0.00330318003541955 |
+| seed3 replay k-mer recall | 0.08856373263598469 | 0 | +0.000177523479187078 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 174 | 0 | +9 |
+| seed3 replay assembly bases | 36626 | 0 | +2256 |
+| bridge gaps | 5 | n/a | n/a |
+| pair-window candidate rows | 5 | n/a | n/a |
+| materialization-ready rows | 2 | 0 | n/a |
+| internal selected rows | 2 | 0 | n/a |
+| internal junction-safety rejected rows | 2 | +2 | n/a |
+| internal materialized-endpoint rejected rows | 0 | -2 | n/a |
+| internal applied rows | 0 | 0 | n/a |
+| rejected-row junction context k-mers | 133 | n/a | n/a |
+| rejected-row novel junction context k-mers | 24 | n/a | n/a |
+| rejected-row junction support fraction | 0.81954887218 | n/a | n/a |
+| AT2G16970 interval-improved rows | 0 / 8 | n/a | n/a |
+| AT2G16970 interval-worsened rows | 0 / 8 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | 0 / 8 | n/a | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | n/a | n/a |
+
 ## Cycle 136 Performance Snapshot
 
 Cycle 136 moves the partial-to-full replay gate from a raw support floor to a

@@ -6,6 +6,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 137 replaces the broad same-cycle endpoint block with a more specific
+  final-junction read-kmer safety check for materialized internal bridges.
+  `bench/materialize_partial_internal_bridges.py` now accepts
+  `--junction-read-kmer-safety-k`, `--max-junction-novel-read-kmers`, and
+  `--min-junction-read-kmer-support-fraction`, reads `--left/--right` FASTQ/FASTA
+  inputs, and reports per-row junction context k-mers, novel junction k-mers,
+  and support fraction. On the Cycle136 accepted seed3 replay, the AT2G16970
+  internal surface still has `5` bridge gaps, `5` pair-window candidates, and
+  `2` selected local-walk rows from `partial_terminal_extension_7` into cp83.
+  These rows pass bridge-only read-kmer safety (`85` bridge 25-mers, `0` novel),
+  but fail the new final-junction context check: each has `133`
+  left/bridge/right junction-context 25-mers, `24` novel junction-context
+  25-mers, and support fraction `0.81954887218`. Cycle137 therefore rejects
+  both rows as `junction_read_kmer_unsafe`, applies `0` internal rows, and keeps
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`. Full/full-contained
+  recall, partial interval recall, interval-75 recall, mean transcript coverage,
+  and k-mer recall are unchanged from Cycle136. The next cycle should search
+  for a terminal-to-internal or terminal-to-terminal candidate that passes this
+  final-junction gate, rather than bypassing it. In practice that means either
+  increasing the candidate surface around the remaining AT2G16970 left gaps or
+  adding a pre-materialization probe that ranks candidates by the number of
+  read-observed junction-context 25-mers before local-walk selection;
 - Cycle 136 replaces the raw terminal support floor with a support-vs-conflict
   margin and adds a same-cycle chaining guard for internal bridges. The new
   `bench/materialize_partial_terminal_extensions.py --min-candidate-support-margin`

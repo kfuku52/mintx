@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,11 @@ APPLIED_FIELDS = [
     "bridge_read_kmers",
     "bridge_novel_read_kmers",
     "bridge_read_kmer_support_fraction",
+    "junction_read_kmer_safety_status",
+    "junction_read_kmer_safety_k",
+    "junction_context_kmers",
+    "novel_junction_context_kmers",
+    "junction_read_kmer_support_fraction",
     "transcripts",
     "bridged_len",
     "output_record_name",
@@ -56,6 +62,7 @@ SUMMARY_FIELDS = [
     "existing_sequence_rows",
     "conflict_rows",
     "materialized_endpoint_rejected_rows",
+    "junction_read_kmer_safety_rejected_rows",
     "selected_safe_rows",
     "selected_regression_review_rows",
     "selected_calibration_rows",
@@ -71,6 +78,10 @@ SUMMARY_FIELDS = [
     "top_read_support",
     "top_pair_support",
     "reject_materialized_endpoints",
+    "junction_read_kmer_safety_enabled",
+    "junction_read_kmer_safety_k",
+    "max_junction_novel_read_kmers",
+    "min_junction_read_kmer_support_fraction",
     "out",
     "applied_out",
 ]
@@ -86,10 +97,25 @@ class FastaRecord:
         return self.header.split()[0] if self.header.split() else self.header
 
 
+@dataclass(frozen=True)
+class ReadKmerSafety:
+    status: str
+    k: int
+    context_kmers: int
+    novel_kmers: int
+    support_fraction: float
+
+    @property
+    def passes(self) -> bool:
+        return self.status in {"disabled", "pass"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--component-fasta", required=True, type=Path)
     parser.add_argument("--selected", required=True, type=Path)
+    parser.add_argument("--left", type=Path, help="left/single-end FASTQ/FASTA reads for final-junction safety")
+    parser.add_argument("--right", type=Path, help="right paired FASTQ/FASTA reads for final-junction safety")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
@@ -98,11 +124,38 @@ def main() -> int:
         action="store_true",
         help="reject bridges that immediately reuse a materialized partial record as either endpoint",
     )
+    parser.add_argument(
+        "--junction-read-kmer-safety-k",
+        type=int,
+        default=0,
+        help="check final left/bridge/right junction-context k-mers of this length; 0 disables",
+    )
+    parser.add_argument("--max-junction-novel-read-kmers", type=int, default=0)
+    parser.add_argument("--min-junction-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
+        "--scan-revcomp-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="include observed and reverse-complement read orientations in final-junction safety",
+    )
     args = parser.parse_args()
+
+    if args.junction_read_kmer_safety_k < 0:
+        parser.error("--junction-read-kmer-safety-k must be non-negative")
+    if args.max_junction_novel_read_kmers < 0:
+        parser.error("--max-junction-novel-read-kmers must be non-negative")
+    if args.junction_read_kmer_safety_k > 0 and not args.left and not args.right:
+        parser.error("--junction-read-kmer-safety-k requires --left or --right reads")
 
     records = read_fasta(args.component_fasta)
     selected_rows = read_tsv(args.selected)
-    materialized, applied_rows = materialize(records, selected_rows, args)
+    reads = []
+    if args.left:
+        reads.extend(read_fastx(args.left))
+    if args.right:
+        reads.extend(read_fastx(args.right))
+    read_kmers = build_read_kmer_set(reads, args.junction_read_kmer_safety_k, args.scan_revcomp_reads)
+    materialized, applied_rows = materialize(records, selected_rows, read_kmers, args)
     write_fasta(args.out, materialized)
     write_tsv(args.applied_out, applied_rows, APPLIED_FIELDS)
     write_tsv(
@@ -116,6 +169,7 @@ def main() -> int:
 def materialize(
     records: list[FastaRecord],
     selected_rows: list[dict[str, str]],
+    read_kmers: set[str],
     args: argparse.Namespace,
 ) -> tuple[list[FastaRecord], list[dict[str, str]]]:
     by_name = {record.name: record for record in records}
@@ -131,7 +185,9 @@ def materialize(
         left_record = by_name.get(left)
         right_record = by_name.get(right)
         if left_record is None or right_record is None:
-            reports.append(report_row(row, "", "missing_record", "missing_record", left_record, right_record))
+            reports.append(
+                report_row(row, "", "missing_record", "missing_record", left_record, right_record)
+            )
             continue
         if args.reject_materialized_endpoints and (
             is_materialized_partial_record(left_record) or is_materialized_partial_record(right_record)
@@ -151,10 +207,18 @@ def materialize(
         right_seq = orient_sequence(right_record.seq, row.get("right_orientation", "+"))
         if left_seq is None or right_seq is None:
             reports.append(
-                report_row(row, "", "unsupported_orientation", "unsupported_orientation", left_record, right_record)
+                report_row(
+                    row,
+                    "",
+                    "unsupported_orientation",
+                    "unsupported_orientation",
+                    left_record,
+                    right_record,
+                )
             )
             continue
         seq = left_seq + row.get("bridge_sequence", "") + right_seq
+        safety = junction_read_kmer_safety(left_seq, row.get("bridge_sequence", ""), right_seq, read_kmers, args)
         if seq in existing_sequences:
             reports.append(
                 report_row(
@@ -164,11 +228,25 @@ def materialize(
                     "materialized_sequence_already_present",
                     left_record,
                     right_record,
+                    safety,
+                )
+            )
+            continue
+        if not safety.passes:
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "junction_read_kmer_unsafe",
+                    "junction_read_kmer_safety_failed",
+                    left_record,
+                    right_record,
+                    safety,
                 )
             )
             continue
         if left in used_records or right in used_records:
-            reports.append(report_row(row, "", "conflict", "record_reused", left_record, right_record))
+            reports.append(report_row(row, "", "conflict", "record_reused", left_record, right_record, safety))
             continue
         used_records.add(left)
         used_records.add(right)
@@ -176,7 +254,7 @@ def materialize(
         output_name = next_output_name(applied_count, used_output_names)
         used_output_names.add(output_name)
         existing_sequences.add(seq)
-        reports.append(report_row(row, output_name, "applied", "", left_record, right_record))
+        reports.append(report_row(row, output_name, "applied", "", left_record, right_record, safety))
         selected_by_left.setdefault(left, []).append(row | {"output_record_name": output_name})
 
     out: list[FastaRecord] = []
@@ -207,7 +285,9 @@ def report_row(
     reject_reason: str,
     left_record: FastaRecord | None = None,
     right_record: FastaRecord | None = None,
+    safety: ReadKmerSafety | None = None,
 ) -> dict[str, str]:
+    safety = safety or ReadKmerSafety("not_evaluated", 0, 0, 0, 1.0)
     return {
         "applied_id": output_name,
         "status": status,
@@ -234,6 +314,11 @@ def report_row(
         "bridge_read_kmers": row.get("bridge_read_kmers", ""),
         "bridge_novel_read_kmers": row.get("bridge_novel_read_kmers", ""),
         "bridge_read_kmer_support_fraction": row.get("bridge_read_kmer_support_fraction", ""),
+        "junction_read_kmer_safety_status": safety.status,
+        "junction_read_kmer_safety_k": str(safety.k),
+        "junction_context_kmers": str(safety.context_kmers),
+        "novel_junction_context_kmers": str(safety.novel_kmers),
+        "junction_read_kmer_support_fraction": f"{safety.support_fraction:.12g}",
         "transcripts": row.get("transcripts", ""),
         "bridged_len": row.get("bridged_len", ""),
         "output_record_name": output_name,
@@ -286,6 +371,7 @@ def summary_row(
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
         "materialized_endpoint_rejected_rows": str(counts.get("materialized_endpoint", 0)),
+        "junction_read_kmer_safety_rejected_rows": str(counts.get("junction_read_kmer_unsafe", 0)),
         "selected_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in selected_rows)),
         "selected_regression_review_rows": str(
             sum(parse_int(row.get("regression_review_rows", "0")) > 0 for row in selected_rows)
@@ -319,6 +405,10 @@ def summary_row(
         "top_read_support": top.get("read_support", ""),
         "top_pair_support": top.get("pair_support", ""),
         "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
+        "junction_read_kmer_safety_enabled": "true" if args.junction_read_kmer_safety_k > 0 else "false",
+        "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),
+        "max_junction_novel_read_kmers": str(args.max_junction_novel_read_kmers),
+        "min_junction_read_kmer_support_fraction": str(args.min_junction_read_kmer_support_fraction),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
@@ -331,6 +421,66 @@ def is_materialized_partial_record(record: FastaRecord | None) -> bool:
         token.startswith("materialized_partial_") and token.endswith("=true")
         for token in record.header.split()
     )
+
+
+def junction_read_kmer_safety(
+    left_seq: str,
+    bridge: str,
+    right_seq: str,
+    read_kmers: set[str],
+    args: argparse.Namespace,
+) -> ReadKmerSafety:
+    k = args.junction_read_kmer_safety_k
+    if k <= 0:
+        return ReadKmerSafety("disabled", 0, 0, 0, 1.0)
+    context = junction_context(left_seq, bridge, right_seq, k)
+    context_kmers = kmers(context, k)
+    if not context_kmers:
+        return ReadKmerSafety("pass", k, 0, 0, 1.0)
+    supported = len(context_kmers & read_kmers)
+    novel = len(context_kmers) - supported
+    fraction = supported / len(context_kmers)
+    status = (
+        "pass"
+        if novel <= args.max_junction_novel_read_kmers
+        and fraction >= args.min_junction_read_kmer_support_fraction
+        else "fail"
+    )
+    return ReadKmerSafety(status, k, len(context_kmers), novel, fraction)
+
+
+def junction_context(left_seq: str, bridge: str, right_seq: str, k: int) -> str:
+    flank = max(0, k - 1)
+    return left_seq[-flank:] + bridge.upper() + right_seq[:flank]
+
+
+def build_read_kmer_set(reads: list[str], k: int, scan_revcomp: bool) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for read in reads:
+        for seq in oriented_reads(read, scan_revcomp):
+            out.update(kmers(seq, k))
+    return out
+
+
+def kmers(seq: str, k: int) -> set[str]:
+    seq = seq.upper()
+    if k <= 0 or len(seq) < k:
+        return set()
+    return {
+        seq[idx : idx + k]
+        for idx in range(0, len(seq) - k + 1)
+        if "N" not in seq[idx : idx + k]
+    }
+
+
+def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
+    seq = seq.upper()
+    if not scan_revcomp:
+        return [seq]
+    rc = reverse_complement(seq)
+    return [seq] if rc == seq else [seq, rc]
 
 
 def read_fasta(path: Path) -> list[FastaRecord]:
@@ -379,6 +529,53 @@ def reverse_complement(seq: str) -> str:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fastx(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences(handle)
+        return read_fasta_sequences(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_sequences(handle) -> list[str]:
+    reads: list[str] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(seq)
+
+
+def read_fasta_sequences(handle) -> list[str]:
+    records: list[str] = []
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if parts:
+                records.append("".join(parts).upper())
+                parts = []
+        else:
+            parts.append(line)
+    if parts:
+        records.append("".join(parts).upper())
+    return records
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:

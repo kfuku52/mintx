@@ -267,6 +267,118 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "0")
             self.assertEqual(summary_row["existing_sequence_rows"], "1")
 
+    def test_junction_read_kmer_safety_rejects_unsupported_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCC\n+\n!!!!!!!!\n@r2\nGGGGTTTT\n+\n!!!!!!!!\n")
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--left",
+                    str(reads),
+                    "--junction-read-kmer-safety-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual([record[0].split()[0] for record in read_fasta(out)], ["left", "right"])
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "junction_read_kmer_unsafe")
+            self.assertEqual(applied_row["reject_reason"], "junction_read_kmer_safety_failed")
+            self.assertEqual(applied_row["junction_read_kmer_safety_status"], "fail")
+            self.assertGreater(int(applied_row["novel_junction_context_kmers"]), 0)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["junction_read_kmer_safety_rejected_rows"], "1")
+            self.assertEqual(summary_row["junction_read_kmer_safety_enabled"], "true")
+            self.assertEqual(summary_row["applied_rows"], "0")
+
+    def test_junction_read_kmer_safety_allows_supported_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCCTTGGGGTTTT\n+\n!!!!!!!!!!!!!!!!!!\n")
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--left",
+                    str(reads),
+                    "--junction-read-kmer-safety-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_fasta(out)[1][1], "AAAACCCCTTGGGGTTTT")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["junction_read_kmer_safety_status"], "pass")
+            self.assertEqual(applied_row["novel_junction_context_kmers"], "0")
+            self.assertEqual(read_tsv(summary)[0]["applied_rows"], "1")
+
     def test_rejects_materialized_endpoint_when_guard_enabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
