@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +24,7 @@ SUMMARY_FIELDS = [
     "prefix_added_bases",
     "suffix_added_bases",
     "added_bases",
+    "resolve_record_idx_by_path",
     "min_trimmed_extension_bases",
     "max_trimmed_extension_bases",
     "min_source_mean_cov",
@@ -58,6 +59,10 @@ SUMMARY_FIELDS = [
     "selected_candidate_terminal_same_component_shared_fraction_max",
     "selected_path_anchor_append_rows",
     "selected_path_anchor_append_bases",
+    "selected_path_resolved_rows",
+    "selected_path_resolved_changed_rows",
+    "selected_path_unresolved_rows",
+    "selected_path_ambiguous_rows",
     "rejected_rows",
     "rejected_status",
     "rejected_boundary_source",
@@ -86,6 +91,8 @@ REJECTED_FIELDS = [
     "reject_reason",
     "candidate_id",
     "record_idx",
+    "original_record_idx",
+    "source_resolution",
     "record_path",
     "component_id",
     "side",
@@ -126,6 +133,8 @@ class ReplayCandidate:
     selection_class: str = "primary"
     sequence_mode: str = "extend_source"
     candidate_sequence_relation: str = ""
+    original_record_idx: int = -1
+    source_resolution: str = "record_idx"
 
     @property
     def added_bases(self) -> int:
@@ -146,6 +155,21 @@ class ReplayCandidate:
     @property
     def trimmed_minus_added_bases(self) -> int:
         return max(0, self.trimmed_extension_bases - self.added_bases)
+
+
+@dataclass(frozen=True)
+class RecordPathIndex:
+    exact: dict[str, int]
+    exact_ambiguous: set[str]
+    normalized: dict[str, int]
+    normalized_ambiguous: set[str]
+
+
+@dataclass(frozen=True)
+class SourceResolution:
+    record_idx: int
+    original_record_idx: int
+    source_resolution: str
 
 
 def main() -> int:
@@ -383,6 +407,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--resolve-record-idx-by-path",
+        action="store_true",
+        help=(
+            "resolve each replay source from record_path against the FASTA path= "
+            "header before falling back to record_idx; useful after stitch/reorder "
+            "post-processing has made candidate record_idx stale"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -410,6 +443,7 @@ def main() -> int:
     args = parser.parse_args()
 
     records = read_fasta(Path(args.component_fasta))
+    record_path_index = build_record_path_index(records)
     candidate_rows = read_tsv(Path(args.records_tsv))
     statuses = parse_csv_options(args.status) or {"support_rejected"}
     novelty_statuses = parse_csv_options(args.novelty_status) or DEFAULT_NOVELTY_STATUSES
@@ -419,7 +453,15 @@ def main() -> int:
     rejected = Counter()
     rejected_rows: list[tuple[dict[str, str], str]] = []
     for row in candidate_rows:
-        candidate, reason = candidate_from_row(row, records, args, statuses, novelty_statuses, sides)
+        candidate, reason = candidate_from_row(
+            row,
+            records,
+            record_path_index,
+            args,
+            statuses,
+            novelty_statuses,
+            sides,
+        )
         if candidate is None:
             rejected[reason] += 1
             rejected_rows.append((row, reason))
@@ -436,7 +478,13 @@ def main() -> int:
     if args.selected_out:
         write_selected(Path(args.selected_out), selected)
     if args.rejected_out:
-        write_rejected(Path(args.rejected_out), rejected_rows, records)
+        write_rejected(
+            Path(args.rejected_out),
+            rejected_rows,
+            records,
+            record_path_index,
+            args.resolve_record_idx_by_path,
+        )
     if args.applied_out:
         write_applied(Path(args.applied_out), records, selected)
     write_summary(
@@ -464,6 +512,7 @@ def main() -> int:
         args.same_component_rescue_max_trimmed_extension_bases,
         args.same_component_rescue_require_candidate_max_same_component_shared_path_relation,
         args.same_component_rescue_require_candidate_terminal_same_component_shared_path_relation,
+        args.resolve_record_idx_by_path,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -508,9 +557,96 @@ def read_fasta(path: Path) -> list[FastaRecord]:
     return records
 
 
+def build_record_path_index(records: list[FastaRecord]) -> RecordPathIndex:
+    exact_positions: dict[str, list[int]] = defaultdict(list)
+    normalized_positions: dict[str, list[int]] = defaultdict(list)
+    for idx, record in enumerate(records):
+        record_path = record_path_from_header(record.header)
+        if not record_path:
+            continue
+        exact_positions[record_path].append(idx)
+        normalized = normalize_record_path(record_path)
+        if normalized:
+            normalized_positions[normalized].append(idx)
+    return RecordPathIndex(
+        exact={
+            record_path: positions[0]
+            for record_path, positions in exact_positions.items()
+            if len(positions) == 1
+        },
+        exact_ambiguous={
+            record_path
+            for record_path, positions in exact_positions.items()
+            if len(positions) > 1
+        },
+        normalized={
+            record_path: positions[0]
+            for record_path, positions in normalized_positions.items()
+            if len(positions) == 1
+        },
+        normalized_ambiguous={
+            record_path
+            for record_path, positions in normalized_positions.items()
+            if len(positions) > 1
+        },
+    )
+
+
+def record_path_from_header(header: str) -> str:
+    match = re.search(r"(?:^|\s)path=([^\s]+)", header)
+    return match.group(1) if match else ""
+
+
+def normalize_record_path(record_path: str) -> str:
+    return record_path.strip().split("|", 1)[0]
+
+
+def resolve_source_record(
+    row: dict[str, str],
+    record_path_index: RecordPathIndex,
+    resolve_by_path: bool,
+) -> SourceResolution:
+    original_record_idx = parse_int(row.get("record_idx", "-1"))
+    if resolve_by_path:
+        row_path = row.get("record_path", "").strip()
+        if row_path:
+            if row_path in record_path_index.exact_ambiguous:
+                return SourceResolution(
+                    original_record_idx,
+                    original_record_idx,
+                    "path_ambiguous",
+                )
+            if row_path in record_path_index.exact:
+                return SourceResolution(
+                    record_path_index.exact[row_path],
+                    original_record_idx,
+                    "path_exact",
+                )
+            normalized = normalize_record_path(row_path)
+            if normalized in record_path_index.normalized_ambiguous:
+                return SourceResolution(
+                    original_record_idx,
+                    original_record_idx,
+                    "path_ambiguous",
+                )
+            if normalized in record_path_index.normalized:
+                return SourceResolution(
+                    record_path_index.normalized[normalized],
+                    original_record_idx,
+                    "path_normalized",
+                )
+            return SourceResolution(
+                original_record_idx,
+                original_record_idx,
+                "path_unresolved",
+            )
+    return SourceResolution(original_record_idx, original_record_idx, "record_idx")
+
+
 def candidate_from_row(
     row: dict[str, str],
     records: list[FastaRecord],
+    record_path_index: RecordPathIndex,
     args: argparse.Namespace,
     statuses: set[str],
     novelty_statuses: set[str],
@@ -563,7 +699,12 @@ def candidate_from_row(
                 return None, rescue_reason
             return None, primary_reason
         selection_class = "same_component_rescue"
-    record_idx = parse_int(row.get("record_idx", "-1"))
+    source_resolution = resolve_source_record(
+        row,
+        record_path_index,
+        args.resolve_record_idx_by_path,
+    )
+    record_idx = source_resolution.record_idx
     if record_idx < 0 or record_idx >= len(records):
         return None, "record_idx"
     candidate_sequence = row.get("candidate_sequence", "").upper()
@@ -575,7 +716,11 @@ def candidate_from_row(
         added = candidate_sequence[len(source) :]
         relation = "suffix_added"
     else:
-        relation, _relation_added_bases = candidate_sequence_relation(row, records)
+        relation, _relation_added_bases = candidate_sequence_relation(
+            row,
+            records,
+            record_idx,
+        )
         if (
             selection_class == "same_component_rescue"
             and args.same_component_rescue_append_no_source_subsequence
@@ -591,6 +736,8 @@ def candidate_from_row(
                     selection_class="same_component_path_anchor_append",
                     sequence_mode="append_candidate",
                     candidate_sequence_relation=relation,
+                    original_record_idx=source_resolution.original_record_idx,
+                    source_resolution=source_resolution.source_resolution,
                 ),
                 "",
             )
@@ -614,6 +761,8 @@ def candidate_from_row(
             added=added,
             selection_class=selection_class,
             candidate_sequence_relation=relation,
+            original_record_idx=source_resolution.original_record_idx,
+            source_resolution=source_resolution.source_resolution,
         ),
         "",
     )
@@ -802,6 +951,8 @@ def apply_candidates(
             f"path_anchor_append_{candidate.candidate_id} "
             f"len={candidate.added_bases} "
             f"source_record_idx={candidate.record_idx} "
+            f"source_original_record_idx={candidate.original_record_idx} "
+            f"source_resolution={candidate.source_resolution} "
             f"source_record_path={candidate.row.get('record_path', '')}"
         )
         out.append(FastaRecord(header, candidate.added))
@@ -853,6 +1004,8 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
     fields = [
         "candidate_id",
         "record_idx",
+        "original_record_idx",
+        "source_resolution",
         "record_path",
         "component_id",
         "side",
@@ -889,6 +1042,8 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                 {
                     "candidate_id": candidate.candidate_id,
                     "record_idx": candidate.record_idx,
+                    "original_record_idx": candidate.original_record_idx,
+                    "source_resolution": candidate.source_resolution,
                     "record_path": row.get("record_path", ""),
                     "component_id": row.get("component_id", ""),
                     "side": candidate.side,
@@ -936,6 +1091,8 @@ def write_rejected(
     path: Path,
     rejected_rows: list[tuple[dict[str, str], str]],
     records: list[FastaRecord],
+    record_path_index: RecordPathIndex,
+    resolve_by_path: bool,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -947,13 +1104,24 @@ def write_rejected(
         )
         writer.writeheader()
         for row, reason in rejected_rows:
-            relation, added_bases = candidate_sequence_relation(row, records)
+            source_resolution = resolve_source_record(
+                row,
+                record_path_index,
+                resolve_by_path,
+            )
+            relation, added_bases = candidate_sequence_relation(
+                row,
+                records,
+                source_resolution.record_idx,
+            )
             candidate_sequence = row.get("candidate_sequence", "")
             writer.writerow(
                 {
                     "reject_reason": reason,
                     "candidate_id": row.get("candidate_id", ""),
-                    "record_idx": row.get("record_idx", ""),
+                    "record_idx": source_resolution.record_idx,
+                    "original_record_idx": source_resolution.original_record_idx,
+                    "source_resolution": source_resolution.source_resolution,
                     "record_path": row.get("record_path", ""),
                     "component_id": row.get("component_id", ""),
                     "side": row.get("side", ""),
@@ -1001,8 +1169,13 @@ def write_rejected(
 def candidate_sequence_relation(
     row: dict[str, str],
     records: list[FastaRecord],
+    record_idx_override: int | None = None,
 ) -> tuple[str, str]:
-    record_idx = parse_int(row.get("record_idx", "-1"))
+    record_idx = (
+        record_idx_override
+        if record_idx_override is not None
+        else parse_int(row.get("record_idx", "-1"))
+    )
     if record_idx < 0 or record_idx >= len(records):
         return "record_idx_invalid", ""
     source = records[record_idx].seq
@@ -1344,6 +1517,7 @@ def write_summary(
     same_component_rescue_max_trimmed_extension_bases: int,
     same_component_rescue_require_candidate_max_same_component_shared_path_relation: list[str],
     same_component_rescue_require_candidate_terminal_same_component_shared_path_relation: list[str],
+    resolve_record_idx_by_path: bool,
     min_sides_per_record: int,
 ) -> None:
     source_patches = [
@@ -1370,6 +1544,9 @@ def write_summary(
         "prefix_added_bases": str(sum(candidate.added_bases for candidate in prefix_patches)),
         "suffix_added_bases": str(sum(candidate.added_bases for candidate in suffix_patches)),
         "added_bases": str(sum(candidate.added_bases for candidate in selected)),
+        "resolve_record_idx_by_path": (
+            "true" if resolve_record_idx_by_path else "false"
+        ),
         "min_trimmed_extension_bases": str(min_trimmed_extension_bases),
         "max_trimmed_extension_bases": str(max_trimmed_extension_bases),
         "min_source_mean_cov": format_number(min_source_mean_cov),
@@ -1515,6 +1692,35 @@ def write_summary(
         "selected_path_anchor_append_rows": str(len(path_anchor_appends)),
         "selected_path_anchor_append_bases": str(
             sum(candidate.added_bases for candidate in path_anchor_appends)
+        ),
+        "selected_path_resolved_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if candidate.source_resolution in {"path_exact", "path_normalized"}
+            )
+        ),
+        "selected_path_resolved_changed_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if candidate.source_resolution in {"path_exact", "path_normalized"}
+                and candidate.record_idx != candidate.original_record_idx
+            )
+        ),
+        "selected_path_unresolved_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if candidate.source_resolution == "path_unresolved"
+            )
+        ),
+        "selected_path_ambiguous_rows": str(
+            sum(
+                1
+                for candidate in selected
+                if candidate.source_resolution == "path_ambiguous"
+            )
         ),
         "rejected_rows": str(sum(rejected.values())),
     }

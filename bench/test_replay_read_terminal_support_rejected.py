@@ -113,6 +113,67 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                 rejected_rows["rt4"]["candidate_sequence_relation"], "suffix_added"
             )
 
+    def test_resolve_record_idx_by_path_uses_stitched_fasta_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=6 path=stale\n"
+                "GGGTTT\n"
+                ">rec2 len=6 path=source_path|read_terminal_prefix=4\n"
+                "AAACCC\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_path\t0\tsource_path\tsuffix\t1\t3\tlocal_pass\t"
+                "support_rejected\tAAACCCTTT\ttrue\t1\t1\t1\t5\tTTT\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--resolve-record-idx-by-path",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "GGGTTT")
+            self.assertEqual(parsed[1][1], "AAACCCTTT")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["resolve_record_idx_by_path"], "true")
+            self.assertEqual(summary_row["selected_path_resolved_rows"], "1")
+            self.assertEqual(summary_row["selected_path_resolved_changed_rows"], "1")
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_path")
+            self.assertEqual(selected_row["record_idx"], "1")
+            self.assertEqual(selected_row["original_record_idx"], "0")
+            self.assertEqual(selected_row["source_resolution"], "path_normalized")
+
     def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -3825,3 +3825,69 @@ Cycle 71 is the 10-cycle baseline and Cycle 80 is the previous cycle.
 | completion uncovered-bases delta | n/a | -271 | -394 | -123 | n/a |
 | mean wall time, seconds | 0.194666666666667 | 0.2 | 0.2 | 0 | +0.005333333333333 |
 | max peak RSS, bytes | 39268352 | 36089856 | 36089856 | 0 | -3178496 |
+
+## Cycle 82 Performance Snapshot
+
+Cycle 82 moves the partial-to-full work from append-only diagnostics toward
+true source extension by fixing stale replay source resolution. Post-stitch
+component FASTAs can reorder or replace records, so candidate `record_idx`
+values from the original component path table may point at the wrong source.
+`bench/replay_read_terminal_support_rejected.py` now accepts
+`--resolve-record-idx-by-path`, building a unique index from FASTA `path=`
+headers and resolving replay sources from each row's `record_path` before
+falling back to `record_idx`. The selected/rejected sidecars and summary now
+report `original_record_idx`, `source_resolution`, and path-resolution counts.
+`bench/compare.py`, both real panel runners, and
+`bench/summarize_support_rejected_replay_panel.py` forward and preserve the new
+flag.
+
+The broad path-resolved source-extension probe improved aggregate k-mer recall
+and mean transcript coverage, but it was not accepted because one seed1
+isoform-specific target interval and terminal gap worsened. The accepted Cycle
+82 gate therefore runs on top of the Cycle 81 `stitch_base` FASTA, resolves
+sources by path, and tightens primary source-extension rows to
+`--max-component-introduced-novel-kmers 5` while keeping the Cycle 81
+same-component append bypass. This keeps path-resolved source patches that add
+low-novel terminal sequence, preserves the three path-anchor append candidates,
+and holds target interval/terminal-gap worsenings at zero.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-pathresolve-novel5-on-cycle81-stitchbase-cycle82/`. The
+machine-readable table is
+`work/degraded-recall-pathresolve-novel5-on-cycle81-stitchbase-cycle82/cycle82_performance_summary.tsv`.
+Cycle 72 is the 10-cycle baseline and Cycle 81 is the previous cycle.
+
+| metric | Cycle 72 baseline | Cycle 81 previous | Cycle 82 current | delta Cycle 82 vs Cycle 81 | delta Cycle 82 vs Cycle 72 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160081878871973 | 0.160186949893896 | +0.000105071021923 | +0.000194241811351 |
+| k-mer recall | 0.0863867940739021 | 0.0864550723351279 | 0.0864994532049247 | +0.000044380869797 | +0.000112659131023 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 452 | 452 | 0 | +3 |
+| assembly bases | 87973 | 88775 | 88814 | +39 | +841 |
+| path-resolve selected rows | n/a | n/a | 17 | n/a | n/a |
+| path-resolve applied source patches | n/a | n/a | 14 | n/a | n/a |
+| path-resolve added bases | n/a | n/a | 841 | n/a | n/a |
+| path-resolved selected rows | n/a | n/a | 15 | n/a | n/a |
+| path-resolved changed-index rows | n/a | n/a | 15 | n/a | n/a |
+| path-unresolved selected rows | n/a | n/a | 2 | n/a | n/a |
+| path-anchor append selected rows | n/a | 3 | 3 | 0 | n/a |
+| path-anchor append bases | n/a | 802 | 802 | 0 | n/a |
+| incremental k-mer-improved transcripts | n/a | n/a | 42 | n/a | n/a |
+| incremental interval-improved transcripts | n/a | n/a | 38 | n/a | n/a |
+| incremental interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| incremental target terminal-gap-improved transcripts | n/a | n/a | 22 | n/a | n/a |
+| incremental target terminal-gap-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| incremental target interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| incremental target uncovered-bases delta | n/a | n/a | -127 | n/a | n/a |
+| incremental completion internal-gap bases delta | n/a | n/a | -65 | n/a | n/a |
+| incremental completion uncovered-bases delta | n/a | n/a | -127 | n/a | n/a |

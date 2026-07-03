@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 82 fixes a real partial-to-full blocker: support-rejected replay rows
+  can carry stale `record_idx` values after stitch/reorder post-processing.
+  `bench/replay_read_terminal_support_rejected.py` now supports
+  `--resolve-record-idx-by-path`, resolving sources from the FASTA `path=`
+  header and the row `record_path` before falling back to `record_idx`; the
+  selected/rejected sidecars expose `original_record_idx` and
+  `source_resolution`, and `bench/compare.py`, both real-panel runners, and the
+  replay recommendation handoff preserve the new flag. A broad path-resolved
+  source-extension probe raised aggregate k-mer recall and mean transcript
+  coverage but was rejected because it worsened one seed1 isoform-specific
+  target interval/terminal gap. The accepted Cycle 82 probe therefore runs on
+  the Cycle 81 `stitch_base` FASTA with
+  `--max-component-introduced-novel-kmers 5`, keeping low-novel path-resolved
+  source patches plus the Cycle 81 same-component append bypass. On the
+  Arabidopsis degraded three-seed diagnostic in
+  `work/degraded-recall-pathresolve-novel5-on-cycle81-stitchbase-cycle82/`, it
+  selects `17` rows, applies `14` source patches, resolves `15` selected rows
+  through changed path-derived indices, keeps k-mer precision `1`,
+  uncontained contigs `0`, novel-kmer uncontained contigs `0`, and
+  truth-supported uncontained contigs `0`, and improves k-mer recall from Cycle
+  81's `0.0864550723351279` to `0.0864994532049247` plus mean transcript
+  coverage from `0.160081878871973` to `0.160186949893896`. Full transcript
+  recall and full/contained recall remain flat at `0.00111111111111111`, and
+  partial interval recall remains `0.637777777777778`; incremental target
+  interval-worsened and terminal-gap-worsened transcripts are both `0`, with
+  target uncovered delta `-127`. The next mutating step should replace the
+  coarse novel-kmer ceiling with an isoform-aware guard that detects when a
+  suffix extension helps one isoform but removes another isoform's contained
+  interval hit;
 - Cycle 81 tightens the Cycle 80 path-anchor append into an OR-style safety
   gate instead of attempting an unsafe zero-overlap stitch. Direct
   source/candidate concatenation, joined-copy, and N-gap joined-copy probes all

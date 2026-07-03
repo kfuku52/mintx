@@ -330,6 +330,7 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 " --same-component-rescue-require-candidate-terminal-same-component-shared-path-relation shared_suffix"
                 " --allow-non-boundary-source"
                 " --same-component-rescue-append-no-source-subsequence"
+                " --resolve-record-idx-by-path"
             )
             write_tsv(
                 summary,
@@ -390,6 +391,10 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-append-no-source-subsequence",
+                aggregate_row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-resolve-record-idx-by-path",
                 aggregate_row["compare_arg"],
             )
             rank1_row = read_tsv(rank1)[0]

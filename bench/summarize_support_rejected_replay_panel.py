@@ -121,6 +121,9 @@ REPLAY_FLAG_COMPARE_ARGS = {
     "--same-component-rescue-append-no-source-subsequence": (
         "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-append-no-source-subsequence"
     ),
+    "--resolve-record-idx-by-path": (
+        "--mintx-component-read-terminal-support-rejected-replay-resolve-record-idx-by-path"
+    ),
 }
 
 COMPARE_LABEL_FILTER_ARGS = {
