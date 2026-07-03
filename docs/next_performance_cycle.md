@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 100 adds a cross-source candidate surface audit for the
+  partial-to-full conversion path. `bench/summarize_candidate_surfaces.py`
+  reads heterogeneous candidate TSVs and normalizes candidate status, truth
+  class, existing-container no-op signals, and existing-partial absorption
+  signals without treating `evaluate_sim.py` rows such as
+  `status=truth_contained` as candidate accept/reject statuses. On
+  `work/candidate-surface-audit-cycle100/`, the same Cycle 99 boundary surface
+  still has `0` truth-supported non-existing-container rows and `428`
+  truth-uncontained non-existing-container rows. The read-terminal candidate
+  sidecars are different: across seeds 1-3 they contain `1239`
+  truth-supported non-existing-container rows, `115` truth-uncontained
+  non-existing-container rows, and `845` support-rejected truth-supported
+  non-existing-container rows carrying `11598` rejected extension bases. The
+  applied read-terminal rows add `102` already-applied truth-supported
+  non-existing-container rows with no truth-uncontained rows. This does not
+  change headline full recall yet, but it identifies the next mutating target:
+  materialize or replay support-rejected read-terminal extensions under
+  bridge/stitch gates, rather than spending another cycle on the current
+  boundary non-contained surface;
 - Cycle 99 promotes the Cycle 98 non-contained boundary surface audit from an
   ad hoc Python check into the normal boundary candidate sweep and aggregate
   machinery. `bench/summarize_boundary_join_candidates.py` now emits

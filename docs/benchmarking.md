@@ -4834,6 +4834,75 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 100 Performance Snapshot
+
+Cycle 100 moves the partial-to-full work from a boundary-only negative result
+to a cross-source candidate surface audit. The new
+`bench/summarize_candidate_surfaces.py` normalizes heterogeneous TSV sidecars
+from boundary joins, read-terminal candidates/applied rows, source-sink
+truth sidecars, and mate-union candidate rows. It distinguishes an
+existing-container no-op, where the candidate is already contained by an
+existing record, from a candidate that absorbs an existing same-component
+partial. It also treats `evaluate_sim.py` rows such as `status=truth_contained`
+as truth labels, not candidate acceptance labels.
+
+The result identifies the current real target. The Cycle 99 boundary surface
+still has `0` truth-supported non-existing-container rows and `428`
+truth-uncontained non-existing-container rows. In contrast, read-terminal
+candidate rows across seeds 1-3 have `1239` truth-supported
+non-existing-container rows and `115` truth-uncontained rows. The most
+important backlog is not the already accepted subset: `845` of those
+truth-supported non-existing-container rows are `support_rejected`, carrying
+`11598` rejected extension bases. Headline recall and focused replay metrics
+are unchanged because this cycle is diagnostic, but the next mutating cycle
+should now replay/materialize support-rejected read-terminal extensions under
+bridge/stitch guards rather than promote the unsafe boundary surface.
+
+Cycle 100 candidate surface audit:
+`work/candidate-surface-audit-cycle100/`. The machine-readable table is
+`work/candidate-surface-audit-cycle100/cycle100_performance_summary.tsv`.
+Cycle 90 is the 10-cycle baseline and Cycle 99 is the previous cycle.
+
+| metric | Cycle 90 baseline | Cycle 99 previous | Cycle 100 current | delta Cycle 100 vs Cycle 99 | delta Cycle 100 vs Cycle 90 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| boundary truth-supported non-existing-container rows | n/a | 0 | 0 | 0 | n/a |
+| boundary truth-uncontained non-existing-container rows | n/a | 428 | 428 | 0 | n/a |
+| candidate surface records audited | n/a | not evaluated | 2535 | n/a | n/a |
+| candidate surface sources audited | n/a | not evaluated | 11 | n/a | n/a |
+| candidate surface recommended sources | n/a | not evaluated | 8 | n/a | n/a |
+| read-terminal candidate truth-supported non-existing-container rows | n/a | not evaluated | 1239 | n/a | n/a |
+| read-terminal candidate truth-uncontained non-existing-container rows | n/a | not evaluated | 115 | n/a | n/a |
+| read-terminal candidate truth-supported non-existing-container fraction | n/a | not evaluated | 0.915066469719 | n/a | n/a |
+| read-terminal candidate positive truth-supported non-existing-container rows | n/a | not evaluated | 394 | n/a | n/a |
+| read-terminal candidate rejected truth-supported non-existing-container rows | n/a | not evaluated | 845 | n/a | n/a |
+| read-terminal candidate truth-supported non-existing-container extension bases | n/a | not evaluated | 18745 | n/a | n/a |
+| read-terminal rejected truth-supported non-existing-container extension bases | n/a | not evaluated | 11598 | n/a | n/a |
+| read-terminal applied truth-supported non-existing-container rows | n/a | not evaluated | 102 | n/a | n/a |
+| source-sink truth-supported non-existing-container rows | n/a | not evaluated | 3 | n/a | n/a |
+| mate-union truth-supported non-existing-container rows | n/a | not evaluated | 0 | n/a | n/a |
+| candidate surface recommendation | n/a | not evaluated | rt_candidates_surface_present_boundary_no_surface | n/a | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | Cycle 99 focused previous | Cycle 100 focused current | delta Cycle 100 vs Cycle 99 |
+|---|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 13 | 0 |
+| assembly records | 51 | 51 | 0 |
+
 ## Cycle 98 Performance Snapshot
 
 Cycle 98 keeps the boundary-join work on the partial-to-full conversion

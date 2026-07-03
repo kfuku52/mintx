@@ -298,6 +298,14 @@ now also report `candidate_contains_same_component_records_kept` and
 tie, rank-1 selection prefers gates that keep more candidates absorbing existing
 same-component partial records, nudging guarded extend replays toward
 partial-to-full conversion rather than generic source-only evidence.
+For a cross-source partial-to-full surface audit before choosing the next
+mutation point, run `bench/summarize_candidate_surfaces.py` on candidate TSVs
+from boundary joins, read-terminal candidates/applied rows, source-sink truth
+sidecars, or mate-union scans. The summary reports truth-supported
+non-existing-container rows separately from existing-container no-ops and from
+candidates that absorb existing same-component partials, so read-terminal
+support-rejected extension backlogs can be compared directly against boundary
+or stitch candidates.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require
