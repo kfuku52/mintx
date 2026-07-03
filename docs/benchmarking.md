@@ -4834,6 +4834,52 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 108 Performance Snapshot
+
+Cycle 108 adds a gene-level target summary for the primary-shorter
+partial-to-full worklist. `bench/summarize_read_terminal_primary_shorter_guard.py`
+now accepts `--target-summary-out`, aggregates the transcript-level target
+records by gene, computes safe extend/k-mer counts, rejected-regression counts,
+terminal-gap and interval-loss signals, and ranks the genes by a bridge/stitch
+priority score. This is the handoff from "which transcript changed" to "which
+gene should get the next guarded bridge/stitch implementation".
+
+On the Cycle 104 three-seed replay outputs, Cycle 108 ranks `AT2G16970` first
+with recommended next stage `bridge_stitch_after_terminal_extend` and top
+transcript `AT2G16970.2`. That gene has one direct safe partial-extend target,
+two safe partial k-mer targets, and three rejected-regression targets from the
+looser bridge4 probe, making it the best focused target for designing a
+bridge/stitch guard that keeps the `bridge12_profile` gains while avoiding the
+lower-threshold interval-loss cases. `AT1G30814` ranks second as a terminal
+extend/recheck target, and `AT1G16360` is retained as regression-only guard
+evidence.
+
+Cycle 108 primary-shorter target summary audit:
+`work/readterm-primary-shorter-target-summary-cycle108/`. The machine-readable
+table is
+`work/readterm-primary-shorter-target-summary-cycle108/cycle108_performance_summary.tsv`,
+and the gene-level target summary is
+`work/readterm-primary-shorter-target-summary-cycle108/cycle108_primary_shorter_target_summary.tsv`.
+Cycle 98 is the 10-cycle baseline and Cycle 107 is the previous cycle.
+
+| metric | Cycle 98 baseline | Cycle 107 previous | Cycle 108 current | delta Cycle 108 vs Cycle 107 | delta Cycle 108 vs Cycle 98 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| guard recommended variant | n/a | not evaluated | bridge12_profile | n/a | n/a |
+| target records | n/a | not evaluated | 23 | n/a | n/a |
+| safe partial extend targets | n/a | not evaluated | 2 | n/a | n/a |
+| rejected regression targets | n/a | not evaluated | 5 | n/a | n/a |
+| target summary genes | n/a | not evaluated | 3 | n/a | n/a |
+| recommended gene | n/a | not evaluated | AT2G16970 | n/a | n/a |
+| recommended stage | n/a | not evaluated | bridge_stitch_after_terminal_extend | n/a | n/a |
+| top transcript | n/a | not evaluated | AT2G16970.2 | n/a | n/a |
+
 ## Cycle 107 Performance Snapshot
 
 Cycle 107 adds a concrete target worklist for the primary-shorter

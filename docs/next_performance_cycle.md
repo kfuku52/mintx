@@ -6,6 +6,19 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 108 aggregates the Cycle 107 transcript worklist into a gene-level
+  bridge/stitch priority summary. `bench/summarize_read_terminal_primary_shorter_guard.py
+  --target-summary-out` ranks target genes by safe partial-extend/k-mer signal,
+  rejected-regression signal, and bridge/stitch readiness. On the Cycle 104
+  three-seed replay outputs, `AT2G16970` is rank 1 with recommended next stage
+  `bridge_stitch_after_terminal_extend` and top transcript `AT2G16970.2`: it has
+  one safe partial-extend target, two safe partial k-mer targets, and three
+  rejected-regression targets from the looser bridge4 probe. `AT1G30814` is a
+  terminal-extend/recheck target, and `AT1G16360` is regression-only guard
+  evidence. Headline recall is unchanged; the next mutating cycle should run the
+  `bridge12_profile` compare variant and implement a guarded bridge/stitch probe
+  around AT2G16970 that preserves the safe terminal extension while blocking the
+  bridge4 interval-loss pattern;
 - Cycle 107 turns the primary-shorter guard into a transcript-level worklist.
   `bench/summarize_read_terminal_primary_shorter_guard.py --target-records-out`
   now annotates replay `delta_records` with recommendation state, target

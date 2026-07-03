@@ -115,6 +115,7 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
             recommendation = root / "guard.rank1.tsv"
             variant_plan = root / "guard.variant_plan.tsv"
             targets = root / "guard.targets.tsv"
+            target_summary = root / "guard.target_summary.tsv"
 
             subprocess.run(
                 [
@@ -140,6 +141,8 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
                     str(variant_plan),
                     "--target-records-out",
                     str(targets),
+                    "--target-summary-out",
+                    str(target_summary),
                 ],
                 check=True,
             )
@@ -258,6 +261,15 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
                 unsafe_target["next_stage_hint"],
                 "bridge_or_stitch_guard_before_lowering_threshold",
             )
+            summary_rows = read_tsv(target_summary)
+            self.assertEqual(summary_rows[0]["gene_id"], "safe_gene")
+            self.assertEqual(summary_rows[0]["recommended"], "true")
+            self.assertEqual(
+                summary_rows[0]["recommended_next_stage"],
+                "bridge_stitch_after_terminal_extend",
+            )
+            self.assertEqual(summary_rows[0]["safe_partial_extend_targets"], "1")
+            self.assertEqual(summary_rows[0]["top_transcript"], "safe_tx")
 
 
 def selected_row(

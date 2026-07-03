@@ -143,6 +143,32 @@ TARGET_RECORD_FIELDS = [
     "hits_after",
 ]
 
+TARGET_SUMMARY_FIELDS = [
+    "gene_id",
+    "recommended",
+    "recommendation_rank",
+    "recommended_next_stage",
+    "priority_score",
+    "transcripts",
+    "safe_partial_extend_targets",
+    "safe_partial_kmer_targets",
+    "safe_secondary_kmer_signals",
+    "rejected_regression_targets",
+    "rejected_nonpromoted_signals",
+    "bridge_stitch_after_terminal_extend_targets",
+    "terminal_extend_then_recheck_stitch_targets",
+    "collect_more_sequence_evidence_targets",
+    "safe_interval_delta_sum",
+    "safe_kmer_delta_sum",
+    "safe_terminal_gap_delta_sum",
+    "regression_interval_loss_sum",
+    "regression_terminal_gap_increase_sum",
+    "variants",
+    "target_actions",
+    "next_stage_hints",
+    "top_transcript",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -170,6 +196,11 @@ def main() -> int:
             "optional TSV of per-transcript delta records annotated with guard "
             "recommendation state and next-stage hints"
         ),
+    )
+    parser.add_argument(
+        "--target-summary-out",
+        type=Path,
+        help="optional gene-level summary of --target-records-out worklist rows",
     )
     parser.add_argument("--min-runs", type=int, default=1)
     parser.add_argument("--min-selected-rows", type=int, default=1)
@@ -223,8 +254,15 @@ def main() -> int:
         write_tsv(args.recommendation_out, recommended_rows, FIELDS)
     if args.variant_plan_out:
         write_tsv(args.variant_plan_out, recommended_rows, FIELDS)
+    target_rows = target_record_rows(rows) if args.target_records_out or args.target_summary_out else []
     if args.target_records_out:
-        write_tsv(args.target_records_out, target_record_rows(rows), TARGET_RECORD_FIELDS)
+        write_tsv(args.target_records_out, target_rows, TARGET_RECORD_FIELDS)
+    if args.target_summary_out:
+        write_tsv(
+            args.target_summary_out,
+            target_summary_rows(target_rows),
+            TARGET_SUMMARY_FIELDS,
+        )
     return 0
 
 
@@ -407,6 +445,137 @@ def target_record_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 out.append(build_target_record_row(row, run_dir, delta))
     out.sort(key=target_record_sort_key)
     return out
+
+
+def target_summary_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    groups: dict[str, list[dict[str, str]]] = {}
+    for row in rows:
+        gene_id = row.get("gene_id", "") or row.get("copy_group", "") or row.get("transcript", "")
+        if not gene_id:
+            continue
+        groups.setdefault(gene_id, []).append(row)
+    summaries = [target_summary_row(gene_id, group_rows) for gene_id, group_rows in groups.items()]
+    summaries.sort(key=target_summary_sort_key)
+    for rank, row in enumerate(summaries, start=1):
+        row["recommendation_rank"] = str(rank)
+        row["recommended"] = "true" if rank == 1 else "false"
+    return summaries
+
+
+def target_summary_row(gene_id: str, rows: list[dict[str, str]]) -> dict[str, str]:
+    action_counts = count_by(rows, "target_action")
+    hint_counts = count_by(rows, "next_stage_hint")
+    safe_rows = [row for row in rows if row.get("recommended") == "true"]
+    regression_rows = [
+        row for row in rows if row.get("target_action") == "rejected_regression_review"
+    ]
+    score = target_priority_score(action_counts, hint_counts, safe_rows, regression_rows)
+    return {
+        "gene_id": gene_id,
+        "recommended": "false",
+        "recommendation_rank": "",
+        "recommended_next_stage": recommended_next_stage(hint_counts),
+        "priority_score": format_float(score),
+        "transcripts": ";".join(sorted({row.get("transcript", "") for row in rows if row.get("transcript", "")})),
+        "safe_partial_extend_targets": format_int(action_counts.get("safe_partial_extend_target", 0)),
+        "safe_partial_kmer_targets": format_int(action_counts.get("safe_partial_kmer_target", 0)),
+        "safe_secondary_kmer_signals": format_int(action_counts.get("safe_secondary_kmer_signal", 0)),
+        "rejected_regression_targets": format_int(action_counts.get("rejected_regression_review", 0)),
+        "rejected_nonpromoted_signals": format_int(action_counts.get("rejected_nonpromoted_signal", 0)),
+        "bridge_stitch_after_terminal_extend_targets": format_int(
+            hint_counts.get("bridge_stitch_after_terminal_extend", 0)
+        ),
+        "terminal_extend_then_recheck_stitch_targets": format_int(
+            hint_counts.get("terminal_extend_then_recheck_stitch", 0)
+        ),
+        "collect_more_sequence_evidence_targets": format_int(
+            hint_counts.get("collect_more_sequence_evidence", 0)
+        ),
+        "safe_interval_delta_sum": format_float(
+            sum(parse_float(row.get("interval_coverage_delta")) for row in safe_rows)
+        ),
+        "safe_kmer_delta_sum": format_float(
+            sum(parse_float(row.get("kmer_coverage_delta")) for row in safe_rows)
+        ),
+        "safe_terminal_gap_delta_sum": format_float(
+            sum(parse_float(row.get("terminal_gap_delta")) for row in safe_rows)
+        ),
+        "regression_interval_loss_sum": format_float(
+            sum(
+                min(0.0, parse_float(row.get("interval_coverage_delta")))
+                for row in regression_rows
+            )
+        ),
+        "regression_terminal_gap_increase_sum": format_float(
+            sum(
+                max(0.0, parse_float(row.get("terminal_gap_delta")))
+                for row in regression_rows
+            )
+        ),
+        "variants": ";".join(sorted({row.get("variant", "") for row in rows if row.get("variant", "")})),
+        "target_actions": format_counts(action_counts),
+        "next_stage_hints": format_counts(hint_counts),
+        "top_transcript": top_target_transcript(rows),
+    }
+
+
+def target_priority_score(
+    action_counts: dict[str, int],
+    hint_counts: dict[str, int],
+    safe_rows: list[dict[str, str]],
+    regression_rows: list[dict[str, str]],
+) -> float:
+    safe_terminal_gap_gain = -sum(
+        min(0.0, parse_float(row.get("terminal_gap_delta"))) for row in safe_rows
+    )
+    regression_signal = -sum(
+        min(0.0, parse_float(row.get("interval_coverage_delta")))
+        for row in regression_rows
+    )
+    return (
+        100.0 * hint_counts.get("bridge_stitch_after_terminal_extend", 0)
+        + 50.0 * action_counts.get("safe_partial_extend_target", 0)
+        + 20.0 * action_counts.get("safe_partial_kmer_target", 0)
+        + 5.0 * action_counts.get("safe_secondary_kmer_signal", 0)
+        + 10.0 * action_counts.get("rejected_regression_review", 0)
+        + safe_terminal_gap_gain
+        + 10.0 * regression_signal
+    )
+
+
+def recommended_next_stage(hint_counts: dict[str, int]) -> str:
+    if hint_counts.get("bridge_stitch_after_terminal_extend", 0):
+        return "bridge_stitch_after_terminal_extend"
+    if hint_counts.get("terminal_extend_then_recheck_stitch", 0):
+        return "terminal_extend_then_recheck_stitch"
+    if hint_counts.get("collect_more_sequence_evidence", 0):
+        return "collect_more_sequence_evidence"
+    if hint_counts.get("bridge_or_stitch_guard_before_lowering_threshold", 0):
+        return "bridge_or_stitch_guard_before_lowering_threshold"
+    return "inspect_partial_completion"
+
+
+def top_target_transcript(rows: list[dict[str, str]]) -> str:
+    ordered = sorted(rows, key=target_record_sort_key)
+    return ordered[0].get("transcript", "") if ordered else ""
+
+
+def count_by(rows: list[dict[str, str]], key: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        value = row.get(key, "")
+        if not value:
+            continue
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
+def format_counts(counts: dict[str, int]) -> str:
+    return ";".join(f"{key}={counts[key]}" for key in sorted(counts))
+
+
+def target_summary_sort_key(row: dict[str, str]) -> tuple[float, str]:
+    return (-parse_float(row.get("priority_score")), row.get("gene_id", ""))
 
 
 def build_target_record_row(
