@@ -4834,6 +4834,74 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 138 Performance Snapshot
+
+Cycle 138 moves the final-junction read-kmer safety check from materialization
+time into local-walk validation and selection. Cycle 137 proved that the
+terminal-to-cp83 chain should be rejected because the final
+left/bridge/right junction context has novel read k-mers. Cycle 138 makes that
+truth-free evidence available before `selected.tsv` is written:
+`bench/validate_partial_internal_local_walks.py` now accepts
+`--junction-read-kmer-safety-k`, `--max-junction-novel-read-kmers`, and
+`--min-junction-read-kmer-support-fraction`, writes junction-context support
+columns, and gates `materialization_ready` on both bridge-only safety and final
+junction-context safety. The selected TSV also carries the junction-context
+support fields for downstream audits.
+
+On the Cycle137 accepted seed3 replay, the AT2G16970 surface again has `5`
+bridge gaps and `5` pair-window candidates. Bridge-only validation would make
+two terminal-to-cp83 rows pre-junction-ready: both have `0` novel bridge
+25-mers. With Cycle138's pre-selection junction gate, both rows are rejected
+before selection because their final junction contexts still have `24` novel
+25-mers and support fraction `0.81954887218`. The local-walk summary therefore
+reports `2` junction-safety rejected rows, `0` materialization-ready rows, and
+`0` selected rows. The materializer is a clean no-op.
+
+The accepted replay is unchanged from Cycle137: full recall and full/contained
+recall remain `0`, partial interval recall remains `0.6533333333333333`,
+interval-75 recall remains `0.02666666666666667`, mean transcript coverage
+remains `0.17359921523239835`, k-mer recall remains `0.08856373263598469`,
+precision remains `1.0`, and uncontained/path-chimeric counts remain `0`/`0`.
+This cycle does not claim a recall gain; it changes the selector so unsafe
+terminal-to-internal chains are no longer surfaced as materialization
+candidates.
+
+Cycle 138 pre-selection final-junction internal bridge audit:
+`work/readterm-partial-to-full-cycle138/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle138/cycle138_performance_summary.tsv`.
+Cycle 128 is the 10-cycle baseline and Cycle 137 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 128 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.1703179650215402 | 0.08841352046128793 | 1.0 | 0 | 0 | 166 | 34851 |
+| 137 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+| 138 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+
+| metric | Cycle 138 current | delta Cycle 138 vs Cycle 137 | delta Cycle 138 vs Cycle 128 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.02666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.17359921523239835 | 0 | +0.00328125021085815 |
+| seed3 replay k-mer recall | 0.08856373263598469 | 0 | +0.000150212174696754 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 174 | 0 | +8 |
+| seed3 replay assembly bases | 36626 | 0 | +1775 |
+| bridge gaps | 5 | n/a | n/a |
+| pair-window candidate rows | 5 | n/a | n/a |
+| pre-junction-ready rows | 2 | 0 | n/a |
+| junction-safety rejected rows | 2 | 0 | n/a |
+| materialization-ready rows | 0 | -2 | n/a |
+| internal selected rows | 0 | -2 | n/a |
+| internal applied rows | 0 | 0 | n/a |
+| AT2G16970 interval-improved rows | 0 / 8 | n/a | n/a |
+| AT2G16970 interval-worsened rows | 0 / 8 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | 0 / 8 | n/a | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | n/a | n/a |
+
 ## Cycle 137 Performance Snapshot
 
 Cycle 137 makes the terminal-to-internal chaining guard more specific. Cycle

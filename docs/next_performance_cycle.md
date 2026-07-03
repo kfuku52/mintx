@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 138 moves the final-junction read-kmer gate from materialization into
+  local-walk validation and selection. `bench/validate_partial_internal_local_walks.py`
+  now accepts `--junction-read-kmer-safety-k`,
+  `--max-junction-novel-read-kmers`, and
+  `--min-junction-read-kmer-support-fraction`, reports junction-context support
+  columns, and requires final left/bridge/right junction-context safety before
+  setting `materialization_ready=true`. On the Cycle137 accepted seed3 replay,
+  the AT2G16970 surface still has `5` bridge gaps and `5` pair-window
+  candidates. Two terminal-to-cp83 rows are pre-junction-ready because their
+  bridge sequences have `0` novel 25-mers, but both have `24` novel
+  final-junction-context 25-mers and support fraction `0.81954887218`. Cycle138
+  rejects both before selection, yielding `0` selected rows and a clean no-op
+  materializer replay with precision/uncontained/path-chimeric still
+  `1.0`/`0`/`0`. Headline full/full-contained recall, partial recall, mean
+  coverage, and k-mer recall are unchanged from Cycle137. The next cycle should
+  use these pre-selection junction columns to expand or re-rank the candidate
+  surface, rather than repeatedly rediscovering the same rejected cp83 chain.
+  A concrete next lever is to probe terminal-left candidates and internal
+  windows by descending `junction_read_kmer_support_fraction`, keeping only
+  rows with `novel_junction_context_kmers=0` before local-walk selection;
 - Cycle 137 replaces the broad same-cycle endpoint block with a more specific
   final-junction read-kmer safety check for materialized internal bridges.
   `bench/materialize_partial_internal_bridges.py` now accepts

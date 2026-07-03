@@ -46,7 +46,13 @@ VALIDATION_FIELDS = [
     "bridge_read_kmer_support_fraction",
     "read_kmer_safety_pass",
     "read_kmer_safety_promoted",
+    "junction_read_kmer_safety_k",
+    "junction_context_kmers",
+    "novel_junction_context_kmers",
+    "junction_read_kmer_support_fraction",
+    "junction_read_kmer_safety_pass",
     "bridge_matches_gap",
+    "pre_junction_materialization_ready",
     "materialization_ready",
     "selection_reason",
     "source_row_id",
@@ -63,6 +69,7 @@ SUMMARY_FIELDS = [
     "materialization_ready_rows",
     "gap_shrink_ready_rows",
     "read_kmer_safety_rejected_rows",
+    "junction_read_kmer_safety_rejected_rows",
     "no_walk_rows",
     "ambiguous_rows",
     "length_mismatch_rows",
@@ -87,6 +94,9 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_k",
     "max_bridge_novel_read_kmers",
     "min_bridge_read_kmer_support_fraction",
+    "junction_read_kmer_safety_k",
+    "max_junction_novel_read_kmers",
+    "min_junction_read_kmer_support_fraction",
     "max_extra_extension_bases",
     "max_states",
     "validations_out",
@@ -116,6 +126,9 @@ SELECTED_FIELDS = [
     "bridge_read_kmers",
     "bridge_novel_read_kmers",
     "bridge_read_kmer_support_fraction",
+    "junction_context_kmers",
+    "novel_junction_context_kmers",
+    "junction_read_kmer_support_fraction",
     "transcripts",
     "guard_roles",
     "source_candidate_ids",
@@ -173,6 +186,14 @@ def main() -> int:
     parser.add_argument("--max-bridge-novel-read-kmers", type=int, default=0)
     parser.add_argument("--min-bridge-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument(
+        "--junction-read-kmer-safety-k",
+        type=int,
+        default=0,
+        help="require final left/bridge/right junction-context k-mers of this length to be read-observed; 0 disables",
+    )
+    parser.add_argument("--max-junction-novel-read-kmers", type=int, default=0)
+    parser.add_argument("--min-junction-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
         "--allow-read-kmer-safe",
         action="store_true",
         help=(
@@ -192,6 +213,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.junction_read_kmer_safety_k < 0:
+        parser.error("--junction-read-kmer-safety-k must be non-negative")
+    if args.max_junction_novel_read_kmers < 0:
+        parser.error("--max-junction-novel-read-kmers must be non-negative")
+
     records = read_fasta_by_name(args.component_fasta)
     rows = [
         row
@@ -208,9 +234,14 @@ def main() -> int:
         args.read_kmer_safety_k,
         args.scan_revcomp_reads,
     )
+    junction_safety_kmers = build_read_kmer_set(
+        reads,
+        args.junction_read_kmer_safety_k,
+        args.scan_revcomp_reads,
+    )
 
     validations = [
-        validate_row(row, idx, records, graph, safety_kmers, args)
+        validate_row(row, idx, records, graph, safety_kmers, junction_safety_kmers, args)
         for idx, row in enumerate(rows, start=1)
     ]
     validations.sort(key=validation_sort_key)
@@ -234,23 +265,46 @@ def validate_row(
     records: dict[str, FastaRecord],
     graph: dict[str, dict[str, int]],
     safety_kmers: set[str],
+    junction_safety_kmers: set[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     left = records.get(row.get("left_record", ""))
     right = records.get(row.get("right_record", ""))
     if left is None or right is None:
-        return validation_row(row, row_index, "missing_record", args, "", "", None, safety_kmers)
+        return validation_row(row, row_index, "missing_record", args, "", "", None, safety_kmers, junction_safety_kmers)
     left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
     right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
     if left_seq is None or right_seq is None:
-        return validation_row(row, row_index, "unsupported_orientation", args, "", "", None, safety_kmers)
+        return validation_row(
+            row,
+            row_index,
+            "unsupported_orientation",
+            args,
+            "",
+            "",
+            None,
+            safety_kmers,
+            junction_safety_kmers,
+        )
 
     walk_k = args.walk_k
     left_offset = parse_int(row.get("left_anchor_offset", "0"))
     right_offset = parse_int(row.get("right_anchor_offset", "0"))
     gap_bases = parse_int(row.get("gap_bases", "0"))
     if len(left_seq) < left_offset + walk_k or len(right_seq) < right_offset + walk_k:
-        return validation_row(row, row_index, "seed_too_short", args, "", "", None, safety_kmers)
+        return validation_row(
+            row,
+            row_index,
+            "seed_too_short",
+            args,
+            "",
+            "",
+            None,
+            safety_kmers,
+            junction_safety_kmers,
+            left_seq,
+            right_seq,
+        )
 
     left_seed = left_seq[len(left_seq) - left_offset - walk_k : len(left_seq) - left_offset]
     right_seed = right_seq[right_offset : right_offset + walk_k]
@@ -265,11 +319,47 @@ def validate_row(
         args.max_paths,
     )
     if walk is None:
-        return validation_row(row, row_index, "no_local_walk", args, left_seed, right_seed, None, safety_kmers)
+        return validation_row(
+            row,
+            row_index,
+            "no_local_walk",
+            args,
+            left_seed,
+            right_seed,
+            None,
+            safety_kmers,
+            junction_safety_kmers,
+            left_seq,
+            right_seq,
+        )
     if walk.state_limit_hit:
-        return validation_row(row, row_index, "state_limit", args, left_seed, right_seed, walk, safety_kmers)
+        return validation_row(
+            row,
+            row_index,
+            "state_limit",
+            args,
+            left_seed,
+            right_seed,
+            walk,
+            safety_kmers,
+            junction_safety_kmers,
+            left_seq,
+            right_seq,
+        )
     if walk.paths_found > 1:
-        return validation_row(row, row_index, "ambiguous_local_walk", args, left_seed, right_seed, walk, safety_kmers)
+        return validation_row(
+            row,
+            row_index,
+            "ambiguous_local_walk",
+            args,
+            left_seed,
+            right_seed,
+            walk,
+            safety_kmers,
+            junction_safety_kmers,
+            left_seq,
+            right_seq,
+        )
 
     bridge = bridge_from_walk(walk.sequence, walk_k, left_offset, right_offset)
     status = (
@@ -278,7 +368,19 @@ def validate_row(
         and len(bridge) == gap_bases
         else "walk_length_mismatch"
     )
-    return validation_row(row, row_index, status, args, left_seed, right_seed, walk, safety_kmers)
+    return validation_row(
+        row,
+        row_index,
+        status,
+        args,
+        left_seed,
+        right_seed,
+        walk,
+        safety_kmers,
+        junction_safety_kmers,
+        left_seq,
+        right_seq,
+    )
 
 
 def find_local_walk(
@@ -418,6 +520,48 @@ def bridge_read_kmer_safety(
     }
 
 
+def junction_read_kmer_safety(
+    left_seq: str,
+    bridge: str,
+    right_seq: str,
+    safety_kmers: set[str],
+    args: argparse.Namespace,
+) -> dict[str, int | float | bool]:
+    if args.junction_read_kmer_safety_k <= 0:
+        return {
+            "junction_kmers": 0,
+            "novel_kmers": 0,
+            "support_fraction": 1.0,
+            "pass": True,
+        }
+    context_kmers = kmers(
+        junction_context(left_seq, bridge, right_seq, args.junction_read_kmer_safety_k),
+        args.junction_read_kmer_safety_k,
+    )
+    if not context_kmers:
+        return {
+            "junction_kmers": 0,
+            "novel_kmers": 0,
+            "support_fraction": 1.0,
+            "pass": True,
+        }
+    supported = len(context_kmers & safety_kmers)
+    novel = len(context_kmers) - supported
+    fraction = supported / len(context_kmers)
+    return {
+        "junction_kmers": len(context_kmers),
+        "novel_kmers": novel,
+        "support_fraction": fraction,
+        "pass": novel <= args.max_junction_novel_read_kmers
+        and fraction >= args.min_junction_read_kmer_support_fraction,
+    }
+
+
+def junction_context(left_seq: str, bridge: str, right_seq: str, k: int) -> str:
+    flank = max(0, k - 1)
+    return left_seq[-flank:] + bridge.upper() + right_seq[:flank]
+
+
 def kmers(seq: str, k: int) -> set[str]:
     seq = seq.upper()
     if k <= 0 or len(seq) < k:
@@ -434,6 +578,9 @@ def validation_row(
     right_seed: str,
     walk: WalkPath | None,
     safety_kmers: set[str],
+    junction_safety_kmers: set[str],
+    left_seq: str = "",
+    right_seq: str = "",
 ) -> dict[str, str]:
     walk_sequence = walk.sequence if walk else ""
     left_offset = parse_int(source.get("left_anchor_offset", "0"))
@@ -448,6 +595,7 @@ def validation_row(
     bridge_matches_gap = len(bridge) == gap_bases
     gap_shrink = gap_bases - len(bridge)
     safety = bridge_read_kmer_safety(bridge, safety_kmers, args)
+    junction_safety = junction_read_kmer_safety(left_seq, bridge, right_seq, junction_safety_kmers, args)
     safe_role = has_role(source, "safe")
     read_kmer_promoted = (
         args.allow_read_kmer_safe
@@ -474,7 +622,8 @@ def validation_row(
         and ready_role
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
-    ready = (exact_ready or shrink_ready) and safety["pass"]
+    pre_junction_ready = (exact_ready or shrink_ready) and safety["pass"]
+    ready = pre_junction_ready and junction_safety["pass"]
     return {
         "validation_id": f"input_row_{row_index}",
         "status": status,
@@ -510,7 +659,13 @@ def validation_row(
         "bridge_read_kmer_support_fraction": f"{safety['support_fraction']:.12g}",
         "read_kmer_safety_pass": "true" if safety["pass"] else "false",
         "read_kmer_safety_promoted": "true" if read_kmer_promoted else "false",
+        "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),
+        "junction_context_kmers": str(junction_safety["junction_kmers"]),
+        "novel_junction_context_kmers": str(junction_safety["novel_kmers"]),
+        "junction_read_kmer_support_fraction": f"{junction_safety['support_fraction']:.12g}",
+        "junction_read_kmer_safety_pass": "true" if junction_safety["pass"] else "false",
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
+        "pre_junction_materialization_ready": "true" if pre_junction_ready else "false",
         "materialization_ready": "true" if ready else "false",
         "selection_reason": selection_reason(args),
         "source_row_id": source.get("row_id", ""),
@@ -573,6 +728,11 @@ def selected_rows(
                 "bridge_read_kmer_support_fraction": row.get(
                     "bridge_read_kmer_support_fraction", ""
                 ),
+                "junction_context_kmers": row.get("junction_context_kmers", ""),
+                "novel_junction_context_kmers": row.get("novel_junction_context_kmers", ""),
+                "junction_read_kmer_support_fraction": row.get(
+                    "junction_read_kmer_support_fraction", ""
+                ),
                 "transcripts": row.get("transcript", ""),
                 "guard_roles": row.get("guard_roles", ""),
                 "source_candidate_ids": row.get("validation_id", ""),
@@ -598,6 +758,12 @@ def selection_reason(args: argparse.Namespace) -> str:
             f";read_kmer_safety_k={args.read_kmer_safety_k}"
             f";max_bridge_novel_read_kmers<={args.max_bridge_novel_read_kmers}"
             f";min_bridge_read_kmer_support_fraction>={args.min_bridge_read_kmer_support_fraction:g}"
+        )
+    if args.junction_read_kmer_safety_k > 0:
+        reason += (
+            f";junction_read_kmer_safety_k={args.junction_read_kmer_safety_k}"
+            f";max_junction_novel_read_kmers<={args.max_junction_novel_read_kmers}"
+            f";min_junction_read_kmer_support_fraction>={args.min_junction_read_kmer_support_fraction:g}"
         )
     if args.allow_read_kmer_safe:
         return reason + ";safe_rows>=1_or_read_kmer_safety_promoted"
@@ -678,6 +844,13 @@ def summary_row(
                 for row in validations
             )
         ),
+        "junction_read_kmer_safety_rejected_rows": str(
+            sum(
+                row.get("pre_junction_materialization_ready") == "true"
+                and row.get("junction_read_kmer_safety_pass") == "false"
+                for row in validations
+            )
+        ),
         "no_walk_rows": str(counts.get("no_local_walk", 0)),
         "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
         "length_mismatch_rows": str(counts.get("walk_length_mismatch", 0)),
@@ -702,6 +875,9 @@ def summary_row(
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
         "max_bridge_novel_read_kmers": str(args.max_bridge_novel_read_kmers),
         "min_bridge_read_kmer_support_fraction": str(args.min_bridge_read_kmer_support_fraction),
+        "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),
+        "max_junction_novel_read_kmers": str(args.max_junction_novel_read_kmers),
+        "min_junction_read_kmer_support_fraction": str(args.min_junction_read_kmer_support_fraction),
         "max_extra_extension_bases": str(args.max_extra_extension_bases),
         "max_states": str(args.max_states),
         "validations_out": str(args.out),
