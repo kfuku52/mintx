@@ -4834,6 +4834,73 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 145 Performance Snapshot
+
+Cycle 145 refines the Cycle144 internal-bridge endpoint guard. Cycle144's
+accepted replay used the coarse `--reject-materialized-endpoints` safety gate,
+which safely blocked the chimeric AT1G67260 materialized-terminal endpoint but
+also blocked a safe AT4G10925 bridge. The materializer now accepts
+`--min-materialized-endpoint-extension-bases`, reports
+`materialized_endpoint_extension_rejected_rows`, records the configured floor,
+and writes the left/right materialized endpoint extension lengths into the
+applied TSV. This keeps the old all-endpoint rejection available while allowing
+a narrower terminal-endpoint guard.
+
+The diagnostic sweep confirmed the risk boundary. Lowering pair support to
+`16` admits one extra AT3G55380 bridge, but drops k-mer precision to
+`0.9988020998485009` and adds `1` uncontained/path-chimeric record. By
+contrast, keeping `pair_support >= 20` and replacing all-endpoint rejection with
+`--min-materialized-endpoint-extension-bases 10` rejects the short `3` bp
+AT1G67260 terminal endpoint while admitting the `17` bp AT4G10925 endpoint.
+The accepted replay applies `5` bridges, filters `590` rows by pair support,
+rejects `2` short materialized endpoints, skips `51` already-present sequences
+and `16` endpoint conflicts, and adds `2659` bases.
+
+Full and full/contained recall remain `0`, and partial interval recall remains
+`0.6533333333333333`. The improvement is still partial-to-full groundwork, but
+it is now visible in the stricter partial metrics: interval-75 recall improves
+from Cycle144 `0.03666666666666667` to `0.04`, mean transcript coverage
+improves to `0.18539761422669337`, and k-mer recall improves to
+`0.09698927007124837`. K-mer precision stays `1.0`, with
+uncontained/path-chimeric counts still `0`/`0`. The delta guard against the
+Cycle144 accepted replay passes: `1 / 5` scoped transcript rows improve interval
+and k-mer coverage, with no interval, k-mer, status, or full-loss regressions.
+
+Cycle 145 internal endpoint-extension replay audit:
+`work/readterm-partial-to-full-cycle145/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle145/cycle145_performance_summary.tsv`.
+Cycle 135 is the 10-cycle baseline and Cycle 144 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 135 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.1733531062220031 | 0.08856373263598469 | 1.0 | 0 | 0 | 173 | 36387 |
+| 144 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.18466219609783874 | 0.09667519006960969 | 1.0 | 0 | 0 | 243 | 55094 |
+| 145 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18539761422669337 | 0.09698927007124837 | 1.0 | 0 | 0 | 244 | 55995 |
+
+| metric | Cycle 145 current | delta Cycle 145 vs Cycle 144 | delta Cycle 145 vs Cycle 135 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04 | +0.00333333333333333 | +0.0133333333333333 |
+| seed3 replay mean transcript coverage | 0.18539761422669337 | +0.000735418128854637 | +0.0120445080046903 |
+| seed3 replay k-mer recall | 0.09698927007124837 | +0.000314080001638684 | +0.00842553743526368 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 244 | +1 | +71 |
+| seed3 replay assembly bases | 55995 | +901 | +19608 |
+| bridge target rows | 143 | 0 | n/a |
+| pair-window candidate rows | 2860 | 0 | n/a |
+| strict local-walk selected rows | 664 | 0 | n/a |
+| internal applied rows | 5 | +1 | +5 |
+| internal filtered pair-support rows | 590 | 0 | n/a |
+| materialized-endpoint rejected rows | 0 | -6 | n/a |
+| short materialized-endpoint rejected rows | 2 | +2 | n/a |
+| scoped interval improved rows | 1 / 5 | +1 | n/a |
+| scoped k-mer improved rows | 1 / 5 | +1 | n/a |
+| scoped full-loss rows | 0 / 5 | 0 | n/a |
+
 ## Cycle 144 Performance Snapshot
 
 Cycle 144 starts from the broad terminal replay accepted in Cycle143 and moves

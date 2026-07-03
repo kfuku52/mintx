@@ -491,6 +491,69 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "1")
             self.assertEqual(summary_row["min_selected_pair_support"], "5")
 
+    def test_min_materialized_endpoint_extension_bases_filters_short_terminal_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">short_mat materialized_partial_terminal_extension=true extension_bases=3\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+                ">long_mat materialized_partial_terminal_extension=true extension_bases=17\n"
+                "TTTTCCCC\n"
+                ">right2\n"
+                "CCCCAAAA\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "short\tseedA\tgene1\tshort_mat\tright\tTT\t2\t2\t8\t2\t21\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+                "long\tseedA\tgene1\tlong_mat\tright2\tAA\t2\t2\t8\t2\t21\t1\t1\t0\t"
+                "1\ttx2\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--min-materialized-endpoint-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["materialized_endpoint_extension", "applied"])
+            self.assertEqual(rows[0]["reject_reason"], "min_materialized_endpoint_extension_bases")
+            self.assertEqual(rows[0]["left_materialized_endpoint_extension_bases"], "3")
+            self.assertEqual(rows[1]["left_materialized_endpoint_extension_bases"], "17")
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(out)],
+                ["short_mat", "right", "long_mat", "partial_internal_bridge_1", "right2"],
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["materialized_endpoint_extension_rejected_rows"], "1")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["min_materialized_endpoint_extension_bases"], "10")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

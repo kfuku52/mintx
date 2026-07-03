@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 145 replaces Cycle144's coarse materialized-endpoint rejection with a
+  narrower terminal-endpoint extension-length guard. The diagnostic pair-support
+  sweep shows why the pair floor should stay at `20`: dropping to `16` admits one
+  extra AT3G55380 bridge, but lowers k-mer precision to `0.9988020998485009` and
+  adds `1` uncontained/path-chimeric record. The accepted replay keeps
+  `pair_support >= 20`, disables all-endpoint rejection, and uses
+  `bench/materialize_partial_internal_bridges.py --min-materialized-endpoint-extension-bases 10`.
+  This rejects the short `3` bp AT1G67260 materialized terminal endpoint while
+  admitting the `17` bp AT4G10925 endpoint, applying `5` bridges total. It
+  filters `590` selected rows by pair support, rejects `2` short materialized
+  endpoints, skips `51` already-present sequences and `16` endpoint conflicts,
+  and keeps precision/uncontained/path-chimeric at `1.0`/`0`/`0`. Full and
+  full-contained recall remain `0`, and partial interval recall remains
+  `0.6533333333333333`, but interval-75 recall improves
+  `0.03666666666666667 -> 0.04`, mean transcript coverage improves
+  `0.18466219609783874 -> 0.18539761422669337`, and k-mer recall improves
+  `0.09667519006960969 -> 0.09698927007124837`. The Cycle144 delta guard passes:
+  `1 / 5` scoped transcript rows improve interval and k-mer coverage with no
+  regressions. The next cycle should inspect the remaining high-pair
+  materialized-endpoint rows that were not admitted: keep AT1G67260-style very
+  short terminal endpoints blocked, but look for a read/mate or terminal-overlap
+  feature that can safely distinguish longer endpoint bridges from true
+  same-gene but wrong-junction joins;
 - Cycle 144 returns to internal bridging after the broad Cycle143 terminal
   replay. `bench/materialize_partial_internal_bridges.py` now accepts
   `--min-selected-pair-support`, reports `filtered_pair_support_rows`, and

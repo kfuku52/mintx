@@ -23,6 +23,8 @@ APPLIED_FIELDS = [
     "right_orientation",
     "left_materialized_endpoint",
     "right_materialized_endpoint",
+    "left_materialized_endpoint_extension_bases",
+    "right_materialized_endpoint_extension_bases",
     "bridge_sequence",
     "bridge_bases",
     "gap_bases",
@@ -63,6 +65,7 @@ SUMMARY_FIELDS = [
     "conflict_rows",
     "filtered_pair_support_rows",
     "materialized_endpoint_rejected_rows",
+    "materialized_endpoint_extension_rejected_rows",
     "junction_read_kmer_safety_rejected_rows",
     "selected_safe_rows",
     "selected_regression_review_rows",
@@ -80,6 +83,7 @@ SUMMARY_FIELDS = [
     "top_pair_support",
     "min_selected_pair_support",
     "reject_materialized_endpoints",
+    "min_materialized_endpoint_extension_bases",
     "junction_read_kmer_safety_enabled",
     "junction_read_kmer_safety_k",
     "max_junction_novel_read_kmers",
@@ -133,6 +137,15 @@ def main() -> int:
         help="reject selected bridge rows whose pair_support is below this value",
     )
     parser.add_argument(
+        "--min-materialized-endpoint-extension-bases",
+        type=int,
+        default=0,
+        help=(
+            "when reusing a materialized terminal-extension endpoint, reject rows "
+            "whose endpoint extension_bases is below this threshold; 0 disables"
+        ),
+    )
+    parser.add_argument(
         "--junction-read-kmer-safety-k",
         type=int,
         default=0,
@@ -154,6 +167,8 @@ def main() -> int:
         parser.error("--max-junction-novel-read-kmers must be non-negative")
     if args.min_selected_pair_support < 0:
         parser.error("--min-selected-pair-support must be non-negative")
+    if args.min_materialized_endpoint_extension_bases < 0:
+        parser.error("--min-materialized-endpoint-extension-bases must be non-negative")
     if args.junction_read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--junction-read-kmer-safety-k requires --left or --right reads")
 
@@ -220,6 +235,18 @@ def materialize(
                     "",
                     "materialized_endpoint",
                     "materialized_endpoint_rejected",
+                    left_record,
+                    right_record,
+                )
+            )
+            continue
+        if materialized_endpoint_extension_too_short(left_record, right_record, args):
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "materialized_endpoint_extension",
+                    "min_materialized_endpoint_extension_bases",
                     left_record,
                     right_record,
                 )
@@ -322,6 +349,8 @@ def report_row(
         "right_orientation": row.get("right_orientation", "+") or "+",
         "left_materialized_endpoint": "true" if is_materialized_partial_record(left_record) else "false",
         "right_materialized_endpoint": "true" if is_materialized_partial_record(right_record) else "false",
+        "left_materialized_endpoint_extension_bases": str(materialized_terminal_extension_bases(left_record)),
+        "right_materialized_endpoint_extension_bases": str(materialized_terminal_extension_bases(right_record)),
         "bridge_sequence": row.get("bridge_sequence", ""),
         "bridge_bases": row.get("bridge_bases", ""),
         "gap_bases": row.get("gap_bases", ""),
@@ -394,6 +423,9 @@ def summary_row(
         "conflict_rows": str(counts.get("conflict", 0)),
         "filtered_pair_support_rows": str(counts.get("filtered_pair_support", 0)),
         "materialized_endpoint_rejected_rows": str(counts.get("materialized_endpoint", 0)),
+        "materialized_endpoint_extension_rejected_rows": str(
+            counts.get("materialized_endpoint_extension", 0)
+        ),
         "junction_read_kmer_safety_rejected_rows": str(counts.get("junction_read_kmer_unsafe", 0)),
         "selected_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in selected_rows)),
         "selected_regression_review_rows": str(
@@ -429,6 +461,9 @@ def summary_row(
         "top_pair_support": top.get("pair_support", ""),
         "min_selected_pair_support": str(args.min_selected_pair_support),
         "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
+        "min_materialized_endpoint_extension_bases": str(
+            args.min_materialized_endpoint_extension_bases
+        ),
         "junction_read_kmer_safety_enabled": "true" if args.junction_read_kmer_safety_k > 0 else "false",
         "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),
         "max_junction_novel_read_kmers": str(args.max_junction_novel_read_kmers),
@@ -445,6 +480,41 @@ def is_materialized_partial_record(record: FastaRecord | None) -> bool:
         token.startswith("materialized_partial_") and token.endswith("=true")
         for token in record.header.split()
     )
+
+
+def materialized_endpoint_extension_too_short(
+    left_record: FastaRecord | None,
+    right_record: FastaRecord | None,
+    args: argparse.Namespace,
+) -> bool:
+    threshold = args.min_materialized_endpoint_extension_bases
+    if threshold <= 0:
+        return False
+    return any(
+        is_materialized_terminal_extension(record)
+        and materialized_terminal_extension_bases(record) < threshold
+        for record in (left_record, right_record)
+    )
+
+
+def is_materialized_terminal_extension(record: FastaRecord | None) -> bool:
+    return header_value(record, "materialized_partial_terminal_extension") == "true"
+
+
+def materialized_terminal_extension_bases(record: FastaRecord | None) -> int:
+    if not is_materialized_terminal_extension(record):
+        return 0
+    return parse_int(header_value(record, "extension_bases") or "0")
+
+
+def header_value(record: FastaRecord | None, key: str) -> str:
+    if record is None:
+        return ""
+    prefix = key + "="
+    for token in record.header.split():
+        if token.startswith(prefix):
+            return token[len(prefix) :]
+    return ""
 
 
 def junction_read_kmer_safety(
