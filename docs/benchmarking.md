@@ -3947,3 +3947,64 @@ Cycle 73 is the 10-cycle baseline and Cycle 82 is the previous cycle.
 | incremental target interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
 | incremental target terminal-gap-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
 | incremental target uncovered-bases delta | n/a | n/a | -87 | n/a | n/a |
+
+## Cycle 84 Performance Snapshot
+
+Cycle 84 starts from the Cycle 83 source-preserving extension-copy FASTA and
+uses those copy records as the source side of exact-overlap stitches. The new
+`bench/stitch_support_rejected_replay.py --source-extension-copy-sources`
+option resolves selected `copy_source_extension` rows to their emitted
+`source_extension_copy_*` FASTA records, leaving the original source partial
+unchanged. Stitch selected/candidate TSVs now include `source_record_kind`, and
+the summary reports how many source-extension-copy rows were eligible,
+candidate-producing, and stitched. `bench/compare.py`, `bench/run_real_panel.py`,
+and `bench/run_real_read_panel.py` forward the new flag.
+
+The accepted Cycle 84 probe uses `min_overlap=8` plus existing junction
+read-support and oriented read-pair support guards. It selects two source-copy
+stitches across the three Arabidopsis degraded seeds, both with read and pair
+support, and adds 245 bases. This is an honest incremental bridge step rather
+than the full/contained jump: full transcript recall, full/contained recall,
+partial interval recall, and mean transcript coverage stay flat versus Cycle
+83, while aggregate k-mer recall rises by `0.000018207536327`. The looser
+`min_overlap=4` probe is rejected because it creates four uncontained contigs
+and target interval/terminal-gap regressions.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-copy-source-stitch-cycle84/`. The machine-readable table
+is
+`work/degraded-recall-copy-source-stitch-cycle84/cycle84_performance_summary.tsv`.
+Cycle 74 is the 10-cycle baseline and Cycle 83 is the previous cycle.
+
+| metric | Cycle 74 baseline | Cycle 83 previous | Cycle 84 current | delta Cycle 84 vs Cycle 83 | delta Cycle 84 vs Cycle 74 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0865654555241096 | 0.0865836630604365 | +0.000018207536327 | +0.000196868986534 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 460 | 460 | 0 | +11 |
+| assembly bases | 87973 | 90940 | 91185 | +245 | +3212 |
+| source-copy selected rows | n/a | 8 | 8 | 0 | n/a |
+| source-copy emitted rows | n/a | 8 | 8 | 0 | n/a |
+| source-copy emitted bases | n/a | 2126 | 2126 | 0 | n/a |
+| source-copy added bases | n/a | 66 | 66 | 0 | n/a |
+| copy-source stitch candidate rows | n/a | n/a | 2 | n/a | n/a |
+| copy-source stitched rows | n/a | n/a | 2 | n/a | n/a |
+| copy-source stitch added bases | n/a | n/a | 245 | n/a | n/a |
+| read-supported stitched rows | n/a | n/a | 2 | n/a | n/a |
+| pair-supported stitched rows | n/a | n/a | 2 | n/a | n/a |
+| stitch k-mer-improved transcripts | n/a | n/a | 6 | n/a | n/a |
+| stitch interval-improved transcripts | n/a | n/a | 0 | n/a | n/a |
+| stitch interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| stitch target interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| stitch target terminal-gap-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| stitch target uncovered-bases delta | n/a | n/a | 0 | n/a | n/a |

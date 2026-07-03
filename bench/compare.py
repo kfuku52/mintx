@@ -1464,6 +1464,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-source-extension-copy-sources",
+        action="store_true",
+        help=(
+            "stitch from source_extension_copy_* records when selected replay rows "
+            "emitted source-preserving extension copies"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="drop stitched target records from the support-rejected stitch FASTA",
@@ -5432,6 +5440,12 @@ def run_read_terminal_support_rejected_stitch(
         cmd.append("--revcomp-left")
     if getattr(args, "mintx_revcomp_right", False):
         cmd.append("--revcomp-right")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_source_extension_copy_sources",
+        False,
+    ):
+        cmd.append("--source-extension-copy-sources")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_stitch_drop_targets",

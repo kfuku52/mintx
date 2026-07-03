@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 84 turns the Cycle 83 source-preserving extension copies into actual
+  stitch sources. `bench/stitch_support_rejected_replay.py` now accepts
+  `--source-extension-copy-sources`: when a selected replay row emitted a
+  `source_extension_copy_*` FASTA record, exact-overlap stitching starts from
+  that copy rather than the original source record. The source partial remains
+  untouched, while the copy can be extended into a longer bridge/stitch
+  candidate. The selected/candidate sidecars now report `source_record_kind`,
+  and summaries count source-extension-copy source rows, candidate rows,
+  stitched rows, added bases, and missing-copy-source rejects. `bench/compare.py`
+  forwards the new stitch flag, and both real-panel runners preserve it in
+  dry-run/variant commands. On the Arabidopsis degraded three-seed diagnostic in
+  `work/degraded-recall-copy-source-stitch-cycle84/`, the accepted read+pair
+  supported probe uses `min_overlap=8`, selects `2/8` source-copy rows as exact
+  overlap stitches, adds `245` bases, and keeps k-mer precision `1`,
+  uncontained contigs `0`, novel-kmer uncontained contigs `0`, and
+  truth-supported uncontained contigs `0`. K-mer recall rises from Cycle 83's
+  `0.0865654555241096` to `0.0865836630604365`, with `6` k-mer-improved
+  transcripts and zero target interval/terminal-gap worsening. Full transcript
+  recall, full/contained recall, partial interval recall, and mean transcript
+  coverage remain flat, so this is not yet the full conversion win. A looser
+  `min_overlap=4` probe selected more copy stitches but created `4`
+  uncontained contigs and target regressions, so the next mutating step should
+  keep the source-preserving copy path but replace short exact-overlap trust
+  with graph/read-pair anchored bridge scoring before admitting those additional
+  partial-to-full stitches;
 - Cycle 83 turns the Cycle 82 path-resolved source-extension probe into a
   source-preserving copy primitive. `bench/replay_read_terminal_support_rejected.py`
   now supports `--copy-source-extension-rows`, which emits selected prefix/suffix

@@ -29,6 +29,11 @@ SUMMARY_FIELDS = [
     "max_junction_anchor",
     "min_junction_supported_max_anchor",
     "min_junction_pair_supported_max_anchor",
+    "source_extension_copy_sources",
+    "source_extension_copy_source_rows",
+    "source_extension_copy_source_candidate_rows",
+    "source_extension_copy_source_stitched_rows",
+    "source_extension_copy_source_added_bases",
     "drop_targets",
     "dropped_target_records",
     "junction_read_supported_rows",
@@ -57,6 +62,7 @@ SUMMARY_FIELDS = [
     "rejected_junction_supported_max_anchor",
     "rejected_junction_pair_support",
     "rejected_junction_pair_supported_max_anchor",
+    "rejected_source_extension_copy_source",
     "rejected_conflict",
 ]
 
@@ -107,6 +113,7 @@ SELECTED_FIELDS = [
     "candidate_id",
     "source_record_idx",
     "target_record_idx",
+    "source_record_kind",
     "source_record_path",
     "target_record_name",
     "overlap_bases",
@@ -138,6 +145,7 @@ CANDIDATE_FIELDS = [
     "selected",
     "source_record_idx",
     "target_record_idx",
+    "source_record_kind",
     "source_record_path",
     "target_record_name",
     "overlap_bases",
@@ -179,6 +187,7 @@ class StitchCandidate:
     row: dict[str, str]
     source_idx: int
     target_idx: int
+    source_kind: str
     overlap: int
     added_bases: int
     junction_read_support: int
@@ -288,6 +297,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--source-extension-copy-sources",
+        action="store_true",
+        help=(
+            "when a selected row emitted a source_extension_copy_* record, stitch "
+            "from that copy instead of the original source record"
+        ),
+    )
+    parser.add_argument(
         "--drop-targets",
         action="store_true",
         help="drop target records fully contained by the stitched source record",
@@ -335,9 +352,14 @@ def candidates_from_selected_row(
     if row.get("side", "") != "suffix":
         rejected["side"] += 1
         return [], rejected, []
-    source_idx = parse_int(row.get("record_idx", "-1"))
+    source_idx, source_kind = resolve_source_idx(row, records, args)
     if source_idx < 0 or source_idx >= len(records):
-        rejected["record_idx"] += 1
+        key = (
+            "source_extension_copy_source"
+            if wants_source_extension_copy_source(row, args)
+            else "record_idx"
+        )
+        rejected[key] += 1
         return [], rejected, []
     source = records[source_idx].seq
     context = source_context_for(row, source_context)
@@ -362,6 +384,7 @@ def candidates_from_selected_row(
                     records,
                     source_idx,
                     target_idx,
+                    source_kind,
                     overlap,
                     added_bases,
                     empty_junction_support(),
@@ -395,6 +418,7 @@ def candidates_from_selected_row(
                     records,
                     source_idx,
                     target_idx,
+                    source_kind,
                     overlap,
                     added_bases,
                     support,
@@ -415,6 +439,7 @@ def candidates_from_selected_row(
                     records,
                     source_idx,
                     target_idx,
+                    source_kind,
                     overlap,
                     added_bases,
                     support,
@@ -432,6 +457,7 @@ def candidates_from_selected_row(
                     records,
                     source_idx,
                     target_idx,
+                    source_kind,
                     overlap,
                     added_bases,
                     support,
@@ -468,6 +494,7 @@ def candidates_from_selected_row(
                 records,
                 source_idx,
                 target_idx,
+                source_kind,
                 overlap,
                 added_bases,
                 support,
@@ -481,6 +508,7 @@ def candidates_from_selected_row(
                 row=row,
                 source_idx=source_idx,
                 target_idx=target_idx,
+                source_kind=source_kind,
                 overlap=overlap,
                 added_bases=added_bases,
                 junction_read_support=support.read_support,
@@ -509,6 +537,7 @@ def candidate_report_row(
     records: list[FastaRecord],
     source_idx: int,
     target_idx: int,
+    source_kind: str,
     overlap: int,
     added_bases: int,
     support: JunctionSupport,
@@ -524,6 +553,7 @@ def candidate_report_row(
         "selected": "false",
         "source_record_idx": str(source_idx),
         "target_record_idx": str(target_idx),
+        "source_record_kind": source_kind,
         "source_record_path": row.get("record_path", ""),
         "target_record_name": target.name,
         "overlap_bases": str(overlap),
@@ -552,6 +582,36 @@ def candidate_report_row(
         "source_header": source.header,
         "target_header": target.header,
     }
+
+
+def resolve_source_idx(
+    row: dict[str, str],
+    records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> tuple[int, str]:
+    if wants_source_extension_copy_source(row, args):
+        return source_extension_copy_record_idx(row, records), "source_extension_copy"
+    return parse_int(row.get("record_idx", "-1")), "record_idx"
+
+
+def wants_source_extension_copy_source(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return bool(args.source_extension_copy_sources) and row.get(
+        "sequence_mode", ""
+    ) == "copy_source_extension"
+
+
+def source_extension_copy_record_idx(
+    row: dict[str, str],
+    records: list[FastaRecord],
+) -> int:
+    name = f"source_extension_copy_{row.get('candidate_id', '')}"
+    for idx, record in enumerate(records):
+        if record.name == name:
+            return idx
+    return -1
 
 
 def junction_read_support(
@@ -882,6 +942,7 @@ def write_selected(
                     "candidate_id": candidate.candidate_id,
                     "source_record_idx": candidate.source_idx,
                     "target_record_idx": candidate.target_idx,
+                    "source_record_kind": candidate.source_kind,
                     "source_record_path": row.get("record_path", ""),
                     "target_record_name": target.name,
                     "overlap_bases": candidate.overlap,
@@ -978,6 +1039,37 @@ def write_summary(
         ),
         "min_junction_pair_supported_max_anchor": str(
             args.min_junction_pair_supported_max_anchor
+        ),
+        "source_extension_copy_sources": (
+            "true" if args.source_extension_copy_sources else "false"
+        ),
+        "source_extension_copy_source_rows": str(
+            sum(
+                1
+                for row_item in selected_rows
+                if wants_source_extension_copy_source(row_item, args)
+            )
+        ),
+        "source_extension_copy_source_candidate_rows": str(
+            sum(
+                1
+                for candidate in candidates
+                if candidate.source_kind == "source_extension_copy"
+            )
+        ),
+        "source_extension_copy_source_stitched_rows": str(
+            sum(
+                1
+                for candidate in stitched
+                if candidate.source_kind == "source_extension_copy"
+            )
+        ),
+        "source_extension_copy_source_added_bases": str(
+            sum(
+                candidate.added_bases
+                for candidate in stitched
+                if candidate.source_kind == "source_extension_copy"
+            )
         ),
         "drop_targets": "true" if args.drop_targets else "false",
         "dropped_target_records": (
