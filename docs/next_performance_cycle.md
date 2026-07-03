@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 129 adds the truth-free safety gate needed before promoting additional
+  orientation-aware gap-shrink stitches. `bench/validate_partial_internal_local_walks.py`
+  now accepts `--read-kmer-safety-k`, `--max-bridge-novel-read-kmers`, and
+  `--min-bridge-read-kmer-support-fraction`, checking selected bridge sequence
+  against longer read-observed k-mers than the local-walk graph itself.
+  `bench/materialize_partial_internal_bridges.py` also rejects already-present
+  materialized sequences, so repeated cycles do not duplicate the same cp83
+  bridge. On the Cycle128 seed3 replay, the refreshed AT2G16970 target surface
+  has `6` internal gaps and `6` pair-window candidates. With
+  `read_kmer_safety_k=25`, the cp82 regression-review short-walk candidate is
+  rejected because its `334` bp bridge contains `7` novel bridge 25-mers and
+  has only `0.977419354839` bridge 25-mer support; the two cp83 safe rows pass
+  safety but are skipped as existing sequences. The replay is a clean no-op:
+  seed3 k-mer recall remains `0.08841352046128793`, mean transcript coverage
+  remains `0.1703179650215402`, full/full-contained recall remains `0`, k-mer
+  precision remains `1.0`, uncontained contigs remain `0`, and path-chimeric
+  records remain `0`. The next cycle should use this filter to search beyond
+  the blocked cp82 candidate: either a longer-read-kmer-supported terminal
+  extension into the remaining left gaps, or a multi-record stitch that avoids
+  the cp82 bridge 25-mer novelty rather than overriding the safety gate;
 - Cycle 128 moves the internal bridge path through the orientation-conflict
   barrier that blocked the remaining AT2G16970 partial-to-full candidates.
   `bench/probe_partial_internal_pair_windows.py` now probes record suffixes and

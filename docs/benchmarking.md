@@ -4834,6 +4834,63 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 129 Performance Snapshot
+
+Cycle 129 hardens the Cycle128 orientation-aware gap-shrink path before trying
+to promote broader cp82-side stitching. `bench/validate_partial_internal_local_walks.py`
+now has an opt-in read-kmer safety gate for selected bridge sequence:
+`--read-kmer-safety-k`, `--max-bridge-novel-read-kmers`, and
+`--min-bridge-read-kmer-support-fraction`. This checks a longer read-observed
+k-mer set than the local-walk graph itself, so short-read de Bruijn paths that
+can be assembled from supported edges but are not observed as longer bridge
+k-mers can be rejected without using truth. `bench/materialize_partial_internal_bridges.py`
+also rejects a selected bridge when the materialized sequence is already present
+in the input replay, preventing duplicate bridge inflation on repeated cycles.
+
+On the Cycle128 seed3 replay, the Cycle129 target refresh finds `6` AT2G16970
+internal gaps and `6` pair-window candidates. Bounded gap-shrink validation with
+`read_kmer_safety_k=25` selects the two cp83 safe rows but rejects the
+regression-review cp82 short-walk row: its `334` bp bridge has `7` novel bridge
+25-mers and only `0.977419354839` bridge 25-mer support. The cp83 bridge rows
+have `0` novel bridge 25-mers, but both materialized sequences already exist
+from Cycle128, so the materializer emits a clean no-op: `0` applied rows,
+`2` existing-sequence rows, and no added records or bases.
+
+The Cycle129 replay therefore preserves Cycle128 metrics exactly. Full and
+full/contained recall remain `0`, partial interval recall remains
+`0.6533333333333333`, seed3 k-mer recall remains `0.08841352046128793`, mean
+transcript coverage remains `0.1703179650215402`, k-mer precision remains
+`1.0`, uncontained contigs remain `0`, and path-chimeric records remain `0`.
+This is a safety/progression cycle rather than a recall-gain cycle: it prevents
+the known unsafe cp82 diagnostic candidate from being promoted by pair support
+alone, and it keeps the cp83 gain from being counted twice.
+
+Cycle 129 read-kmer-safe gap-shrink audit:
+`work/readterm-partial-to-full-cycle129/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle129/cycle129_performance_summary.tsv`.
+Cycle 119 is the 10-cycle baseline and Cycle 128 is the previous cycle.
+
+| metric | Cycle 119 baseline | Cycle 128 previous | Cycle 129 current | delta Cycle 129 vs Cycle 128 | delta Cycle 129 vs Cycle 119 |
+|---|---:|---:|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0.6533333333333333 | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.013333333333333334 | 0.02666666666666667 | 0.02666666666666667 | 0 | +0.013333333333333334 |
+| seed3 replay mean transcript coverage | 0.1670539044185212 | 0.1703179650215402 | 0.1703179650215402 | 0 | +0.003264060603019009 |
+| seed3 replay k-mer recall | 0.08786046654535895 | 0.08841352046128793 | 0.08841352046128793 | 0 | +0.0005530539159289832 |
+| seed3 replay k-mer precision | 1.0 | 1.0 | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay assembly records | 162 | 166 | 166 | 0 | +4 |
+| seed3 replay assembly bases | 33716 | 34851 | 34851 | 0 | +1135 |
+| safety-selected rows | not evaluated | 3 | 2 | -1 | n/a |
+| read-kmer-safety rejected rows | not evaluated | not evaluated | 1 | n/a | n/a |
+| existing-sequence rows | not evaluated | 0 | 2 | +2 | n/a |
+| applied bridge/stitch rows | 1 | 1 | 0 | -1 | -1 |
+| AT2G16970 guard | pass | pass | pass | pass | pass |
+| AT2G16970 interval-improved rows | 8 / 8 | 1 / 8 | 0 / 8 | -1 | n/a |
+| AT2G16970 k-mer-improved rows | 8 / 8 | 3 / 8 | 0 / 8 | -3 | n/a |
+
 ## Cycle 128 Performance Snapshot
 
 Cycle 128 moves the partial-to-full bridge path past the `+/+`-only internal

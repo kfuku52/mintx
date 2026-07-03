@@ -216,6 +216,57 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual(applied_row["left_orientation"], "-")
             self.assertEqual(applied_row["right_orientation"], "+")
 
+    def test_rejects_materialized_sequence_that_already_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">existing_bridge\n"
+                "AAAACCCCTTGGGGTTTT\n"
+                ">right\n"
+                "GGGGTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual([record[0].split()[0] for record in read_fasta(out)], ["left", "existing_bridge", "right"])
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "existing_sequence")
+            self.assertEqual(applied_row["reject_reason"], "materialized_sequence_already_present")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_rows"], "0")
+            self.assertEqual(summary_row["existing_sequence_rows"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

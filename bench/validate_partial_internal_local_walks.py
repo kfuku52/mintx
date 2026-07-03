@@ -40,6 +40,11 @@ VALIDATION_FIELDS = [
     "bridge_sequence",
     "bridge_bases",
     "gap_shrink_bases",
+    "read_kmer_safety_k",
+    "bridge_read_kmers",
+    "bridge_novel_read_kmers",
+    "bridge_read_kmer_support_fraction",
+    "read_kmer_safety_pass",
     "bridge_matches_gap",
     "materialization_ready",
     "selection_reason",
@@ -55,6 +60,7 @@ SUMMARY_FIELDS = [
     "exact_gap_validated_rows",
     "materialization_ready_rows",
     "gap_shrink_ready_rows",
+    "read_kmer_safety_rejected_rows",
     "no_walk_rows",
     "ambiguous_rows",
     "length_mismatch_rows",
@@ -75,6 +81,9 @@ SUMMARY_FIELDS = [
     "ready_min_path_edge_count",
     "allow_gap_shrink_stitches",
     "max_gap_shrink_bases",
+    "read_kmer_safety_k",
+    "max_bridge_novel_read_kmers",
+    "min_bridge_read_kmer_support_fraction",
     "max_extra_extension_bases",
     "max_states",
     "validations_out",
@@ -148,6 +157,14 @@ def main() -> int:
         help="select unique safe local walks that bridge a shorter path than the truth-derived gap",
     )
     parser.add_argument("--max-gap-shrink-bases", type=int, default=0)
+    parser.add_argument(
+        "--read-kmer-safety-k",
+        type=int,
+        default=0,
+        help="require selected bridge sequence k-mers of this length to be read-observed; 0 disables",
+    )
+    parser.add_argument("--max-bridge-novel-read-kmers", type=int, default=0)
+    parser.add_argument("--min-bridge-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-extra-extension-bases", type=int, default=50)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
@@ -171,9 +188,14 @@ def main() -> int:
     ]
     reads = read_fastx(args.left) + read_fastx(args.right)
     graph = build_kmer_graph(reads, args.walk_k, args.min_path_edge_count, args.scan_revcomp_reads)
+    safety_kmers = build_read_kmer_set(
+        reads,
+        args.read_kmer_safety_k,
+        args.scan_revcomp_reads,
+    )
 
     validations = [
-        validate_row(row, idx, records, graph, args)
+        validate_row(row, idx, records, graph, safety_kmers, args)
         for idx, row in enumerate(rows, start=1)
     ]
     validations.sort(key=validation_sort_key)
@@ -196,23 +218,24 @@ def validate_row(
     row_index: int,
     records: dict[str, FastaRecord],
     graph: dict[str, dict[str, int]],
+    safety_kmers: set[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     left = records.get(row.get("left_record", ""))
     right = records.get(row.get("right_record", ""))
     if left is None or right is None:
-        return validation_row(row, row_index, "missing_record", args, "", "", None)
+        return validation_row(row, row_index, "missing_record", args, "", "", None, safety_kmers)
     left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
     right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
     if left_seq is None or right_seq is None:
-        return validation_row(row, row_index, "unsupported_orientation", args, "", "", None)
+        return validation_row(row, row_index, "unsupported_orientation", args, "", "", None, safety_kmers)
 
     walk_k = args.walk_k
     left_offset = parse_int(row.get("left_anchor_offset", "0"))
     right_offset = parse_int(row.get("right_anchor_offset", "0"))
     gap_bases = parse_int(row.get("gap_bases", "0"))
     if len(left_seq) < left_offset + walk_k or len(right_seq) < right_offset + walk_k:
-        return validation_row(row, row_index, "seed_too_short", args, "", "", None)
+        return validation_row(row, row_index, "seed_too_short", args, "", "", None, safety_kmers)
 
     left_seed = left_seq[len(left_seq) - left_offset - walk_k : len(left_seq) - left_offset]
     right_seed = right_seq[right_offset : right_offset + walk_k]
@@ -227,11 +250,11 @@ def validate_row(
         args.max_paths,
     )
     if walk is None:
-        return validation_row(row, row_index, "no_local_walk", args, left_seed, right_seed, None)
+        return validation_row(row, row_index, "no_local_walk", args, left_seed, right_seed, None, safety_kmers)
     if walk.state_limit_hit:
-        return validation_row(row, row_index, "state_limit", args, left_seed, right_seed, walk)
+        return validation_row(row, row_index, "state_limit", args, left_seed, right_seed, walk, safety_kmers)
     if walk.paths_found > 1:
-        return validation_row(row, row_index, "ambiguous_local_walk", args, left_seed, right_seed, walk)
+        return validation_row(row, row_index, "ambiguous_local_walk", args, left_seed, right_seed, walk, safety_kmers)
 
     bridge = bridge_from_walk(walk.sequence, walk_k, left_offset, right_offset)
     status = (
@@ -240,7 +263,7 @@ def validate_row(
         and len(bridge) == gap_bases
         else "walk_length_mismatch"
     )
-    return validation_row(row, row_index, status, args, left_seed, right_seed, walk)
+    return validation_row(row, row_index, status, args, left_seed, right_seed, walk, safety_kmers)
 
 
 def find_local_walk(
@@ -334,6 +357,59 @@ def build_kmer_graph(
     }
 
 
+def build_read_kmer_set(
+    reads: list[str],
+    k: int,
+    scan_revcomp: bool,
+) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for read in reads:
+        for seq in oriented_reads(read, scan_revcomp):
+            out.update(kmers(seq, k))
+    return out
+
+
+def bridge_read_kmer_safety(
+    bridge: str,
+    safety_kmers: set[str],
+    args: argparse.Namespace,
+) -> dict[str, int | float | bool]:
+    if args.read_kmer_safety_k <= 0:
+        return {
+            "bridge_kmers": 0,
+            "novel_kmers": 0,
+            "support_fraction": 1.0,
+            "pass": True,
+        }
+    bridge_kmers = kmers(bridge, args.read_kmer_safety_k)
+    if not bridge_kmers:
+        return {
+            "bridge_kmers": 0,
+            "novel_kmers": 0,
+            "support_fraction": 1.0,
+            "pass": True,
+        }
+    supported = len(bridge_kmers & safety_kmers)
+    novel = len(bridge_kmers) - supported
+    fraction = supported / len(bridge_kmers)
+    return {
+        "bridge_kmers": len(bridge_kmers),
+        "novel_kmers": novel,
+        "support_fraction": fraction,
+        "pass": novel <= args.max_bridge_novel_read_kmers
+        and fraction >= args.min_bridge_read_kmer_support_fraction,
+    }
+
+
+def kmers(seq: str, k: int) -> set[str]:
+    seq = seq.upper()
+    if k <= 0 or len(seq) < k:
+        return set()
+    return {seq[idx : idx + k] for idx in range(0, len(seq) - k + 1) if "N" not in seq[idx : idx + k]}
+
+
 def validation_row(
     source: dict[str, str],
     row_index: int,
@@ -342,6 +418,7 @@ def validation_row(
     left_seed: str,
     right_seed: str,
     walk: WalkPath | None,
+    safety_kmers: set[str],
 ) -> dict[str, str]:
     walk_sequence = walk.sequence if walk else ""
     left_offset = parse_int(source.get("left_anchor_offset", "0"))
@@ -355,6 +432,7 @@ def validation_row(
     )
     bridge_matches_gap = len(bridge) == gap_bases
     gap_shrink = gap_bases - len(bridge)
+    safety = bridge_read_kmer_safety(bridge, safety_kmers, args)
     exact_ready = (
         status == "validated_local_walk"
         and bridge_matches_gap
@@ -372,7 +450,7 @@ def validation_row(
         and has_role(source, "safe")
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
-    ready = exact_ready or shrink_ready
+    ready = (exact_ready or shrink_ready) and safety["pass"]
     return {
         "validation_id": f"input_row_{row_index}",
         "status": status,
@@ -402,6 +480,11 @@ def validation_row(
         "bridge_sequence": bridge,
         "bridge_bases": str(len(bridge)),
         "gap_shrink_bases": str(gap_shrink),
+        "read_kmer_safety_k": str(args.read_kmer_safety_k),
+        "bridge_read_kmers": str(safety["bridge_kmers"]),
+        "bridge_novel_read_kmers": str(safety["novel_kmers"]),
+        "bridge_read_kmer_support_fraction": f"{safety['support_fraction']:.12g}",
+        "read_kmer_safety_pass": "true" if safety["pass"] else "false",
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
         "materialization_ready": "true" if ready else "false",
         "selection_reason": selection_reason(args),
@@ -477,6 +560,12 @@ def selection_reason(args: argparse.Namespace) -> str:
     )
     if args.allow_gap_shrink_stitches:
         reason += f";allow_gap_shrink_stitches<={args.max_gap_shrink_bases}bp"
+    if args.read_kmer_safety_k > 0:
+        reason += (
+            f";read_kmer_safety_k={args.read_kmer_safety_k}"
+            f";max_bridge_novel_read_kmers<={args.max_bridge_novel_read_kmers}"
+            f";min_bridge_read_kmer_support_fraction>={args.min_bridge_read_kmer_support_fraction:g}"
+        )
     return reason + ";safe_rows>=1"
 
 
@@ -537,6 +626,20 @@ def summary_row(
                 for row in validations
             )
         ),
+        "read_kmer_safety_rejected_rows": str(
+            sum(
+                row.get("read_kmer_safety_pass") == "false"
+                and (
+                    row.get("status") == "validated_local_walk"
+                    or (
+                        args.allow_gap_shrink_stitches
+                        and row.get("status") == "walk_length_mismatch"
+                        and parse_int(row.get("gap_shrink_bases", "0")) > 0
+                    )
+                )
+                for row in validations
+            )
+        ),
         "no_walk_rows": str(counts.get("no_local_walk", 0)),
         "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
         "length_mismatch_rows": str(counts.get("walk_length_mismatch", 0)),
@@ -557,6 +660,9 @@ def summary_row(
         "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
         "allow_gap_shrink_stitches": "true" if args.allow_gap_shrink_stitches else "false",
         "max_gap_shrink_bases": str(args.max_gap_shrink_bases),
+        "read_kmer_safety_k": str(args.read_kmer_safety_k),
+        "max_bridge_novel_read_kmers": str(args.max_bridge_novel_read_kmers),
+        "min_bridge_read_kmer_support_fraction": str(args.min_bridge_read_kmer_support_fraction),
         "max_extra_extension_bases": str(args.max_extra_extension_bases),
         "max_states": str(args.max_states),
         "validations_out": str(args.out),

@@ -47,6 +47,7 @@ SUMMARY_FIELDS = [
     "added_bases",
     "missing_record_rows",
     "unsupported_orientation_rows",
+    "existing_sequence_rows",
     "conflict_rows",
     "selected_safe_rows",
     "selected_regression_review_rows",
@@ -102,6 +103,7 @@ def materialize(
     selected_rows: list[dict[str, str]],
 ) -> tuple[list[FastaRecord], list[dict[str, str]]]:
     by_name = {record.name: record for record in records}
+    existing_sequences = {record.seq for record in records}
     selected_by_left: dict[str, list[dict[str, str]]] = {}
     reports: list[dict[str, str]] = []
     used_records: set[str] = set()
@@ -118,6 +120,12 @@ def materialize(
         if left_seq is None or right_seq is None:
             reports.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
             continue
+        seq = left_seq + row.get("bridge_sequence", "") + right_seq
+        if seq in existing_sequences:
+            reports.append(
+                report_row(row, "", "existing_sequence", "materialized_sequence_already_present")
+            )
+            continue
         if left in used_records or right in used_records:
             reports.append(report_row(row, "", "conflict", "record_reused"))
             continue
@@ -126,6 +134,7 @@ def materialize(
         applied_count += 1
         output_name = next_output_name(applied_count, used_output_names)
         used_output_names.add(output_name)
+        existing_sequences.add(seq)
         reports.append(report_row(row, output_name, "applied", ""))
         selected_by_left.setdefault(left, []).append(row | {"output_record_name": output_name})
 
@@ -225,6 +234,7 @@ def summary_row(
         ),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
+        "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
         "selected_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in selected_rows)),
         "selected_regression_review_rows": str(
