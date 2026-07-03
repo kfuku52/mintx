@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 152 continues the terminal-chain conversion on AT3G63400 while keeping
+  replacement provenance unambiguous. `bench/materialize_partial_terminal_extensions.py`
+  now starts new `partial_terminal_extension_*` names after the highest existing
+  prefix index, so suppressed records are not silently reused in later chain
+  products. Re-probing the compact Cycle151 assembly emits `16` support-1
+  candidates; the accepted replay tightens support-1 admission to overlap
+  `>= 50`, gap-closed fraction `>= 0.7`, and read-kmer safety with `0` novel
+  25-mers. This applies one AT3G63400 right extension (`24` bp), suppresses
+  `partial_terminal_extension_73` (`449` bp), emits
+  `partial_terminal_extension_75`, and keeps record count unchanged while adding
+  `24` net bases. AT3G63400.1/3 right gaps shrink `34 -> 10` bases. The relaxed
+  support-1 diagnostic with overlap `>= 40` and gap-closed fraction `>= 0.45`
+  is rejected because it also accepts an AT1G30814 `MinTx_cp23` right extension,
+  lowering precision to `0.9997569866342649`, adding `1` uncontained/path
+  chimeric record, and lowering partial interval recall to `0.65`. The accepted
+  Cycle152 replay preserves full/full-contained recall at `0`, partial recall at
+  `0.6533333333333333`, interval-75 recall at `0.04666666666666667`, and
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`, while mean coverage
+  improves `0.18728804880555222 -> 0.18736447741544413` and k-mer recall
+  improves `0.0981363448598418 -> 0.09821827877331275`. The all-transcript
+  guard passes versus Cycle151 with `2 / 300` interval improvements,
+  `3 / 300` k-mer improvements, and no regressions. The next cycle should stop
+  relying on single-read terminal extension for the remaining unsupported gaps:
+  use local-walk or mate-chain bridge evidence for AT3G63400's remaining `10`
+  bp right gap and AT4G10925's unsupported `2` bp right gap, while treating the
+  AT1G30814 `MinTx_cp23` support-1 extension as a negative calibration case;
 - Cycle 151 turns the Cycle150 terminal-extension products into replacement
   records when they fully contain the source terminal sequence. The terminal
   materializer now accepts `--suppress-extended-terminal-records`, and the

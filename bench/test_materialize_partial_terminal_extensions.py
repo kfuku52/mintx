@@ -500,6 +500,50 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["suppressed_terminal_record_names"], "rec1")
             self.assertEqual(summary_row["suppress_extended_terminal_records"], "true")
 
+    def test_output_names_continue_after_highest_existing_prefix_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">partial_terminal_extension_2\n"
+                "AAAACCCC\n"
+                ">partial_terminal_extension_4\n"
+                "TTTTGGGG\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "partial_terminal_extension_2\t+\tright\tGG\t2\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[-1]["output_record_name"], "partial_terminal_extension_5")
+            records = read_fasta(out)
+            self.assertEqual(records[-1][0].split()[0], "partial_terminal_extension_5")
+
     def test_read_kmer_safe_candidate_can_bypass_safe_role_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

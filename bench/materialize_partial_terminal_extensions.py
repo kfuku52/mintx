@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -547,12 +548,22 @@ def summary_row(
 
 
 def next_output_name(prefix: str, start_index: int, used_names: set[str]) -> str:
-    idx = start_index
+    idx = max(start_index, next_prefix_index(prefix, used_names))
     while True:
         name = f"{prefix}_{idx}"
         if name not in used_names:
             return name
         idx += 1
+
+
+def next_prefix_index(prefix: str, used_names: set[str]) -> int:
+    pattern = re.compile(rf"^{re.escape(prefix)}_(\d+)$")
+    indexes = [
+        int(match.group(1))
+        for name in used_names
+        if (match := pattern.match(name)) is not None
+    ]
+    return max(indexes, default=0) + 1
 
 
 def has_role(row: dict[str, str], role: str) -> bool:

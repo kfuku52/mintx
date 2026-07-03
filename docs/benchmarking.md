@@ -4834,6 +4834,80 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 152 Performance Snapshot
+
+Cycle 152 continues the partial-to-full terminal chain on the compact Cycle151
+assembly. The terminal materializer now preserves monotonic record numbering for
+`partial_terminal_extension_*` outputs: it starts new records after the highest
+existing prefix index instead of reusing names of suppressed records. This keeps
+replacement-chain provenance clear when a source product is removed and a longer
+successor is emitted.
+
+The accepted replay re-probes the Cycle151 assembly for `AT1G30814`,
+`AT3G63400`, and `AT4G10925`, then applies only the high-overlap AT3G63400
+right extension (`overlap >= 50`, gap-closed fraction `>= 0.7`, read-kmer
+safety with `0` novel 25-mers). It materializes one `24` bp successor,
+`partial_terminal_extension_75`, suppresses the contained source
+`partial_terminal_extension_73`, and leaves the output record count unchanged.
+AT3G63400.1/3 right gaps shrink `34 -> 10` bases. A broader support-1
+diagnostic with overlap `>= 40` and gap-closed fraction `>= 0.45` was rejected:
+it also accepted the AT1G30814 `MinTx_cp23` right extension, lowering precision
+to `0.9997569866342649`, adding `1` uncontained/path-chimeric record, dropping
+partial interval recall to `0.65`, and lowering mean coverage to
+`0.1867141818265401`.
+
+Full and full/contained recall still remain `0`. Relative to Cycle151, partial
+recall and interval-75 recall are unchanged, while mean transcript coverage
+improves `0.18728804880555222 -> 0.18736447741544413` and k-mer recall improves
+`0.0981363448598418 -> 0.09821827877331275`. Precision stays `1.0`, and
+uncontained/path-chimeric records remain `0`/`0`. The all-transcript guard
+passes versus Cycle151 with `2 / 300` interval improvements, `3 / 300` k-mer
+improvements, and no interval, k-mer, status, or full-loss regressions. Versus
+the explicit Cycle142 10-cycle baseline, the replay has `120 / 300` interval
+improvements and `130 / 300` k-mer improvements with no regressions.
+
+Cycle 152 AT3G63400 terminal-chain audit:
+`work/readterm-partial-to-full-cycle152/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle152/cycle152_performance_summary.tsv`.
+Cycle 142 is the explicit 10-cycle baseline and Cycle 151 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 142 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.17475354409969954 | 0.088696875245375 | 1.0 | 0 | 0 | 0.59 | 177 | 37788 |
+| 151 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18728804880555222 | 0.0981363448598418 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55493 |
+| 152 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18736447741544413 | 0.09821827877331275 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55517 |
+
+| metric | Cycle 152 current | delta Cycle 152 vs Cycle 151 | delta Cycle 152 vs Cycle 142 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | +0.010000000000000002 |
+| seed3 replay mean transcript coverage | 0.18736447741544413 | +0.0000764286098919 | +0.0126109333157446 |
+| seed3 replay k-mer recall | 0.09821827877331275 | +0.000081933913471 | +0.00952140352793775 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7866666666666666 | 0 | +0.19666666666666666 |
+| seed3 replay assembly records | 236 | 0 | +59 |
+| seed3 replay assembly bases | 55517 | +24 | +17729 |
+| terminal candidate rows | 16 | -4 | n/a |
+| terminal applied rows | 1 | -2 | n/a |
+| terminal net added records | 0 | 0 | n/a |
+| terminal net added bases | 24 | -101 | n/a |
+| suppressed terminal records | 1 | -2 | n/a |
+| suppressed terminal bases | 449 | -1250 | n/a |
+| terminal read-kmer promoted rows | 1 | -2 | n/a |
+| all-transcript interval improved rows vs Cycle151 | 2 / 300 | +2 | n/a |
+| all-transcript interval worsened rows vs Cycle151 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer improved rows vs Cycle151 | 3 / 300 | +3 | n/a |
+| all-transcript k-mer worsened rows vs Cycle151 | 0 / 300 | 0 | n/a |
+| all-transcript status worsened rows vs Cycle151 | 0 / 300 | 0 | n/a |
+| all-transcript full-loss rows vs Cycle151 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle142 | 120 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle142 | 130 / 300 | n/a | n/a |
+
 ## Cycle 151 Performance Snapshot
 
 Cycle 151 turns the Cycle150 terminal-extension products into true replacement
