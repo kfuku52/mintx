@@ -267,6 +267,59 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "0")
             self.assertEqual(summary_row["existing_sequence_rows"], "1")
 
+    def test_rejects_materialized_endpoint_when_guard_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=8 materialized_partial_terminal_extension=true\n"
+                "AAAACCCC\n"
+                ">right len=8 path=b\n"
+                "GGGGTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--reject-materialized-endpoints",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual([record[0].split()[0] for record in read_fasta(out)], ["left", "right"])
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "materialized_endpoint")
+            self.assertEqual(applied_row["reject_reason"], "materialized_endpoint_rejected")
+            self.assertEqual(applied_row["left_materialized_endpoint"], "true")
+            self.assertEqual(applied_row["right_materialized_endpoint"], "false")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_rows"], "0")
+            self.assertEqual(summary_row["materialized_endpoint_rejected_rows"], "1")
+            self.assertEqual(summary_row["reject_materialized_endpoints"], "true")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

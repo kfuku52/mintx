@@ -4834,6 +4834,89 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 136 Performance Snapshot
+
+Cycle 136 moves the partial-to-full replay gate from a raw support floor to a
+support-vs-conflict margin and adds a guard against chaining freshly
+materialized partial records into internal bridges in the same replay cycle.
+`bench/materialize_partial_terminal_extensions.py` now accepts
+`--min-candidate-support-margin`, computed as
+`read_support - conflicting_read_count`, reports `filtered_support_margin`
+rows, and records per-row `conflicting_read_count` and `support_margin` in the
+applied TSV. `bench/materialize_partial_internal_bridges.py` now accepts
+`--reject-materialized-endpoints`; when enabled, bridge rows that use a
+`materialized_partial_*` record as either endpoint are rejected with
+`materialized_endpoint`.
+
+On the Cycle135 seed3 replay, the refreshed AT2G16970 terminal surface again
+has `16` terminal targets and `13` read-supported terminal candidates. Cycle
+136 uses `--min-candidate-read-support 1 --min-candidate-support-margin 1`
+with the strict extension read-kmer gate. This rejects the eight left-extension
+rows on `partial_terminal_extension_5` because each has support `1`, conflict
+`1`, and margin `0`. It keeps the grouped right extension on
+`partial_terminal_extension_6` because support `5`, conflict `1`, and margin
+`4` pass; the emitted record adds `48` extension bases and is shared by
+AT2G16970.8/6/4. The cp82 right-extension group is skipped as an existing
+sequence.
+
+The post-terminal internal scan still finds `5` bridge gaps, `5` pair-window
+candidates, and `2` selected local-walk rows. Both selected rows bridge from the
+newly materialized `partial_terminal_extension_7` into cp83, so the new endpoint
+guard rejects both (`2` materialized-endpoint rows, `0` internal rows applied).
+The separate unguarded diagnostic is preserved at
+`work/readterm-partial-to-full-cycle136/replay_cycle136_terminal_plus_internal_unguarded.*`;
+it would add one internal record but produces `1` uncontained contig,
+`1` path-chimeric record, and k-mer precision `0.9990757143957483`, so it is
+not promoted.
+
+Full recall and full/contained recall remain `0`, and partial interval recall
+and interval-75 recall remain `0.6533333333333333` and
+`0.02666666666666667`. Mean transcript coverage rises from
+`0.1733531062220031` to `0.17359921523239835`; k-mer recall remains
+`0.08856373263598469`, precision remains `1.0`, and uncontained/path-chimeric
+counts remain `0`/`0`. AT2G16970 interval coverage improves for `2 / 8`
+isoforms (`AT2G16970.5` and `.6`) and worsens for `0 / 8`; both gain `48`
+covered bases.
+
+Cycle 136 support-margin terminal and guarded-internal audit:
+`work/readterm-partial-to-full-cycle136/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle136/cycle136_performance_summary.tsv`.
+Cycle 126 is the 10-cycle baseline and Cycle 135 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 126 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.1702960351969788 | 0.08838620915679761 | 1.0 | 0 | 0 | 166 | 34525 |
+| 135 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.1733531062220031 | 0.08856373263598469 | 1.0 | 0 | 0 | 173 | 36387 |
+| 136 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+
+| metric | Cycle 136 current | delta Cycle 136 vs Cycle 135 | delta Cycle 136 vs Cycle 126 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.02666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.17359921523239835 | +0.000246109010395262 | +0.00330318003541955 |
+| seed3 replay k-mer recall | 0.08856373263598469 | 0 | +0.000177523479187078 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 174 | +1 | +8 |
+| seed3 replay assembly bases | 36626 | +239 | +2101 |
+| terminal applied rows | 1 | 0 | n/a |
+| terminal filtered-support rows | 0 | -8 | n/a |
+| terminal filtered-support-margin rows | 8 | +8 | n/a |
+| terminal min candidate read support | 1 | -1 | n/a |
+| terminal min candidate support margin | 1 | n/a | n/a |
+| internal selected rows | 2 | 0 | n/a |
+| internal materialized-endpoint rejected rows | 2 | n/a | n/a |
+| internal applied rows | 0 | 0 | n/a |
+| unguarded internal diagnostic uncontained contigs | 1 | n/a | n/a |
+| unguarded internal diagnostic path-chimeric records | 1 | n/a | n/a |
+| AT2G16970 interval-improved rows | 2 / 8 | n/a | n/a |
+| AT2G16970 interval-worsened rows | 0 / 8 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | 0 / 8 | n/a | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | n/a | n/a |
+
 ## Cycle 135 Performance Snapshot
 
 Cycle 135 adds an opt-in terminal materialization support floor so replay can

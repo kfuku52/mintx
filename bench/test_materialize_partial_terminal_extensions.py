@@ -240,6 +240,58 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "1")
             self.assertEqual(summary_row["min_candidate_read_support"], "2")
 
+    def test_min_candidate_support_margin_filters_tied_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\tconflicting_read_count\toverlap_bases\n"
+                "tied\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t2\t2\t4\n"
+                "clear\tseedA\tgene1\ttx2\tsafe\tcandidate\t"
+                "rec1\t+\tright\tTT\t2\t2\t0\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--min-candidate-support-margin",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["filtered_support_margin", "applied"])
+            self.assertEqual(rows[0]["reject_reason"], "min_candidate_support_margin")
+            self.assertEqual(rows[0]["support_margin"], "0")
+            self.assertEqual(rows[1]["candidate_id"], "clear")
+            self.assertEqual(rows[1]["support_margin"], "2")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_support_margin_rows"], "1")
+            self.assertEqual(summary_row["filtered_support_rows"], "0")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["min_candidate_support_margin"], "1")
+
     def test_read_kmer_safe_candidate_can_bypass_safe_role_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

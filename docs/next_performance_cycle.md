@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 136 replaces the raw terminal support floor with a support-vs-conflict
+  margin and adds a same-cycle chaining guard for internal bridges. The new
+  `bench/materialize_partial_terminal_extensions.py --min-candidate-support-margin`
+  gate requires `read_support - conflicting_read_count` to clear the configured
+  margin before grouping, and records `conflicting_read_count`,
+  `support_margin`, and `filtered_support_margin` rows in the audit TSVs. On
+  the Cycle135 seed3 replay, using `--min-candidate-read-support 1`
+  `--min-candidate-support-margin 1` rejects all eight left-extension rows on
+  `partial_terminal_extension_5` because they are support/conflict ties
+  (`1 - 1 = 0`), while applying the grouped `48` bp right extension on
+  `partial_terminal_extension_6` because it has support `5`, conflict `1`, and
+  margin `4`. The strict read-kmer safety gate stays at `25`-mers with `0`
+  novel extension-context k-mers. The follow-up internal scan finds two
+  read-kmer-safe local-walk rows from the new terminal extension into cp83, but
+  `bench/materialize_partial_internal_bridges.py --reject-materialized-endpoints`
+  rejects both because the left endpoint is the freshly materialized terminal
+  record. The unguarded diagnostic is intentionally kept under
+  `work/readterm-partial-to-full-cycle136/replay_cycle136_terminal_plus_internal_unguarded.*`;
+  it would add one internal record but creates `1` uncontained and `1`
+  path-chimeric record, so the guarded replay is the accepted result.
+  Full/full-contained recall remain `0`, partial interval recall remains
+  `0.6533333333333333`, and interval-75 recall remains
+  `0.02666666666666667`. Mean transcript coverage rises to
+  `0.17359921523239835`, precision stays `1.0`, and uncontained/path-chimeric
+  counts remain `0`/`0`. AT2G16970 interval coverage improves for `2 / 8`
+  isoforms (`AT2G16970.5` and `.6`) with no interval regressions or full losses.
+  The next cycle should not relax this endpoint guard globally; it should make
+  terminal-to-internal chaining safe by requiring an additional truth-free
+  final-record check, such as paired support crossing both new junctions,
+  contained-record absorption, or a staged replay where a terminal extension
+  must survive one accepted cycle before becoming an internal-bridge endpoint;
 - Cycle 135 adds a terminal materialization support floor to avoid promoting
   read-kmer-observed but single-read terminal extensions. The new
   `bench/materialize_partial_terminal_extensions.py --min-candidate-read-support`

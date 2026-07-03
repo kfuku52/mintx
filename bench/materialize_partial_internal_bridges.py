@@ -20,6 +20,8 @@ APPLIED_FIELDS = [
     "right_record",
     "left_orientation",
     "right_orientation",
+    "left_materialized_endpoint",
+    "right_materialized_endpoint",
     "bridge_sequence",
     "bridge_bases",
     "gap_bases",
@@ -53,6 +55,7 @@ SUMMARY_FIELDS = [
     "unsupported_orientation_rows",
     "existing_sequence_rows",
     "conflict_rows",
+    "materialized_endpoint_rejected_rows",
     "selected_safe_rows",
     "selected_regression_review_rows",
     "selected_calibration_rows",
@@ -67,6 +70,7 @@ SUMMARY_FIELDS = [
     "top_bridge_sequence",
     "top_read_support",
     "top_pair_support",
+    "reject_materialized_endpoints",
     "out",
     "applied_out",
 ]
@@ -89,11 +93,16 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument(
+        "--reject-materialized-endpoints",
+        action="store_true",
+        help="reject bridges that immediately reuse a materialized partial record as either endpoint",
+    )
     args = parser.parse_args()
 
     records = read_fasta(args.component_fasta)
     selected_rows = read_tsv(args.selected)
-    materialized, applied_rows = materialize(records, selected_rows)
+    materialized, applied_rows = materialize(records, selected_rows, args)
     write_fasta(args.out, materialized)
     write_tsv(args.applied_out, applied_rows, APPLIED_FIELDS)
     write_tsv(
@@ -107,6 +116,7 @@ def main() -> int:
 def materialize(
     records: list[FastaRecord],
     selected_rows: list[dict[str, str]],
+    args: argparse.Namespace,
 ) -> tuple[list[FastaRecord], list[dict[str, str]]]:
     by_name = {record.name: record for record in records}
     existing_sequences = {record.seq for record in records}
@@ -118,22 +128,47 @@ def materialize(
     for row in selected_rows:
         left = row.get("left_record", "")
         right = row.get("right_record", "")
-        if left not in by_name or right not in by_name:
-            reports.append(report_row(row, "", "missing_record", "missing_record"))
+        left_record = by_name.get(left)
+        right_record = by_name.get(right)
+        if left_record is None or right_record is None:
+            reports.append(report_row(row, "", "missing_record", "missing_record", left_record, right_record))
             continue
-        left_seq = orient_sequence(by_name[left].seq, row.get("left_orientation", "+"))
-        right_seq = orient_sequence(by_name[right].seq, row.get("right_orientation", "+"))
+        if args.reject_materialized_endpoints and (
+            is_materialized_partial_record(left_record) or is_materialized_partial_record(right_record)
+        ):
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "materialized_endpoint",
+                    "materialized_endpoint_rejected",
+                    left_record,
+                    right_record,
+                )
+            )
+            continue
+        left_seq = orient_sequence(left_record.seq, row.get("left_orientation", "+"))
+        right_seq = orient_sequence(right_record.seq, row.get("right_orientation", "+"))
         if left_seq is None or right_seq is None:
-            reports.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
+            reports.append(
+                report_row(row, "", "unsupported_orientation", "unsupported_orientation", left_record, right_record)
+            )
             continue
         seq = left_seq + row.get("bridge_sequence", "") + right_seq
         if seq in existing_sequences:
             reports.append(
-                report_row(row, "", "existing_sequence", "materialized_sequence_already_present")
+                report_row(
+                    row,
+                    "",
+                    "existing_sequence",
+                    "materialized_sequence_already_present",
+                    left_record,
+                    right_record,
+                )
             )
             continue
         if left in used_records or right in used_records:
-            reports.append(report_row(row, "", "conflict", "record_reused"))
+            reports.append(report_row(row, "", "conflict", "record_reused", left_record, right_record))
             continue
         used_records.add(left)
         used_records.add(right)
@@ -141,7 +176,7 @@ def materialize(
         output_name = next_output_name(applied_count, used_output_names)
         used_output_names.add(output_name)
         existing_sequences.add(seq)
-        reports.append(report_row(row, output_name, "applied", ""))
+        reports.append(report_row(row, output_name, "applied", "", left_record, right_record))
         selected_by_left.setdefault(left, []).append(row | {"output_record_name": output_name})
 
     out: list[FastaRecord] = []
@@ -170,6 +205,8 @@ def report_row(
     output_name: str,
     status: str,
     reject_reason: str,
+    left_record: FastaRecord | None = None,
+    right_record: FastaRecord | None = None,
 ) -> dict[str, str]:
     return {
         "applied_id": output_name,
@@ -181,6 +218,8 @@ def report_row(
         "right_record": row.get("right_record", ""),
         "left_orientation": row.get("left_orientation", "+") or "+",
         "right_orientation": row.get("right_orientation", "+") or "+",
+        "left_materialized_endpoint": "true" if is_materialized_partial_record(left_record) else "false",
+        "right_materialized_endpoint": "true" if is_materialized_partial_record(right_record) else "false",
         "bridge_sequence": row.get("bridge_sequence", ""),
         "bridge_bases": row.get("bridge_bases", ""),
         "gap_bases": row.get("gap_bases", ""),
@@ -246,6 +285,7 @@ def summary_row(
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
+        "materialized_endpoint_rejected_rows": str(counts.get("materialized_endpoint", 0)),
         "selected_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in selected_rows)),
         "selected_regression_review_rows": str(
             sum(parse_int(row.get("regression_review_rows", "0")) > 0 for row in selected_rows)
@@ -278,9 +318,19 @@ def summary_row(
         "top_bridge_sequence": top.get("bridge_sequence", ""),
         "top_read_support": top.get("read_support", ""),
         "top_pair_support": top.get("pair_support", ""),
+        "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
+
+
+def is_materialized_partial_record(record: FastaRecord | None) -> bool:
+    if record is None:
+        return False
+    return any(
+        token.startswith("materialized_partial_") and token.endswith("=true")
+        for token in record.header.split()
+    )
 
 
 def read_fasta(path: Path) -> list[FastaRecord]:
