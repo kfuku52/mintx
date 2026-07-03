@@ -124,6 +124,9 @@ REPLAY_FLAG_COMPARE_ARGS = {
     "--resolve-record-idx-by-path": (
         "--mintx-component-read-terminal-support-rejected-replay-resolve-record-idx-by-path"
     ),
+    "--copy-source-extension-rows": (
+        "--mintx-component-read-terminal-support-rejected-replay-copy-source-extension-rows"
+    ),
 }
 
 COMPARE_LABEL_FILTER_ARGS = {

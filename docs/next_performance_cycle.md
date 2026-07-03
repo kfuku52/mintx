@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 83 turns the Cycle 82 path-resolved source-extension probe into a
+  source-preserving copy primitive. `bench/replay_read_terminal_support_rejected.py`
+  now supports `--copy-source-extension-rows`, which emits selected prefix/suffix
+  source-extension candidates as additional records instead of modifying the
+  source record; summaries count copy rows, copied candidate bases, and
+  copy-added bases separately from true source patches. `bench/compare.py`,
+  both real-panel runners, and the replay recommendation handoff preserve the
+  new flag. On the Arabidopsis degraded three-seed diagnostic in
+  `work/degraded-recall-sourcecopy-cycle83/`, the accepted probe starts from
+  Cycle 82's accepted FASTA, raises the primary component-novel ceiling back to
+  `10`, and emits `8` higher-novel terminal extension copies / `2126` copied
+  bases while preserving the original shared fragments. It keeps k-mer
+  precision `1`, uncontained contigs `0`, novel-kmer uncontained contigs `0`,
+  and truth-supported uncontained contigs `0`; k-mer recall rises from Cycle
+  82's `0.0864994532049247` to `0.0865654555241096`, and mean transcript
+  coverage rises from `0.160186949893896` to `0.160279639499264`. Full
+  transcript recall and full/contained recall remain flat at
+  `0.00111111111111111`, and partial interval recall remains
+  `0.637777777777778`, but interval-covered 25/50 recall each gain one
+  transcript-equivalent step and incremental interval-worsened, target
+  interval-worsened, and target terminal-gap-worsened transcripts all remain
+  `0`. The next mutating step should stitch these source-preserving extension
+  copies with their compatible path-anchor/neighbor fragments, so the current
+  coverage gain becomes actual full/contained recall rather than another safe
+  partial copy;
 - Cycle 82 fixes a real partial-to-full blocker: support-rejected replay rows
   can carry stale `record_idx` values after stitch/reorder post-processing.
   `bench/replay_read_terminal_support_rejected.py` now supports

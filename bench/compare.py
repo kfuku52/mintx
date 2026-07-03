@@ -1345,6 +1345,11 @@ def main() -> int:
         help="forward --resolve-record-idx-by-path",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-source-extension-rows",
+        action="store_true",
+        help="forward --copy-source-extension-rows",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -5192,6 +5197,12 @@ def run_read_terminal_support_rejected_replay(
         False,
     ):
         cmd.append("--resolve-record-idx-by-path")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_copy_source_extension_rows",
+        False,
+    ):
+        cmd.append("--copy-source-extension-rows")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",

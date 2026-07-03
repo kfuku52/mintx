@@ -640,6 +640,11 @@ def main() -> int:
         help="Forward path-based source record_idx resolution for replay rows.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-copy-source-extension-rows",
+        action="store_true",
+        help="Forward source-preserving extension-copy replay mode.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch",
         nargs="?",
         const="auto",
@@ -3592,6 +3597,10 @@ def build_compare_cmd(
     if args.mintx_component_read_terminal_support_rejected_replay_resolve_record_idx_by_path:
         cmd.append(
             "--mintx-component-read-terminal-support-rejected-replay-resolve-record-idx-by-path"
+        )
+    if args.mintx_component_read_terminal_support_rejected_replay_copy_source_extension_rows:
+        cmd.append(
+            "--mintx-component-read-terminal-support-rejected-replay-copy-source-extension-rows"
         )
     if args.mintx_component_read_terminal_support_rejected_stitch:
         cmd.extend(

@@ -484,6 +484,7 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary=False,
                 mintx_component_read_terminal_support_rejected_replay_same_component_rescue_append_no_source_subsequence=True,
                 mintx_component_read_terminal_support_rejected_replay_resolve_record_idx_by_path=True,
+                mintx_component_read_terminal_support_rejected_replay_copy_source_extension_rows=True,
                 truth=None,
                 eval_k=3,
                 k=3,
@@ -544,6 +545,10 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 result["read_terminal_support_rejected_replay_command"],
             )
             self.assertIn(
+                "--copy-source-extension-rows",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
                 "--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum 4",
                 result["read_terminal_support_rejected_replay_command"],
             )
@@ -562,7 +567,9 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 Path(result["read_terminal_support_rejected_replay_rejected"]).exists()
             )
             self.assertEqual(result["_assembly_override"], str(replay_fasta))
-            self.assertIn("GGGAAACCCTTT", replay_fasta.read_text())
+            replay_text = replay_fasta.read_text()
+            self.assertIn("source_extension_copy_rt_prefix", replay_text)
+            self.assertIn("source_extension_copy_rt_suffix", replay_text)
 
     def test_run_read_terminal_candidate_summary_with_truth_and_compound_gate(
         self,

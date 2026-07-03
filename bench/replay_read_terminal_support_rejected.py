@@ -25,6 +25,7 @@ SUMMARY_FIELDS = [
     "suffix_added_bases",
     "added_bases",
     "resolve_record_idx_by_path",
+    "copy_source_extension_rows",
     "min_trimmed_extension_bases",
     "max_trimmed_extension_bases",
     "min_source_mean_cov",
@@ -59,6 +60,9 @@ SUMMARY_FIELDS = [
     "selected_candidate_terminal_same_component_shared_fraction_max",
     "selected_path_anchor_append_rows",
     "selected_path_anchor_append_bases",
+    "selected_source_extension_copy_rows",
+    "selected_source_extension_copy_bases",
+    "selected_source_extension_copy_added_bases",
     "selected_path_resolved_rows",
     "selected_path_resolved_changed_rows",
     "selected_path_unresolved_rows",
@@ -416,6 +420,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--copy-source-extension-rows",
+        action="store_true",
+        help=(
+            "emit selected prefix/suffix source-extension rows as additional "
+            "candidate records instead of modifying their source record; this "
+            "preserves shared isoform fragments while testing the extended copy"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -513,6 +526,7 @@ def main() -> int:
         args.same_component_rescue_require_candidate_max_same_component_shared_path_relation,
         args.same_component_rescue_require_candidate_terminal_same_component_shared_path_relation,
         args.resolve_record_idx_by_path,
+        args.copy_source_extension_rows,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -753,6 +767,7 @@ def candidate_from_row(
             return None, "sequence_added_bases"
     elif len(added) != trimmed_extension_bases:
         return None, "sequence_added_bases"
+    sequence_mode = "copy_source_extension" if args.copy_source_extension_rows else "extend_source"
     return (
         ReplayCandidate(
             row=row,
@@ -760,6 +775,7 @@ def candidate_from_row(
             side=side,
             added=added,
             selection_class=selection_class,
+            sequence_mode=sequence_mode,
             candidate_sequence_relation=relation,
             original_record_idx=source_resolution.original_record_idx,
             source_resolution=source_resolution.source_resolution,
@@ -928,7 +944,7 @@ def apply_candidates(
 ) -> list[FastaRecord]:
     by_record: dict[int, dict[str, ReplayCandidate]] = {}
     for candidate in selected:
-        if candidate.sequence_mode == "append_candidate":
+        if candidate.sequence_mode != "extend_source":
             continue
         by_record.setdefault(candidate.record_idx, {})[candidate.side] = candidate
 
@@ -956,7 +972,34 @@ def apply_candidates(
             f"source_record_path={candidate.row.get('record_path', '')}"
         )
         out.append(FastaRecord(header, candidate.added))
+    for candidate in selected:
+        if candidate.sequence_mode != "copy_source_extension":
+            continue
+        seq = source_extension_copy_sequence(candidate, records)
+        header = (
+            f"source_extension_copy_{candidate.candidate_id} "
+            f"len={len(seq)} "
+            f"source_record_idx={candidate.record_idx} "
+            f"source_original_record_idx={candidate.original_record_idx} "
+            f"source_resolution={candidate.source_resolution} "
+            f"source_record_path={candidate.row.get('record_path', '')} "
+            f"relation={candidate.candidate_sequence_relation}"
+        )
+        out.append(FastaRecord(header, seq))
     return out
+
+
+def source_extension_copy_sequence(
+    candidate: ReplayCandidate,
+    records: list[FastaRecord],
+) -> str:
+    candidate_sequence = candidate.row.get("candidate_sequence", "").upper()
+    if candidate_sequence:
+        return candidate_sequence
+    source = records[candidate.record_idx].seq.upper()
+    if candidate.side == "prefix":
+        return candidate.added + source
+    return source + candidate.added
 
 
 def patched_sequence(record: FastaRecord, sides: dict[str, ReplayCandidate]) -> str:
@@ -1265,7 +1308,7 @@ def write_applied(
 ) -> None:
     by_record: dict[int, dict[str, ReplayCandidate]] = {}
     for candidate in selected:
-        if candidate.sequence_mode == "append_candidate":
+        if candidate.sequence_mode != "extend_source":
             continue
         by_record.setdefault(candidate.record_idx, {})[candidate.side] = candidate
 
@@ -1518,13 +1561,19 @@ def write_summary(
     same_component_rescue_require_candidate_max_same_component_shared_path_relation: list[str],
     same_component_rescue_require_candidate_terminal_same_component_shared_path_relation: list[str],
     resolve_record_idx_by_path: bool,
+    copy_source_extension_rows: bool,
     min_sides_per_record: int,
 ) -> None:
     source_patches = [
-        candidate for candidate in selected if candidate.sequence_mode != "append_candidate"
+        candidate for candidate in selected if candidate.sequence_mode == "extend_source"
     ]
     path_anchor_appends = [
         candidate for candidate in selected if candidate.sequence_mode == "append_candidate"
+    ]
+    source_extension_copies = [
+        candidate
+        for candidate in selected
+        if candidate.sequence_mode == "copy_source_extension"
     ]
     prefix_patches = [candidate for candidate in source_patches if candidate.side == "prefix"]
     suffix_patches = [candidate for candidate in source_patches if candidate.side == "suffix"]
@@ -1546,6 +1595,9 @@ def write_summary(
         "added_bases": str(sum(candidate.added_bases for candidate in selected)),
         "resolve_record_idx_by_path": (
             "true" if resolve_record_idx_by_path else "false"
+        ),
+        "copy_source_extension_rows": (
+            "true" if copy_source_extension_rows else "false"
         ),
         "min_trimmed_extension_bases": str(min_trimmed_extension_bases),
         "max_trimmed_extension_bases": str(max_trimmed_extension_bases),
@@ -1692,6 +1744,16 @@ def write_summary(
         "selected_path_anchor_append_rows": str(len(path_anchor_appends)),
         "selected_path_anchor_append_bases": str(
             sum(candidate.added_bases for candidate in path_anchor_appends)
+        ),
+        "selected_source_extension_copy_rows": str(len(source_extension_copies)),
+        "selected_source_extension_copy_bases": str(
+            sum(
+                len(source_extension_copy_sequence(candidate, records))
+                for candidate in source_extension_copies
+            )
+        ),
+        "selected_source_extension_copy_added_bases": str(
+            sum(candidate.added_bases for candidate in source_extension_copies)
         ),
         "selected_path_resolved_rows": str(
             sum(

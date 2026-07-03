@@ -3891,3 +3891,59 @@ Cycle 72 is the 10-cycle baseline and Cycle 81 is the previous cycle.
 | incremental target uncovered-bases delta | n/a | n/a | -127 | n/a | n/a |
 | incremental completion internal-gap bases delta | n/a | n/a | -65 | n/a | n/a |
 | incremental completion uncovered-bases delta | n/a | n/a | -127 | n/a | n/a |
+
+## Cycle 83 Performance Snapshot
+
+Cycle 83 keeps the Cycle 82 path-resolved source lookup, but changes the next
+partial-to-full primitive from source replacement to source-preserving extension
+copies. The broad Cycle 82 path-resolved probe showed why this matters: a
+suffix extension can be truth-supported for one isoform while making the
+original shared fragment no longer contained in another isoform. The new
+`--copy-source-extension-rows` mode in
+`bench/replay_read_terminal_support_rejected.py` emits selected prefix/suffix
+source-extension candidates as additional records instead of modifying the
+source record. The summary reports copy rows, copied candidate bases, and
+copy-added bases separately from true source patches. `bench/compare.py`, both
+real panel runners, and `bench/summarize_support_rejected_replay_panel.py`
+preserve the option in replay commands and recommendation handoffs.
+
+The accepted Cycle 83 probe starts from the accepted Cycle 82 FASTA, widens the
+primary component-novel ceiling back to `10`, and enables source-extension copy
+mode. This recovers eight higher-novel terminal extension candidates as copies,
+preserves the original partial fragments, and keeps target interval/terminal-gap
+worsening at zero.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-sourcecopy-cycle83/`. The machine-readable table is
+`work/degraded-recall-sourcecopy-cycle83/cycle83_performance_summary.tsv`.
+Cycle 73 is the 10-cycle baseline and Cycle 82 is the previous cycle.
+
+| metric | Cycle 73 baseline | Cycle 82 previous | Cycle 83 current | delta Cycle 83 vs Cycle 82 | delta Cycle 83 vs Cycle 73 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.256666666666667 | +0.001111111111111 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0577777777777778 | +0.001111111111111 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160186949893896 | 0.160279639499264 | +0.000092689605368 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0864994532049247 | 0.0865654555241096 | +0.000066002319185 | +0.000178661450208 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 452 | 460 | +8 | +11 |
+| assembly bases | 87973 | 88814 | 90940 | +2126 | +2967 |
+| source-copy selected rows | n/a | n/a | 8 | n/a | n/a |
+| source-copy emitted rows | n/a | n/a | 8 | n/a | n/a |
+| source-copy emitted bases | n/a | n/a | 2126 | n/a | n/a |
+| source-copy added bases | n/a | n/a | 66 | n/a | n/a |
+| source-copy path-resolved rows | n/a | n/a | 8 | n/a | n/a |
+| source-copy changed-index rows | n/a | n/a | 8 | n/a | n/a |
+| incremental k-mer-improved transcripts | n/a | n/a | 18 | n/a | n/a |
+| incremental interval-improved transcripts | n/a | n/a | 12 | n/a | n/a |
+| incremental interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| incremental target interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| incremental target terminal-gap-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| incremental target uncovered-bases delta | n/a | n/a | -87 | n/a | n/a |
