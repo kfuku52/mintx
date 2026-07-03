@@ -6,6 +6,20 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 117 converts the post-local-walk AT2G16970 partials from Cycle 116 into
+  terminal-extension targets. `bench/summarize_partial_terminal_targets.py`
+  consumes the Cycle 109 experiment worklist plus labeled per-transcript
+  evaluation rows, preserves safe/regression-review/calibration roles, and
+  emits left/right terminal gaps with the boundary record that would need an
+  extension. On the Cycle 116 seed3 local-walk replay, it finds `12` terminal
+  targets at `min_gap_bases=1` and `10` targets at `min_gap_bases=25`. The top
+  safe rows are `AT2G16970.2` and `AT2G16970.3`, both with a right-terminal
+  `61` bp gap after `MinTx_cp82`, followed by the larger left-prefix `437` bp
+  gap before `MinTx_cp70`. Headline full/full-contained/partial recall remains
+  unchanged in this cycle, because no new FASTA mutation was promoted. The
+  immediate next implementation step should probe a read-supported
+  right-terminal extension around `MinTx_cp82` for the shared `61` bp gap, then
+  re-evaluate before attempting the larger `MinTx_cp70` left-prefix rescue;
 - Cycle 116 turns the Cycle 115 safe pair-window evidence into the first
   local-walk validated chained internal bridge. `bench/validate_partial_internal_local_walks.py`
   builds a directed read k-mer graph, walks from the left window seed to the

@@ -4834,6 +4834,51 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 117 Performance Snapshot
+
+Cycle 117 moves the partial-to-full work from an already validated internal
+bridge toward terminal completion. `bench/summarize_partial_terminal_targets.py`
+reads labeled `evaluate_sim.py --per-transcript-out` rows plus the focused
+experiment worklist, keeps the safe/regression-review/calibration transcript
+roles, and emits left/right terminal gaps with the boundary component record
+that would need extension.
+
+On the Cycle 116 seed3 local-walk replay, the terminal-target pass finds `12`
+remaining AT2G16970 terminal targets at `min_gap_bases=1`; using
+`min_gap_bases=25` keeps `10`. The highest-priority safe rows are
+`AT2G16970.2` and `AT2G16970.3`, each with a right-terminal `61` bp gap after
+`MinTx_cp82`, followed by the larger left-terminal `437` bp gap before
+`MinTx_cp70`. This cycle intentionally does not promote a new FASTA mutation,
+so full/full-contained/partial recall stay flat. The useful change is that the
+next mutation target is now narrow: first probe a read-supported right-terminal
+extension for the shared `MinTx_cp82` `61` bp gap, then re-evaluate before
+attempting the larger left-prefix rescue.
+
+Cycle 117 terminal-target audit:
+`work/readterm-partial-terminal-targets-cycle117/`. The machine-readable cycle
+table is
+`work/readterm-partial-terminal-targets-cycle117/cycle117_performance_summary.tsv`.
+Cycle 107 is the 10-cycle baseline and Cycle 116 is the previous cycle.
+
+| metric | Cycle 107 baseline | Cycle 116 previous | Cycle 117 current | delta Cycle 117 vs Cycle 116 | delta Cycle 117 vs Cycle 107 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal targets, min gap 1 | n/a | not evaluated | 12 | n/a | n/a |
+| terminal targets, min gap 25 | n/a | not evaluated | 10 | n/a | n/a |
+| safe terminal targets | n/a | not evaluated | 6 | n/a | n/a |
+| regression-review terminal targets | n/a | not evaluated | 6 | n/a | n/a |
+| calibration terminal targets | n/a | not evaluated | 8 | n/a | n/a |
+| top terminal target | n/a | not evaluated | AT2G16970.2 right 61 bp after MinTx_cp82 | n/a | n/a |
+| second terminal target | n/a | not evaluated | AT2G16970.3 right 61 bp after MinTx_cp82 | n/a | n/a |
+
 ## Cycle 116 Performance Snapshot
 
 Cycle 116 adds a read-k-mer local-walk validator for the safe pair-window

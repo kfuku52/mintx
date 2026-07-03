@@ -386,6 +386,15 @@ roles from the bridge-target TSV, and fails by default on any interval/k-mer
 or status regression, any full loss, or no local interval/k-mer improvement.
 This keeps a partial-to-longer-partial bridge replay from being promoted merely
 because the aggregate table is unchanged.
+Use `bench/summarize_partial_terminal_targets.py` after an internal bridge or
+local-walk replay to turn remaining partial rows back into terminal extension
+targets. It consumes the same experiment worklist plus labeled
+`evaluate_sim.py --per-transcript-out` tables, preserves safe,
+regression-review, and calibration roles, reports left/right terminal gaps and
+their boundary records, and ranks the smallest guarded terminal actions before
+the next read-supported extend probe. This is the handoff from
+partial-to-longer-partial bridge validation to partial-to-full terminal
+completion.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require
