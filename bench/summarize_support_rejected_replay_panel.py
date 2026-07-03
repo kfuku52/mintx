@@ -94,6 +94,12 @@ REPLAY_VALUE_COMPARE_ARGS = {
     "--same-component-rescue-max-trimmed-extension-bases": (
         "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases"
     ),
+    "--same-component-rescue-require-candidate-max-same-component-shared-path-relation": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation"
+    ),
+    "--same-component-rescue-require-candidate-terminal-same-component-shared-path-relation": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation"
+    ),
 }
 
 REPLAY_FLAG_COMPARE_ARGS = {

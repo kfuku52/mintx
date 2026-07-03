@@ -144,6 +144,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "30",
                     "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
                     "30",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+                    "shared_suffix",
+                    "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+                    "shared_suffix",
                     "--mintx-component-read-terminal-support-rejected-native-replay",
                     "--mintx-component-read-terminal-support-rejected-native-replay-min-extension-bases",
                     "2",
@@ -324,6 +328,14 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases 30",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation shared_suffix",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation shared_suffix",
                 commands[2]["command"],
             )
             self.assertIn(

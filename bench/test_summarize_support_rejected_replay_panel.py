@@ -325,6 +325,8 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             row["read_terminal_support_rejected_replay_command"] += (
                 " --max-trimmed-extension-bases 10"
                 " --min-source-mean-cov 4.5"
+                " --same-component-rescue-require-candidate-max-same-component-shared-path-relation shared_suffix"
+                " --same-component-rescue-require-candidate-terminal-same-component-shared-path-relation shared_suffix"
                 " --allow-non-boundary-source"
             )
             write_tsv(
@@ -366,6 +368,14 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-min-source-mean-cov 4.5",
+                aggregate_row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation shared_suffix",
+                aggregate_row["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation shared_suffix",
                 aggregate_row["compare_arg"],
             )
             self.assertIn(

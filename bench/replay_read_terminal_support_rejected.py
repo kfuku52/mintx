@@ -38,6 +38,8 @@ SUMMARY_FIELDS = [
     "same_component_rescue_min_source_mean_cov",
     "same_component_rescue_max_component_introduced_novel_kmers",
     "same_component_rescue_max_trimmed_extension_bases",
+    "same_component_rescue_required_candidate_max_same_component_shared_path_relations",
+    "same_component_rescue_required_candidate_terminal_same_component_shared_path_relations",
     "pre_side_filter_selected_rows",
     "selection_min_sides_per_record",
     "selection_side_filtered_rows",
@@ -70,6 +72,8 @@ SUMMARY_FIELDS = [
     "rejected_candidate_contained_by_same_component",
     "rejected_candidate_max_same_component_shared",
     "rejected_candidate_terminal_same_component_shared",
+    "rejected_candidate_max_same_component_shared_path_relation",
+    "rejected_candidate_terminal_same_component_shared_path_relation",
     "rejected_record_idx",
     "rejected_sequence_relation",
     "rejected_sequence_added_bases",
@@ -303,6 +307,26 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+        action="append",
+        default=[],
+        help=(
+            "allowed candidate_max_same_component_shared_path_relation values "
+            "for secondary same-component rescue rows; may be repeated or "
+            "comma-separated"
+        ),
+    )
+    parser.add_argument(
+        "--same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+        action="append",
+        default=[],
+        help=(
+            "allowed candidate_terminal_same_component_shared_path_relation "
+            "values for secondary same-component rescue rows; may be repeated "
+            "or comma-separated"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -377,6 +401,8 @@ def main() -> int:
         args.same_component_rescue_min_source_mean_cov,
         args.same_component_rescue_max_component_introduced_novel_kmers,
         args.same_component_rescue_max_trimmed_extension_bases,
+        args.same_component_rescue_require_candidate_max_same_component_shared_path_relation,
+        args.same_component_rescue_require_candidate_terminal_same_component_shared_path_relation,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -389,6 +415,10 @@ def parse_csv_options(values: list[str]) -> set[str]:
         for item in value.split(",")
         if item.strip()
     }
+
+
+def format_csv_options(values: list[str]) -> str:
+    return ",".join(sorted(parse_csv_options(values)))
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
@@ -465,6 +495,11 @@ def candidate_from_row(
     if primary_reason:
         rescue_reason = same_component_rescue_filter_reason(row, args)
         if rescue_reason:
+            if (
+                args.same_component_rescue_min_candidate_max_same_component_shared_fraction
+                > 0.0
+            ):
+                return None, rescue_reason
             return None, primary_reason
         selection_class = "same_component_rescue"
     record_idx = parse_int(row.get("record_idx", "-1"))
@@ -557,6 +592,22 @@ def same_component_rescue_filter_reason(
         < args.same_component_rescue_min_candidate_terminal_same_component_shared_fraction
     ):
         return "candidate_terminal_same_component_shared"
+    max_path_relations = parse_csv_options(
+        args.same_component_rescue_require_candidate_max_same_component_shared_path_relation
+    )
+    if max_path_relations and (
+        row.get("candidate_max_same_component_shared_path_relation", "")
+        not in max_path_relations
+    ):
+        return "candidate_max_same_component_shared_path_relation"
+    terminal_path_relations = parse_csv_options(
+        args.same_component_rescue_require_candidate_terminal_same_component_shared_path_relation
+    )
+    if terminal_path_relations and (
+        row.get("candidate_terminal_same_component_shared_path_relation", "")
+        not in terminal_path_relations
+    ):
+        return "candidate_terminal_same_component_shared_path_relation"
     if (
         parse_float(row.get("source_mean_cov", "0"))
         < args.same_component_rescue_min_source_mean_cov
@@ -1077,6 +1128,8 @@ def write_summary(
     same_component_rescue_min_source_mean_cov: float,
     same_component_rescue_max_component_introduced_novel_kmers: int,
     same_component_rescue_max_trimmed_extension_bases: int,
+    same_component_rescue_require_candidate_max_same_component_shared_path_relation: list[str],
+    same_component_rescue_require_candidate_terminal_same_component_shared_path_relation: list[str],
     min_sides_per_record: int,
 ) -> None:
     prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
@@ -1132,6 +1185,12 @@ def write_summary(
         ),
         "same_component_rescue_max_trimmed_extension_bases": str(
             same_component_rescue_max_trimmed_extension_bases
+        ),
+        "same_component_rescue_required_candidate_max_same_component_shared_path_relations": format_csv_options(
+            same_component_rescue_require_candidate_max_same_component_shared_path_relation
+        ),
+        "same_component_rescue_required_candidate_terminal_same_component_shared_path_relations": format_csv_options(
+            same_component_rescue_require_candidate_terminal_same_component_shared_path_relation
         ),
         "pre_side_filter_selected_rows": str(len(selected_before_side_filter)),
         "selection_min_sides_per_record": str(min_sides_per_record),

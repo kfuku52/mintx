@@ -585,6 +585,21 @@ def main() -> int:
         help="Forward the secondary same-component rescue trimmed-extension ceiling.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+        action="append",
+        default=[],
+        help="Forward secondary same-component rescue max-shared path-relation gates.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+        action="append",
+        default=[],
+        help=(
+            "Forward secondary same-component rescue terminal-shared "
+            "path-relation gates."
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch",
         nargs="?",
         const="auto",
@@ -3482,6 +3497,24 @@ def build_compare_cmd(
     ]:
         if value is not None:
             cmd.extend([option, formatter(value)])
+    for value in (
+        args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_max_same_component_shared_path_relation
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+                value,
+            ]
+        )
+    for value in (
+        args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_terminal_same_component_shared_path_relation
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+                value,
+            ]
+        )
     if args.mintx_component_read_terminal_support_rejected_stitch:
         cmd.extend(
             [

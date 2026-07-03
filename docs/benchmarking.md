@@ -3586,3 +3586,56 @@ Cycle 67 is the 10-cycle baseline and Cycle 76 is the previous cycle.
 | terminal02 same-component rescue rows | n/a | n/a | 0 | n/a | n/a |
 | mean wall time, seconds | 0.201666666666667 | 0.2 | 0.2 | 0 | -0.001666666666667 |
 | max peak RSS, bytes | 37761024 | 36089856 | 36089856 | 0 | -1671168 |
+
+## Cycle 78 Performance Snapshot
+
+Cycle 78 adds explicit path-relation evidence gates for secondary
+same-component support-rejected replay rescue. The new replayer controls require
+candidate max-shared and/or terminal-shared same-component relations to fall in
+an allowed relation set, and the compare/panel/variant-plan handoff preserves
+those controls. This is a safety mutation rather than a recall-improving
+promotion: the gate prevents the Cycle 77 unsafe rescue row from entering the
+probe, but it does not yet identify a new full/contained conversion.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-pathrelation-rescue-cycle78/`. The machine-readable table
+is `work/degraded-recall-pathrelation-rescue-cycle78/cycle78_performance_summary.tsv`.
+Cycle 68 is the 10-cycle baseline and Cycle 77 is the previous cycle.
+
+| metric | Cycle 68 baseline | Cycle 77 previous | Cycle 78 current | delta Cycle 78 vs Cycle 77 | delta Cycle 78 vs Cycle 68 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.159992708082545 | 0.159992708082545 | 0 | 0 |
+| k-mer recall | 0.0863640346534935 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0000227594204086 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 449 | 449 | 0 | 0 |
+| assembly bases | 87844 | 87973 | 87973 | 0 | +129 |
+| support-rejected replay selected rows | 8 | 8 | 8 | 0 | 0 |
+| support-rejected replay added bases | 44 | 44 | 44 | 0 | 0 |
+| replay k-mer-improved transcripts | 45 | 45 | 45 | 0 | 0 |
+| replay interval-improved transcripts | 39 | 39 | 39 | 0 | 0 |
+| replay interval-worsened transcripts | 0 | 0 | 0 | 0 | 0 |
+| target terminal-gap-improved transcripts | n/a | 28 | 28 | 0 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -250 | -250 | 0 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| Cycle 77 broad probe recommended | n/a | false | false | 0 | n/a |
+| Cycle 77 broad probe same-component rows | n/a | 1 | 1 | 0 | n/a |
+| Cycle 77 broad probe target interval-worsened | n/a | 3 | 3 | 0 | n/a |
+| Cycle 77 broad probe target terminal-gap-worsened | n/a | 1 | 1 | 0 | n/a |
+| Cycle 78 path-relation probe recommended | n/a | n/a | true | n/a | n/a |
+| path-relation probe selected rows | n/a | n/a | 8 | n/a | n/a |
+| path-relation probe same-component rescue rows | n/a | n/a | 0 | n/a | n/a |
+| path-relation probe target interval-worsened | n/a | n/a | 0 | n/a | n/a |
+| path-relation probe target terminal-gap-worsened | n/a | n/a | 0 | n/a | n/a |
+| path-relation probe rejected max-path rows | n/a | n/a | 6 | n/a | n/a |
+| mean wall time, seconds | 0.209333333333333 | 0.2 | 0.2 | 0 | -0.009333333333333 |
+| max peak RSS, bytes | 38215680 | 36089856 | 36089856 | 0 | -2125824 |

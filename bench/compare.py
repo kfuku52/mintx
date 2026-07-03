@@ -1311,6 +1311,22 @@ def main() -> int:
         help="forward --same-component-rescue-max-trimmed-extension-bases",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+        action="append",
+        default=[],
+        help=(
+            "forward --same-component-rescue-require-candidate-max-same-component-shared-path-relation"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+        action="append",
+        default=[],
+        help=(
+            "forward --same-component-rescue-require-candidate-terminal-same-component-shared-path-relation"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -5115,6 +5131,24 @@ def run_read_terminal_support_rejected_replay(
         value = getattr(args, attr, None)
         if value is not None:
             cmd.extend([option, formatter(value)])
+    for value in (
+        args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_max_same_component_shared_path_relation
+    ):
+        cmd.extend(
+            [
+                "--same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+                value,
+            ]
+        )
+    for value in (
+        args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_terminal_same_component_shared_path_relation
+    ):
+        cmd.extend(
+            [
+                "--same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+                value,
+            ]
+        )
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source",

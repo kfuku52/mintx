@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 78 turns Cycle 77's same-component rescue failure mode into an explicit
+  path-relation gate. `bench/replay_read_terminal_support_rejected.py` now
+  accepts
+  `--same-component-rescue-require-candidate-max-same-component-shared-path-relation`
+  and
+  `--same-component-rescue-require-candidate-terminal-same-component-shared-path-relation`;
+  `bench/compare.py`, `bench/run_real_panel.py`,
+  `bench/run_real_read_panel.py`, and the replay recommendation handoff all
+  preserve those knobs. The reject diagnostics now report rescue-side failure
+  reasons when secondary rescue is enabled, so path-relation filtering is
+  visible instead of being hidden behind the primary max-extension/source-cov
+  failure. On the Arabidopsis degraded three-seed probe in
+  `work/degraded-recall-pathrelation-rescue-cycle78/`, requiring
+  `shared_prefix,shared_suffix` for both max-shared and terminal-shared
+  relations rejects `6` unsafe max-path-relation rows, selects `0` additional
+  same-component rescue rows, and passes the target gate with `28` target
+  terminal-gap improvements, `0` target interval worsenings, `0` target
+  terminal-gap worsenings, and target uncovered delta `-250`. Headline assembly
+  metrics remain flat versus Cycle 77: full transcript recall
+  `0.00111111111111111`, full/contained recall `0.00111111111111111`, partial
+  interval recall `0.637777777777778`, mean transcript coverage
+  `0.159992708082545`, k-mer recall `0.0863867940739021`, k-mer precision `1`,
+  and novel-kmer uncontained contigs `0`. The next mutating step needs to find
+  rescue candidates with path-relation evidence that add new bases without
+  competing against the already-safe primary replay rows;
 - Cycle 77 moves the partial-to-full conversion work from target-aware
   diagnostics into a safer same-component rescue probe loop. The
   support-rejected replay recommendation aggregator now preserves replay
