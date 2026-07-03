@@ -4541,3 +4541,59 @@ Cycle 83 is the 10-cycle baseline and Cycle 92 is the previous cycle.
 | branch-risk rescue coverage-worsened rows | n/a | not evaluated | 0 | n/a | n/a |
 | branch-risk rescue divergence max | n/a | not evaluated | 4 | n/a | n/a |
 | branch-risk rescue worklist recommended | n/a | not evaluated | true | n/a | n/a |
+
+## Cycle 94 Performance Snapshot
+
+Cycle 94 tests whether the Cycle 93 rescue worklist is actually
+materializable. The new
+`bench/materialize_read_terminal_mate_union_rescue.py` reads the annotated
+mate-union `records.tsv`, joins selected rows back to the probe candidate TSV,
+optionally follows a rank-1 recommendation group, skips exact sequence
+duplicates already present in an assembly FASTA, and writes a replay FASTA
+plus selected record/candidate sidecars and selected/appended counters.
+
+The result is a useful rejection, not a recall gain. The Cycle 93 rank-1 group
+selects `3` rescue rows, but `2` are exact duplicates of existing assembly
+records. The only non-duplicate candidate adds `822` bases and is
+truth-uncontained; focused replay on the Arabidopsis component smoke leaves
+full transcript recall, full/contained recall, partial interval recall, mean
+transcript coverage, and k-mer recall unchanged while increasing uncontained
+contigs from `13` to `14`. This means the row-level rescue worklist is not a
+safe mutation surface yet. The next bridge/extend/stitch cycle needs a
+truth-free materialized-safety proxy, not another broad one-ended append.
+
+Cycle 94 materialization diagnostic:
+`work/readterm-mate-union-rescue-replay-cycle94/`. The machine-readable table
+is
+`work/readterm-mate-union-rescue-replay-cycle94/cycle94_performance_summary.tsv`.
+Cycle 84 is the 10-cycle baseline and Cycle 93 is the previous cycle.
+
+| metric | Cycle 84 baseline | Cycle 93 previous | Cycle 94 current | delta Cycle 94 vs Cycle 93 | delta Cycle 94 vs Cycle 84 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| rescue rows selected for materialization | n/a | 3 | 3 | 0 | n/a |
+| exact-duplicate rescue candidates skipped | n/a | not evaluated | 2 | n/a | n/a |
+| rescue candidates appended | n/a | not evaluated | 1 | n/a | n/a |
+| rescue appended bases | n/a | not evaluated | 822 | n/a | n/a |
+| appended truth-supported rescue rows | n/a | not evaluated | 0 | n/a | n/a |
+| appended truth-uncontained rescue rows | n/a | not evaluated | 1 | n/a | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | focused baseline | Cycle 94 rescue replay | delta |
+|---|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 14 | +1 |
+| assembly records | 51 | 52 | +1 |

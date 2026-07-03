@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Materialize read-terminal mate-union rescue rows as a replay FASTA."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from pathlib import Path
+
+from summarize_read_terminal_mate_union_candidates import (
+    branch_risk_rescue_row,
+    number,
+)
+
+
+SUMMARY_FIELDS = [
+    "selected_record_rows",
+    "selected_candidate_rows",
+    "selected_unique_candidate_sequences",
+    "input_assembly_records",
+    "input_assembly_bases",
+    "appended_records",
+    "appended_bases",
+    "skipped_exact_duplicate_candidates",
+    "skipped_missing_candidate_rows",
+    "skipped_empty_sequence_candidates",
+    "replay_records",
+    "replay_bases",
+    "selected_candidate_truth_supported",
+    "selected_candidate_truth_uncontained",
+    "selected_truth_class_improved",
+    "selected_truth_class_worsened",
+    "selected_coverage_improved",
+    "selected_coverage_worsened",
+    "selected_divergence_units_max",
+    "appended_candidate_truth_supported",
+    "appended_candidate_truth_uncontained",
+    "appended_truth_class_improved",
+    "appended_truth_class_worsened",
+    "appended_coverage_improved",
+    "appended_coverage_worsened",
+    "appended_divergence_units_max",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Select annotated read-terminal mate-union rescue rows, join them "
+            "back to probe candidate sequences, and optionally append the "
+            "non-duplicate candidates to an existing assembly FASTA."
+        )
+    )
+    parser.add_argument("--records", required=True, help="annotated records TSV")
+    parser.add_argument("--candidates", required=True, help="probe candidate TSV")
+    parser.add_argument(
+        "--assembly",
+        help="optional assembly FASTA to copy before appending selected candidates",
+    )
+    parser.add_argument("--out", required=True, help="replay FASTA output")
+    parser.add_argument("--summary-out", required=True, help="summary TSV output")
+    parser.add_argument(
+        "--selected-records-out",
+        help="optional selected annotated records TSV with materialization status",
+    )
+    parser.add_argument(
+        "--selected-candidates-out",
+        help="optional selected candidate TSV with candidate_sequence retained",
+    )
+    parser.add_argument(
+        "--recommendation",
+        help=(
+            "optional rank-1/recommendation TSV; the first recommended row supplies "
+            "mate_kind, alignment_mode, and candidate_status filters unless they "
+            "are explicitly provided"
+        ),
+    )
+    parser.add_argument(
+        "--require-recommendation",
+        action="store_true",
+        help="exit nonzero when --recommendation has no recommended=true row",
+    )
+    parser.add_argument(
+        "--select-one-ended-branch-risk-rescue",
+        action="store_true",
+        help=(
+            "select the same branch-risk rescue rows used by the candidate "
+            "summarizer: branch-risk union candidates with divergence <=4, "
+            "coverage improved, and no truth-class worsening"
+        ),
+    )
+    parser.add_argument("--mate-kind", action="append", default=[])
+    parser.add_argument("--alignment-mode", action="append", default=[])
+    parser.add_argument("--candidate-status", action="append", default=[])
+    parser.add_argument("--candidate-id", action="append", default=[])
+    parser.add_argument(
+        "--allow-exact-duplicates",
+        action="store_true",
+        help="append candidates even when their sequence already exists in assembly",
+    )
+    parser.add_argument(
+        "--record-prefix",
+        default="mateunion_rescue",
+        help="prefix for appended FASTA record names",
+    )
+    args = parser.parse_args()
+
+    records = read_tsv(Path(args.records))
+    candidates = read_tsv(Path(args.candidates))
+    candidate_by_id = {row.get("candidate_id", ""): row for row in candidates}
+
+    recommended_filters = recommendation_filters(
+        Path(args.recommendation) if args.recommendation else None,
+        require=args.require_recommendation,
+    )
+    mate_kinds = set(args.mate_kind) or set(recommended_filters.get("mate_kind", []))
+    alignment_modes = set(args.alignment_mode) or set(
+        recommended_filters.get("alignment_mode", [])
+    )
+    candidate_statuses = set(args.candidate_status) or set(
+        recommended_filters.get("candidate_status", [])
+    )
+    candidate_ids = set(args.candidate_id)
+
+    selected = [
+        row
+        for row in records
+        if selected_record(
+            row,
+            select_rescue=args.select_one_ended_branch_risk_rescue,
+            mate_kinds=mate_kinds,
+            alignment_modes=alignment_modes,
+            candidate_statuses=candidate_statuses,
+            candidate_ids=candidate_ids,
+        )
+    ]
+
+    assembly_records = read_fasta(Path(args.assembly)) if args.assembly else []
+    seen_sequences = {sequence for _, sequence in assembly_records}
+    output_records = list(assembly_records)
+    annotated_records: list[dict[str, str]] = []
+    selected_candidates: list[dict[str, str]] = []
+    appended_rows: list[dict[str, str]] = []
+    missing_candidate_rows = 0
+    empty_sequence_rows = 0
+    duplicate_rows = 0
+    selected_sequence_keys: set[str] = set()
+
+    for row in selected:
+        candidate_id = row.get("candidate_id", "")
+        candidate = candidate_by_id.get(candidate_id)
+        materialized = dict(row)
+        materialized["materialize_status"] = ""
+        materialized["materialize_reason"] = ""
+        materialized["materialized_record"] = ""
+        if candidate is None:
+            missing_candidate_rows += 1
+            materialized["materialize_status"] = "skipped"
+            materialized["materialize_reason"] = "missing_candidate"
+            annotated_records.append(materialized)
+            continue
+        selected_candidates.append(candidate)
+        sequence = candidate.get("candidate_sequence", "").upper()
+        if sequence:
+            selected_sequence_keys.add(sequence)
+        if not sequence:
+            empty_sequence_rows += 1
+            materialized["materialize_status"] = "skipped"
+            materialized["materialize_reason"] = "empty_sequence"
+            annotated_records.append(materialized)
+            continue
+        if not args.allow_exact_duplicates and sequence in seen_sequences:
+            duplicate_rows += 1
+            materialized["materialize_status"] = "skipped"
+            materialized["materialize_reason"] = "exact_duplicate"
+            annotated_records.append(materialized)
+            continue
+        seen_sequences.add(sequence)
+        record_name = materialized_record_name(args.record_prefix, row)
+        materialized["materialize_status"] = "appended"
+        materialized["materialize_reason"] = "selected_nonduplicate"
+        materialized["materialized_record"] = record_name
+        output_records.append((record_name, sequence))
+        appended_rows.append(row)
+        annotated_records.append(materialized)
+
+    write_fasta(Path(args.out), output_records)
+    write_summary(
+        Path(args.summary_out),
+        selected,
+        appended_rows,
+        selected_candidates,
+        assembly_records,
+        output_records,
+        duplicate_rows,
+        missing_candidate_rows,
+        empty_sequence_rows,
+        selected_sequence_keys,
+    )
+    if args.selected_records_out:
+        fields = list(records[0].keys()) if records else []
+        for field in ["materialize_status", "materialize_reason", "materialized_record"]:
+            if field not in fields:
+                fields.append(field)
+        write_tsv(Path(args.selected_records_out), annotated_records, fields)
+    if args.selected_candidates_out:
+        fields = list(candidates[0].keys()) if candidates else []
+        write_tsv(Path(args.selected_candidates_out), selected_candidates, fields)
+    return 0
+
+
+def selected_record(
+    row: dict[str, str],
+    *,
+    select_rescue: bool,
+    mate_kinds: set[str],
+    alignment_modes: set[str],
+    candidate_statuses: set[str],
+    candidate_ids: set[str],
+) -> bool:
+    if candidate_ids and row.get("candidate_id", "") not in candidate_ids:
+        return False
+    if mate_kinds and row.get("mate_kind", "") not in mate_kinds:
+        return False
+    if alignment_modes and row.get("alignment_mode", "") not in alignment_modes:
+        return False
+    if candidate_statuses and row.get("candidate_status", "") not in candidate_statuses:
+        return False
+    if select_rescue and not branch_risk_rescue_row(row):
+        return False
+    return bool(candidate_ids or select_rescue)
+
+
+def recommendation_filters(path: Path | None, *, require: bool) -> dict[str, list[str]]:
+    if path is None:
+        return {}
+    rows = read_tsv(path)
+    recommended = next(
+        (row for row in rows if row.get("recommended", "").lower() == "true"),
+        None,
+    )
+    if recommended is None:
+        if require:
+            raise SystemExit(f"no recommended=true row in {path}")
+        return {}
+    filters: dict[str, list[str]] = {}
+    for field in ["mate_kind", "alignment_mode", "candidate_status"]:
+        value = recommended.get(field, "")
+        if value:
+            filters[field] = [value]
+    return filters
+
+
+def write_summary(
+    path: Path,
+    selected_rows: list[dict[str, str]],
+    appended_rows: list[dict[str, str]],
+    selected_candidates: list[dict[str, str]],
+    assembly_records: list[tuple[str, str]],
+    output_records: list[tuple[str, str]],
+    duplicate_rows: int,
+    missing_candidate_rows: int,
+    empty_sequence_rows: int,
+    selected_sequence_keys: set[str],
+) -> None:
+    row = {
+        "selected_record_rows": str(len(selected_rows)),
+        "selected_candidate_rows": str(len(selected_candidates)),
+        "selected_unique_candidate_sequences": str(len(selected_sequence_keys)),
+        "input_assembly_records": str(len(assembly_records)),
+        "input_assembly_bases": str(sum(len(sequence) for _, sequence in assembly_records)),
+        "appended_records": str(len(appended_rows)),
+        "appended_bases": str(sum_number(appended_rows, "candidate_bases")),
+        "skipped_exact_duplicate_candidates": str(duplicate_rows),
+        "skipped_missing_candidate_rows": str(missing_candidate_rows),
+        "skipped_empty_sequence_candidates": str(empty_sequence_rows),
+        "replay_records": str(len(output_records)),
+        "replay_bases": str(sum(len(sequence) for _, sequence in output_records)),
+    }
+    row.update(prefix_counts("selected", selected_rows))
+    row.update(prefix_counts("appended", appended_rows))
+    write_tsv(path, [row], SUMMARY_FIELDS)
+
+
+def prefix_counts(prefix: str, rows: list[dict[str, str]]) -> dict[str, str]:
+    divergence_values = [
+        number(row.get("path_one_ended_divergence_units", ""))
+        for row in rows
+        if row.get("path_one_ended_divergence_units", "") != ""
+    ]
+    return {
+        f"{prefix}_candidate_truth_supported": str(
+            sum(row.get("candidate_truth_class", "") == "truth_supported" for row in rows)
+        ),
+        f"{prefix}_candidate_truth_uncontained": str(
+            sum(row.get("candidate_truth_class", "") == "truth_uncontained" for row in rows)
+        ),
+        f"{prefix}_truth_class_improved": str(
+            sum(row.get("truth_class_delta", "") == "improved" for row in rows)
+        ),
+        f"{prefix}_truth_class_worsened": str(
+            sum(row.get("truth_class_delta", "") == "worsened" for row in rows)
+        ),
+        f"{prefix}_coverage_improved": str(
+            sum(number(row.get("coverage_delta", "")) > 0 for row in rows)
+        ),
+        f"{prefix}_coverage_worsened": str(
+            sum(number(row.get("coverage_delta", "")) < 0 for row in rows)
+        ),
+        f"{prefix}_divergence_units_max": (
+            f"{max(divergence_values):.6f}" if divergence_values else ""
+        ),
+    }
+
+
+def sum_number(rows: list[dict[str, str]], field: str) -> int:
+    return sum(int(number(row.get(field, ""))) for row in rows)
+
+
+def materialized_record_name(prefix: str, row: dict[str, str]) -> str:
+    return "|".join(
+        part
+        for part in [
+            prefix,
+            row.get("candidate_id", ""),
+            f"mate_kind={row.get('mate_kind', '')}",
+            f"path_relation={row.get('path_relation', '')}",
+            f"divergence={row.get('path_one_ended_divergence_units', '')}",
+        ]
+        if part
+    )
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fieldnames})
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    name = ""
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if name:
+                    records.append((name, "".join(parts).upper()))
+                name = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if name:
+        records.append((name, "".join(parts).upper()))
+    return records
+
+
+def write_fasta(path: Path, records: list[tuple[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for name, sequence in records:
+            handle.write(f">{name}\n")
+            for start in range(0, len(sequence), 80):
+                handle.write(sequence[start : start + 80] + "\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

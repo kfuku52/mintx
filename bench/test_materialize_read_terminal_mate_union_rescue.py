@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Tests for materialize_read_terminal_mate_union_rescue.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("materialize_read_terminal_mate_union_rescue.py")
+
+
+class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
+    def test_materializes_recommended_nonduplicate_rescue_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            recommendation = root / "rank1.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+            selected_records = root / "selected.records.tsv"
+            selected_candidates = root / "selected.candidates.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\n"
+                "safe_dup\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\tshared_prefix\t1\t4\t0.1\t"
+                "improved\ttruth_supported\ttruth_contained\t8\n"
+                "safe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\n"
+                "other_group\tsequence_after_max_shared\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\n"
+                "too_divergent\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t6\t0.2\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "safe_dup\tAAAACCCC\tanchor_union_candidate\n"
+                "safe_new\tGGGGTTTTAA\tanchor_union_candidate\n"
+                "other_group\tCCCCGGGGAA\tanchor_union_candidate\n"
+                "too_divergent\tTTTTGGGGAA\tanchor_union_candidate\n"
+            )
+            recommendation.write_text(
+                "group\trecommended\tmate_kind\talignment_mode\tcandidate_status\n"
+                "all\ttrue\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\n"
+            )
+            assembly.write_text(">existing\nAAAACCCC\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--recommendation",
+                    str(recommendation),
+                    "--select-one-ended-branch-risk-rescue",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-records-out",
+                    str(selected_records),
+                    "--selected-candidates-out",
+                    str(selected_candidates),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_record_rows"], "2")
+            self.assertEqual(summary_row["selected_candidate_rows"], "2")
+            self.assertEqual(summary_row["appended_records"], "1")
+            self.assertEqual(summary_row["appended_bases"], "10")
+            self.assertEqual(summary_row["skipped_exact_duplicate_candidates"], "1")
+            self.assertEqual(summary_row["selected_candidate_truth_supported"], "1")
+            self.assertEqual(summary_row["selected_candidate_truth_uncontained"], "1")
+            self.assertEqual(summary_row["selected_truth_class_improved"], "1")
+            self.assertEqual(summary_row["selected_coverage_improved"], "2")
+            self.assertEqual(summary_row["appended_candidate_truth_supported"], "0")
+            self.assertEqual(summary_row["appended_candidate_truth_uncontained"], "1")
+            self.assertEqual(summary_row["appended_divergence_units_max"], "2.000000")
+
+            selected = {row["candidate_id"]: row for row in read_tsv(selected_records)}
+            self.assertEqual(selected["safe_dup"]["materialize_reason"], "exact_duplicate")
+            self.assertEqual(selected["safe_new"]["materialize_status"], "appended")
+            self.assertNotIn("other_group", selected)
+            self.assertNotIn("too_divergent", selected)
+
+            selected_candidate_ids = {
+                row["candidate_id"] for row in read_tsv(selected_candidates)
+            }
+            self.assertEqual(selected_candidate_ids, {"safe_dup", "safe_new"})
+            fasta = out.read_text()
+            self.assertIn(">existing", fasta)
+            self.assertIn(">mateunion_rescue|safe_new|", fasta)
+            self.assertNotIn("other_group", fasta)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t"))
+
+
+if __name__ == "__main__":
+    unittest.main()

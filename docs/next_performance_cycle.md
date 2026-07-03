@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 94 materializes the Cycle 93 one-ended branch-risk rescue worklist as
+  an explicit replay FASTA instead of assuming that a row-level recommendation
+  is mutation-ready. The new
+  `bench/materialize_read_terminal_mate_union_rescue.py` joins annotated
+  mate-union `records.tsv` back to probe candidates, optionally reads the
+  rank-1 recommendation group, skips exact sequence duplicates already present
+  in the assembly, writes selected records/candidates, and reports selected
+  versus actually appended rescue counters. Replaying the Cycle 93 rank-1
+  `component_one_ended_terminal_scan`/`anchor_union_candidate` group under
+  `work/readterm-mate-union-rescue-replay-cycle94/` selects the same `3`
+  rescue rows, but `2` are exact duplicates. The only non-duplicate appended
+  row adds `822` bases, is truth-uncontained, and increases focused uncontained
+  contigs from `13` to `14` without improving full transcript recall,
+  full/contained recall, partial interval recall, mean transcript coverage, or
+  k-mer recall. The materialized replay is therefore rejected. The next cycle
+  should add a truth-free materialization safety proxy before any mate-union
+  mutation is allowed: a rescue row must be non-duplicate and must have
+  independent evidence that the appended sequence is not a novel uncontained
+  branch, such as read-pair span support across the new unique side, existing
+  partial consolidation, or a no-new-novel-kmer/contained-by-component guard;
 - Cycle 93 adds a low-divergence one-ended branch-risk rescue worklist for the
   partial-to-full conversion path. The candidate and aggregate mate-union
   summarizers now count `one_ended_branch_risk_rescue_*` rows: actual union
