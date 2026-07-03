@@ -256,6 +256,13 @@ the tail sequence, candidate sequence, target component record, and
 `handoff_class` (`short_tail_read_pair` or `solid_tail_restore_candidate`) so the
 next replay can consume the short-tail backlog without reparsing the full
 relation TSV.
+When reads are available, compare also writes
+`mintx.source_sink_terminal_tail_read_support.tsv`, testing each handoff tail
+against exact oriented read bridges. The default diagnostic requires a component
+anchor between `20` and `60` bp and at least `1` bridge read; the lifted summary
+columns include supported rows/bases, supported short-tail rows,
+pair-rescued-supported rows, max bridge-read matches, and the configured
+thresholds.
 Together, the `source_sink_candidate_*` and `source_sink_candidate_records_*`
 columns make it clear whether the current graph-side source-to-sink gates
 emitted replayable candidates, whether an opt-in rescue survived into
@@ -553,13 +560,13 @@ Interpretation is stricter than simulated panels: a real tissue or condition exp
 ## Per-Cycle Performance Tables
 
 Use `bench/summarize_cycle_performance.py` when a development cycle needs the
-current metrics shown beside one-cycle and ten-cycle snapshots:
+current metrics shown beside previous cycle-numbered snapshots:
 
 ```bash
 python3 bench/summarize_cycle_performance.py \
-  --snapshot ten_cycles_ago=work/cycle10/leaderboard.tsv \
-  --snapshot previous=work/cycle-prev/leaderboard.tsv \
-  --snapshot current=work/cycle-current/leaderboard.tsv \
+  --snapshot "Cycle 35=work/cycle35/leaderboard.tsv" \
+  --snapshot "Cycle 44=work/cycle44/leaderboard.tsv" \
+  --snapshot "Cycle 45=work/cycle45/leaderboard.tsv" \
   --tool-label mintx \
   --out work/cycle-current/performance.tsv \
   --markdown-out work/cycle-current/performance.md
@@ -570,6 +577,8 @@ matches rows by `tool_label`, falls back to `tool`, averages repeated rows
 within each snapshot, and writes current, previous, ten-cycle, delta, and ratio
 columns. The Markdown output is intended for the short table pasted into the
 cycle report, while the TSV keeps raw numeric values for later aggregation.
+Use explicit labels such as `Cycle 45`; the Markdown table preserves those
+labels instead of printing relative headers.
 
 ## Optional Tool Environment
 

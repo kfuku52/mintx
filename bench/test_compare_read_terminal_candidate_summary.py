@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import tempfile
 import unittest
 from pathlib import Path
@@ -304,6 +305,69 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(handoff_by_idx["1"]["tail_sequence"], "TTT")
             self.assertEqual(handoff_by_idx["2"]["tail_side"], "prefix")
             self.assertEqual(handoff_by_idx["2"]["tail_sequence"], "CCC")
+
+    def test_source_sink_terminal_tail_read_support_counts_bridge_reads(self) -> None:
+        suffix_row = {
+            "candidate_idx": "1",
+            "status": "pair_rescued",
+            "best_component_name": "comp1",
+            "tail_side": "suffix",
+            "tail_sequence": "TTT",
+            "candidate_sequence": "AAACCCTTT",
+            "handoff_class": "short_tail_read_pair",
+        }
+        prefix_row = {
+            "candidate_idx": "2",
+            "status": "terminal_supported",
+            "best_component_name": "comp2",
+            "tail_side": "prefix",
+            "tail_sequence": "GGG",
+            "candidate_sequence": "GGGAAACCC",
+            "handoff_class": "short_tail_read_pair",
+        }
+        reads = [
+            "CCCTTTAA",
+            "AACCCAAA",
+            "TTGGGAAAC",
+            "GGGAAATTT",
+        ]
+
+        suffix_support = compare.source_sink_terminal_tail_read_support_row(
+            suffix_row,
+            reads,
+            min_anchor=3,
+            max_anchor=4,
+            min_support=1,
+        )
+        prefix_support = compare.source_sink_terminal_tail_read_support_row(
+            prefix_row,
+            reads,
+            min_anchor=3,
+            max_anchor=4,
+            min_support=1,
+        )
+
+        self.assertEqual(suffix_support["best_anchor"], "3")
+        self.assertEqual(suffix_support["best_bridge_read_matches"], "1")
+        self.assertEqual(suffix_support["bridge_read_supported"], "true")
+        self.assertEqual(suffix_support["best_bridge_sequence"], "CCCTTT")
+        self.assertEqual(prefix_support["best_anchor"], "3")
+        self.assertEqual(prefix_support["best_bridge_read_matches"], "2")
+        self.assertEqual(prefix_support["bridge_read_supported"], "true")
+        self.assertEqual(prefix_support["best_bridge_sequence"], "GGGAAA")
+
+    def test_read_support_reads_gzipped_fastx_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fq = root / "reads.fq.gz"
+            fa = root / "reads.fa.gz"
+            with gzip.open(fq, "wt") as handle:
+                handle.write("@r1\nAAACCC\n+\nIIIIII\n")
+            with gzip.open(fa, "wt") as handle:
+                handle.write(">r2\nGGGTTT\n")
+
+            self.assertEqual(compare.read_fastx_sequences_for_compare(fq), ["AAACCC"])
+            self.assertEqual(compare.read_fastx_sequences_for_compare(fa), ["GGGTTT"])
 
     def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

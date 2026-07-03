@@ -351,8 +351,14 @@ def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> Non
 
 def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    current_label = markdown_header_label(rows, "current_label", "current")
+    previous_label = markdown_header_label(rows, "previous_label", "previous")
+    ten_cycle_label = markdown_header_label(rows, "ten_cycle_label", "ten-cycle")
     lines = [
-        "| tool | metric | 10 cycles ago | 1 cycle ago | current | delta vs 1 | delta vs 10 |",
+        (
+            f"| tool | metric | {ten_cycle_label} | {previous_label} | "
+            f"{current_label} | delta vs {previous_label} | delta vs {ten_cycle_label} |"
+        ),
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for row in rows:
@@ -369,6 +375,14 @@ def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -
                 )
             )
     path.write_text("\n".join(lines) + "\n")
+
+
+def markdown_header_label(rows: list[dict[str, str]], key: str, fallback: str) -> str:
+    for row in rows:
+        label = row.get(key, "")
+        if label:
+            return label
+    return fallback
 
 
 def markdown_value(metric: str, raw: str) -> str:

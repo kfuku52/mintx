@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import math
 import os
 import re
@@ -430,6 +431,24 @@ def main() -> int:
     parser.add_argument("--mintx-bin", default="mintx")
     parser.add_argument("--mintx-revcomp-right", action="store_true")
     parser.add_argument("--mintx-revcomp-left", action="store_true")
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-read-support-min-anchor",
+        type=int,
+        default=20,
+        help="minimum component-side anchor for source-sink short-tail read-support diagnostics",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-read-support-max-anchor",
+        type=int,
+        default=60,
+        help="maximum component-side anchor for source-sink short-tail read-support diagnostics",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-read-support-min-support",
+        type=int,
+        default=1,
+        help="minimum exact bridge-read support counted as supported for source-sink short tails",
+    )
     parser.add_argument(
         "--mintx-adaptive-selector-mode",
         choices=["public", "auto", "degraded"],
@@ -2918,6 +2937,11 @@ def run_source_sink_candidate_eval(
         )
         if records_path
         else "",
+        "source_sink_candidate_records_terminal_tail_read_support": str(
+            run_dir / "mintx.source_sink_terminal_tail_read_support.tsv"
+        )
+        if records_path
+        else "",
         "source_sink_candidate_records_component_relation_status": "",
     }
     if not candidate_path.exists():
@@ -2937,6 +2961,13 @@ def run_source_sink_candidate_eval(
                     run_dir / "mintx.source_sink_candidates.component_relation.tsv",
                     run_dir / "mintx.source_sink_terminal_tail_handoff.tsv",
                     int(getattr(args, "k", 0) or 0),
+                )
+            )
+            result.update(
+                source_sink_terminal_tail_read_support_metrics(
+                    args,
+                    run_dir / "mintx.source_sink_terminal_tail_handoff.tsv",
+                    run_dir / "mintx.source_sink_terminal_tail_read_support.tsv",
                 )
             )
         else:
@@ -3522,6 +3553,288 @@ def terminal_restore_relation_fields(
         "terminal_restore_tail_kmer_windows": tail_kmer_windows,
         "terminal_restore_sequence": tail,
     }
+
+
+def source_sink_terminal_tail_read_support_metrics(
+    args: argparse.Namespace,
+    handoff_path: Path,
+    out_path: Path,
+) -> dict[str, str]:
+    min_anchor = int(
+        getattr(args, "mintx_source_sink_terminal_tail_read_support_min_anchor", 20)
+        or 20
+    )
+    max_anchor = int(
+        getattr(args, "mintx_source_sink_terminal_tail_read_support_max_anchor", 60)
+        or 60
+    )
+    min_support = int(
+        getattr(args, "mintx_source_sink_terminal_tail_read_support_min_support", 1)
+        or 1
+    )
+    result = {
+        "source_sink_candidate_records_terminal_tail_read_support": str(out_path),
+        "source_sink_candidate_records_terminal_tail_read_support_status": "",
+        "source_sink_candidate_records_terminal_tail_read_support_rows": "0",
+        "source_sink_candidate_records_terminal_tail_read_support_supported_rows": "0",
+        "source_sink_candidate_records_terminal_tail_read_support_supported_bases": "0",
+        "source_sink_candidate_records_terminal_tail_read_support_short_tail_supported_rows": "0",
+        "source_sink_candidate_records_terminal_tail_read_support_pair_rescued_supported_rows": "0",
+        "source_sink_candidate_records_terminal_tail_read_support_max_bridge_reads": "0",
+        "source_sink_candidate_records_terminal_tail_read_support_min_anchor": str(
+            min_anchor
+        ),
+        "source_sink_candidate_records_terminal_tail_read_support_max_anchor": str(
+            max_anchor
+        ),
+        "source_sink_candidate_records_terminal_tail_read_support_min_support": str(
+            min_support
+        ),
+    }
+    if not handoff_path.exists():
+        result["source_sink_candidate_records_terminal_tail_read_support_status"] = (
+            "missing_handoff"
+        )
+        return result
+    handoff_rows = read_tsv_rows(handoff_path)
+    if not handoff_rows:
+        write_tsv_rows(out_path, [], SOURCE_SINK_TERMINAL_TAIL_READ_SUPPORT_FIELDS)
+        result["source_sink_candidate_records_terminal_tail_read_support_status"] = "no_rows"
+        return result
+    if not getattr(args, "left", None):
+        result["source_sink_candidate_records_terminal_tail_read_support_status"] = (
+            "missing_reads"
+        )
+        return result
+    reads = read_oriented_read_sequences_for_compare(args)
+    support_rows = [
+        source_sink_terminal_tail_read_support_row(
+            row,
+            reads,
+            min_anchor,
+            max_anchor,
+            min_support,
+        )
+        for row in handoff_rows
+    ]
+    write_tsv_rows(out_path, support_rows, SOURCE_SINK_TERMINAL_TAIL_READ_SUPPORT_FIELDS)
+    supported = [
+        row
+        for row in support_rows
+        if row.get("bridge_read_supported") == "true"
+    ]
+    result["source_sink_candidate_records_terminal_tail_read_support_status"] = "ok"
+    result["source_sink_candidate_records_terminal_tail_read_support_rows"] = str(
+        len(support_rows)
+    )
+    result["source_sink_candidate_records_terminal_tail_read_support_supported_rows"] = str(
+        len(supported)
+    )
+    result["source_sink_candidate_records_terminal_tail_read_support_supported_bases"] = str(
+        sum(parse_int_value(row.get("tail_bases", "")) for row in supported)
+    )
+    result[
+        "source_sink_candidate_records_terminal_tail_read_support_short_tail_supported_rows"
+    ] = str(
+        sum(
+            1
+            for row in supported
+            if row.get("handoff_class") == "short_tail_read_pair"
+        )
+    )
+    result[
+        "source_sink_candidate_records_terminal_tail_read_support_pair_rescued_supported_rows"
+    ] = str(sum(1 for row in supported if row.get("status") == "pair_rescued"))
+    result["source_sink_candidate_records_terminal_tail_read_support_max_bridge_reads"] = str(
+        max(
+            (parse_int_value(row.get("best_bridge_read_matches", "")) for row in support_rows),
+            default=0,
+        )
+    )
+    return result
+
+
+SOURCE_SINK_TERMINAL_TAIL_READ_SUPPORT_FIELDS = [
+    "candidate_idx",
+    "status",
+    "best_component_name",
+    "tail_side",
+    "tail_bases",
+    "handoff_class",
+    "configured_min_anchor",
+    "configured_max_anchor",
+    "configured_min_support",
+    "best_anchor",
+    "best_bridge_read_matches",
+    "bridge_read_supported",
+    "best_bridge_sequence",
+    "tail_sequence",
+    "candidate_sequence_bases",
+]
+
+
+def source_sink_terminal_tail_read_support_row(
+    row: dict[str, str],
+    reads: list[str],
+    min_anchor: int,
+    max_anchor: int,
+    min_support: int,
+) -> dict[str, str]:
+    tail = (row.get("tail_sequence") or "").upper()
+    candidate = (row.get("candidate_sequence") or "").upper()
+    side = row.get("tail_side", "")
+    tail_bases = len(tail)
+    best_anchor = 0
+    best_support = 0
+    best_bridge_sequence = ""
+    if tail and candidate and side in {"prefix", "suffix"}:
+        component_bases = max(0, len(candidate) - tail_bases)
+        max_effective_anchor = min(max_anchor, component_bases)
+        for anchor in range(max(1, min_anchor), max_effective_anchor + 1):
+            bridge = source_sink_terminal_tail_bridge_sequence(
+                candidate,
+                tail_bases,
+                side,
+                anchor,
+            )
+            if not bridge:
+                continue
+            support = sum(1 for read in reads if bridge in read)
+            if support > best_support or (
+                support == best_support and anchor > best_anchor
+            ):
+                best_anchor = anchor
+                best_support = support
+                best_bridge_sequence = bridge
+    return {
+        "candidate_idx": row.get("candidate_idx", ""),
+        "status": row.get("status", ""),
+        "best_component_name": row.get("best_component_name", ""),
+        "tail_side": side,
+        "tail_bases": str(tail_bases),
+        "handoff_class": row.get("handoff_class", ""),
+        "configured_min_anchor": str(min_anchor),
+        "configured_max_anchor": str(max_anchor),
+        "configured_min_support": str(min_support),
+        "best_anchor": str(best_anchor),
+        "best_bridge_read_matches": str(best_support),
+        "bridge_read_supported": "true" if best_support >= min_support else "false",
+        "best_bridge_sequence": best_bridge_sequence,
+        "tail_sequence": tail,
+        "candidate_sequence_bases": str(len(candidate)),
+    }
+
+
+def source_sink_terminal_tail_bridge_sequence(
+    candidate: str,
+    tail_bases: int,
+    side: str,
+    anchor: int,
+) -> str:
+    if tail_bases <= 0 or anchor <= 0 or len(candidate) < tail_bases + anchor:
+        return ""
+    if side == "suffix":
+        return candidate[-(tail_bases + anchor) :]
+    if side == "prefix":
+        return candidate[: tail_bases + anchor]
+    return ""
+
+
+def read_oriented_read_sequences_for_compare(args: argparse.Namespace) -> list[str]:
+    reads = [
+        orient_read_for_compare(seq, args.mintx_revcomp_left)
+        for seq in read_fastx_sequences_for_compare(Path(args.left))
+        if is_acgt_sequence(seq)
+    ]
+    if args.right:
+        reads.extend(
+            orient_read_for_compare(seq, args.mintx_revcomp_right)
+            for seq in read_fastx_sequences_for_compare(Path(args.right))
+            if is_acgt_sequence(seq)
+        )
+    return reads
+
+
+def read_fastx_sequences_for_compare(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences_for_compare(handle)
+        return read_fasta_sequences_for_compare(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fasta_sequences_for_compare(handle) -> list[str]:
+    records = []
+    parts: list[str] = []
+
+    def finish_record() -> None:
+        nonlocal parts
+        if parts:
+            records.append("".join(parts).upper())
+            parts = []
+
+    for raw_line in handle:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            finish_record()
+        else:
+            parts.append(line)
+    finish_record()
+    return records
+
+
+def read_fastq_sequences_for_compare(handle) -> list[str]:
+    reads = []
+    while True:
+        name = handle.readline()
+        if not name:
+            break
+        seq = handle.readline()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            break
+        reads.append(seq.strip().upper())
+    return reads
+
+
+def orient_read_for_compare(seq: str, revcomp: bool) -> str:
+    seq = seq.upper()
+    return reverse_complement_for_compare(seq) if revcomp else seq
+
+
+def reverse_complement_for_compare(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTacgt", "TGCAtgca"))[::-1].upper()
+
+
+def is_acgt_sequence(seq: str) -> bool:
+    return bool(seq) and all(base in "ACGT" for base in seq.upper())
+
+
+def write_tsv_rows(path: Path, rows: list[dict[str, str]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def parse_int_value(value: str | None) -> int:
+    if value in (None, ""):
+        return 0
+    try:
+        return int(float(value))
+    except ValueError:
+        return 0
 
 
 def terminal_overlap_len(left: str, right: str) -> int:

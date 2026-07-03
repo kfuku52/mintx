@@ -1490,6 +1490,25 @@ and the strict default delta remains `ok`/`same`. The next cycle can now consume
 the handoff TSV to probe read-terminal or pair-span support for exactly these
 short tails instead of rediscovering them from relation rows.
 
+Cycle 45 is recorded under `work/source-sink-short-tail-read-support-cycle/`.
+`bench/compare.py` now consumes the terminal-tail handoff TSV and writes
+`mintx.source_sink_terminal_tail_read_support.tsv`, counting exact oriented-read
+bridges across each candidate tail plus a configurable component anchor
+(`20..60` bp by default, minimum support `1`). The same three-seed Arabidopsis
+degraded focus panel keeps the Cycle 44 assembly metrics unchanged
+(`mean transcript coverage=0.044019497`, k-mer recall `0.018506823`,
+interval-covered transcripts `164`, uncontained contigs `0`), but all seven
+handoff rows are now read-supported: `7/7` rows, `80` tail bases, all seven
+`short_tail_read_pair`, one `pair_rescued` row, and max bridge-read support `3`.
+The strict default delta remains `ok`/`same`. This makes the next mutating
+cycle narrower: replay only handoff tails with bridge-read support and preserve
+the Cycle 42 solid-tail guard, then test whether those supported tails can
+extend/replace the existing partial records without the Cycle 40 regression.
+Per-cycle performance tables should continue to label snapshots as explicit
+cycle numbers; Cycle 45 also updates `bench/summarize_cycle_performance.py` so
+Markdown output preserves labels such as `Cycle 35`, `Cycle 44`, and `Cycle 45`
+instead of older relative headers.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

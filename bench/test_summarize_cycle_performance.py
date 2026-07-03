@@ -38,11 +38,11 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     sys.executable,
                     str(SCRIPT),
                     "--snapshot",
-                    f"ten={ten}",
+                    f"Cycle 35={ten}",
                     "--snapshot",
-                    f"previous={prev}",
+                    f"Cycle 44={prev}",
                     "--snapshot",
-                    f"current={current}",
+                    f"Cycle 45={current}",
                     "--out",
                     str(out),
                     "--markdown-out",
@@ -74,8 +74,13 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                 "0.05",
             )
             self.assertEqual(row_out["ratio_vs_previous_seconds"], "0.977777777778")
-            self.assertIn("42.0%", md.read_text())
-            self.assertIn("-0.01s", md.read_text())
+            markdown = md.read_text()
+            self.assertIn(
+                "| tool | metric | Cycle 35 | Cycle 44 | Cycle 45 | delta vs Cycle 44 | delta vs Cycle 35 |",
+                markdown,
+            )
+            self.assertIn("42.0%", markdown)
+            self.assertIn("-0.01s", markdown)
 
     def test_reads_leaderboard_mean_columns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
