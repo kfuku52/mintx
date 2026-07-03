@@ -4834,6 +4834,56 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 110 Performance Snapshot
+
+Cycle 110 starts the partial-to-full bridge/stitch implementation work from the
+Cycle 109 AT2G16970 experiment worklist. A direct exact-overlap stitch probe on
+the Cycle 104 `seed2_profile` replay selected rows produced `0` candidates, so
+the remaining AT2G16970 partials are not simple suffix-prefix overlaps. The new
+`bench/summarize_partial_bridge_targets.py` tool consumes the Cycle 109
+experiment worklist plus labeled `evaluate_sim.py --per-transcript-out` tables
+and emits concrete internal record-pair bridge gaps, retaining safe,
+calibration, and regression-review roles on every row.
+
+On the Cycle 104 three-seed profile replay per-transcript outputs, Cycle 110
+finds `10` AT2G16970 internal bridge gaps across `18` target transcript rows:
+`5` safe-role gaps, `5` regression-review gaps, and `7` calibration-role gaps.
+The top target remains `AT2G16970.2`. Its highest-priority short bridge is the
+`seed3_profile` `MinTx_cp125:581-702:+ -> MinTx_cp4:706-1316:+` gap (`4` bp),
+while the earlier `seed2_profile` partial also exposes the larger
+`MinTx_cp116:383-504:+ -> MinTx_cp2:698-1632:+` internal gap (`194` bp). This
+cycle still does not change the assembly FASTA used for headline evaluation; it
+narrows the next mutating bridge operation to exact record-pair targets.
+
+Cycle 110 bridge-target audit:
+`work/readterm-partial-bridge-targets-cycle110/`. The machine-readable target
+table is
+`work/readterm-partial-bridge-targets-cycle110/cycle110_partial_bridge_targets.tsv`,
+the compact summary is
+`work/readterm-partial-bridge-targets-cycle110/cycle110_partial_bridge_summary.tsv`.
+The cycle-numbered performance table is
+`work/readterm-partial-bridge-targets-cycle110/cycle110_performance_summary.tsv`.
+Cycle 100 is the 10-cycle baseline and Cycle 109 is the previous cycle.
+
+| metric | Cycle 100 baseline | Cycle 109 previous | Cycle 110 current | delta Cycle 110 vs Cycle 109 | delta Cycle 110 vs Cycle 100 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| exact-overlap stitch candidates | n/a | not evaluated | 0 | n/a | n/a |
+| target transcript rows scanned | n/a | not evaluated | 18 | n/a | n/a |
+| internal bridge gaps | n/a | not evaluated | 10 | n/a | n/a |
+| safe bridge gaps | n/a | not evaluated | 5 | n/a | n/a |
+| regression-review bridge gaps | n/a | not evaluated | 5 | n/a | n/a |
+| calibration bridge gaps | n/a | not evaluated | 7 | n/a | n/a |
+| top bridge gene | n/a | AT2G16970 | AT2G16970 | n/a | n/a |
+| top bridge transcript | n/a | AT2G16970.2 | AT2G16970.2 | n/a | n/a |
+| max bridge gap bases | n/a | not evaluated | 410 | n/a | n/a |
+
 ## Cycle 109 Performance Snapshot
 
 Cycle 109 turns the Cycle 108 gene-level target summary into a focused

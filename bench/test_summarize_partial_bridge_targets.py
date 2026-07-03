@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Tests for summarize_partial_bridge_targets.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("summarize_partial_bridge_targets.py")
+
+
+class SummarizePartialBridgeTargetsTest(unittest.TestCase):
+    def test_emits_worklist_scoped_internal_bridge_gaps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            worklist = root / "experiment.tsv"
+            worklist.write_text(
+                "gene_id\tsafe_transcripts\tregression_review_transcripts\t"
+                "calibration_transcripts\n"
+                "gene1\ttx1;tx2\ttx2\ttx3\n"
+            )
+            per_tx = root / "per_transcript.tsv"
+            per_tx.write_text(
+                "transcript\tgene_id\tlength\tstatus\tinterval_coverage\t"
+                "kmer_coverage\tleft_gap_bases\tright_gap_bases\t"
+                "largest_gap_bases\thits\n"
+                "tx1\tgene1\t100\tpartial\t0.70\t0.80\t5\t10\t20\t"
+                "recA:10-40:+;recB:55-90:+\n"
+                "tx2\tgene1\t120\tpartial\t0.50\t0.60\t0\t5\t30\t"
+                "recC:5-25:+;recD:25-60:+;recE:90-110:+\n"
+                "other\tgene2\t80\tpartial\t0.90\t0.95\t0\t0\t8\t"
+                "recX:1-30:+;recY:38-70:+\n"
+            )
+            out = root / "bridge.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--experiment-worklist",
+                    str(worklist),
+                    "--per-transcript",
+                    f"seedA={per_tx}",
+                    "--min-gap-bases",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["transcript"], "tx1")
+            self.assertEqual(rows[0]["guard_roles"], "safe")
+            self.assertEqual(rows[0]["gap_start"], "40")
+            self.assertEqual(rows[0]["gap_end"], "55")
+            self.assertEqual(rows[0]["gap_bases"], "15")
+            self.assertEqual(rows[0]["bridge_action"], "bridge_internal_gap")
+
+            self.assertEqual(rows[1]["transcript"], "tx2")
+            self.assertEqual(rows[1]["guard_roles"], "safe;regression_review")
+            self.assertEqual(rows[1]["left_record"], "recD")
+            self.assertEqual(rows[1]["right_record"], "recE")
+            self.assertEqual(rows[1]["gap_bases"], "30")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["worklist_genes"], "gene1")
+            self.assertEqual(summary_row["target_rows"], "2")
+            self.assertEqual(summary_row["bridge_gaps"], "2")
+            self.assertEqual(summary_row["safe_bridge_gaps"], "2")
+            self.assertEqual(summary_row["regression_review_bridge_gaps"], "1")
+            self.assertEqual(summary_row["top_transcript"], "tx1")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+if __name__ == "__main__":
+    unittest.main()

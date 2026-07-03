@@ -6,6 +6,20 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 110 turns the Cycle 109 AT2G16970 experiment worklist into concrete
+  internal bridge-gap targets. A direct exact-overlap stitch probe on the
+  Cycle 104 `seed2_profile` replay selected rows produced `0` stitch
+  candidates, confirming this is an internal bridge problem rather than a simple
+  suffix-prefix overlap. `bench/summarize_partial_bridge_targets.py` now consumes
+  labeled `evaluate_sim.py --per-transcript-out` TSVs plus the experiment
+  worklist and emits record-pair gaps with safe, calibration, and
+  regression-review roles. On the Cycle 104 three-seed profile replay outputs it
+  finds `10` AT2G16970 bridge gaps across `18` target transcript rows: `5` safe,
+  `5` regression-review, and `7` calibration-role gaps. The top target remains
+  `AT2G16970.2`; the next mutating cycle should prototype a guarded internal
+  bridge for the short `MinTx_cp125 -> MinTx_cp4` 4 bp gap while keeping the
+  larger `MinTx_cp116 -> MinTx_cp2` 194 bp gap and AT2G16970.4/7 rows as
+  regression guards;
 - Cycle 109 converts the Cycle 108 gene-level summary into a focused experiment
   worklist. `bench/summarize_read_terminal_primary_shorter_guard.py
   --experiment-worklist-out` now emits the top target gene, experiment stage,
