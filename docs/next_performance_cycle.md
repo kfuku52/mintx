@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 144 returns to internal bridging after the broad Cycle143 terminal
+  replay. `bench/materialize_partial_internal_bridges.py` now accepts
+  `--min-selected-pair-support`, reports `filtered_pair_support_rows`, and
+  records the configured pair-support floor in the summary. On
+  `replay_cycle143_all_terminal_margin2_overlap17.fa`, global bridge target
+  regeneration emits `143` bridge gaps and `2860` pair-window candidates.
+  Strict local-walk validation finds `664` selected rows with bridge 25-mer and
+  final-junction 25-mer novelty `0`, but applying them without extra guards is
+  unsafe: `9` bridges raise interval-75 recall to `0.04` while dropping
+  precision to `0.9979520288798639` and adding `2` uncontained/path-chimeric
+  records. The accepted replay uses `--min-selected-pair-support 20` plus
+  `--reject-materialized-endpoints`, filtering `590` selected rows by pair
+  support, rejecting `6` materialized-endpoint rows, skipping `48`
+  already-present sequences and `16` endpoint conflicts, and applying `4`
+  internal bridges. Full/full-contained recall remain `0`, partial interval
+  recall remains `0.6533333333333333`, and interval-75 remains
+  `0.03666666666666667`, but mean transcript coverage improves
+  `0.18345497420441012 -> 0.18466219609783874` and k-mer recall improves
+  `0.09520037962713242 -> 0.09667519006960969`, while preserving
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`. The scoped bridge delta
+  guard passes for `4 / 4` interval and k-mer improvements with no regressions.
+  The next cycle should inspect the rejected high-confidence rows by class:
+  `existing_sequence` rows are likely duplicate isoform fragments that need
+  consolidation/removal rather than new records, while low-pair-support selected
+  rows need an additional mate/coverage discriminator before they can be used
+  to chase interval-75 or full-contained gains safely;
 - Cycle 143 broadens the safe terminal-extension replay from AT2G16970 to all
   partial transcripts in the seed3 panel. `bench/materialize_partial_terminal_extensions.py`
   now accepts `--min-candidate-overlap-bases`, reports

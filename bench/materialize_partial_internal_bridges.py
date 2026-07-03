@@ -61,6 +61,7 @@ SUMMARY_FIELDS = [
     "unsupported_orientation_rows",
     "existing_sequence_rows",
     "conflict_rows",
+    "filtered_pair_support_rows",
     "materialized_endpoint_rejected_rows",
     "junction_read_kmer_safety_rejected_rows",
     "selected_safe_rows",
@@ -77,6 +78,7 @@ SUMMARY_FIELDS = [
     "top_bridge_sequence",
     "top_read_support",
     "top_pair_support",
+    "min_selected_pair_support",
     "reject_materialized_endpoints",
     "junction_read_kmer_safety_enabled",
     "junction_read_kmer_safety_k",
@@ -125,6 +127,12 @@ def main() -> int:
         help="reject bridges that immediately reuse a materialized partial record as either endpoint",
     )
     parser.add_argument(
+        "--min-selected-pair-support",
+        type=int,
+        default=0,
+        help="reject selected bridge rows whose pair_support is below this value",
+    )
+    parser.add_argument(
         "--junction-read-kmer-safety-k",
         type=int,
         default=0,
@@ -144,6 +152,8 @@ def main() -> int:
         parser.error("--junction-read-kmer-safety-k must be non-negative")
     if args.max_junction_novel_read_kmers < 0:
         parser.error("--max-junction-novel-read-kmers must be non-negative")
+    if args.min_selected_pair_support < 0:
+        parser.error("--min-selected-pair-support must be non-negative")
     if args.junction_read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--junction-read-kmer-safety-k requires --left or --right reads")
 
@@ -187,6 +197,18 @@ def materialize(
         if left_record is None or right_record is None:
             reports.append(
                 report_row(row, "", "missing_record", "missing_record", left_record, right_record)
+            )
+            continue
+        if parse_int(row.get("pair_support", "0")) < args.min_selected_pair_support:
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_pair_support",
+                    "min_selected_pair_support",
+                    left_record,
+                    right_record,
+                )
             )
             continue
         if args.reject_materialized_endpoints and (
@@ -370,6 +392,7 @@ def summary_row(
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
+        "filtered_pair_support_rows": str(counts.get("filtered_pair_support", 0)),
         "materialized_endpoint_rejected_rows": str(counts.get("materialized_endpoint", 0)),
         "junction_read_kmer_safety_rejected_rows": str(counts.get("junction_read_kmer_unsafe", 0)),
         "selected_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in selected_rows)),
@@ -404,6 +427,7 @@ def summary_row(
         "top_bridge_sequence": top.get("bridge_sequence", ""),
         "top_read_support": top.get("read_support", ""),
         "top_pair_support": top.get("pair_support", ""),
+        "min_selected_pair_support": str(args.min_selected_pair_support),
         "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
         "junction_read_kmer_safety_enabled": "true" if args.junction_read_kmer_safety_k > 0 else "false",
         "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),

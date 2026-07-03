@@ -4834,6 +4834,75 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 144 Performance Snapshot
+
+Cycle 144 starts from the broad terminal replay accepted in Cycle143 and moves
+back into internal bridging. The new implementation makes the bridge replay
+gate auditable at materialization time: `bench/materialize_partial_internal_bridges.py`
+now accepts `--min-selected-pair-support`, emits `filtered_pair_support_rows`,
+and records `min_selected_pair_support` in the summary TSV. This lets a broad
+selected local-walk surface be reused while enforcing the pair-support floor in
+the same report that records endpoint, existing-sequence, conflict, and final
+junction-safety rejections.
+
+The broad strict local-walk surface is large: Cycle144 regenerates `143`
+global bridge targets from `replay_cycle143_all_terminal_margin2_overlap17.fa`,
+emits `2860` pair-window candidates, validates `2144` exact local walks, and
+finds `664` rows that pass bridge 25-mer and final-junction 25-mer novelty `0`.
+Materializing those selected rows without extra guards is unsafe despite the
+read-kmer checks: it applies `9` bridges, raises interval-75 recall to `0.04`,
+but drops k-mer precision to `0.9979520288798639` and adds `2`
+uncontained/path-chimeric records. The accepted replay uses
+`--min-selected-pair-support 20` plus `--reject-materialized-endpoints`. It
+filters `590` selected rows by pair support, rejects `6` materialized-endpoint
+bridges, skips `48` already-present sequences and `16` endpoint conflicts, and
+applies `4` internal bridges.
+
+Full and full/contained recall still remain `0`, partial interval recall stays
+`0.6533333333333333`, and interval-75 recall stays
+`0.03666666666666667`. The accepted internal bridges improve partial depth:
+mean transcript coverage rises from Cycle143 `0.18345497420441012` to
+`0.18466219609783874`, and k-mer recall rises from `0.09520037962713242` to
+`0.09667519006960969`. Precision remains `1.0`, and uncontained/path-chimeric
+counts remain `0`/`0`. The scoped bridge delta guard passes for the four
+applied genes (`AT1G57800`, `AT3G63400`, `AT4G25880`, `AT4G29950`): all `4 / 4`
+transcript rows improve interval and k-mer coverage, with no interval, k-mer,
+status, or full-loss regressions.
+
+Cycle 144 global internal replay audit:
+`work/readterm-partial-to-full-cycle144/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle144/cycle144_performance_summary.tsv`.
+Cycle 134 is the 10-cycle baseline and Cycle 143 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 134 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17322791993914205 | 0.08856373263598469 | 1.0 | 0 | 0 | 172 | 36196 |
+| 143 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.18345497420441012 | 0.09520037962713242 | 1.0 | 0 | 0 | 239 | 53336 |
+| 144 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.18466219609783874 | 0.09667519006960969 | 1.0 | 0 | 0 | 243 | 55094 |
+
+| metric | Cycle 144 current | delta Cycle 144 vs Cycle 143 | delta Cycle 144 vs Cycle 134 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.03666666666666667 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.18466219609783874 | +0.00120722189342862 | +0.0114342761586967 |
+| seed3 replay k-mer recall | 0.09667519006960969 | +0.00147481044247727 | +0.008111457433625 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 243 | +4 | +71 |
+| seed3 replay assembly bases | 55094 | +1758 | +18898 |
+| bridge target rows | 143 | n/a | n/a |
+| pair-window candidate rows | 2860 | n/a | n/a |
+| strict local-walk selected rows | 664 | n/a | n/a |
+| internal applied rows | 4 | +4 | +4 |
+| internal filtered pair-support rows | 590 | +590 | n/a |
+| materialized-endpoint rejected rows | 6 | +6 | n/a |
+| scoped interval improved rows | 4 / 4 | +4 | n/a |
+| scoped k-mer improved rows | 4 / 4 | +4 | n/a |
+| scoped full-loss rows | 0 / 4 | 0 | n/a |
+
 ## Cycle 143 Performance Snapshot
 
 Cycle 143 broadens the safe terminal-extension path from the AT2G16970-focused
