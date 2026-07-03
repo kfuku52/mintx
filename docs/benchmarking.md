@@ -4834,6 +4834,59 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 112 Performance Snapshot
+
+Cycle 112 adds a guard layer for the short-anchor evidence that Cycle 111 left
+as unsafe to promote. `bench/select_partial_internal_bridge_candidates.py`
+collapses read-spanning probe rows by label/gene/left record/right record/bridge
+sequence, then requires a gap-consistent bridge plus support and role guards
+before it emits a deduplicated selected FASTA. The default guard used here is:
+anchor `>=8`, read support `>=2`, pair support `>=1`, at least one safe-role
+row, and `bridge_bases == gap_bases`.
+
+On matched Cycle 104-era seed3 reads, the relaxed a8 probe finds `6`
+read-spanning candidate rows across `3` record-pair groups. The selector keeps
+exactly one guarded group: `AT2G16970 MinTx_cp125 -> MinTx_cp4`, bridge `CTGT`,
+read support `2`, pair support `1`, covering safe, calibration, and
+regression-review rows for
+`AT2G16970.2;AT2G16970.3;AT2G16970.4;AT2G16970.7`. Seed2 has no selected group.
+Adding this selected candidate to the seed3 replay improves seed3 mean
+transcript coverage from `0.1665502787547368` to `0.16658340286900555` and
+k-mer recall from `0.08736203523841062` to `0.08745762480412674`, with
+full/full-contained recall still `0` and uncontained contigs still `0`. For
+AT2G16970.2 specifically, the covered intervals join from
+`437-702;706-1579` to `437-1579`; this is partial-to-longer-partial movement,
+not a full recovery yet.
+
+Cycle 112 bridge-selector audit:
+`work/readterm-partial-internal-bridge-probe-cycle112/`. The machine-readable
+cycle table is
+`work/readterm-partial-internal-bridge-probe-cycle112/cycle112_performance_summary.tsv`.
+Cycle 102 is the 10-cycle baseline and Cycle 111 is the previous cycle.
+
+| metric | Cycle 102 baseline | Cycle 111 previous | Cycle 112 current | delta Cycle 112 vs Cycle 111 | delta Cycle 112 vs Cycle 102 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| read-spanning probe candidate rows | n/a | 1 | 6 | +5 | n/a |
+| guarded candidate groups | n/a | not evaluated | 3 | n/a | n/a |
+| guarded selected groups | n/a | not evaluated | 1 | n/a | n/a |
+| selected safe groups | n/a | not evaluated | 1 | n/a | n/a |
+| selected regression-review groups | n/a | not evaluated | 1 | n/a | n/a |
+| selected calibration groups | n/a | not evaluated | 1 | n/a | n/a |
+| selected bridge | n/a | none | MinTx_cp125->MinTx_cp4 CTGT | n/a | n/a |
+| selected bridge read/pair support | n/a | none | 2 / 1 | n/a | n/a |
+| seed3 selected mean coverage delta | n/a | not evaluated | 3.31241142687566e-05 | n/a | n/a |
+| seed3 selected k-mer recall delta | n/a | not evaluated | 9.55895657161199e-05 | n/a | n/a |
+| seed3 selected full/contained delta | n/a | not evaluated | 0 | n/a | n/a |
+
 ## Cycle 111 Performance Snapshot
 
 Cycle 111 starts probing the Cycle 110 internal bridge targets against matched

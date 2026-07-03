@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 112 adds the missing guard layer between short-anchor read-spanning
+  bridge evidence and any future assembler mutation. `bench/select_partial_internal_bridge_candidates.py`
+  collapses Cycle 111/112 probe rows by record pair and bridge sequence, then
+  requires `bridge_bases == gap_bases`, anchor `>=8`, read support `>=2`, pair
+  support `>=1`, and at least one safe-role row before emitting a selected
+  bridged FASTA. On matched Cycle 104-era seed3 reads, the relaxed a8 probe
+  exposes `6` candidate rows across `3` groups; the selector keeps exactly one
+  guarded group, `AT2G16970 MinTx_cp125 -> MinTx_cp4` with bridge `CTGT`, read
+  support `2`, pair support `1`, and transcripts
+  `AT2G16970.2;AT2G16970.3;AT2G16970.4;AT2G16970.7`. Seed2 still contributes no
+  selected group. Adding the selected bridge to the seed3 replay improves seed3
+  mean transcript coverage by `3.31241142687566e-05` and k-mer recall by
+  `9.55895657161199e-05`, with full/full-contained recall and uncontained
+  contigs unchanged. The selected bridge joins AT2G16970.2 from intervals
+  `437-702;706-1579` to `437-1579`, so the next cycle should materialize this
+  inside the replay/apply order and require no AT2G16970 interval regression
+  before any native default mutation;
 - Cycle 111 moves the AT2G16970 bridge plan from target listing into a
   truth-free read-spanning internal bridge probe. `bench/probe_partial_internal_bridges.py`
   consumes the Cycle 110 bridge-target rows, the replay component FASTA, and
