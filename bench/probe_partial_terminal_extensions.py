@@ -186,7 +186,8 @@ def probe_target_row(
     record = records.get(row.get("terminal_record", ""))
     if record is None:
         return candidate_row(row, row_index, "missing_record", empty_support(), record, args), None
-    if row.get("record_orientation", "+") != "+":
+    oriented_seq = orient_sequence(record.seq, row.get("record_orientation", "+"))
+    if oriented_seq is None:
         return candidate_row(
             row,
             row_index,
@@ -197,7 +198,7 @@ def probe_target_row(
         ), None
 
     support = terminal_support(
-        record.seq,
+        oriented_seq,
         row.get("terminal_side", ""),
         reads,
         args.min_anchor,
@@ -215,9 +216,9 @@ def probe_target_row(
     if status != "candidate":
         return out, None
     extended_seq = (
-        support.extension_sequence + record.seq
+        support.extension_sequence + oriented_seq
         if row.get("terminal_side", "") == "left"
-        else record.seq + support.extension_sequence
+        else oriented_seq + support.extension_sequence
     )
     return out, FastaRecord(extended_header(out, row, record), extended_seq)
 
@@ -632,6 +633,15 @@ def read_fasta_sequences(handle) -> list[str]:
 
 def reverse_complement(seq: str) -> str:
     return seq.translate(DNA_COMPLEMENT)[::-1].upper()
+
+
+def orient_sequence(seq: str, orientation: str) -> str | None:
+    orientation = orientation or "+"
+    if orientation == "+":
+        return seq.upper()
+    if orientation == "-":
+        return reverse_complement(seq.upper())
+    return None
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

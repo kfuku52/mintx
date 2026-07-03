@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 130 opens the next partial-to-full terminal-extension surface by making
+  `bench/probe_partial_terminal_extensions.py` and the new
+  `bench/materialize_partial_terminal_extensions.py` handle
+  `record_orientation=-` terminal records in transcript orientation. On the
+  Cycle129 seed3 replay, the refresh has `12` terminal-side targets, `3`
+  read-supported terminal extension candidates, and `0`
+  unsupported-orientation rows. The new right-extension candidate for
+  AT2G16970.4 uses `partial_terminal_mate_single_3(-)`, adds `22` extension
+  bases with `8` supporting reads, and materializes as one `97` bp diagnostic
+  record when `--no-require-safe` is used. The default safe-role gate still
+  blocks this `regression_review` row, so the result is a diagnostic
+  partial-extension gain rather than a promoted safe default: full and
+  full/contained recall remain `0`, partial interval recall remains
+  `0.6533333333333333`, k-mer recall remains `0.08841352046128793`, mean
+  transcript coverage rises to `0.17049009616047409`, precision remains `1.0`,
+  and uncontained/path-chimeric counts remain `0`. Across AT2G16970, interval
+  coverage improves for `3 / 8` isoforms and worsens for `0 / 8`; the next
+  cycle should turn this from a diagnostic reverse-terminal fragment into a
+  safe stitch/bridge candidate that either gets safe-role support or closes the
+  remaining left-side gap without adding novel read k-mers;
 - Cycle 129 adds the truth-free safety gate needed before promoting additional
   orientation-aware gap-shrink stitches. `bench/validate_partial_internal_local_walks.py`
   now accepts `--read-kmer-safety-k`, `--max-bridge-novel-read-kmers`, and

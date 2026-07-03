@@ -134,6 +134,62 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_regression_review_rows"], "1")
             self.assertEqual(summary_row["left_candidate_rows"], "1")
 
+    def test_recovers_reverse_oriented_right_terminal_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nGGGGTTTT\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe\tright\t4\t"
+                "rec1\t-\tright_terminal_extend_reverse\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCCGGGG\n+\n############\n")
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "extensions.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "candidate")
+            self.assertEqual(row["record_orientation"], "-")
+            self.assertEqual(row["terminal_side"], "right")
+            self.assertEqual(row["extension_sequence"], "GGGGTTTT")
+
+            fasta_rows = read_fasta(fasta)
+            self.assertEqual(fasta_rows[0][1], "AAAACCCCGGGGTTTT")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

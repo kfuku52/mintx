@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Tests for materialize_partial_terminal_extensions.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("materialize_partial_terminal_extensions.py")
+
+
+class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
+    def test_requires_safe_role_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tregression_review\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1"])
+            self.assertEqual(read_tsv(applied)[0]["status"], "filtered_role")
+            self.assertEqual(read_tsv(summary)[0]["filtered_role_rows"], "1")
+
+    def test_materializes_reverse_oriented_candidate_when_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nGGGGTTTT\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tregression_review\tcandidate\t"
+                "rec1\t-\tright\tGGGG\t4\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--no-require-safe",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual(records[-1][1], "AAAACCCCGGGG")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["transcripts"], "tx1")
+            self.assertEqual(read_tsv(summary)[0]["applied_regression_review_rows"], "1")
+
+    def test_rejects_existing_extended_sequence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">rec1\n"
+                "AAAACCCC\n"
+                ">existing\n"
+                "AAAACCCCGG\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(applied)[0]["status"], "existing_sequence")
+            self.assertEqual(read_tsv(summary)[0]["existing_sequence_rows"], "1")
+            self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1", "existing"])
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records = []
+    header = ""
+    parts = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(parts)))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header:
+        records.append((header, "".join(parts)))
+    return records
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4834,6 +4834,64 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 130 Performance Snapshot
+
+Cycle 130 moves the partial-to-full terminal-extension path through the next
+orientation barrier. `bench/probe_partial_terminal_extensions.py` now probes
+`record_orientation=-` terminal records in transcript orientation before read
+overlap scoring, and the new
+`bench/materialize_partial_terminal_extensions.py` can append selected terminal
+extension candidates with a default safe-role gate plus an existing-sequence
+guard. The replay below intentionally uses `--no-require-safe` as a diagnostic
+promotion of one `regression_review` row; this is not yet the default safe
+promotion path.
+
+On the Cycle129 seed3 replay, the Cycle130 terminal target refresh emits `12`
+terminal-side targets from `6` AT2G16970 transcripts. Orientation-aware probing
+finds `3` read-supported candidates and no unsupported-orientation rows. The
+newly exposed candidate is the right extension of
+`partial_terminal_mate_single_3` in reverse orientation for AT2G16970.4:
+`22` extension bases, `53` overlap bases, and `8` supporting reads. The
+materializer applies that one diagnostic row, skips the two cp82 candidates as
+already-present sequences, and adds one `97` bp record.
+
+The gain is still partial, not full. Full and full/contained recall remain
+`0`, partial interval recall remains `0.6533333333333333`, and k-mer recall
+remains `0.08841352046128793`. Mean transcript coverage rises from
+`0.1703179650215402` to `0.17049009616047409` with precision still `1.0`,
+uncontained contigs still `0`, and path-chimeric records still `0`. Across the
+AT2G16970 isoforms, interval coverage improves for `3 / 8` transcripts and
+worsens for `0 / 8`: AT2G16970.5, AT2G16970.6, and AT2G16970.8 each gain
+`22` covered bases, while k-mer coverage is unchanged.
+
+Cycle 130 reverse-terminal-extension audit:
+`work/readterm-partial-to-full-cycle130/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle130/cycle130_performance_summary.tsv`.
+Cycle 120 is the 10-cycle baseline and Cycle 129 is the previous cycle.
+
+| metric | Cycle 120 baseline | Cycle 129 previous | Cycle 130 current | delta Cycle 130 vs Cycle 129 | delta Cycle 130 vs Cycle 120 |
+|---|---:|---:|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0.6533333333333333 | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.013333333333333334 | 0.02666666666666667 | 0.02666666666666667 | 0 | +0.013333333333333336 |
+| seed3 replay mean transcript coverage | 0.1671474829777671 | 0.1703179650215402 | 0.17049009616047409 | +0.00017213113893389 | +0.00334261318270699 |
+| seed3 replay k-mer recall | 0.08790826132821701 | 0.08841352046128793 | 0.08841352046128793 | 0 | +0.00050525913307092 |
+| seed3 replay k-mer precision | 1.0 | 1.0 | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay assembly records | 163 | 166 | 167 | +1 | +4 |
+| seed3 replay assembly bases | 33890 | 34851 | 34948 | +97 | +1058 |
+| terminal extension candidate rows | n/a | n/a | 3 | n/a | n/a |
+| terminal extension selected safe rows | n/a | n/a | 0 | n/a | n/a |
+| terminal extension selected regression-review rows | n/a | n/a | 2 | n/a | n/a |
+| terminal extension unsupported-orientation rows | n/a | n/a | 0 | n/a | n/a |
+| applied terminal-extension rows | n/a | 0 | 1 | +1 | n/a |
+| existing-sequence rows | n/a | 2 | 2 | 0 | n/a |
+| AT2G16970 interval-improved rows | n/a | 0 / 8 | 3 / 8 | +3 | n/a |
+| AT2G16970 k-mer-improved rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+| AT2G16970 full-loss rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+
 ## Cycle 129 Performance Snapshot
 
 Cycle 129 hardens the Cycle128 orientation-aware gap-shrink path before trying
