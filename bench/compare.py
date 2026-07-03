@@ -1305,6 +1305,14 @@ def main() -> int:
         help="forward --same-component-rescue-max-component-introduced-novel-kmers",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum",
+        type=int,
+        default=None,
+        help=(
+            "forward --same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
         type=int,
         default=None,
@@ -5129,6 +5137,11 @@ def run_read_terminal_support_rejected_replay(
         (
             "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_max_component_introduced_novel_kmers",
             "--same-component-rescue-max-component-introduced-novel-kmers",
+            str,
+        ),
+        (
+            "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum",
+            "--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum",
             str,
         ),
         (

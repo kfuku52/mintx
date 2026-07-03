@@ -91,6 +91,9 @@ REPLAY_VALUE_COMPARE_ARGS = {
     "--same-component-rescue-max-component-introduced-novel-kmers": (
         "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers"
     ),
+    "--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum": (
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum"
+    ),
     "--same-component-rescue-max-trimmed-extension-bases": (
         "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases"
     ),

@@ -3762,3 +3762,66 @@ Cycle 70 is the 10-cycle baseline and Cycle 79 is the previous cycle.
 | completion uncovered-bases delta | n/a | n/a | -271 | n/a | n/a |
 | mean wall time, seconds | 0.201 | 0.2 | 0.2 | 0 | -0.001 |
 | max peak RSS, bytes | 35987456 | 36089856 | 36089856 | 0 | +102400 |
+
+## Cycle 81 Performance Snapshot
+
+Cycle 81 keeps the Cycle 80 path-anchor append direction, but replaces the
+coarse `--min-source-bridge-support-sum 4` filter with a more selective
+same-component rescue OR gate. `bench/replay_read_terminal_support_rejected.py`
+now supports
+`--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum`:
+rows above the secondary rescue component-novel ceiling can still pass when
+their source bridge support is strong enough. `bench/compare.py`, both real
+panel runners, and `bench/summarize_support_rejected_replay_panel.py` preserve
+the new option in compare args and variant-plan handoffs.
+
+The direct partial-to-full stitch probes were not accepted. Exact source-target
+overlap was zero for the Cycle 80 append rows; direct zero-overlap replacement
+lost existing source hits, and joined-copy / N-gap joined-copy probes introduced
+uncontained records. The accepted Cycle 81 probe therefore keeps source records
+unchanged and appends only candidates passing
+`same_component_rescue_max_component_introduced_novel_kmers <= 10` or
+`source_bridge_support_sum >= 4`. This recovers the safe low-novel seed2
+candidate filtered out by Cycle 80 while still rejecting the unsafe high-novel,
+low-bridge seed3 candidate.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-pathanchor-or-bypass-cycle81/`. The machine-readable table
+is
+`work/degraded-recall-pathanchor-or-bypass-cycle81/cycle81_performance_summary.tsv`.
+Cycle 71 is the 10-cycle baseline and Cycle 80 is the previous cycle.
+
+| metric | Cycle 71 baseline | Cycle 80 previous | Cycle 81 current | delta Cycle 81 vs Cycle 80 | delta Cycle 81 vs Cycle 71 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160010698316418 | 0.160081878871973 | +0.000071180555555 | +0.000089170789428 |
+| k-mer recall | 0.0863867940739021 | 0.0864106914653311 | 0.0864550723351279 | +0.000044380869797 | +0.000068278261226 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 451 | 452 | +1 | +3 |
+| assembly bases | 87973 | 88652 | 88775 | +123 | +802 |
+| support-rejected replay selected rows | 8 | 8 | 8 | 0 | 0 |
+| support-rejected replay added bases | 44 | 44 | 44 | 0 | 0 |
+| path-anchor append selected rows | n/a | 2 | 3 | +1 | n/a |
+| path-anchor append bases | n/a | 679 | 802 | +123 | n/a |
+| path-anchor append max component novel k-mers | n/a | n/a | 10 | n/a | n/a |
+| path-anchor append novel bypass min source bridge sum | n/a | n/a | 4 | n/a | n/a |
+| path-anchor append component-novel rejected rows | n/a | n/a | 2 | n/a | n/a |
+| target interval-improved transcripts | n/a | 40 | 41 | +1 | n/a |
+| target terminal-gap-improved transcripts | n/a | 29 | 29 | 0 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -271 | -394 | -123 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| completion internal-gap bases delta | n/a | -66 | -189 | -123 | n/a |
+| completion uncovered-bases delta | n/a | -271 | -394 | -123 | n/a |
+| mean wall time, seconds | 0.194666666666667 | 0.2 | 0.2 | 0 | +0.005333333333333 |
+| max peak RSS, bytes | 39268352 | 36089856 | 36089856 | 0 | -3178496 |

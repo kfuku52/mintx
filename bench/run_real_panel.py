@@ -603,6 +603,12 @@ def main() -> int:
         help="Forward the secondary same-component rescue component novelty ceiling.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum",
+        type=int,
+        default=None,
+        help="Forward the secondary same-component rescue novelty bypass bridge floor.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-trimmed-extension-bases",
         type=int,
         default=None,
@@ -3541,6 +3547,11 @@ def build_compare_cmd(
         (
             args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_max_component_introduced_novel_kmers,
             "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-max-component-introduced-novel-kmers",
+            str,
+        ),
+        (
+            args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum,
+            "--mintx-component-read-terminal-support-rejected-replay-same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum",
             str,
         ),
         (

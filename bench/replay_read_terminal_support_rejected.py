@@ -37,6 +37,7 @@ SUMMARY_FIELDS = [
     "same_component_rescue_min_candidate_terminal_same_component_shared_fraction",
     "same_component_rescue_min_source_mean_cov",
     "same_component_rescue_max_component_introduced_novel_kmers",
+    "same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum",
     "same_component_rescue_max_trimmed_extension_bases",
     "same_component_rescue_required_candidate_max_same_component_shared_path_relations",
     "same_component_rescue_required_candidate_terminal_same_component_shared_path_relations",
@@ -334,6 +335,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum",
+        type=int,
+        default=0,
+        help=(
+            "allow secondary same-component rescue rows above the component-novel "
+            "ceiling only when source_bridge_support_sum is at least this value; "
+            "zero disables this bypass"
+        ),
+    )
+    parser.add_argument(
         "--same-component-rescue-max-trimmed-extension-bases",
         type=int,
         default=0,
@@ -449,6 +460,7 @@ def main() -> int:
         args.same_component_rescue_min_candidate_terminal_same_component_shared_fraction,
         args.same_component_rescue_min_source_mean_cov,
         args.same_component_rescue_max_component_introduced_novel_kmers,
+        args.same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum,
         args.same_component_rescue_max_trimmed_extension_bases,
         args.same_component_rescue_require_candidate_max_same_component_shared_path_relation,
         args.same_component_rescue_require_candidate_terminal_same_component_shared_path_relation,
@@ -688,6 +700,7 @@ def same_component_rescue_filter_reason(
         args.same_component_rescue_max_component_introduced_novel_kmers > 0
         and parse_int(row.get("component_introduced_novel_kmers", "0"))
         > args.same_component_rescue_max_component_introduced_novel_kmers
+        and not same_component_rescue_novel_kmer_bypass(row, args)
     ):
         return "component_novel_kmers"
     trimmed_extension_bases = parse_int(row.get("trimmed_extension_bases", "0"))
@@ -698,6 +711,18 @@ def same_component_rescue_filter_reason(
     ):
         return "extension_bases"
     return ""
+
+
+def same_component_rescue_novel_kmer_bypass(
+    row: dict[str, str], args: argparse.Namespace
+) -> bool:
+    threshold = (
+        args.same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum
+    )
+    return (
+        threshold > 0
+        and parse_int(row.get("source_bridge_support_sum", "0")) >= threshold
+    )
 
 
 def select_candidates(candidates: list[ReplayCandidate]) -> list[ReplayCandidate]:
@@ -1315,6 +1340,7 @@ def write_summary(
     same_component_rescue_min_candidate_terminal_same_component_shared_fraction: float,
     same_component_rescue_min_source_mean_cov: float,
     same_component_rescue_max_component_introduced_novel_kmers: int,
+    same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum: int,
     same_component_rescue_max_trimmed_extension_bases: int,
     same_component_rescue_require_candidate_max_same_component_shared_path_relation: list[str],
     same_component_rescue_require_candidate_terminal_same_component_shared_path_relation: list[str],
@@ -1376,6 +1402,9 @@ def write_summary(
         ),
         "same_component_rescue_max_component_introduced_novel_kmers": str(
             same_component_rescue_max_component_introduced_novel_kmers
+        ),
+        "same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum": str(
+            same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum
         ),
         "same_component_rescue_max_trimmed_extension_bases": str(
             same_component_rescue_max_trimmed_extension_bases

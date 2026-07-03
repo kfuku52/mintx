@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 81 tightens the Cycle 80 path-anchor append into an OR-style safety
+  gate instead of attempting an unsafe zero-overlap stitch. Direct
+  source/candidate concatenation, joined-copy, and N-gap joined-copy probes all
+  failed the acceptance target: source replacement lost existing hits, while
+  joined copies created uncontained records even when N gaps removed novel
+  junction k-mers. The accepted implementation therefore adds
+  `--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum` to
+  `bench/replay_read_terminal_support_rejected.py`, forwarded through
+  `bench/compare.py`, both real-panel runners, and the support-rejected replay
+  recommendation handoff. The accepted Cycle 81 gate uses
+  `--same-component-rescue-max-component-introduced-novel-kmers 10` plus a
+  bridge-support bypass of `4`, so low-novel same-component append candidates
+  pass while high-novel candidates need strong source bridge support. On the
+  Arabidopsis degraded three-seed diagnostic in
+  `work/degraded-recall-pathanchor-or-bypass-cycle81/`, this keeps `rt309`,
+  restores the safe low-novel `rt398`, keeps high-bridge `rt23`, and rejects
+  unsafe high-novel/low-bridge `rt44`. It appends `3` path-anchor candidates /
+  `802` bases, keeps k-mer precision `1`, uncontained contigs `0`,
+  novel-kmer uncontained contigs `0`, and truth-supported uncontained contigs
+  `0`, and improves k-mer recall from Cycle 80's `0.0864106914653311` to
+  `0.0864550723351279` plus mean transcript coverage from
+  `0.160010698316418` to `0.160081878871973`. Full transcript recall and
+  full/contained recall remain flat at `0.00111111111111111`, and partial
+  interval recall remains `0.637777777777778`; however target interval
+  improvements rise from `40` to `41`, target interval-worsened transcripts
+  remain `0`, and target uncovered delta improves from `-271` to `-394`.
+  The next mutating step should use the now safer append set as anchors for a
+  graph-aware replace/stitch that preserves existing source hits while adding
+  missing isoform sequence;
 - Cycle 80 adds the first conservative graph-path-anchor rescue primitive for
   Cycle 79's no-source-subsequence worklist. The support-rejected replay
   helper now has

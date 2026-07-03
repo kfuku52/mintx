@@ -702,6 +702,98 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             )
             self.assertEqual(read_tsv(applied), [])
 
+    def test_same_component_rescue_novel_kmer_bypass_requires_bridge_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=8 path=a\nAAAACCCC\n"
+                ">rec2 len=8 path=b\nGGGGTTTT\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "candidate_max_same_component_shared_fraction\t"
+                "candidate_terminal_same_component_shared_fraction\t"
+                "candidate_max_same_component_shared_path_relation\t"
+                "candidate_terminal_same_component_shared_path_relation\t"
+                "component_introduced_novel_kmers\tsource_mean_cov\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_high_bridge\t0\tsuffix\t1\t4\tlocal_pass\tsupport_rejected\t"
+                "TTTTGGGG\ttrue\t1\t1\t1\t0.75\t0.25\t"
+                "shared_suffix\tshared_suffix\t21\t2.0\t4\tGGGG\t30\n"
+                "rt_low_bridge\t1\tsuffix\t1\t4\tlocal_pass\tsupport_rejected\t"
+                "CCCCAAAA\ttrue\t1\t1\t1\t0.75\t0.25\t"
+                "shared_suffix\tshared_suffix\t21\t2.0\t2\tAAAA\t30\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--min-source-mean-cov",
+                    "4",
+                    "--same-component-rescue-min-candidate-max-same-component-shared-fraction",
+                    "0.5",
+                    "--same-component-rescue-min-candidate-terminal-same-component-shared-fraction",
+                    "0.1",
+                    "--same-component-rescue-min-source-mean-cov",
+                    "1",
+                    "--same-component-rescue-max-component-introduced-novel-kmers",
+                    "10",
+                    "--same-component-rescue-novel-kmer-bypass-min-source-bridge-support-sum",
+                    "4",
+                    "--same-component-rescue-require-candidate-max-same-component-shared-path-relation",
+                    "shared_suffix",
+                    "--same-component-rescue-require-candidate-terminal-same-component-shared-path-relation",
+                    "shared_suffix",
+                    "--same-component-rescue-append-no-source-subsequence",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(
+                [seq for _header, seq in parsed],
+                ["AAAACCCC", "GGGGTTTT", "TTTTGGGG"],
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["eligible_rows"], "1")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["selected_path_anchor_append_rows"], "1")
+            self.assertEqual(
+                summary_row[
+                    "same_component_rescue_novel_kmer_bypass_min_source_bridge_support_sum"
+                ],
+                "4",
+            )
+            self.assertEqual(summary_row["rejected_component_novel_kmers"], "1")
+            self.assertEqual(read_tsv(selected)[0]["candidate_id"], "rt_high_bridge")
+            rejected_rows = {row["candidate_id"]: row for row in read_tsv(rejected)}
+            self.assertEqual(
+                rejected_rows["rt_low_bridge"]["reject_reason"],
+                "component_novel_kmers",
+            )
+
     def test_max_trimmed_extension_bases_filters_long_singletons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
