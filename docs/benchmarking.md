@@ -2650,3 +2650,62 @@ use the larger set of retained `120-125` bp islands to build a truth-free
 mate/coverage-fit stitch selector; lowering `min_len` further should wait until
 that selector can explain which island pairs consolidate rather than merely add
 more isolated fragments.
+
+## Cycle 64 Performance Snapshot
+
+Cycle 64 focused on the partial-to-full conversion bottleneck, but the honest
+result is still an input-side widening rather than a full-recall breakthrough.
+Boundary-join replay with `max_patches=8` and `min_output_bases=280` produced
+zero raw candidates and zero patch paths across all three seeds, so the current
+boundary joiner is not yet discovering the visible short partial islands.
+Opening the read-terminal suffix cap from `16` to `24` was also a no-op at the
+Cycle 63 operating point, and a seed-1 reciprocal-chain probe with relaxed
+`80/118/118/40` gates produced zero candidates. The accepted native change
+therefore lowers the guarded `degraded-recall` component `min_len` from `120`
+to `118`, keeping the Cycle 61 short-low-bridge guard in place. The newly
+emitted `118-119` bp records were truth-contained on this focused panel, while
+full/full-contained recall remains flat.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen118-cycle64/`. The machine-readable table is
+`work/degraded-recall-minlen118-cycle64/cycle64_performance_summary.tsv`.
+Cycle 54 is the 10-cycle comparison point.
+
+| metric | Cycle 54 baseline | Cycle 63 previous | Cycle 64 current | delta Cycle 64 vs Cycle 63 | delta Cycle 64 vs Cycle 54 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.542222222222222 | 0.613333333333333 | 0.623333333333333 | +0.01 | +0.0811111111111107 |
+| interval-covered transcripts | 489 | 553 | 562 | +9 | +73 |
+| interval-covered 25 recall | 0.238888888888889 | 0.253333333333333 | 0.254444444444444 | +0.00111111111111095 | +0.0155555555555551 |
+| interval-covered 50 recall | 0.0477777777777778 | 0.0555555555555556 | 0.0555555555555556 | 0 | +0.00777777777777782 |
+| interval-covered 75 recall | 0.00444444444444444 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00333333333333334 |
+| mean transcript coverage | 0.142150171529632 | 0.154345926203864 | 0.156710002281452 | +0.00236407607758798 | +0.0145598307518202 |
+| k-mer recall | 0.0749058044487839 | 0.0826701807211778 | 0.0841506810187572 | +0.0014805002975794 | +0.00924487656997329 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| report min_len | 129 | 120 | 118 | -2 | -11 |
+| short low-bridge filtered paths | n/a | 2 | 2 | 0 | n/a |
+| short low-bridge max bases | n/a | 125 | 125 | 0 | n/a |
+| short low-bridge max bridge-support sum | n/a | 2 | 2 | 0 | n/a |
+| selected-tail restored records | 22 | 21 | 21 | 0 | -1 |
+| selected-tail restored bases | 255 | 240 | 240 | 0 | -15 |
+| read-terminal prefix added bases | 117 | 314 | 333 | +19 | +216 |
+| read-terminal suffix added bases | 180 | 200 | 215 | +15 | +35 |
+| read-terminal extended paths | 54 | 86 | 92 | +6 | +38 |
+| assembly records | 339 | 412 | 427 | +15 | +88 |
+| assembly bases | 75250 | 83614 | 85275 | +1661 | +10025 |
+| mean wall time, seconds | 0.198333333333333 | 0.174333333333333 | 0.184 | +0.00966666666666699 | -0.0143333333333333 |
+| max peak RSS, bytes | 27414528 | 41885696 | 33771520 | -8114176 | +6356992 |
+
+Cycle 64 improves partial-inclusive recovery again: `9` more transcripts have
+some interval coverage than Cycle 63, mean transcript coverage rises by
+`0.00236407607758798`, and k-mer recall rises by `0.0014805002975794` with
+precision still at `1.0` and no uncontained contigs. It does not improve
+full/full-contained recall. The next real conversion step should add a
+truth-free discovery stage for adjacent or nearly adjacent same-component
+partial islands before boundary join selection, because the existing boundary
+join and reciprocal-chain stages cannot see those pairs even when their
+downstream patch gates are relaxed.
