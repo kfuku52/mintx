@@ -2901,3 +2901,68 @@ support across the stitched junction, same-transcript interval delta from the
 candidate FASTA, or a same-component partial-container relation. Without that
 extra signal, widening the overlap threshold immediately reintroduces the
 novel-uncontained failure mode.
+
+## Cycle 68 Performance Snapshot
+
+Cycle 68 adds the first independent read-evidence gate for that short-overlap
+stitch band. `bench/stitch_support_rejected_replay.py` can now read FASTA/FASTQ
+inputs, orient left/right reads with the compare-time reverse-complement flags,
+and require reads that contain a source-terminal anchor plus target-post-overlap
+anchor before a support-rejected stitch is accepted. `bench/compare.py` and both
+panel runners forward the new junction-support controls, so the guarded stitch
+probe is available through the normal benchmark path.
+
+The accepted Cycle 68 setting lowers the stitch overlap threshold from `8` to
+`6`, but requires `min_junction_read_support=1` over anchors `10..60`. On the
+Arabidopsis degraded three-seed panel this keeps the same one seed 1 stitch from
+Cycle 67: a `10` bp exact overlap with `3` supporting junction reads and `110`
+target-only bases. The unsafe short candidates are now rejected by a truth-free
+signal instead of by a hard overlap cutoff: two rows fail junction read support
+across the three seeds. As expected, the headline recall metrics are unchanged
+from Cycle 67, but the selector can now explore `6-7` bp overlaps without
+reintroducing novel-kmer uncontained contigs.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-stitch6-readsupport-cycle68/`. The
+machine-readable table is
+`work/degraded-recall-supportrejected-stitch6-readsupport-cycle68/cycle68_performance_summary.tsv`.
+Cycle 58 is the comparison point and Cycle 67 is the previous cycle.
+
+| metric | Cycle 58 baseline | Cycle 67 previous | Cycle 68 current | delta Cycle 68 vs Cycle 67 | delta Cycle 68 vs Cycle 58 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.553333333333333 | 0.637777777777778 | 0.637777777777778 | 0 | +0.0844444444444447 |
+| interval-covered transcripts | 499 | 575 | 575 | 0 | +76 |
+| interval-covered 25 recall | 0.24 | 0.255555555555556 | 0.255555555555556 | 0 | +0.015555555555556 |
+| interval-covered 50 recall | 0.0511111111111111 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.00555555555555558 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.145509579631476 | 0.159992708082545 | 0.159992708082545 | 0 | +0.0144831284510689 |
+| k-mer recall | 0.076390856630445 | 0.0863640346534935 | 0.0863640346534935 | 0 | +0.00997317802304847 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 355 | 449 | 449 | 0 | +94 |
+| assembly bases | 76728 | 87844 | 87844 | 0 | +11116 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| support-rejected stitch rows | n/a | 1 | 1 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 110 | 110 | 0 | n/a |
+| support-rejected stitch min overlap | n/a | 8 | 6 | -2 | n/a |
+| stitch min junction read support | n/a | n/a | 1 | n/a | n/a |
+| stitch junction-supported rows | n/a | n/a | 1 | n/a | n/a |
+| stitch selected junction support sum | n/a | n/a | 3 | n/a | n/a |
+| stitch rejected junction support | n/a | n/a | 2 | n/a | n/a |
+| stitch rejected overlap | n/a | n/a | 5 | n/a | n/a |
+| report min_len | 126 | 116 | 116 | 0 | -10 |
+| mean wall time, seconds | 0.195666666666667 | 0.201666666666667 | 0.209333333333333 | +0.00766666666666602 | +0.0136666666666664 |
+| max peak RSS, bytes | 30154752 | 37761024 | 38215680 | +454656 | +8060928 |
+
+This is a guard/instrumentation cycle, not a recall-gain cycle. The useful
+advance is that the selector now distinguishes the one supported `10` bp stitch
+from unsupported `6-7` bp overlaps using read evidence. The next partial-to-full
+cycle should consume the newly rejected rows directly: add a candidate report for
+unsupported short-overlap stitches, then test whether pair placement, local
+partial-container relation, or multi-read junction consensus can rescue any of
+them while preserving zero novel-uncontained contigs.

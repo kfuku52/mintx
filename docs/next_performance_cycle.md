@@ -1595,6 +1595,25 @@ should add read-pair support or partial-container relation checks for the `6-7`
 bp overlap band, then rerun the same stitch replay as an assembly only when the
 additional signal preserves zero novel-uncontained records.
 
+Cycle 68 is recorded under
+`work/degraded-recall-supportrejected-stitch6-readsupport-cycle68/`. The stitch
+selector now has a truth-free read-junction support guard: `bench/compare.py`
+passes the input reads and orientation flags to
+`bench/stitch_support_rejected_replay.py`, which can require reads spanning a
+source-terminal anchor plus target-post-overlap anchor before accepting a
+support-rejected suffix stitch. With `min_overlap_bases=6`,
+`min_junction_read_support=1`, and anchors `10..60`, the panel keeps the same
+one Cycle 67 seed 1 stitch (`10` bp overlap, `110` added bases, `3` junction
+support reads) while rejecting two unsupported short-overlap candidates. Full,
+full/contained, partial interval, mean transcript coverage, and k-mer recall are
+flat versus Cycle 67, but precision stays `1.0` with zero uncontained and zero
+novel-kmer uncontained contigs. The next mutating cycle should make the rejected
+short-overlap rows first-class diagnostics and try one stronger rescue signal
+at a time: pair placement across the target, local partial-container relation,
+or multi-read junction consensus. Do not promote a rescued `6-7` bp stitch
+unless the three-seed panel keeps zero novel-uncontained contigs and shows a
+positive interval or k-mer delta.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

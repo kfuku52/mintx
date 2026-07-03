@@ -1302,6 +1302,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-read-support",
+        type=int,
+        default=0,
+        help="minimum read support for the support-rejected stitch junction",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-anchor",
+        type=int,
+        default=10,
+        help="minimum source/target anchor searched for stitch read support",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-max-junction-anchor",
+        type=int,
+        default=60,
+        help="maximum source/target anchor searched for stitch read support",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="drop stitched target records from the support-rejected stitch FASTA",
@@ -5081,7 +5099,39 @@ def run_read_terminal_support_rejected_stitch(
                 0,
             )
         ),
+        "--min-junction-read-support",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_junction_read_support",
+                0,
+            )
+        ),
+        "--min-junction-anchor",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_junction_anchor",
+                10,
+            )
+        ),
+        "--max-junction-anchor",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_max_junction_anchor",
+                60,
+            )
+        ),
     ]
+    if getattr(args, "left", None):
+        cmd.extend(["--left", str(args.left)])
+    if getattr(args, "right", None):
+        cmd.extend(["--right", str(args.right)])
+    if getattr(args, "mintx_revcomp_left", False):
+        cmd.append("--revcomp-left")
+    if getattr(args, "mintx_revcomp_right", False):
+        cmd.append("--revcomp-right")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_stitch_drop_targets",

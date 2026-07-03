@@ -579,6 +579,24 @@ def main() -> int:
         help="Forward the stitch maximum target-only added bases.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-read-support",
+        type=int,
+        default=0,
+        help="Forward the stitch minimum junction read support.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-anchor",
+        type=int,
+        default=10,
+        help="Forward the stitch minimum junction read-support anchor.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-max-junction-anchor",
+        type=int,
+        default=60,
+        help="Forward the stitch maximum junction read-support anchor.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="Forward support-rejected stitch target-record dropping.",
@@ -3346,6 +3364,18 @@ def build_compare_cmd(
                 "--mintx-component-read-terminal-support-rejected-stitch-max-added-bases",
                 str(
                     args.mintx_component_read_terminal_support_rejected_stitch_max_added_bases
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-min-junction-read-support",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_min_junction_read_support
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-min-junction-anchor",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_min_junction_anchor
+                ),
+                "--mintx-component-read-terminal-support-rejected-stitch-max-junction-anchor",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_stitch_max_junction_anchor
                 ),
             ]
         )

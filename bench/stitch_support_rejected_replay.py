@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -22,13 +23,20 @@ SUMMARY_FIELDS = [
     "min_overlap_bases",
     "max_overlap_bases",
     "max_added_bases",
+    "min_junction_read_support",
+    "min_junction_anchor",
+    "max_junction_anchor",
     "drop_targets",
     "dropped_target_records",
+    "junction_read_supported_rows",
+    "selected_junction_read_support_sum",
+    "selected_junction_read_support_max",
     "rejected_rows",
     "rejected_side",
     "rejected_record_idx",
     "rejected_overlap",
     "rejected_added_bases",
+    "rejected_junction_read_support",
     "rejected_conflict",
 ]
 
@@ -40,6 +48,9 @@ SELECTED_FIELDS = [
     "target_record_name",
     "overlap_bases",
     "added_bases",
+    "junction_read_support",
+    "junction_anchor",
+    "junction_bridge_sequence",
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
@@ -65,6 +76,9 @@ class StitchCandidate:
     target_idx: int
     overlap: int
     added_bases: int
+    junction_read_support: int
+    junction_anchor: int
+    junction_bridge_sequence: str
 
     @property
     def candidate_id(self) -> str:
@@ -91,6 +105,21 @@ def main() -> int:
         default=0,
         help="maximum target-only bases added by the stitch; zero disables this ceiling",
     )
+    parser.add_argument("--left", type=Path, help="left/single-end FASTQ/FASTA reads")
+    parser.add_argument("--right", type=Path, help="right paired FASTQ/FASTA reads")
+    parser.add_argument("--revcomp-left", action="store_true")
+    parser.add_argument("--revcomp-right", action="store_true")
+    parser.add_argument(
+        "--min-junction-read-support",
+        type=int,
+        default=0,
+        help=(
+            "minimum reads containing a source-anchor plus target-anchor stitch "
+            "bridge; zero disables this guard"
+        ),
+    )
+    parser.add_argument("--min-junction-anchor", type=int, default=10)
+    parser.add_argument("--max-junction-anchor", type=int, default=60)
     parser.add_argument(
         "--drop-targets",
         action="store_true",
@@ -100,10 +129,13 @@ def main() -> int:
 
     records = read_fasta(args.component_fasta)
     selected_rows = read_tsv(args.selected)
+    reads = read_oriented_reads(args)
     candidates: list[StitchCandidate] = []
     rejected = Counter()
     for row in selected_rows:
-        row_candidates, row_rejected = candidates_from_selected_row(row, records, args)
+        row_candidates, row_rejected = candidates_from_selected_row(
+            row, records, reads, args
+        )
         rejected.update(row_rejected)
         candidates.extend(row_candidates)
 
@@ -119,6 +151,7 @@ def main() -> int:
 def candidates_from_selected_row(
     row: dict[str, str],
     records: list[FastaRecord],
+    reads: list[str],
     args: argparse.Namespace,
 ) -> tuple[list[StitchCandidate], Counter[str]]:
     rejected = Counter()
@@ -145,6 +178,17 @@ def candidates_from_selected_row(
         if args.max_added_bases > 0 and added_bases > args.max_added_bases:
             rejected["added_bases"] += 1
             continue
+        support, anchor, bridge_sequence = junction_read_support(
+            source,
+            target.seq,
+            overlap,
+            reads,
+            args.min_junction_anchor,
+            args.max_junction_anchor,
+        )
+        if support < args.min_junction_read_support:
+            rejected["junction_read_support"] += 1
+            continue
         out.append(
             StitchCandidate(
                 row=row,
@@ -152,11 +196,39 @@ def candidates_from_selected_row(
                 target_idx=target_idx,
                 overlap=overlap,
                 added_bases=added_bases,
+                junction_read_support=support,
+                junction_anchor=anchor,
+                junction_bridge_sequence=bridge_sequence,
             )
         )
     if not out and best_overlap < args.min_overlap_bases:
         rejected["overlap"] += 1
     return out, rejected
+
+
+def junction_read_support(
+    source: str,
+    target: str,
+    overlap: int,
+    reads: list[str],
+    min_anchor: int,
+    max_anchor: int,
+) -> tuple[int, int, str]:
+    if not reads:
+        return 0, 0, ""
+    best_support = 0
+    best_anchor = 0
+    best_bridge = ""
+    for anchor in range(max(1, min_anchor), max(1, max_anchor) + 1):
+        if len(source) < anchor or len(target) < overlap + anchor:
+            continue
+        bridge = source[-anchor:] + target[overlap : overlap + anchor]
+        support = sum(1 for read in reads if bridge in read)
+        if support > best_support or (support == best_support and anchor > best_anchor):
+            best_support = support
+            best_anchor = anchor
+            best_bridge = bridge
+    return best_support, best_anchor, best_bridge
 
 
 def suffix_prefix_overlap(source: str, target: str, max_overlap_bases: int) -> int:
@@ -177,6 +249,7 @@ def select_nonconflicting(
         candidates,
         key=lambda item: (
             item.overlap,
+            item.junction_read_support,
             item.added_bases,
             item.candidate_id,
             -item.source_idx,
@@ -274,6 +347,83 @@ def read_fasta(path: Path) -> list[FastaRecord]:
     return records
 
 
+def read_oriented_reads(args: argparse.Namespace) -> list[str]:
+    reads: list[str] = []
+    if args.left:
+        reads.extend(
+            orient_read(seq, args.revcomp_left)
+            for seq in read_fastx(args.left)
+            if is_acgt(seq)
+        )
+    if args.right:
+        reads.extend(
+            orient_read(seq, args.revcomp_right)
+            for seq in read_fastx(args.right)
+            if is_acgt(seq)
+        )
+    return reads
+
+
+def read_fastx(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences(handle)
+        return read_fasta_sequences(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_sequences(handle) -> list[str]:
+    reads: list[str] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(seq)
+
+
+def read_fasta_sequences(handle) -> list[str]:
+    records: list[str] = []
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if parts:
+                records.append("".join(parts).upper())
+                parts = []
+        else:
+            parts.append(line)
+    if parts:
+        records.append("".join(parts).upper())
+    return records
+
+
+def orient_read(seq: str, revcomp: bool) -> str:
+    seq = seq.upper()
+    return reverse_complement(seq) if revcomp else seq
+
+
+def reverse_complement(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTN", "TGCAN"))[::-1]
+
+
+def is_acgt(seq: str) -> bool:
+    return set(seq.upper()) <= {"A", "C", "G", "T", "N"}
+
+
 def write_fasta(path: Path, records: list[FastaRecord]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as handle:
@@ -307,6 +457,9 @@ def write_selected(
                     "target_record_name": target.name,
                     "overlap_bases": candidate.overlap,
                     "added_bases": candidate.added_bases,
+                    "junction_read_support": candidate.junction_read_support,
+                    "junction_anchor": candidate.junction_anchor,
+                    "junction_bridge_sequence": candidate.junction_bridge_sequence,
                     "source_extension_bases": row.get("added_bases", ""),
                     "source_mean_cov": row.get("source_mean_cov", ""),
                     "component_introduced_novel_kmers": row.get(
@@ -338,11 +491,23 @@ def write_summary(
         "min_overlap_bases": str(args.min_overlap_bases),
         "max_overlap_bases": str(args.max_overlap_bases),
         "max_added_bases": str(args.max_added_bases),
+        "min_junction_read_support": str(args.min_junction_read_support),
+        "min_junction_anchor": str(args.min_junction_anchor),
+        "max_junction_anchor": str(args.max_junction_anchor),
         "drop_targets": "true" if args.drop_targets else "false",
         "dropped_target_records": (
             str(len({candidate.target_idx for candidate in stitched}))
             if args.drop_targets
             else "0"
+        ),
+        "junction_read_supported_rows": str(
+            sum(1 for candidate in stitched if candidate.junction_read_support > 0)
+        ),
+        "selected_junction_read_support_sum": str(
+            sum(candidate.junction_read_support for candidate in stitched)
+        ),
+        "selected_junction_read_support_max": str(
+            max((candidate.junction_read_support for candidate in stitched), default=0)
         ),
         "rejected_rows": str(sum(rejected.values())),
     }
