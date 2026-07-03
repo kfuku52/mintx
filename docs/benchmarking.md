@@ -4834,6 +4834,59 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 122 Performance Snapshot
+
+Cycle 122 adds a terminal mate-pair window probe for the remaining
+post-Cycle121 terminal gaps. `bench/probe_partial_terminal_pair_windows.py`
+uses the terminal-target TSV, selected replay FASTA, and matched read pairs to
+scan near-boundary anchor k-mers on each left or right terminal record. It
+reports exact-boundary pair support separately from window-only support, so a
+blocked terminal walk can be separated into "no paired-read evidence" versus
+"paired evidence exists, but no contiguous extension sequence has been
+materialized yet."
+
+On the Cycle121 selected AT2G16970 replay, the probe finds support for all
+`12/12` terminal targets: `6` left, `6` right, `6` safe, `6`
+regression-review, and `8` calibration-role rows. All `12` rows have
+exact-boundary pair support and `0` rows are unsupported. This does not change
+full/full-contained/partial recall or the seed3 replay metrics, but it is an
+important diagnosis: the remaining left `428` bp prefix gap is not lacking
+paired-read boundary evidence; it lacks a materialized contiguous extension.
+
+Cycle 122 terminal-pair-window audit:
+`work/readterm-terminal-pair-window-cycle122/`. The machine-readable cycle
+table is
+`work/readterm-terminal-pair-window-cycle122/cycle122_performance_summary.tsv`.
+Cycle 112 is the 10-cycle baseline and Cycle 121 is the previous cycle.
+
+| metric | Cycle 112 baseline | Cycle 121 previous | Cycle 122 current | delta Cycle 122 vs Cycle 121 | delta Cycle 122 vs Cycle 112 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal targets | n/a | not evaluated | 12 | n/a | n/a |
+| terminal pair-window candidates | n/a | not evaluated | 12 / 12 | n/a | n/a |
+| safe terminal pair-window candidates | n/a | not evaluated | 6 | n/a | n/a |
+| left / right terminal pair-window candidates | n/a | not evaluated | 6 / 6 | n/a | n/a |
+| exact-boundary pair-supported rows | n/a | not evaluated | 12 | n/a | n/a |
+| unsupported terminal pair rows | n/a | not evaluated | 0 | n/a | n/a |
+| top terminal pair support | n/a | not evaluated | 8 at 21 bp anchor | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1671474829777671 | 0.1671474829777671 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08790826132821701 | 0.08790826132821701 | 0 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 163 | 163 | 0 | n/a |
+| seed3 replay assembly bases | n/a | 33890 | 33890 | 0 | n/a |
+
 ## Cycle 121 Performance Snapshot
 
 Cycle 121 converts the Cycle 120 terminal-walk probe output into a guarded

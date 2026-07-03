@@ -416,6 +416,14 @@ candidate IDs, transcripts, and safe/regression-review/calibration roles that
 made the sequence eligible. By default it requires at least one safe-role row
 per selected sequence, so replay inputs can avoid duplicate candidate records
 without losing the guard evidence needed for no-regression checks.
+Use `bench/probe_partial_terminal_pair_windows.py` when a terminal walk cannot
+extend a remaining gap but paired-read support may still identify a recoverable
+boundary. It scans left or right terminal target records for near-boundary
+anchor k-mers, counts matched read-pair support across observed and
+reverse-complement read orientations, and reports exact-boundary versus
+window-only support separately. This distinguishes "no read evidence" from
+"paired evidence exists, but no contiguous extension sequence has been
+materialized yet."
 Use `bench/materialize_partial_terminal_stitches.py` after that probe to
 materialize an ordered exact-overlap chain of existing records and terminal
 extension candidates. The selected TSV lists `record:NAME` and

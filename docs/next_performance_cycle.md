@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 122 adds a terminal mate-pair window probe for the remaining
+  post-Cycle121 terminal gaps. `bench/probe_partial_terminal_pair_windows.py`
+  consumes terminal-target rows, the selected replay FASTA, and matched read
+  pairs, then scans near-boundary anchor k-mers on left/right terminal records
+  for paired-read support. On the Cycle121 selected replay it finds pair-window
+  support for all `12/12` AT2G16970 terminal targets: `6` left, `6` right, `6`
+  safe, `6` regression-review, and `8` calibration-role rows. All `12` have
+  exact-boundary pair support; there are `0` unsupported rows. The top right
+  selected-walk target has pair support `8` at a 21 bp anchor, while the shared
+  left-prefix target has support `6` at a 25 bp anchor. This does not change
+  full/full-contained/partial recall or seed3 replay metrics, but it rules out
+  "no paired read evidence" as the reason the remaining left `428` bp gap and
+  right `20` bp safe gap are stuck. The next cycle should use these terminal
+  pair-window rows to seed mate-oriented sequence recovery for the left prefix
+  instead of repeating direct terminal walks;
 - Cycle 121 turns the Cycle 120 terminal-walk probe output into a guarded
   sequence-level selection surface. `bench/select_partial_terminal_walk_candidates.py`
   consumes the walk TSV plus candidate FASTA, groups exact extended sequences,
