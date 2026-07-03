@@ -125,6 +125,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "local_pass,source_rejected",
                     "--mintx-component-read-terminal-support-rejected-replay-side",
                     "prefix,suffix",
+                    "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
+                    "60",
                     "--mintx-component-read-terminal-mate-union-summary",
                     "auto",
                     "--mintx-component-read-terminal-mate-union-min-overlap",
@@ -270,6 +272,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases 60",
                 commands[-1]["command"],
             )
             self.assertIn(
@@ -597,6 +603,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "--read-terminal-candidate-recommendations-fail-on-missing",
                     "--read-terminal-candidate-recommendations-require-recommendation",
                     "--read-terminal-candidate-recommendations-filter-to-partial-completion-plan-recommendations",
+                    "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
+                    "60",
                     "--read-terminal-support-rejected-replay-recommendations-out",
                     str(outdir / "readterm_support_rejected_replay.tsv"),
                     "--read-terminal-support-rejected-replay-recommendations-per-run-out",
@@ -866,6 +874,10 @@ class RunRealPanelTest(unittest.TestCase):
                 )
                 self.assertIn(
                     "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
+                    row["command"],
+                )
+                self.assertIn(
+                    "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases 60",
                     row["command"],
                 )
 

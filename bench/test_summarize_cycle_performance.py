@@ -15,14 +15,14 @@ SCRIPT = Path(__file__).with_name("summarize_cycle_performance.py")
 
 
 class SummarizeCyclePerformanceTest(unittest.TestCase):
-    def test_compares_current_against_previous_and_ten_cycle_snapshots(self) -> None:
+    def test_compares_current_against_previous_and_baseline_cycle_snapshots(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            ten = root / "ten.tsv"
+            baseline = root / "baseline.tsv"
             prev = root / "previous.tsv"
             current = root / "current.tsv"
             write_tsv(
-                ten,
+                baseline,
                 [
                     row("mintx", "0.37", "0.67", "0.15", "14000000"),
                     row("rnaspades", "0.53", "0.57", "1.8", "90000000"),
@@ -38,7 +38,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     sys.executable,
                     str(SCRIPT),
                     "--snapshot",
-                    f"Cycle 35={ten}",
+                    f"Cycle 35={baseline}",
                     "--snapshot",
                     f"Cycle 44={prev}",
                     "--snapshot",
@@ -70,7 +70,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                 "0.02",
             )
             self.assertEqual(
-                row_out["delta_vs_ten_cycle_eval_full_interval_or_truth_contained_recall"],
+                row_out["delta_vs_baseline_cycle_eval_full_interval_or_truth_contained_recall"],
                 "0.05",
             )
             self.assertEqual(row_out["ratio_vs_previous_seconds"], "0.977777777778")
@@ -85,10 +85,10 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
     def test_reads_leaderboard_mean_columns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            ten = root / "ten.tsv"
+            baseline = root / "baseline.tsv"
             current = root / "current.tsv"
             write_tsv(
-                ten,
+                baseline,
                 [
                     {
                         "tool_label": "mintx_readext",
@@ -116,9 +116,9 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     sys.executable,
                     str(SCRIPT),
                     "--snapshot",
-                    f"ten={ten}",
+                    f"Cycle 35={baseline}",
                     "--snapshot",
-                    f"current={current}",
+                    f"Cycle 45={current}",
                     "--out",
                     str(out),
                     "--metric",
@@ -133,6 +133,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             self.assertEqual(row_out["previous_groups"], "1")
             self.assertEqual(row_out["previous_eval_full_interval_or_truth_contained_recall"], "0.4")
             self.assertEqual(row_out["current_seconds"], "1.1")
+            self.assertEqual(row_out["baseline_cycle_label"], "Cycle 35")
 
 
 def row(

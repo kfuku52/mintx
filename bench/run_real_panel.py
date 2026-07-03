@@ -526,6 +526,15 @@ def main() -> int:
         help="Forward a replay candidate side filter; may be repeated or comma-separated.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
+        type=int,
+        default=None,
+        help=(
+            "Forward a replay candidate maximum trimmed extension length; "
+            "omit to keep bench/compare.py's default."
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary",
         nargs="?",
         const="auto",
@@ -3219,6 +3228,18 @@ def build_compare_cmd(
             [
                 "--mintx-component-read-terminal-support-rejected-replay-side",
                 side,
+            ]
+        )
+    if (
+        args.mintx_component_read_terminal_support_rejected_replay_max_trimmed_extension_bases
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_replay_max_trimmed_extension_bases
+                ),
             ]
         )
     mate_union_summary = read_terminal_mate_union_summary_value(args)

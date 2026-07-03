@@ -121,7 +121,7 @@ The local smoke dataset still shows the intended engineering profile:
   row: current full/contained recall `0.40`, interval-75 recall `0.65`, mean
   transcript coverage `0.668492419051`, full-transcript k-mer recall `0.53`,
   k-mer precision `1.0`, novel-kmer uncontained records `0`, mean wall time
-  `1.425s`, and peak RSS `52,353,024` bytes. Versus the ten-cycle proxy,
+  `1.425s`, and peak RSS `52,353,024` bytes. Versus the Cycle 35 baseline proxy,
   full/contained recall remains `+0.02` and full-kmer recall remains `+0.03`;
 - Real-panel reference reuse now handles Ensembl-style FASTA metadata written
   as `key=value` as well as `key:value`, so prepared local transcript FASTAs
@@ -853,16 +853,17 @@ the same stage-scoped partial group gates into strict delta.
 The cycle-performance table helper now makes that short report reproducible.
 `bench/summarize_cycle_performance.py` consumes labeled summary or leaderboard
 snapshots and writes both TSV and Markdown views with current, previous, and
-ten-cycle values plus deltas and ratios. The current mate-union terminal-path
+Cycle 35 baseline values plus deltas and ratios. The current mate-union terminal-path
 subset diagnostic is recorded under
 `work/readterm-mate-union-extra-terminal-path-cycle/`: it compares the historical
-`overlap` selector as `ten_cycle_proxy`, the previous extra-contained subset
-cycle, and the current non-mutating direct mate-union probe with the same
+`overlap` selector as the Cycle 35 baseline proxy (artifact label
+`ten_cycle_proxy`), the previous extra-contained subset cycle, and the current
+non-mutating direct mate-union probe with the same
 `--min-candidate-contains-extra-component-records 1` filter forwarded through
 compare. Full/contained recall remains `0.40`, interval-75 recall remains
 `0.65`, full-transcript k-mer recall remains `0.53`, k-mer precision remains
 `1.0`, and novel-kmer uncontained records remain `0` versus the previous cycle;
-compared with the ten-cycle proxy, full/contained recall is still `+0.02` and
+compared with the Cycle 35 baseline proxy, full/contained recall is still `+0.02` and
 full-kmer recall `+0.03`. The quick replay again exposes candidate opportunity
 rather than a promoted behavior: average mate-union rows are `48`, average unique
 candidate sequences are `26.5`, average truth-supported candidates are `11`,
@@ -883,7 +884,7 @@ baseline because no Rust output path was changed. The two-dataset average stays
 at full/contained recall `0.40`, interval-75 recall `0.65`, mean transcript
 coverage `0.668683655566`, full-transcript k-mer recall `0.53`, k-mer precision
 `1.0`, novel-kmer uncontained records `0`, and uncontained records `8`, with
-`1.375s` mean wall time and `51,611,648` byte mean RSS. Versus the ten-cycle
+`1.375s` mean wall time and `51,611,648` byte mean RSS. Versus the Cycle 35 baseline
 proxy, full/contained recall is still `+0.02` and full-kmer recall is `+0.03`.
 The Arabidopsis boundary sidecar probe at
 `work/boundary-consolidating-sweep-cycle/probe-arabidopsis-readterm-bj8/` is
@@ -908,7 +909,7 @@ snapshot: full/contained recall `0.40`, interval-75 recall `0.65`, mean
 transcript coverage `0.668683655566`, full-transcript k-mer recall `0.53`,
 k-mer precision `1.0`, novel-kmer uncontained records `0`, uncontained records
 `8`, mean wall time `1.375s`, and mean RSS `51,611,648` bytes. Versus the
-ten-cycle proxy, full/contained recall remains `+0.02` and full-kmer recall
+Cycle 35 baseline proxy, full/contained recall remains `+0.02` and full-kmer recall
 remains `+0.03`.
 
 The boundary discovery counter cycle is recorded under

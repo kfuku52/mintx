@@ -1159,6 +1159,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
+        type=int,
+        default=None,
+        help=(
+            "forward --max-trimmed-extension-bases to the support-rejected "
+            "replayer; omit to keep the calibration replayer default"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record",
         type=int,
         default=None,
@@ -4681,6 +4690,18 @@ def run_read_terminal_support_rejected_replay(
             [
                 "--min-boundary-container-records",
                 str(min_boundary_container_records),
+            ]
+        )
+    max_trimmed_extension_bases = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_max_trimmed_extension_bases",
+        None,
+    )
+    if max_trimmed_extension_bases is not None:
+        cmd.extend(
+            [
+                "--max-trimmed-extension-bases",
+                str(max_trimmed_extension_bases),
             ]
         )
     min_selected_sides_per_record = getattr(

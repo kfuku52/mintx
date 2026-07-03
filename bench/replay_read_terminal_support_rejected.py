@@ -24,6 +24,8 @@ SUMMARY_FIELDS = [
     "prefix_added_bases",
     "suffix_added_bases",
     "added_bases",
+    "min_trimmed_extension_bases",
+    "max_trimmed_extension_bases",
     "pre_side_filter_selected_rows",
     "selection_min_sides_per_record",
     "selection_side_filtered_rows",
@@ -122,6 +124,15 @@ def main() -> int:
         help="minimum trimmed_extension_bases required for replay",
     )
     parser.add_argument(
+        "--max-trimmed-extension-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum trimmed_extension_bases allowed for replay; zero disables "
+            "this ceiling"
+        ),
+    )
+    parser.add_argument(
         "--min-boundary-container-records",
         type=int,
         default=1,
@@ -209,6 +220,8 @@ def main() -> int:
         selected_before_side_filter,
         selected,
         rejected,
+        args.min_trimmed_extension_bases,
+        args.max_trimmed_extension_bases,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -279,7 +292,13 @@ def candidate_from_row(
     side = row.get("side", "")
     if side not in sides:
         return None, "side"
-    if parse_int(row.get("trimmed_extension_bases", "0")) < args.min_trimmed_extension_bases:
+    trimmed_extension_bases = parse_int(row.get("trimmed_extension_bases", "0"))
+    if trimmed_extension_bases < args.min_trimmed_extension_bases:
+        return None, "extension_bases"
+    if (
+        args.max_trimmed_extension_bases > 0
+        and trimmed_extension_bases > args.max_trimmed_extension_bases
+    ):
         return None, "extension_bases"
     support = parse_int(row.get("compatible_support", "0"))
     if support < args.min_compatible_support:
@@ -780,6 +799,8 @@ def write_summary(
     selected_before_side_filter: list[ReplayCandidate],
     selected: list[ReplayCandidate],
     rejected: Counter[str],
+    min_trimmed_extension_bases: int,
+    max_trimmed_extension_bases: int,
     min_sides_per_record: int,
 ) -> None:
     prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
@@ -800,6 +821,8 @@ def write_summary(
         "prefix_added_bases": str(sum(candidate.added_bases for candidate in prefix_patches)),
         "suffix_added_bases": str(sum(candidate.added_bases for candidate in suffix_patches)),
         "added_bases": str(sum(candidate.added_bases for candidate in selected)),
+        "min_trimmed_extension_bases": str(min_trimmed_extension_bases),
+        "max_trimmed_extension_bases": str(max_trimmed_extension_bases),
         "pre_side_filter_selected_rows": str(len(selected_before_side_filter)),
         "selection_min_sides_per_record": str(min_sides_per_record),
         "selection_side_filtered_rows": str(

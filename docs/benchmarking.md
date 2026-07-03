@@ -298,6 +298,7 @@ Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,
 `--mintx-component-read-terminal-support-rejected-replay-min-source-bridge-support-sum`,
+`--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases`,
 `--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source`,
 `--mintx-component-read-terminal-support-rejected-replay-allow-non-exact-boundary`,
 and
@@ -314,6 +315,10 @@ is a stricter source-structure guard for loose non-boundary replays: it keeps
 only candidates whose source record is supported by at least one native bridge
 edge, usually trading away broad partial-coverage lift to remove weak singleton
 tails before a bridge/stitch follow-up.
+`--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases N`
+caps the replayed trimmed tail length before per-record/side selection; `0`
+keeps the calibration replayer unbounded, while `60` mirrors the source-sink
+selected-tail guard used for native replay promotion checks.
 Use `--mintx-component-read-terminal-support-rejected-replay-as-assembly` for a
 candidate compare variant that should report the patched replay FASTA as the
 primary MinTx assembly while still retaining the replay sidecar paths. Both
@@ -583,11 +588,12 @@ python3 bench/summarize_cycle_performance.py \
 
 The inputs can be raw compare/panel summaries or tool leaderboards. The helper
 matches rows by `tool_label`, falls back to `tool`, averages repeated rows
-within each snapshot, and writes current, previous, ten-cycle, delta, and ratio
-columns. The Markdown output is intended for the short table pasted into the
-cycle report, while the TSV keeps raw numeric values for later aggregation.
-Use explicit labels such as `Cycle 45`; the Markdown table preserves those
-labels instead of printing relative headers.
+within each snapshot, and writes current, previous, baseline-cycle, delta, and
+ratio columns. The Markdown output is intended for the short table pasted into
+the cycle report, while the TSV keeps raw numeric values for later aggregation.
+Use explicit labels such as `Cycle 45`; performance reports should keep those
+cycle numbers in the table headers instead of using relative headers such as
+`current` or `ten cycles ago`.
 
 ## Optional Tool Environment
 
@@ -1721,3 +1727,61 @@ no interval, precision, or uncontained regression. An unbounded native first
 pass added `279` bp and dropped interval-covered transcripts from `164` to
 `161`, so `--component-source-sink-selected-tail-replay-max-tail-bases 60` is
 kept as the native default; `0` remains available only for calibration sweeps.
+
+## Cycle 48 Performance Snapshot
+
+Cycle 48 adds a maximum trimmed-extension guard to the calibration-only
+support-rejected read-terminal replay path and forwards it through
+`bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py` as
+`--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases`.
+The default remains unbounded (`0`) for compatibility; the focused validation
+uses `60` bp to match the native selected-tail safety lesson from Cycle 47.
+
+Arabidopsis degraded three-seed focused panel:
+`work/readterm-support-rejected-max-tail-cycle48/panel/panel_summary.tsv`.
+
+| metric | Cycle 48 support-rejected unbounded baseline | Cycle 48 support-rejected max60 | delta Cycle 48 max60 vs unbounded |
+|---|---:|---:|---:|
+| replay selected rows | 0 | 0 | 0 |
+| replay added bases | 0 | 0 | 0 |
+| max trimmed extension bases | 0 | 60 | +60 |
+| full transcript recall | 0 | 0 | 0 |
+| full interval/truth-contained recall | 0 | 0 | 0 |
+| partial interval recall | 0.178888888889 | 0.178888888889 | 0 |
+| interval-covered transcripts | 161 | 161 | 0 |
+| interval-covered 75 transcripts | 1 | 1 | 0 |
+| mean transcript coverage | 0.0429739129933 | 0.0429739129933 | 0 |
+| mean transcript k-mer coverage | 0.0568992876591 | 0.0568992876591 | 0 |
+| k-mer recall | 0.0185068227053 | 0.0185068227053 | 0 |
+| k-mer precision | 1.000000 | 1.000000 | 0 |
+| uncontained contigs | 0 | 0 | 0 |
+| assembly bases | 17439 | 17439 | 0 |
+
+This panel was a behavior-compatible no-op because the replay sidecar selected
+no rows in either variant. The stricter check is therefore the preserved
+boundary-annotated singleton probe:
+`work/readterm-support-rejected-max-tail-cycle48/probe-arabidopsis/`.
+
+| metric | Cycle 44 support-rejected singleton replay | Cycle 48 max60 rerun on same probe |
+|---|---:|---:|
+| selected candidate | `arabidopsis_rt3` | `arabidopsis_rt3` |
+| selected side | suffix | suffix |
+| selected rows | 1 | 1 |
+| added bases | 34 | 34 |
+| max trimmed extension bases | 0 | 60 |
+| patched FASTA vs Cycle 44 | baseline | byte-identical |
+| full transcript recall after replay | 0 | 0 |
+| interval-covered transcripts after replay | 57 | 57 |
+| mean transcript coverage after replay | 0.0498107193735 | 0.0498107193735 |
+| k-mer recall after replay | 0.0209204592396 | 0.0209204592396 |
+| k-mer precision after replay | 1.000000 | 1.000000 |
+| uncontained contigs after replay | 0 | 0 |
+
+The Cycle 44 delta remains the interpretation for this exact patched FASTA:
+one `34` bp suffix patch improved `5` transcripts by k-mer coverage and one by
+interval coverage, with terminal gap reduced by `34` bp, while full recall and
+interval-50/75 counts did not move. Cycle 48 therefore improves the calibration
+control surface, not the headline recall: it keeps the known safe partial
+extension and gives the next native support-rejected bridge/extend/stitch cycle
+a bounded tail-length guard before promotion.

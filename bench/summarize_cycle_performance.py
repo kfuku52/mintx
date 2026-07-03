@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare current cycle performance against previous cycle snapshots."""
+"""Compare cycle performance against explicit cycle-numbered snapshots."""
 
 from __future__ import annotations
 
@@ -28,10 +28,10 @@ BASE_FIELDS = [
     "tool",
     "current_label",
     "previous_label",
-    "ten_cycle_label",
+    "baseline_cycle_label",
     "current_groups",
     "previous_groups",
-    "ten_cycle_groups",
+    "baseline_cycle_groups",
     "source_paths",
 ]
 
@@ -58,8 +58,13 @@ def main() -> int:
         help="label to compare as one cycle previous; default is the penultimate snapshot",
     )
     parser.add_argument(
+        "--baseline-cycle-label",
+        help="label to compare as the explicit numbered baseline cycle; default is the first snapshot",
+    )
+    parser.add_argument(
         "--ten-cycle-label",
-        help="label to compare as ten cycles previous; default is the first snapshot",
+        dest="baseline_cycle_label",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--tool-label",
@@ -79,16 +84,16 @@ def main() -> int:
     labels = [snapshot.label for snapshot in snapshots]
     current_label = args.current_label or labels[-1]
     previous_label = args.previous_label or (labels[-2] if len(labels) >= 2 else "")
-    ten_cycle_label = args.ten_cycle_label or labels[0]
+    baseline_cycle_label = args.baseline_cycle_label or labels[0]
     snapshots_by_label = {snapshot.label: snapshot for snapshot in snapshots}
-    require_labels(snapshots_by_label, [current_label, previous_label, ten_cycle_label])
+    require_labels(snapshots_by_label, [current_label, previous_label, baseline_cycle_label])
 
     metrics = selected_metrics(snapshots, args.metric)
     rows = comparison_rows(
         snapshots_by_label,
         current_label,
         previous_label,
-        ten_cycle_label,
+        baseline_cycle_label,
         metrics,
         args.tool_label,
     )
@@ -171,7 +176,7 @@ def comparison_rows(
     snapshots_by_label: dict[str, Snapshot],
     current_label: str,
     previous_label: str,
-    ten_cycle_label: str,
+    baseline_cycle_label: str,
     metrics: list[str],
     requested_tool_labels: list[str],
 ) -> list[dict[str, str]]:
@@ -181,19 +186,25 @@ def comparison_rows(
     for label in tool_labels:
         row: dict[str, str] = {
             "tool_label": label,
-            "tool": tool_name(snapshots_by_label, label, current_label, previous_label, ten_cycle_label),
+            "tool": tool_name(
+                snapshots_by_label,
+                label,
+                current_label,
+                previous_label,
+                baseline_cycle_label,
+            ),
             "current_label": current_label,
             "previous_label": previous_label,
-            "ten_cycle_label": ten_cycle_label,
+            "baseline_cycle_label": baseline_cycle_label,
             "current_groups": group_count(snapshots_by_label[current_label], label),
             "previous_groups": group_count(snapshots_by_label[previous_label], label) if previous_label else "",
-            "ten_cycle_groups": group_count(snapshots_by_label[ten_cycle_label], label),
+            "baseline_cycle_groups": group_count(snapshots_by_label[baseline_cycle_label], label),
             "source_paths": source_paths(
                 snapshots_by_label,
                 label,
                 current_label,
                 previous_label,
-                ten_cycle_label,
+                baseline_cycle_label,
             ),
         }
         for metric in metrics:
@@ -203,14 +214,24 @@ def comparison_rows(
                 if previous_label
                 else None
             )
-            ten_cycle_value = snapshot_metric(snapshots_by_label[ten_cycle_label], label, metric)
+            baseline_cycle_value = snapshot_metric(
+                snapshots_by_label[baseline_cycle_label],
+                label,
+                metric,
+            )
             row[f"current_{metric}"] = format_number(current_value)
             row[f"previous_{metric}"] = format_number(previous_value)
             row[f"delta_vs_previous_{metric}"] = format_delta(current_value, previous_value)
             row[f"ratio_vs_previous_{metric}"] = format_ratio(current_value, previous_value)
-            row[f"ten_cycle_{metric}"] = format_number(ten_cycle_value)
-            row[f"delta_vs_ten_cycle_{metric}"] = format_delta(current_value, ten_cycle_value)
-            row[f"ratio_vs_ten_cycle_{metric}"] = format_ratio(current_value, ten_cycle_value)
+            row[f"baseline_cycle_{metric}"] = format_number(baseline_cycle_value)
+            row[f"delta_vs_baseline_cycle_{metric}"] = format_delta(
+                current_value,
+                baseline_cycle_value,
+            )
+            row[f"ratio_vs_baseline_cycle_{metric}"] = format_ratio(
+                current_value,
+                baseline_cycle_value,
+            )
         out.append(row)
     return out
 
@@ -333,9 +354,9 @@ def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> Non
                 f"previous_{metric}",
                 f"delta_vs_previous_{metric}",
                 f"ratio_vs_previous_{metric}",
-                f"ten_cycle_{metric}",
-                f"delta_vs_ten_cycle_{metric}",
-                f"ratio_vs_ten_cycle_{metric}",
+                f"baseline_cycle_{metric}",
+                f"delta_vs_baseline_cycle_{metric}",
+                f"ratio_vs_baseline_cycle_{metric}",
             ]
         )
     with path.open("w", newline="") as handle:
@@ -353,25 +374,32 @@ def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -
     path.parent.mkdir(parents=True, exist_ok=True)
     current_label = markdown_header_label(rows, "current_label", "current")
     previous_label = markdown_header_label(rows, "previous_label", "previous")
-    ten_cycle_label = markdown_header_label(rows, "ten_cycle_label", "ten-cycle")
+    baseline_cycle_label = markdown_header_label(
+        rows,
+        "baseline_cycle_label",
+        "baseline cycle",
+    )
     lines = [
         (
-            f"| tool | metric | {ten_cycle_label} | {previous_label} | "
-            f"{current_label} | delta vs {previous_label} | delta vs {ten_cycle_label} |"
+            f"| tool | metric | {baseline_cycle_label} | {previous_label} | "
+            f"{current_label} | delta vs {previous_label} | delta vs {baseline_cycle_label} |"
         ),
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for row in rows:
         for metric in metrics:
             lines.append(
-                "| {tool} | {metric} | {ten} | {previous} | {current} | {delta_previous} | {delta_ten} |".format(
+                "| {tool} | {metric} | {baseline} | {previous} | {current} | {delta_previous} | {delta_baseline} |".format(
                     tool=row["tool_label"],
                     metric=metric,
-                    ten=markdown_value(metric, row.get(f"ten_cycle_{metric}", "")),
+                    baseline=markdown_value(metric, row.get(f"baseline_cycle_{metric}", "")),
                     previous=markdown_value(metric, row.get(f"previous_{metric}", "")),
                     current=markdown_value(metric, row.get(f"current_{metric}", "")),
                     delta_previous=markdown_delta(metric, row.get(f"delta_vs_previous_{metric}", "")),
-                    delta_ten=markdown_delta(metric, row.get(f"delta_vs_ten_cycle_{metric}", "")),
+                    delta_baseline=markdown_delta(
+                        metric,
+                        row.get(f"delta_vs_baseline_cycle_{metric}", ""),
+                    ),
                 )
             )
     path.write_text("\n".join(lines) + "\n")

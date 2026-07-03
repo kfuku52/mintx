@@ -232,6 +232,58 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(applied_row["source_bridge_support_sum"], "4")
             self.assertEqual(applied_row["sequence_after"], "AAACCCTTT")
 
+    def test_max_trimmed_extension_bases_filters_long_singletons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=6 path=a\nAAACCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "extension_sequence\toverlap\n"
+                "rt_short\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCTTT\ttrue\t1\t1\t1\tTTT\t35\n"
+                "rt_long\t0\tsuffix\t1\t7\tlocal_pass\tsupport_rejected\t"
+                "AAACCCGGGGGGG\ttrue\t1\t1\t1\tGGGGGGG\t36\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--max-trimmed-extension-bases",
+                    "4",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCTTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["eligible_rows"], "1")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["max_trimmed_extension_bases"], "4")
+            self.assertEqual(summary_row["rejected_extension_bases"], "1")
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_short")
+            self.assertEqual(selected_row["added_bases"], "3")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
