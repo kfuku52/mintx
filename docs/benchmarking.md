@@ -4834,6 +4834,49 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 109 Performance Snapshot
+
+Cycle 109 turns the Cycle 108 gene-level target summary into a focused
+experiment worklist. `bench/summarize_read_terminal_primary_shorter_guard.py`
+now accepts `--experiment-worklist-out`, emitting the top-ranked gene, stage,
+safe transcript set, regression-review transcript set, calibration transcript
+set, and the runner-ready compare arg. This keeps the next mutating
+bridge/stitch cycle from rediscovering the same target selection by hand.
+
+On the Cycle 104 three-seed replay outputs, the emitted experiment worklist has
+one row: `AT2G16970` at stage `bridge_stitch_after_terminal_extend`, top
+transcript `AT2G16970.2`, safe transcripts
+`AT2G16970.2;AT2G16970.3;AT2G16970.5`, and regression-review transcripts
+`AT2G16970.3;AT2G16970.4;AT2G16970.7`. The compare variant remains the guarded
+`open_terminal_bridge12_max30` replay. Headline recall is unchanged; this cycle
+narrows the next implementation target to a single gene-level probe with its
+positive and negative transcript guard set.
+
+Cycle 109 primary-shorter experiment worklist audit:
+`work/readterm-primary-shorter-experiment-worklist-cycle109/`. The
+machine-readable table is
+`work/readterm-primary-shorter-experiment-worklist-cycle109/cycle109_performance_summary.tsv`,
+and the focused worklist is
+`work/readterm-primary-shorter-experiment-worklist-cycle109/cycle109_primary_shorter_experiment_worklist.tsv`.
+Cycle 99 is the 10-cycle baseline and Cycle 108 is the previous cycle.
+
+| metric | Cycle 99 baseline | Cycle 108 previous | Cycle 109 current | delta Cycle 109 vs Cycle 108 | delta Cycle 109 vs Cycle 99 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| recommended gene | n/a | not evaluated | AT2G16970 | n/a | n/a |
+| top transcript | n/a | not evaluated | AT2G16970.2 | n/a | n/a |
+| experiment worklist rows | n/a | not evaluated | 1 | n/a | n/a |
+| experiment stage | n/a | not evaluated | bridge_stitch_after_terminal_extend | n/a | n/a |
+| safe transcripts | n/a | not evaluated | AT2G16970.2;AT2G16970.3;AT2G16970.5 | n/a | n/a |
+| regression-review transcripts | n/a | not evaluated | AT2G16970.3;AT2G16970.4;AT2G16970.7 | n/a | n/a |
+| experiment compare variant | n/a | not evaluated | rtsr_primary_shorter_bridge12_profile_profile_open_terminal_bridge12_max30 | n/a | n/a |
+
 ## Cycle 108 Performance Snapshot
 
 Cycle 108 adds a gene-level target summary for the primary-shorter

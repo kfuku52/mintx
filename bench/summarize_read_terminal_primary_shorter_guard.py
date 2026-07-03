@@ -169,6 +169,24 @@ TARGET_SUMMARY_FIELDS = [
     "top_transcript",
 ]
 
+EXPERIMENT_WORKLIST_FIELDS = [
+    "gene_id",
+    "recommendation_rank",
+    "experiment_stage",
+    "top_transcript",
+    "safe_transcripts",
+    "regression_review_transcripts",
+    "calibration_transcripts",
+    "recommended_compare_variant",
+    "recommended_compare_arg",
+    "target_actions",
+    "next_stage_hints",
+    "safe_partial_extend_targets",
+    "safe_partial_kmer_targets",
+    "rejected_regression_targets",
+    "priority_score",
+]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -201,6 +219,17 @@ def main() -> int:
         "--target-summary-out",
         type=Path,
         help="optional gene-level summary of --target-records-out worklist rows",
+    )
+    parser.add_argument(
+        "--experiment-worklist-out",
+        type=Path,
+        help="optional top-ranked gene/transcript experiment worklist TSV",
+    )
+    parser.add_argument(
+        "--experiment-worklist-top-n",
+        type=int,
+        default=1,
+        help="number of target-summary genes to emit into --experiment-worklist-out",
     )
     parser.add_argument("--min-runs", type=int, default=1)
     parser.add_argument("--min-selected-rows", type=int, default=1)
@@ -254,14 +283,30 @@ def main() -> int:
         write_tsv(args.recommendation_out, recommended_rows, FIELDS)
     if args.variant_plan_out:
         write_tsv(args.variant_plan_out, recommended_rows, FIELDS)
-    target_rows = target_record_rows(rows) if args.target_records_out or args.target_summary_out else []
+    needs_targets = bool(
+        args.target_records_out
+        or args.target_summary_out
+        or args.experiment_worklist_out
+    )
+    target_rows = target_record_rows(rows) if needs_targets else []
+    summary_rows = (
+        target_summary_rows(target_rows)
+        if args.target_summary_out or args.experiment_worklist_out
+        else []
+    )
     if args.target_records_out:
         write_tsv(args.target_records_out, target_rows, TARGET_RECORD_FIELDS)
     if args.target_summary_out:
+        write_tsv(args.target_summary_out, summary_rows, TARGET_SUMMARY_FIELDS)
+    if args.experiment_worklist_out:
         write_tsv(
-            args.target_summary_out,
-            target_summary_rows(target_rows),
-            TARGET_SUMMARY_FIELDS,
+            args.experiment_worklist_out,
+            experiment_worklist_rows(
+                target_rows,
+                summary_rows,
+                args.experiment_worklist_top_n,
+            ),
+            EXPERIMENT_WORKLIST_FIELDS,
         )
     return 0
 
@@ -460,6 +505,71 @@ def target_summary_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         row["recommendation_rank"] = str(rank)
         row["recommended"] = "true" if rank == 1 else "false"
     return summaries
+
+
+def experiment_worklist_rows(
+    target_rows: list[dict[str, str]],
+    summary_rows: list[dict[str, str]],
+    top_n: int,
+) -> list[dict[str, str]]:
+    rows_by_gene: dict[str, list[dict[str, str]]] = {}
+    for row in target_rows:
+        gene_id = row.get("gene_id", "")
+        if not gene_id:
+            continue
+        rows_by_gene.setdefault(gene_id, []).append(row)
+    out: list[dict[str, str]] = []
+    for summary in summary_rows[: max(0, top_n)]:
+        gene_id = summary.get("gene_id", "")
+        gene_rows = rows_by_gene.get(gene_id, [])
+        safe_rows = [row for row in gene_rows if row.get("recommended") == "true"]
+        regression_rows = [
+            row
+            for row in gene_rows
+            if row.get("target_action") == "rejected_regression_review"
+        ]
+        calibration_rows = [
+            row
+            for row in gene_rows
+            if row.get("target_action") == "rejected_nonpromoted_signal"
+        ]
+        top_safe = first_sorted_target(safe_rows)
+        out.append(
+            {
+                "gene_id": gene_id,
+                "recommendation_rank": summary.get("recommendation_rank", ""),
+                "experiment_stage": summary.get("recommended_next_stage", ""),
+                "top_transcript": summary.get("top_transcript", ""),
+                "safe_transcripts": transcript_list(safe_rows),
+                "regression_review_transcripts": transcript_list(regression_rows),
+                "calibration_transcripts": transcript_list(calibration_rows),
+                "recommended_compare_variant": top_safe.get("compare_variant", ""),
+                "recommended_compare_arg": top_safe.get("compare_arg", ""),
+                "target_actions": summary.get("target_actions", ""),
+                "next_stage_hints": summary.get("next_stage_hints", ""),
+                "safe_partial_extend_targets": summary.get(
+                    "safe_partial_extend_targets",
+                    "0",
+                ),
+                "safe_partial_kmer_targets": summary.get("safe_partial_kmer_targets", "0"),
+                "rejected_regression_targets": summary.get(
+                    "rejected_regression_targets",
+                    "0",
+                ),
+                "priority_score": summary.get("priority_score", ""),
+            }
+        )
+    return out
+
+
+def first_sorted_target(rows: list[dict[str, str]]) -> dict[str, str]:
+    if not rows:
+        return {}
+    return sorted(rows, key=target_record_sort_key)[0]
+
+
+def transcript_list(rows: list[dict[str, str]]) -> str:
+    return ";".join(sorted({row.get("transcript", "") for row in rows if row.get("transcript", "")}))
 
 
 def target_summary_row(gene_id: str, rows: list[dict[str, str]]) -> dict[str, str]:
