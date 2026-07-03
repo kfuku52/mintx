@@ -2410,3 +2410,65 @@ precision or emitting uncontained records. The next bridge/extend/stitch step
 should use the same mate-consistency primitive to test longer terminal rescue
 or to stitch complementary partials, because this cycle shows that mate
 evidence can safely admit a larger subset than bridge support alone.
+
+## Cycle 60 Performance Snapshot
+
+Cycle 60 returns to the source-sink selected-tail bridge threshold. A direct
+`min_bridge_sum=2` replay probe improved partial-inclusive metrics but emitted
+one truth-kmer-supported uncontained record in seed 3. The accepted
+implementation therefore lowers the degraded-recall selected-tail replay
+threshold from `bridge_sum>=3` to `bridge_sum>=2`, but adds a truth-free
+bridge-density guard: low-support selected-tail candidates with
+`bridge_sum <= 2` are rejected when
+`bridge_sum / bridge_edges / mean_cov < 0.40`. This rejects the high-coverage,
+under-bridged isoform-mix failure while keeping the safe low-coverage bridge2
+tail patches.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-bridge2-density-cycle60/`. The machine-readable table is
+`work/degraded-recall-bridge2-density-cycle60/cycle60_performance_summary.tsv`.
+Cycle 50 is the 10-cycle comparison point.
+
+| metric | Cycle 50 baseline | Cycle 59 previous | Cycle 60 current | delta Cycle 60 vs Cycle 59 | delta Cycle 60 vs Cycle 50 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.178888888889 | 0.553333333333 | 0.554444444444 | +0.001111111111 | +0.375555555556 |
+| interval-covered transcripts | 161 | 499 | 500 | +1 | +339 |
+| interval-covered 25 recall | n/a | 0.240000000000 | 0.243333333333 | +0.003333333333 | n/a |
+| interval-covered 50 recall | n/a | 0.051111111111 | 0.051111111111 | 0 | n/a |
+| interval-covered 75 recall | n/a | 0.006666666667 | 0.006666666667 | 0 | n/a |
+| mean transcript coverage | 0.043058346346 | 0.145644562132 | 0.146192678669 | +0.000548116537 | +0.103134332324 |
+| k-mer recall | 0.018580790822 | 0.076467100689 | 0.077318303012 | +0.000851202323 | +0.058737512190 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| truth-kmer-supported uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| selected-tail min bridge sum | n/a | 3 | 2 | -1 | n/a |
+| selected-tail bridge-sum rejected candidates | n/a | 23 | 0 | -23 | n/a |
+| selected-tail bridge-sum filtered records | n/a | 6 | 0 | -6 | n/a |
+| selected-tail bridge-density rejected candidates | n/a | n/a | 4 | n/a | n/a |
+| selected-tail bridge-density filtered records | n/a | n/a | 1 | n/a | n/a |
+| selected-tail restored records | 6 | 15 | 20 | +5 | +14 |
+| selected-tail restored bases | 65 | 184 | 237 | +53 | +172 |
+| read-terminal prefix added bases | n/a | 272 | 272 | 0 | n/a |
+| read-terminal suffix added bases | n/a | 180 | 180 | 0 | n/a |
+| read-terminal extended paths | n/a | 74 | 74 | 0 | n/a |
+| assembly records | 49 | 355 | 360 | +5 | +311 |
+| assembly bases | 17504 | 76795 | 77663 | +868 | +60159 |
+| mean wall time, seconds | 0.204666666667 | 0.203000000000 | 0.211333333333 | +0.008333333333 | +0.006666666666 |
+| max peak RSS, bytes | 20733952 | 28397568 | 25792512 | -2605056 | +5058560 |
+
+Rejected Cycle 60 probe:
+
+| probe | full/contained recall | partial interval recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 60 bridge_sum=2 without density guard | 0.001111111111 | 0.554444444444 | 0.146192678669 | 0.077451445621 | 1.000000000000 | 1 | 0 | 1 |
+
+Cycle 60 is a real but still incremental bridge/extend improvement. Full
+recall remains flat, but one additional transcript becomes interval-covered,
+25%-coverage recall rises, mean transcript coverage and k-mer recall improve,
+and the old uncontained gate remains clean. The useful next target is to
+turn the now-safe bridge2 tail patches into post-stitch or mate-supported
+multi-record joins, because simply extending terminal tails still mostly
+raises coverage rather than producing full transcript records.

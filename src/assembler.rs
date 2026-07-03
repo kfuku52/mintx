@@ -2134,6 +2134,8 @@ struct ComponentPathStats {
     source_sink_selected_tail_replay_eligible_candidates: usize,
     source_sink_selected_tail_replay_bridge_sum_rejected_candidates: usize,
     source_sink_selected_tail_replay_bridge_sum_filtered_records: usize,
+    source_sink_selected_tail_replay_bridge_cov_ratio_rejected_candidates: usize,
+    source_sink_selected_tail_replay_bridge_cov_ratio_filtered_records: usize,
     source_sink_selected_tail_replay_terminal_match_candidates: usize,
     source_sink_selected_tail_replay_tail_length_rejected_candidates: usize,
     source_sink_selected_tail_replay_restored_records: usize,
@@ -3483,7 +3485,7 @@ fn apply_component_preset(args: &mut AssembleArgs) {
             apply_large_component_base_preset(args, 4);
             args.component_source_sink_selected_tail_replay = true;
             if args.component_source_sink_selected_tail_replay_min_bridge_sum == 0 {
-                args.component_source_sink_selected_tail_replay_min_bridge_sum = 3;
+                args.component_source_sink_selected_tail_replay_min_bridge_sum = 2;
             }
             args.component_source_sink_selected_tail_post_stitch = true;
             args.component_source_sink_selected_similar_promote = true;
@@ -7992,6 +7994,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_selected_tail_replay_bridge_sum_filtered_records\t{}",
             paths.source_sink_selected_tail_replay_bridge_sum_filtered_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_selected_tail_replay_bridge_cov_ratio_rejected_candidates\t{}",
+            paths.source_sink_selected_tail_replay_bridge_cov_ratio_rejected_candidates
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_selected_tail_replay_bridge_cov_ratio_filtered_records\t{}",
+            paths.source_sink_selected_tail_replay_bridge_cov_ratio_filtered_records
         )?;
         writeln!(
             writer,
@@ -28747,6 +28759,7 @@ struct SourceSinkSelectedTailSequence {
     sequence: Vec<u8>,
     min_bridge_support: u32,
     bridge_support_sum: u32,
+    mean_cov: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -28755,6 +28768,8 @@ struct SourceSinkSelectedTailReplayStats {
     eligible_candidates: usize,
     bridge_sum_rejected_candidates: usize,
     bridge_sum_filtered_records: usize,
+    bridge_cov_ratio_rejected_candidates: usize,
+    bridge_cov_ratio_filtered_records: usize,
     terminal_match_candidates: usize,
     tail_length_rejected_candidates: usize,
     restored_records: usize,
@@ -28791,15 +28806,47 @@ fn source_sink_selected_similar_tail_sequences(
         .source_sink_candidate_records
         .iter()
         .filter(|record| record.status == ComponentSourceSinkCandidateStatus::SelectedSimilar)
-        .map(|record| SourceSinkSelectedTailSequence {
-            component_id: record.component_id,
-            candidate_idx: record.candidate_idx,
-            path: record.path.clone(),
-            sequence: build_path_sequence(&record.path, unitigs, k),
-            min_bridge_support: record.path.min_bridge_support,
-            bridge_support_sum: record.path.bridge_support_sum,
+        .map(|record| {
+            let (cov_weighted, cov_kmers) = path_cov_weight(&record.path, unitigs);
+            let mean_cov = if cov_kmers == 0 {
+                0.0
+            } else {
+                cov_weighted / cov_kmers as f64
+            };
+            SourceSinkSelectedTailSequence {
+                component_id: record.component_id,
+                candidate_idx: record.candidate_idx,
+                path: record.path.clone(),
+                sequence: build_path_sequence(&record.path, unitigs, k),
+                min_bridge_support: record.path.min_bridge_support,
+                bridge_support_sum: record.path.bridge_support_sum,
+                mean_cov,
+            }
         })
         .collect()
+}
+
+const SOURCE_SINK_SELECTED_TAIL_MAX_LOW_BRIDGE_SUM: u32 = 2;
+const SOURCE_SINK_SELECTED_TAIL_MIN_BRIDGE_COV_RATIO: f64 = 0.40;
+
+fn source_sink_selected_tail_bridge_cov_ratio(candidate: &SourceSinkSelectedTailSequence) -> f64 {
+    let bridge_edges = candidate.path.unitigs.len().saturating_sub(1);
+    if bridge_edges == 0
+        || candidate.bridge_support_sum == 0
+        || candidate.mean_cov <= f64::EPSILON
+        || !candidate.mean_cov.is_finite()
+    {
+        return f64::INFINITY;
+    }
+    (candidate.bridge_support_sum as f64 / bridge_edges as f64) / candidate.mean_cov
+}
+
+fn source_sink_selected_tail_bridge_density_rejects(
+    candidate: &SourceSinkSelectedTailSequence,
+) -> bool {
+    candidate.bridge_support_sum <= SOURCE_SINK_SELECTED_TAIL_MAX_LOW_BRIDGE_SUM
+        && source_sink_selected_tail_bridge_cov_ratio(candidate)
+            < SOURCE_SINK_SELECTED_TAIL_MIN_BRIDGE_COV_RATIO
 }
 
 fn restore_source_sink_selected_similar_terminal_tails(
@@ -28820,15 +28867,24 @@ fn restore_source_sink_selected_similar_terminal_tails(
         vec![None; records.len()];
     let mut low_bridge_sum_suffix_patches: Vec<Option<SourceSinkSelectedTailPatch>> =
         vec![None; records.len()];
+    let mut low_bridge_cov_ratio_prefix_patches: Vec<Option<SourceSinkSelectedTailPatch>> =
+        vec![None; records.len()];
+    let mut low_bridge_cov_ratio_suffix_patches: Vec<Option<SourceSinkSelectedTailPatch>> =
+        vec![None; records.len()];
 
     for candidate in candidates {
         if candidate.min_bridge_support < min_bridge_support {
             continue;
         }
         let low_bridge_sum = min_bridge_sum > 0 && candidate.bridge_support_sum < min_bridge_sum;
+        let low_bridge_cov_ratio = source_sink_selected_tail_bridge_density_rejects(candidate);
         if low_bridge_sum {
             stats.bridge_sum_rejected_candidates += 1;
-        } else {
+        }
+        if low_bridge_cov_ratio {
+            stats.bridge_cov_ratio_rejected_candidates += 1;
+        }
+        if !low_bridge_sum && !low_bridge_cov_ratio {
             stats.eligible_candidates += 1;
         }
         let mut terminal_match = false;
@@ -28859,12 +28915,16 @@ fn restore_source_sink_selected_similar_terminal_tails(
             let slot = if prefix {
                 if low_bridge_sum {
                     &mut low_bridge_sum_prefix_patches[record_idx]
+                } else if low_bridge_cov_ratio {
+                    &mut low_bridge_cov_ratio_prefix_patches[record_idx]
                 } else {
                     &mut prefix_patches[record_idx]
                 }
             } else {
                 if low_bridge_sum {
                     &mut low_bridge_sum_suffix_patches[record_idx]
+                } else if low_bridge_cov_ratio {
+                    &mut low_bridge_cov_ratio_suffix_patches[record_idx]
                 } else {
                     &mut suffix_patches[record_idx]
                 }
@@ -28877,7 +28937,7 @@ fn restore_source_sink_selected_similar_terminal_tails(
             }
         }
         if terminal_match {
-            if !low_bridge_sum {
+            if !low_bridge_sum && !low_bridge_cov_ratio {
                 stats.terminal_match_candidates += 1;
             }
             if !accepted_match {
@@ -28892,11 +28952,20 @@ fn restore_source_sink_selected_similar_terminal_tails(
         let suffix_patch = suffix_patches[idx].take();
         let low_bridge_sum_prefix_patch = low_bridge_sum_prefix_patches[idx].take();
         let low_bridge_sum_suffix_patch = low_bridge_sum_suffix_patches[idx].take();
+        let low_bridge_cov_ratio_prefix_patch = low_bridge_cov_ratio_prefix_patches[idx].take();
+        let low_bridge_cov_ratio_suffix_patch = low_bridge_cov_ratio_suffix_patches[idx].take();
         if (prefix_patch.is_none() && low_bridge_sum_prefix_patch.is_some())
             || (suffix_patch.is_none() && low_bridge_sum_suffix_patch.is_some())
         {
             bridge_sum_filtered_records[idx] = true;
             stats.bridge_sum_filtered_records += 1;
+            continue;
+        }
+        if (prefix_patch.is_none() && low_bridge_cov_ratio_prefix_patch.is_some())
+            || (suffix_patch.is_none() && low_bridge_cov_ratio_suffix_patch.is_some())
+        {
+            bridge_sum_filtered_records[idx] = true;
+            stats.bridge_cov_ratio_filtered_records += 1;
             continue;
         }
         if prefix_patch.is_none() && suffix_patch.is_none() {
@@ -30190,7 +30259,9 @@ fn write_component_paths(
                 config.source_sink_selected_tail_replay_max_tail_bases,
             );
         source_sink_selected_tail_replay_stats = replay_stats;
-        if source_sink_selected_tail_replay_stats.bridge_sum_filtered_records > 0 {
+        if source_sink_selected_tail_replay_stats.bridge_sum_filtered_records > 0
+            || source_sink_selected_tail_replay_stats.bridge_cov_ratio_filtered_records > 0
+        {
             records = records
                 .into_iter()
                 .enumerate()
@@ -30709,6 +30780,10 @@ fn write_component_paths(
             source_sink_selected_tail_replay_stats.bridge_sum_rejected_candidates,
         source_sink_selected_tail_replay_bridge_sum_filtered_records:
             source_sink_selected_tail_replay_stats.bridge_sum_filtered_records,
+        source_sink_selected_tail_replay_bridge_cov_ratio_rejected_candidates:
+            source_sink_selected_tail_replay_stats.bridge_cov_ratio_rejected_candidates,
+        source_sink_selected_tail_replay_bridge_cov_ratio_filtered_records:
+            source_sink_selected_tail_replay_stats.bridge_cov_ratio_filtered_records,
         source_sink_selected_tail_replay_terminal_match_candidates:
             source_sink_selected_tail_replay_stats.terminal_match_candidates,
         source_sink_selected_tail_replay_tail_length_rejected_candidates:
@@ -31280,6 +31355,7 @@ mod tests {
             sequence: sequence.to_vec(),
             min_bridge_support,
             bridge_support_sum,
+            mean_cov: 1.0,
         }
     }
 
@@ -39780,7 +39856,7 @@ mod tests {
         );
         assert_eq!(
             args.component_source_sink_selected_tail_replay_min_bridge_sum,
-            3
+            2
         );
         assert_eq!(
             args.component_source_sink_selected_tail_replay_min_tail_bases,
@@ -42270,6 +42346,33 @@ mod tests {
         assert_eq!(stats.candidate_records, 1);
         assert_eq!(stats.bridge_sum_rejected_candidates, 1);
         assert_eq!(stats.bridge_sum_filtered_records, 1);
+        assert_eq!(stats.eligible_candidates, 0);
+        assert_eq!(stats.restored_records, 0);
+        assert_eq!(filtered_records, vec![true]);
+    }
+
+    #[test]
+    fn source_sink_selected_tail_replay_filters_low_bridge_density_candidate() {
+        let mut records = vec![test_path_sequence_record(0, b"AAAACCCC", "target")];
+        let mut candidate =
+            test_source_sink_selected_tail_sequence(0, 1, b"AAAACCCCGGGG", 2, 2);
+        candidate.path.unitigs = vec![0, 1];
+        candidate.mean_cov = 6.0;
+        let candidates = vec![candidate];
+
+        let (stats, filtered_records) = restore_source_sink_selected_similar_terminal_tails(
+            &mut records,
+            &candidates,
+            1,
+            2,
+            1,
+            4,
+        );
+
+        assert_eq!(stats.candidate_records, 1);
+        assert_eq!(stats.bridge_sum_rejected_candidates, 0);
+        assert_eq!(stats.bridge_cov_ratio_rejected_candidates, 1);
+        assert_eq!(stats.bridge_cov_ratio_filtered_records, 1);
         assert_eq!(stats.eligible_candidates, 0);
         assert_eq!(stats.restored_records, 0);
         assert_eq!(filtered_records, vec![true]);
