@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Tests for materialize_partial_internal_bridges.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("materialize_partial_internal_bridges.py")
+
+
+class MaterializePartialInternalBridgesTest(unittest.TestCase):
+    def test_materializes_selected_bridge_after_left_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=8 path=a\n"
+                "AAAACCCC\n"
+                ">right len=8 path=b\n"
+                "GGGGTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t2\t1\t1\t"
+                "1\ttx1;tx2\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual([record[0].split()[0] for record in records], ["left", "partial_internal_bridge_1", "right"])
+            self.assertEqual(records[1][1], "AAAACCCCTTGGGGTTTT")
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["output_record_name"], "partial_internal_bridge_1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["input_records"], "2")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["added_records"], "1")
+
+    def test_rejects_reused_source_or_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+                ">other\n"
+                "CCCCAAAA\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+                "sel2\tseedA\tgene1\tleft\tother\tAA\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx2\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["applied", "conflict"])
+            self.assertEqual(read_tsv(summary)[0]["conflict_rows"], "1")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records = []
+    header = ""
+    parts = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(parts)))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header:
+        records.append((header, "".join(parts)))
+    return records
+
+
+if __name__ == "__main__":
+    unittest.main()

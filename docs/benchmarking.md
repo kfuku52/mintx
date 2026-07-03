@@ -4834,6 +4834,57 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 113 Performance Snapshot
+
+Cycle 113 materializes the guarded bridge selected in Cycle 112 into a replay
+FASTA with auditable apply metadata. `bench/materialize_partial_internal_bridges.py`
+reads the selected bridge TSV plus the component FASTA, inserts selected bridge
+records after their left source records, preserves the original records, and
+writes applied/summary TSVs. Rows with missing source/target records or reused
+source/target records are rejected before FASTA emission.
+
+On the Cycle 112 selected set, seed3 applies the single guarded
+`AT2G16970 MinTx_cp125 -> MinTx_cp4` bridge `CTGT`; seed2 remains a no-op. The
+seed3 materialized replay adds `1` record / `735` bp, with `0` missing-record
+and `0` conflict rows. Evaluating that replay keeps seed3 full and
+full/contained recall at `0`, keeps uncontained contigs at `0`, and moves seed3
+mean transcript coverage from `0.1665502787547368` to `0.16658340286900555`
+and k-mer recall from `0.08736203523841062` to `0.08745762480412674`. For
+`AT2G16970.2`, interval coverage rises from `0.6939024390243902` to
+`0.6963414634146341`, k-mer coverage rises from `0.6330445544554455` to
+`0.6503712871287128`, and the covered interval joins from
+`437-702;706-1579` to `437-1579`. This is still partial-to-longer-partial
+movement rather than a full transcript recovery.
+
+Cycle 113 materialization audit:
+`work/readterm-partial-internal-bridge-materialize-cycle113/`. The
+machine-readable cycle table is
+`work/readterm-partial-internal-bridge-materialize-cycle113/cycle113_performance_summary.tsv`.
+Cycle 103 is the 10-cycle baseline and Cycle 112 is the previous cycle.
+
+| metric | Cycle 103 baseline | Cycle 112 previous | Cycle 113 current | delta Cycle 113 vs Cycle 112 | delta Cycle 113 vs Cycle 103 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| guarded selected groups | n/a | 1 | 1 | 0 | n/a |
+| materialized bridge rows | n/a | not evaluated | 1 | n/a | n/a |
+| materialized added records | n/a | not evaluated | 1 | n/a | n/a |
+| materialized added bases | n/a | not evaluated | 735 | n/a | n/a |
+| materialized conflicts / missing | n/a | not evaluated | 0 / 0 | n/a | n/a |
+| materialized bridge | n/a | MinTx_cp125->MinTx_cp4 CTGT | MinTx_cp125->MinTx_cp4 CTGT | n/a | n/a |
+| seed3 materialized mean coverage delta | n/a | not evaluated | 3.31241142687566e-05 | n/a | n/a |
+| seed3 materialized k-mer recall delta | n/a | not evaluated | 9.55895657161199e-05 | n/a | n/a |
+| seed3 materialized AT2G16970.2 interval delta | n/a | not evaluated | 0.0024390243902439 | n/a | n/a |
+| seed3 materialized AT2G16970.2 k-mer delta | n/a | not evaluated | 0.0173267326732673 | n/a | n/a |
+| seed3 materialized full/contained delta | n/a | not evaluated | 0 | n/a | n/a |
+
 ## Cycle 112 Performance Snapshot
 
 Cycle 112 adds a guard layer for the short-anchor evidence that Cycle 111 left

@@ -6,6 +6,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 113 turns the Cycle 112 selected bridge into an explicit materialized
+  replay artifact. `bench/materialize_partial_internal_bridges.py` reads the
+  selected guarded bridge TSV and the replay component FASTA, inserts one
+  materialized bridge record after its left source record, and writes
+  applied/summary TSVs with missing-record and conflict counts. On seed3 it
+  applies the single guarded `AT2G16970 MinTx_cp125 -> MinTx_cp4` bridge
+  `CTGT`, adding `1` record / `735` bp with no missing or conflict rows; seed2
+  remains a no-op. Evaluating the materialized seed3 replay keeps full and
+  full/contained recall unchanged, keeps uncontained contigs at `0`, improves
+  seed3 mean transcript coverage by `3.31241142687566e-05`, and improves seed3
+  k-mer recall by `9.55895657161199e-05`. For `AT2G16970.2`, interval coverage
+  rises by `0.0024390243902439` and k-mer coverage by `0.0173267326732673`.
+  This is now a reproducible guarded replay artifact rather than an ad hoc
+  merged candidate FASTA; the next cycle should add an AT2G16970 delta guard
+  and then try a chained downstream bridge (`cp4 -> cp82` or `cp4 -> cp83`)
+  before any native default mutation;
 - Cycle 112 adds the missing guard layer between short-anchor read-spanning
   bridge evidence and any future assembler mutation. `bench/select_partial_internal_bridge_candidates.py`
   collapses Cycle 111/112 probe rows by record pair and bridge sequence, then
