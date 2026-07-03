@@ -1835,3 +1835,48 @@ counters, but the headline recall remains unchanged. The next performance
 cycle should widen the bridge/stitch source that marks eligible exact partial
 containers, then let this native replay apply only after those containers are
 observed.
+
+## Cycle 50 Performance Snapshot
+
+Cycle 50 promotes the guarded source-sink selected-tail replay into the
+`degraded-recall` component preset. This reuses the Cycle 47 native guard:
+selected-similar source-sink candidates may patch only same-component final
+records that are terminal-contained prefixes/suffixes of the candidate, with
+the default `1..60` bp tail-length window and at least one bridge-supported
+tail. The support-rejected native replay from Cycle 49 stays enabled in the
+focused probe, but remains a no-op because exact boundary-container records are
+still absent.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-selected-tail-cycle50/`, compared against the Cycle 49
+native support-rejected snapshot and the Cycle 40 source-sink restore-sequence
+calibration snapshot.
+
+| metric | Cycle 40 source-sink restoreseq rejected | Cycle 49 native support-rejected max60 | Cycle 50 degraded-recall selected-tail preset | delta Cycle 50 vs Cycle 49 | delta Cycle 50 vs Cycle 40 |
+|---|---:|---:|---:|---:|---:|
+| selected-tail restored records | 0 | 0 | 6 | +6 | +6 |
+| selected-tail restored bases | 0 | 0 | 65 | +65 | +65 |
+| Cycle 40 source-sink restored records | 1 | 0 | 0 | 0 | -1 |
+| Cycle 40 source-sink restored bases | 15 | 0 | 0 | 0 | -15 |
+| support-rejected native restored records | 0 | 0 | 0 | 0 | 0 |
+| support-rejected native restored bases | 0 | 0 | 0 | 0 | 0 |
+| full transcript recall | 0 | 0 | 0 | 0 | 0 |
+| full interval/truth-contained recall | 0 | 0 | 0 | 0 | 0 |
+| partial interval recall | 0.181111111111 | 0.178888888889 | 0.178888888889 | 0 | -0.002222222222 |
+| interval-covered transcripts | 163 | 161 | 161 | 0 | -2 |
+| mean transcript coverage | 0.0436846178675 | 0.0429739129933 | 0.0430583463457 | +0.000084433352 | -0.000626271522 |
+| k-mer recall | 0.0185102366183 | 0.0185068227053 | 0.0185807908216 | +0.000073968116 | +0.000070554203 |
+| k-mer precision | 1.000000 | 1.000000 | 1.000000 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 50 | 49 | 49 | 0 | -1 |
+| assembly bases | 17956 | 17439 | 17504 | +65 | -452 |
+| mean wall time, seconds | 0.190333 | 0.191667 | 0.204667 | +0.013000 | +0.014333 |
+| max peak RSS, bytes | 19832832 | 21106688 | 20733952 | -372736 | +901120 |
+
+Cycle 50 recovers the Cycle 47 selected-tail positive signal inside the
+`degraded-recall` preset: `6` short terminal-tail patches add `65` bp, improve
+k-mer recall and mean transcript coverage relative to Cycle 49, and keep
+k-mer precision at `1.0` with no uncontained contig increase. It does not yet
+increase partial-interval or full recall, so the next cycle should consume
+these now-native short-tail restorations as bridge/stitch seeds rather than
+adding more singleton tail length.

@@ -3428,6 +3428,7 @@ fn apply_component_preset(args: &mut AssembleArgs) {
             args.k = 25;
             args.min_count = 3;
             apply_large_component_base_preset(args, 4);
+            args.component_source_sink_selected_tail_replay = true;
             args.component_internal_merge_max_patches = 0;
             args.component_prefix_graft_max_patches = 0;
             args.component_suffix_graft_max_patches = 0;
@@ -38975,6 +38976,49 @@ mod tests {
         assert_eq!(
             choose_auto_degraded_component_preset(100.0, 0.12, 95.0, 0.15),
             (ComponentPreset::Default, "solid_distinct_ratio_lt_cutoff")
+        );
+    }
+
+    #[test]
+    fn degraded_recall_component_preset_enables_selected_tail_replay() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+
+        let mut args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-o",
+                    "out.fa",
+                    "--component-preset",
+                    "degraded-recall",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        apply_component_preset(&mut args);
+
+        assert!(args.component_source_sink_selected_tail_replay);
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_min_bridge_support,
+            1
+        );
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_min_tail_bases,
+            1
+        );
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_max_tail_bases,
+            60
         );
     }
 

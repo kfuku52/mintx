@@ -6,6 +6,18 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 50 promotes the guarded source-sink selected-tail replay into the
+  `degraded-recall` preset. On the focused Arabidopsis degraded three-seed
+  panel in `work/degraded-recall-selected-tail-cycle50/`, the preset restores
+  `6` short selected-tail records / `65` bp, improving k-mer recall versus
+  Cycle 49 (`0.0185068227053 -> 0.0185807908216`) and mean transcript coverage
+  (`0.0429739129933 -> 0.0430583463457`) while preserving k-mer precision
+  `1.0`, uncontained contigs `0`, full recall `0`, and partial interval recall
+  `0.178888888889`. The explicit cycle-number comparison now records Cycle 40
+  as the 10-cycle reference and Cycle 49 as the previous-cycle reference. Since
+  interval-covered transcripts remain `161`, the next mutating target should
+  bridge/stitch the now-native short-tail restorations into longer partial
+  containers rather than only extending singleton tails;
 - Cycle 49 adds native support-rejected singleton read-terminal replay behind
   `--component-read-terminal-support-rejected-replay`, with the Cycle 48
   `1..60` bp length guard preserved by min/max extension knobs and forwarded
