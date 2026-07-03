@@ -2537,3 +2537,60 @@ The next cycle should use those newly retained 125 bp boundary partials as
 explicit bridge/extend/stitch candidates, but the final selector must keep the
 short-low-bridge guard in place so low-support boundary joins do not masquerade
 as safe transcript completions.
+
+## Cycle 62 Performance Snapshot
+
+Cycle 62 continues the partial-to-full conversion work at the guarded output
+boundary. A direct mate-union probe over the Cycle 61 read-terminal applied
+sidecars produced no candidate FASTA records after the same-component mate and
+terminal-extension/overlap filters, so the native change for this cycle is the
+next safe boundary-retention step: `degraded-recall` lowers component `min_len`
+from `125` to `124` while keeping the Cycle 61 short-low-bridge guard at
+`max_bases=125` and `bridge_support_sum <= 2`. The newly retained `<=124` bp
+records were truth-contained in all three seeds, and no uncontained records
+were emitted.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen124-readterm-cycle62/`. The machine-readable table
+is
+`work/degraded-recall-minlen124-readterm-cycle62/cycle62_performance_summary.tsv`.
+Cycle 52 is the 10-cycle comparison point.
+
+| metric | Cycle 52 baseline | Cycle 61 previous | Cycle 62 current | delta Cycle 62 vs Cycle 61 | delta Cycle 62 vs Cycle 52 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.453333333333333 | 0.564444444444444 | 0.582222222222222 | +0.017777777777778 | +0.128888888888889 |
+| interval-covered transcripts | 409 | 509 | 525 | +16 | +116 |
+| interval-covered 25 recall | 0.176666666666667 | 0.244444444444444 | 0.244444444444444 | 0 | +0.0677777777777773 |
+| interval-covered 50 recall | 0.0333333333333333 | 0.0522222222222222 | 0.0533333333333333 | +0.0011111111111111 | +0.02 |
+| interval-covered 75 recall | 0.00333333333333333 | 0.00666666666666667 | 0.00666666666666667 | 0 | +0.00333333333333334 |
+| mean transcript coverage | 0.113084872692739 | 0.14797409946886 | 0.149673829018583 | +0.001699729549723 | +0.0365889563258443 |
+| k-mer recall | 0.0601611139370725 | 0.0784255488149739 | 0.0794747580958103 | +0.00104920928083639 | +0.0193136441587378 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| report min_len | 150 | 125 | 124 | -1 | -26 |
+| short low-bridge filtered paths | n/a | 1 | 1 | 0 | n/a |
+| short low-bridge max bases | n/a | 125 | 125 | 0 | n/a |
+| short low-bridge max bridge-support sum | n/a | 2 | 2 | 0 | n/a |
+| selected-tail restored records | 20 | 20 | 21 | +1 | +1 |
+| selected-tail restored bases | 219 | 237 | 240 | +3 | +21 |
+| read-terminal prefix added bases | 22 | 276 | 288 | +12 | +266 |
+| read-terminal suffix added bases | 132 | 182 | 182 | 0 | +50 |
+| read-terminal extended paths | 26 | 77 | 80 | +3 | +54 |
+| assembly records | 218 | 370 | 380 | +10 | +162 |
+| assembly bases | 59384 | 78876 | 80038 | +1162 | +20654 |
+| mean wall time, seconds | 0.191333333333333 | 0.177333333333333 | 0.182666666666667 | +0.00533333333333399 | -0.00866666666666635 |
+| max peak RSS, bytes | 29241344 | 35061760 | 35078144 | +16384 | +5836800 |
+
+Cycle 62 is still not the full-recall conversion breakthrough. It is, however,
+a clean widening of the bridge/extend/stitch candidate frontier: 16 additional
+truth transcripts become interval-covered, mean transcript coverage and k-mer
+recall rise, 50%-interval recall moves by one transcript-equivalent step, and
+precision/uncontained guards remain unchanged. The next cycle should stop
+lowering the boundary blindly and instead stitch among these retained
+124-125 bp islands with an explicit same-component, mate-supported, or
+coverage-fit gate that can demonstrate conversion from partial coverage into
+full/contained records.
