@@ -79,6 +79,34 @@ SUMMARY_FIELDS = [
     "rejected_sequence_added_bases",
 ]
 
+REJECTED_FIELDS = [
+    "reject_reason",
+    "candidate_id",
+    "record_idx",
+    "record_path",
+    "component_id",
+    "side",
+    "status",
+    "novelty_status",
+    "compatible_support",
+    "trimmed_extension_bases",
+    "extension_bases",
+    "candidate_sequence_bases",
+    "candidate_sequence_relation",
+    "candidate_sequence_added_bases",
+    "candidate_max_same_component_shared_fraction",
+    "candidate_terminal_same_component_shared_fraction",
+    "candidate_max_same_component_shared_path_relation",
+    "candidate_terminal_same_component_shared_path_relation",
+    "source_mean_cov",
+    "source_bridge_support_sum",
+    "component_introduced_novel_kmers",
+    "truth_status",
+    "truth_class",
+    "truth_best_truth_kmer_transcript",
+    "truth_best_truth_kmer_coverage",
+]
+
 
 @dataclass(frozen=True)
 class FastaRecord:
@@ -130,6 +158,10 @@ def main() -> int:
     parser.add_argument(
         "--selected-out",
         help="optional TSV of selected replay rows plus added bases",
+    )
+    parser.add_argument(
+        "--rejected-out",
+        help="optional TSV of rejected replay rows plus rejection reasons",
     )
     parser.add_argument(
         "--applied-out",
@@ -361,10 +393,12 @@ def main() -> int:
 
     eligible: list[ReplayCandidate] = []
     rejected = Counter()
+    rejected_rows: list[tuple[dict[str, str], str]] = []
     for row in candidate_rows:
         candidate, reason = candidate_from_row(row, records, args, statuses, novelty_statuses, sides)
         if candidate is None:
             rejected[reason] += 1
+            rejected_rows.append((row, reason))
         else:
             eligible.append(candidate)
 
@@ -377,6 +411,8 @@ def main() -> int:
     write_fasta(Path(args.out), patched_records)
     if args.selected_out:
         write_selected(Path(args.selected_out), selected)
+    if args.rejected_out:
+        write_rejected(Path(args.rejected_out), rejected_rows, records)
     if args.applied_out:
         write_applied(Path(args.applied_out), records, selected)
     write_summary(
@@ -506,7 +542,7 @@ def candidate_from_row(
     if record_idx < 0 or record_idx >= len(records):
         return None, "record_idx"
     candidate_sequence = row.get("candidate_sequence", "").upper()
-    source = records[record_idx].seq
+    source = records[record_idx].seq.upper()
     if side == "prefix" and candidate_sequence.endswith(source):
         added = candidate_sequence[: -len(source)] if source else candidate_sequence
     elif side == "suffix" and candidate_sequence.startswith(source):
@@ -810,6 +846,97 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                     "extension_sequence": row.get("extension_sequence", ""),
                 }
             )
+
+
+def write_rejected(
+    path: Path,
+    rejected_rows: list[tuple[dict[str, str], str]],
+    records: list[FastaRecord],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=REJECTED_FIELDS,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for row, reason in rejected_rows:
+            relation, added_bases = candidate_sequence_relation(row, records)
+            candidate_sequence = row.get("candidate_sequence", "")
+            writer.writerow(
+                {
+                    "reject_reason": reason,
+                    "candidate_id": row.get("candidate_id", ""),
+                    "record_idx": row.get("record_idx", ""),
+                    "record_path": row.get("record_path", ""),
+                    "component_id": row.get("component_id", ""),
+                    "side": row.get("side", ""),
+                    "status": row.get("status", ""),
+                    "novelty_status": row.get("novelty_status", ""),
+                    "compatible_support": row.get("compatible_support", ""),
+                    "trimmed_extension_bases": row.get(
+                        "trimmed_extension_bases", ""
+                    ),
+                    "extension_bases": row.get("extension_bases", ""),
+                    "candidate_sequence_bases": str(len(candidate_sequence)),
+                    "candidate_sequence_relation": relation,
+                    "candidate_sequence_added_bases": added_bases,
+                    "candidate_max_same_component_shared_fraction": row.get(
+                        "candidate_max_same_component_shared_fraction", ""
+                    ),
+                    "candidate_terminal_same_component_shared_fraction": row.get(
+                        "candidate_terminal_same_component_shared_fraction", ""
+                    ),
+                    "candidate_max_same_component_shared_path_relation": row.get(
+                        "candidate_max_same_component_shared_path_relation", ""
+                    ),
+                    "candidate_terminal_same_component_shared_path_relation": row.get(
+                        "candidate_terminal_same_component_shared_path_relation", ""
+                    ),
+                    "source_mean_cov": row.get("source_mean_cov", ""),
+                    "source_bridge_support_sum": row.get(
+                        "source_bridge_support_sum", ""
+                    ),
+                    "component_introduced_novel_kmers": row.get(
+                        "component_introduced_novel_kmers", ""
+                    ),
+                    "truth_status": row.get("truth_status", ""),
+                    "truth_class": row.get("truth_class", ""),
+                    "truth_best_truth_kmer_transcript": row.get(
+                        "truth_best_truth_kmer_transcript", ""
+                    ),
+                    "truth_best_truth_kmer_coverage": row.get(
+                        "truth_best_truth_kmer_coverage", ""
+                    ),
+                }
+            )
+
+
+def candidate_sequence_relation(
+    row: dict[str, str],
+    records: list[FastaRecord],
+) -> tuple[str, str]:
+    record_idx = parse_int(row.get("record_idx", "-1"))
+    if record_idx < 0 or record_idx >= len(records):
+        return "record_idx_invalid", ""
+    source = records[record_idx].seq
+    candidate_sequence = row.get("candidate_sequence", "").upper()
+    side = row.get("side", "")
+    if side == "prefix" and candidate_sequence.endswith(source):
+        return "prefix_added", str(len(candidate_sequence) - len(source))
+    if side == "suffix" and candidate_sequence.startswith(source):
+        return "suffix_added", str(len(candidate_sequence) - len(source))
+    if candidate_sequence.startswith(source):
+        return "starts_with_source", str(len(candidate_sequence) - len(source))
+    if candidate_sequence.endswith(source):
+        return "ends_with_source", str(len(candidate_sequence) - len(source))
+    if source and source in candidate_sequence:
+        return "contains_source_internal", ""
+    if candidate_sequence and candidate_sequence in source:
+        return "candidate_contained_by_source", ""
+    return "no_source_subsequence", ""
 
 
 APPLIED_FIELDS = [

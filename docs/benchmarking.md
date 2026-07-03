@@ -3639,3 +3639,69 @@ Cycle 68 is the 10-cycle baseline and Cycle 77 is the previous cycle.
 | path-relation probe rejected max-path rows | n/a | n/a | 6 | n/a | n/a |
 | mean wall time, seconds | 0.209333333333333 | 0.2 | 0.2 | 0 | -0.009333333333333 |
 | max peak RSS, bytes | 38215680 | 36089856 | 36089856 | 0 | -2125824 |
+
+## Cycle 79 Performance Snapshot
+
+Cycle 79 adds the rejected-candidate worklist needed for the next real
+partial-to-full conversion primitive. The accepted assembly behavior is
+unchanged from Cycle 78, but every support-rejected replay run can now emit a
+`.rejected.tsv` sidecar through
+`bench/replay_read_terminal_support_rejected.py --rejected-out`;
+`bench/compare.py` writes that sidecar automatically and keeps the path in its
+result row. The sidecar records the first rejection reason,
+source/candidate sequence relation, path-relation evidence, coverage/support,
+and truth-support diagnostics when available.
+
+The Cycle 79 diagnostic reruns the Cycle 78 path-relation probe and then audits
+the rejected sidecars. It finds `83` `sequence_relation` rejects, including
+`80` truth-supported/contained rows and `73` truth-supported
+`no_source_subsequence` rows. A direct terminal-overlap audit found `0`
+truth-supported rows with >=20 bp exact source/candidate overlap, so the next
+mutating step should be graph-path-anchor stitch/replace rather than a simple
+prefix/suffix overlap merge.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-rejected-worklist-cycle79/`. The machine-readable table is
+`work/degraded-recall-rejected-worklist-cycle79/cycle79_performance_summary.tsv`.
+Cycle 69 is the 10-cycle baseline and Cycle 78 is the previous cycle.
+
+| metric | Cycle 69 baseline | Cycle 78 previous | Cycle 79 current | delta Cycle 79 vs Cycle 78 | delta Cycle 79 vs Cycle 69 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.159992708082545 | 0.159992708082545 | 0 | 0 |
+| k-mer recall | 0.0863867940739021 | 0.0863867940739021 | 0.0863867940739021 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 449 | 449 | 0 | 0 |
+| assembly bases | 87973 | 87973 | 87973 | 0 | 0 |
+| support-rejected replay selected rows | 8 | 8 | 8 | 0 | 0 |
+| support-rejected replay added bases | 44 | 44 | 44 | 0 | 0 |
+| replay k-mer-improved transcripts | 45 | 45 | 45 | 0 | 0 |
+| replay interval-improved transcripts | 39 | 39 | 39 | 0 | 0 |
+| replay interval-worsened transcripts | 0 | 0 | 0 | 0 | 0 |
+| target terminal-gap-improved transcripts | n/a | 28 | 28 | 0 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -250 | -250 | 0 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| path-relation probe recommended | n/a | true | true | 0 | n/a |
+| path-relation probe selected rows | n/a | 8 | 8 | 0 | n/a |
+| path-relation probe same-component rescue rows | n/a | 0 | 0 | 0 | n/a |
+| path-relation probe rejected max-path rows | n/a | 6 | 6 | 0 | n/a |
+| rejected worklist rows | n/a | n/a | 1342 | n/a | n/a |
+| rejected `sequence_relation` rows | n/a | n/a | 83 | n/a | n/a |
+| rejected truth-supported `sequence_relation` rows | n/a | n/a | 80 | n/a | n/a |
+| rejected truth-contained `sequence_relation` rows | n/a | n/a | 80 | n/a | n/a |
+| rejected no-source-subsequence rows | n/a | n/a | 76 | n/a | n/a |
+| rejected truth-supported no-source-subsequence rows | n/a | n/a | 73 | n/a | n/a |
+| path-relation-safe truth-supported reject rows | n/a | n/a | 5 | n/a | n/a |
+| terminal-overlap >=20 bp truth-supported rows | n/a | n/a | 0 | n/a | n/a |
+| mean wall time, seconds | 0.210333333333333 | 0.2 | 0.2 | 0 | -0.010333333333333 |
+| max peak RSS, bytes | 37015552 | 36089856 | 36089856 | 0 | -925696 |

@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 79 turns the Cycle 78 no-new-row path-relation probe into an auditable
+  rejected-candidate worklist for the actual partial-to-full conversion work.
+  `bench/replay_read_terminal_support_rejected.py` now accepts
+  `--rejected-out` and writes one row per rejected replay candidate with the
+  first rejection reason, source/candidate sequence relation, same-component
+  path-relation evidence, source coverage/support, and truth-support
+  diagnostics when present. `bench/compare.py` always creates this sidecar for
+  support-rejected replay runs, and the compare unit test now verifies that the
+  internal replay command emits it. On the Arabidopsis degraded three-seed
+  diagnostic in `work/degraded-recall-rejected-worklist-cycle79/`, headline
+  assembly metrics remain flat versus Cycle 78: full transcript recall
+  `0.00111111111111111`, full/contained recall `0.00111111111111111`, partial
+  interval recall `0.637777777777778`, mean transcript coverage
+  `0.159992708082545`, k-mer recall `0.0863867940739021`, k-mer precision `1`,
+  and novel-kmer uncontained contigs `0`. The new sidecars expose `1342`
+  rejected rows, including `83` `sequence_relation` rejects. Of those,
+  `80` are truth-supported/contained and `73` are truth-supported
+  `no_source_subsequence` cases. A direct source/candidate terminal-overlap
+  audit found `0` truth-supported rows with >=20 bp exact terminal overlap, so
+  simple prefix/suffix overlap merge is not the right next primitive. The next
+  mutating step should implement graph-path-anchor stitch/replace for these
+  no-source-subsequence candidates, starting from the `5` path-relation-safe
+  truth-supported rows;
 - Cycle 78 turns Cycle 77's same-component rescue failure mode into an explicit
   path-relation gate. `bench/replay_read_terminal_support_rejected.py` now
   accepts

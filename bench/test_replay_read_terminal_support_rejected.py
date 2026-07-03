@@ -48,6 +48,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
             applied = root / "applied.tsv"
+            rejected = root / "rejected.tsv"
 
             subprocess.run(
                 [
@@ -62,6 +63,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--rejected-out",
+                    str(rejected),
                     "--applied-out",
                     str(applied),
                 ],
@@ -95,6 +98,20 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(applied_row["extension_bases"], "5")
             self.assertEqual(applied_row["source_bridge_support_sum"], "5")
             self.assertEqual(applied_row["sequence_after"], "AAACCCTTTTT")
+
+            rejected_rows = {
+                row["candidate_id"]: row for row in read_tsv(rejected)
+            }
+            self.assertEqual(rejected_rows["rt3"]["reject_reason"], "novelty_status")
+            self.assertEqual(
+                rejected_rows["rt3"]["candidate_sequence_relation"], "prefix_added"
+            )
+            self.assertEqual(
+                rejected_rows["rt4"]["reject_reason"], "boundary_source"
+            )
+            self.assertEqual(
+                rejected_rows["rt4"]["candidate_sequence_relation"], "suffix_added"
+            )
 
     def test_min_selected_sides_per_record_filters_single_sided_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,6 +273,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
 
             subprocess.run(
                 [
@@ -270,6 +288,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--rejected-out",
+                    str(rejected),
                     "--min-source-mean-cov",
                     "4.0",
                     "--max-component-introduced-novel-kmers",
@@ -322,6 +342,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
 
             subprocess.run(
                 [
@@ -399,6 +420,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
 
             subprocess.run(
                 [
@@ -413,6 +435,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--rejected-out",
+                    str(rejected),
                     "--min-source-mean-cov",
                     "4",
                     "--max-component-introduced-novel-kmers",
@@ -495,6 +519,7 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             out = root / "patched.fa"
             summary = root / "summary.tsv"
             selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
 
             subprocess.run(
                 [
@@ -509,6 +534,8 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
                     str(summary),
                     "--selected-out",
                     str(selected),
+                    "--rejected-out",
+                    str(rejected),
                     "--min-source-mean-cov",
                     "4",
                     "--max-component-introduced-novel-kmers",
@@ -569,6 +596,24 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             selected_row = read_tsv(selected)[0]
             self.assertEqual(selected_row["candidate_id"], "rt_keep")
             self.assertEqual(selected_row["selection_class"], "same_component_rescue")
+
+            rejected_rows = {
+                row["candidate_id"]: row for row in read_tsv(rejected)
+            }
+            self.assertEqual(
+                rejected_rows["rt_bad_max_path"]["reject_reason"],
+                "candidate_max_same_component_shared_path_relation",
+            )
+            self.assertEqual(
+                rejected_rows["rt_bad_max_path"][
+                    "candidate_max_same_component_shared_path_relation"
+                ],
+                "mate_extends_source_right",
+            )
+            self.assertEqual(
+                rejected_rows["rt_bad_terminal_path"]["reject_reason"],
+                "candidate_terminal_same_component_shared_path_relation",
+            )
 
     def test_max_trimmed_extension_bases_filters_long_singletons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

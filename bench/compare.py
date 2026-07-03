@@ -4900,6 +4900,7 @@ def run_read_terminal_support_rejected_replay(
     records_path = Path(records_raw) if records_raw else None
     summary_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.summary.tsv"
     selected_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.selected.tsv"
+    rejected_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.rejected.tsv"
     applied_path = run_dir / "mintx.component_read_terminal_support_rejected_replay.applied.tsv"
     baseline_eval_path = (
         run_dir / "mintx.component_read_terminal_support_rejected_replay.baseline.eval.tsv"
@@ -4936,6 +4937,7 @@ def run_read_terminal_support_rejected_replay(
         "read_terminal_support_rejected_replay_records": str(records_path or ""),
         "read_terminal_support_rejected_replay_summary": str(summary_path),
         "read_terminal_support_rejected_replay_selected": str(selected_path),
+        "read_terminal_support_rejected_replay_rejected": str(rejected_path),
         "read_terminal_support_rejected_replay_applied": str(applied_path),
         "read_terminal_support_rejected_replay_baseline_eval": str(
             baseline_eval_path
@@ -4981,6 +4983,8 @@ def run_read_terminal_support_rejected_replay(
         str(summary_path),
         "--selected-out",
         str(selected_path),
+        "--rejected-out",
+        str(rejected_path),
         "--applied-out",
         str(applied_path),
     ]
@@ -5131,8 +5135,10 @@ def run_read_terminal_support_rejected_replay(
         value = getattr(args, attr, None)
         if value is not None:
             cmd.extend([option, formatter(value)])
-    for value in (
-        args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_max_same_component_shared_path_relation
+    for value in getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_max_same_component_shared_path_relation",
+        [],
     ):
         cmd.extend(
             [
@@ -5140,8 +5146,10 @@ def run_read_terminal_support_rejected_replay(
                 value,
             ]
         )
-    for value in (
-        args.mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_terminal_same_component_shared_path_relation
+    for value in getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_same_component_rescue_require_candidate_terminal_same_component_shared_path_relation",
+        [],
     ):
         cmd.extend(
             [

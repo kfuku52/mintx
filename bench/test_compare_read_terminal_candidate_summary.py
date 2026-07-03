@@ -532,12 +532,19 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 "--allow-non-boundary-source",
                 result["read_terminal_support_rejected_replay_command"],
             )
+            self.assertIn(
+                "--rejected-out",
+                result["read_terminal_support_rejected_replay_command"],
+            )
             self.assertEqual(
                 result["read_terminal_support_rejected_replay_pre_side_filter_selected_rows"],
                 "2",
             )
             self.assertTrue(
                 Path(result["read_terminal_support_rejected_replay_applied"]).exists()
+            )
+            self.assertTrue(
+                Path(result["read_terminal_support_rejected_replay_rejected"]).exists()
             )
             self.assertEqual(result["_assembly_override"], str(replay_fasta))
             self.assertIn("GGGAAACCCTTT", replay_fasta.read_text())
