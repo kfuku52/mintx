@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 132 moves the Cycle131 suffix-only gain back into internal bridging.
+  `bench/validate_partial_internal_local_walks.py` now accepts
+  `--allow-read-kmer-safe`, so non-safe-role local-walk rows can become
+  materialization-ready only when the bridge has read-kmer evidence
+  (`bridge_read_kmers > 0`) and passes the configured read-kmer safety gate.
+  Short bridges without k-mers at the safety k still require the existing safe
+  role. `bench/summarize_partial_bridge_targets.py` also gains
+  `--role-source-targets`, and
+  `bench/materialize_partial_internal_bridges.py` preserves read-kmer promotion
+  evidence in applied/summary TSVs. On the Cycle131 seed3 replay, AT2G16970 has
+  `8` bridge gaps, `8` pair-window candidates, `3` exact-gap local walks, and
+  `4` materialization-ready rows. The applied row bridges
+  `MinTx_cp125(+) -> partial_terminal_mate_single_3(-)` with a `248` bp exact
+  bridge for AT2G16970.6/8; all `224` bridge 25-mers are read-observed and
+  novel bridge 25-mers are `0`. The replay adds one `444` bp internal bridge
+  record, leaves full/full-contained recall at `0`, keeps partial interval
+  recall at `0.6533333333333333` and k-mer recall at `0.08841352046128793`,
+  raises mean transcript coverage to `0.17205506647034333`, and keeps
+  precision/uncontained/path-chimeric counts at `1.0`/`0`/`0`. AT2G16970.6 and
+  AT2G16970.8 each gain `248` covered bases, with no interval/k-mer/status
+  regression. The next cycle should target the remaining large left gaps and
+  look for a second bridge that converts these longer joined intervals toward
+  full/contained recovery rather than accumulating more standalone records;
 - Cycle 131 makes the Cycle130 reverse-terminal chain safer to promote by
   adding read-kmer safety to
   `bench/materialize_partial_terminal_extensions.py`. With

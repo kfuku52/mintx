@@ -45,6 +45,7 @@ VALIDATION_FIELDS = [
     "bridge_novel_read_kmers",
     "bridge_read_kmer_support_fraction",
     "read_kmer_safety_pass",
+    "read_kmer_safety_promoted",
     "bridge_matches_gap",
     "materialization_ready",
     "selection_reason",
@@ -57,6 +58,7 @@ SUMMARY_FIELDS = [
     "safe_eligible_rows",
     "validated_rows",
     "safe_validated_rows",
+    "read_kmer_safety_promoted_rows",
     "exact_gap_validated_rows",
     "materialization_ready_rows",
     "gap_shrink_ready_rows",
@@ -81,6 +83,7 @@ SUMMARY_FIELDS = [
     "ready_min_path_edge_count",
     "allow_gap_shrink_stitches",
     "max_gap_shrink_bases",
+    "allow_read_kmer_safe",
     "read_kmer_safety_k",
     "max_bridge_novel_read_kmers",
     "min_bridge_read_kmer_support_fraction",
@@ -109,6 +112,10 @@ SELECTED_FIELDS = [
     "safe_rows",
     "regression_review_rows",
     "calibration_rows",
+    "read_kmer_safety_promoted_rows",
+    "bridge_read_kmers",
+    "bridge_novel_read_kmers",
+    "bridge_read_kmer_support_fraction",
     "transcripts",
     "guard_roles",
     "source_candidate_ids",
@@ -165,6 +172,14 @@ def main() -> int:
     )
     parser.add_argument("--max-bridge-novel-read-kmers", type=int, default=0)
     parser.add_argument("--min-bridge-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
+        "--allow-read-kmer-safe",
+        action="store_true",
+        help=(
+            "allow non-safe-role local walks to become materialization-ready when "
+            "the bridge has read-kmer safety evidence"
+        ),
+    )
     parser.add_argument("--max-extra-extension-bases", type=int, default=50)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
@@ -433,10 +448,19 @@ def validation_row(
     bridge_matches_gap = len(bridge) == gap_bases
     gap_shrink = gap_bases - len(bridge)
     safety = bridge_read_kmer_safety(bridge, safety_kmers, args)
+    safe_role = has_role(source, "safe")
+    read_kmer_promoted = (
+        args.allow_read_kmer_safe
+        and not safe_role
+        and args.read_kmer_safety_k > 0
+        and safety["bridge_kmers"] > 0
+        and safety["pass"]
+    )
+    ready_role = safe_role or read_kmer_promoted
     exact_ready = (
         status == "validated_local_walk"
         and bridge_matches_gap
-        and has_role(source, "safe")
+        and ready_role
         and walk is not None
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
@@ -447,7 +471,7 @@ def validation_row(
         and walk.extension_bases < expected_extension
         and 0 < gap_shrink <= args.max_gap_shrink_bases
         and len(bridge) > 0
-        and has_role(source, "safe")
+        and ready_role
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
     ready = (exact_ready or shrink_ready) and safety["pass"]
@@ -485,6 +509,7 @@ def validation_row(
         "bridge_novel_read_kmers": str(safety["novel_kmers"]),
         "bridge_read_kmer_support_fraction": f"{safety['support_fraction']:.12g}",
         "read_kmer_safety_pass": "true" if safety["pass"] else "false",
+        "read_kmer_safety_promoted": "true" if read_kmer_promoted else "false",
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
         "materialization_ready": "true" if ready else "false",
         "selection_reason": selection_reason(args),
@@ -540,6 +565,14 @@ def selected_rows(
                 "safe_rows": str(int(has_role(row, "safe"))),
                 "regression_review_rows": str(int(has_role(row, "regression_review"))),
                 "calibration_rows": str(int(has_role(row, "calibration"))),
+                "read_kmer_safety_promoted_rows": str(
+                    int(row.get("read_kmer_safety_promoted") == "true")
+                ),
+                "bridge_read_kmers": row.get("bridge_read_kmers", ""),
+                "bridge_novel_read_kmers": row.get("bridge_novel_read_kmers", ""),
+                "bridge_read_kmer_support_fraction": row.get(
+                    "bridge_read_kmer_support_fraction", ""
+                ),
                 "transcripts": row.get("transcript", ""),
                 "guard_roles": row.get("guard_roles", ""),
                 "source_candidate_ids": row.get("validation_id", ""),
@@ -566,6 +599,8 @@ def selection_reason(args: argparse.Namespace) -> str:
             f";max_bridge_novel_read_kmers<={args.max_bridge_novel_read_kmers}"
             f";min_bridge_read_kmer_support_fraction>={args.min_bridge_read_kmer_support_fraction:g}"
         )
+    if args.allow_read_kmer_safe:
+        return reason + ";safe_rows>=1_or_read_kmer_safety_promoted"
     return reason + ";safe_rows>=1"
 
 
@@ -608,6 +643,9 @@ def summary_row(
                 row.get("status") == "validated_local_walk" and has_role(row, "safe")
                 for row in validations
             )
+        ),
+        "read_kmer_safety_promoted_rows": str(
+            sum(row.get("read_kmer_safety_promoted") == "true" for row in validations)
         ),
         "exact_gap_validated_rows": str(
             sum(
@@ -660,6 +698,7 @@ def summary_row(
         "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
         "allow_gap_shrink_stitches": "true" if args.allow_gap_shrink_stitches else "false",
         "max_gap_shrink_bases": str(args.max_gap_shrink_bases),
+        "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
         "max_bridge_novel_read_kmers": str(args.max_bridge_novel_read_kmers),
         "min_bridge_read_kmer_support_fraction": str(args.min_bridge_read_kmer_support_fraction),

@@ -4834,6 +4834,72 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 132 Performance Snapshot
+
+Cycle 132 moves the partial-to-full work from standalone terminal extension
+back into internal bridging. `bench/validate_partial_internal_local_walks.py`
+now has `--allow-read-kmer-safe`, allowing a non-safe-role local-walk bridge to
+become materialization-ready only when the bridge has read-kmer evidence
+(`bridge_read_kmers > 0`) and satisfies the configured
+`--read-kmer-safety-k`, `--max-bridge-novel-read-kmers`, and
+`--min-bridge-read-kmer-support-fraction` gates. Short bridges that have no
+read-kmers at the requested safety k remain dependent on the existing safe-role
+path. `bench/summarize_partial_bridge_targets.py` also gains
+`--role-source-targets`, and `bench/materialize_partial_internal_bridges.py`
+now carries read-kmer-promotion evidence into its applied and summary TSVs.
+
+On the Cycle131 seed3 replay, the refreshed AT2G16970 internal surface has `8`
+bridge gaps and `8` pair-window candidates. Local-walk validation finds `3`
+exact-gap local walks and `4` materialization-ready rows. The key promoted row
+bridges `MinTx_cp125(+) -> partial_terminal_mate_single_3(-)` across a `248` bp
+gap for AT2G16970.6/8. Its bridge has `224 / 224` observed bridge 25-mers and
+`0` novel bridge 25-mers, so it is selected even though the transcript row has
+no safe role. The materializer emits one new `444` bp internal bridge record;
+the duplicated isoform row and two safe calibration gap-shrink rows are skipped
+as existing sequences.
+
+This is still not full recovery, but it is the strongest recent partial-to-full
+conversion movement: the replay joins previously separate partial intervals.
+Full and full/contained recall remain `0`, partial interval recall remains
+`0.6533333333333333`, and k-mer recall remains `0.08841352046128793`.
+Mean transcript coverage rises from `0.17073264458351725` to
+`0.17205506647034333`; precision remains `1.0`, uncontained contigs remain
+`0`, and path-chimeric records remain `0`. AT2G16970.6 and AT2G16970.8 each
+gain `248` covered bases, AT2G16970.1 gains a 4 bp interval join via an
+already-existing sequence, and no AT2G16970 isoform loses interval/k-mer/status
+coverage.
+
+Cycle 132 read-kmer-safe internal-stitch audit:
+`work/readterm-partial-to-full-cycle132/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle132/cycle132_performance_summary.tsv`.
+Cycle 122 is the 10-cycle baseline and Cycle 131 is the previous cycle.
+
+| metric | Cycle 122 baseline | Cycle 131 previous | Cycle 132 current | delta Cycle 132 vs Cycle 131 | delta Cycle 132 vs Cycle 122 |
+|---|---:|---:|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0.6533333333333333 | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.013333333333333334 | 0.02666666666666667 | 0.02666666666666667 | 0 | +0.013333333333333336 |
+| seed3 replay mean transcript coverage | 0.1671474829777671 | 0.17073264458351725 | 0.17205506647034333 | +0.00132242188682608 | +0.00490758349257623 |
+| seed3 replay k-mer recall | 0.08790826132821701 | 0.08841352046128793 | 0.08841352046128793 | 0 | +0.00050525913307092 |
+| seed3 replay k-mer precision | 1.0 | 1.0 | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay assembly records | 163 | 168 | 169 | +1 | +6 |
+| seed3 replay assembly bases | 33890 | 35076 | 35520 | +444 | +1630 |
+| bridge gaps | n/a | n/a | 8 | n/a | n/a |
+| pair-window candidate rows | n/a | n/a | 8 | n/a | n/a |
+| exact-gap validated rows | n/a | n/a | 3 | n/a | n/a |
+| materialization-ready rows | n/a | n/a | 4 | n/a | n/a |
+| selected read-kmer-safety-promoted rows | n/a | n/a | 2 | n/a | n/a |
+| applied replay rows | n/a | 1 | 1 | 0 | n/a |
+| applied read-kmer-safety-promoted rows | n/a | n/a | 1 | n/a | n/a |
+| existing-sequence rows | n/a | 4 | 3 | -1 | n/a |
+| AT2G16970 interval-improved rows | n/a | 3 / 8 | 3 / 8 | 0 | n/a |
+| AT2G16970 interval-worsened rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+| AT2G16970 k-mer-improved rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+| AT2G16970 full-loss rows | n/a | 0 / 8 | 0 / 8 | 0 | n/a |
+
 ## Cycle 131 Performance Snapshot
 
 Cycle 131 turns the Cycle130 diagnostic terminal-extension chain into a

@@ -30,6 +30,10 @@ APPLIED_FIELDS = [
     "safe_rows",
     "regression_review_rows",
     "calibration_rows",
+    "read_kmer_safety_promoted_rows",
+    "bridge_read_kmers",
+    "bridge_novel_read_kmers",
+    "bridge_read_kmer_support_fraction",
     "transcripts",
     "bridged_len",
     "output_record_name",
@@ -52,9 +56,11 @@ SUMMARY_FIELDS = [
     "selected_safe_rows",
     "selected_regression_review_rows",
     "selected_calibration_rows",
+    "selected_read_kmer_safety_promoted_rows",
     "applied_safe_rows",
     "applied_regression_review_rows",
     "applied_calibration_rows",
+    "applied_read_kmer_safety_promoted_rows",
     "top_gene",
     "top_left_record",
     "top_right_record",
@@ -185,6 +191,10 @@ def report_row(
         "safe_rows": row.get("safe_rows", ""),
         "regression_review_rows": row.get("regression_review_rows", ""),
         "calibration_rows": row.get("calibration_rows", ""),
+        "read_kmer_safety_promoted_rows": row.get("read_kmer_safety_promoted_rows", ""),
+        "bridge_read_kmers": row.get("bridge_read_kmers", ""),
+        "bridge_novel_read_kmers": row.get("bridge_novel_read_kmers", ""),
+        "bridge_read_kmer_support_fraction": row.get("bridge_read_kmer_support_fraction", ""),
         "transcripts": row.get("transcripts", ""),
         "bridged_len": row.get("bridged_len", ""),
         "output_record_name": output_name,
@@ -243,12 +253,24 @@ def summary_row(
         "selected_calibration_rows": str(
             sum(parse_int(row.get("calibration_rows", "0")) > 0 for row in selected_rows)
         ),
+        "selected_read_kmer_safety_promoted_rows": str(
+            sum(
+                parse_int(row.get("read_kmer_safety_promoted_rows", "0")) > 0
+                for row in selected_rows
+            )
+        ),
         "applied_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in applied)),
         "applied_regression_review_rows": str(
             sum(parse_int(row.get("regression_review_rows", "0")) > 0 for row in applied)
         ),
         "applied_calibration_rows": str(
             sum(parse_int(row.get("calibration_rows", "0")) > 0 for row in applied)
+        ),
+        "applied_read_kmer_safety_promoted_rows": str(
+            sum(
+                parse_int(row.get("read_kmer_safety_promoted_rows", "0")) > 0
+                for row in applied
+            )
         ),
         "top_gene": top.get("gene_id", ""),
         "top_left_record": top.get("left_record", ""),
