@@ -163,6 +163,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "12",
                     "--mintx-component-read-terminal-mate-union-alignment-mode",
                     "anchor",
+                    "--mintx-component-read-terminal-mate-union-component-mate-scan",
+                    "one_ended_terminal",
                     "--mintx-component-read-terminal-mate-union-mate-kind",
                     "sequence_after_max_shared",
                     "--mintx-component-read-terminal-mate-union-mate-kind",
@@ -400,6 +402,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-alignment-mode anchor",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-component-mate-scan one_ended_terminal",
                 commands[-1]["command"],
             )
             self.assertIn(

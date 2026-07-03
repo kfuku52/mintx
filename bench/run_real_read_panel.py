@@ -767,6 +767,11 @@ def main() -> int:
         default="terminal",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-component-mate-scan",
+        choices=["none", "terminal_path", "one_ended_terminal", "any_shared", "all"],
+        default="none",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-mate-kind",
         action="append",
         default=[],
@@ -3764,6 +3769,8 @@ def build_compare_cmd(
                 str(args.mintx_component_read_terminal_mate_union_min_overlap),
                 "--mintx-component-read-terminal-mate-union-alignment-mode",
                 args.mintx_component_read_terminal_mate_union_alignment_mode,
+                "--mintx-component-read-terminal-mate-union-component-mate-scan",
+                args.mintx_component_read_terminal_mate_union_component_mate_scan,
                 "--mintx-component-read-terminal-mate-union-require-path-relation",
                 args.mintx_component_read_terminal_mate_union_require_path_relation,
                 "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",

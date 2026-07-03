@@ -184,6 +184,9 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "good1\textension_shared\tanchor\tanchor_union_candidate\t"
                 "source_left_mate_right\tgood_source\t2\t8\tprefix\t"
                 "MinTx_cp3\tmate_extends_source_suffix\t100\t140\t90\t90\t40\t140\t2\t1\t90\t180\t90\tGGGGTTTT\n"
+                "good2\textension_shared\tanchor\tanchor_union_candidate\t"
+                "source_left_mate_right\tgood_source2\t3\t8\tprefix\t"
+                "MinTx_cp4\tshared_prefix\t100\t150\t85\t85\t50\t150\t2\t1\t85\t170\t85\tTTTTGGGG\n"
             )
             candidate_per_record = root / "candidate.per_record.tsv"
             candidate_per_record.write_text(
@@ -195,6 +198,8 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "truthA:20-80:+\n"
                 "good1\t140\ttruth_contained\t0\t1.0\t0\t0\ttruthB\t0.9\t1.0\t"
                 "truthB:0-140:+\n"
+                "good2\t150\ttruth_contained\t0\t1.0\t0\t0\ttruthC\t0.95\t1.0\t"
+                "truthC:0-150:+\n"
             )
             source_per_record = root / "source.per_record.tsv"
             source_per_record.write_text(
@@ -206,9 +211,15 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 "truthA:0-100:+\n"
                 "good_source\t100\tuncontained\t0\t1.0\t0\t1\ttruthB\t0.6\t0.8\t"
                 "truthB:10-120:+\n"
+                "good_source2\t100\tuncontained\t0\t1.0\t0\t1\ttruthC\t0.5\t0.8\t"
+                "truthC:20-120:+\n"
             )
             truth = root / "truth.fa"
-            truth.write_text(f">truthA\n{'A' * 100}\n>truthB\n{'C' * 140}\n")
+            truth.write_text(
+                f">truthA\n{'A' * 100}\n"
+                f">truthB\n{'C' * 140}\n"
+                f">truthC\n{'G' * 150}\n"
+            )
             recommendations = root / "recommendations.tsv"
 
             subprocess.run(
@@ -238,6 +249,12 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     "1",
                     "--min-extra-terminal-path-terminal-gap-improved",
                     "1",
+                    "--min-extra-one-ended-path-candidate-truth-supported",
+                    "1",
+                    "--min-extra-one-ended-path-truth-class-improved",
+                    "1",
+                    "--min-extra-one-ended-path-terminal-gap-improved",
+                    "1",
                     "--min-truth-class-improved",
                     "1",
                     "--min-terminal-gap-improved",
@@ -247,6 +264,12 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     "--max-extra-terminal-path-truth-class-worsened",
                     "0",
                     "--max-extra-terminal-path-terminal-gap-worsened",
+                    "0",
+                    "--max-extra-one-ended-path-candidate-truth-uncontained",
+                    "0",
+                    "--max-extra-one-ended-path-truth-class-worsened",
+                    "0",
+                    "--max-extra-one-ended-path-terminal-gap-worsened",
                     "0",
                     "--max-truth-class-worsened",
                     "0",
@@ -273,8 +296,12 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["extra_terminal_path_candidate_truth_supported"], "1")
             self.assertEqual(rows[0]["extra_terminal_path_truth_class_improved"], "1")
             self.assertEqual(rows[0]["extra_terminal_path_terminal_gap_improved"], "1")
-            self.assertEqual(rows[0]["truth_class_improved"], "1")
-            self.assertEqual(rows[0]["terminal_gap_improved"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_candidate_rows"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_candidate_truth_supported"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_truth_class_improved"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_terminal_gap_improved"], "1")
+            self.assertEqual(rows[0]["truth_class_improved"], "2")
+            self.assertEqual(rows[0]["terminal_gap_improved"], "2")
             self.assertEqual(
                 rows[0]["required_report_sum"],
                 "read_terminal_mate_union_summary_terminal_gap_improved>=1",
@@ -423,6 +450,39 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertIn(
                 "extra_terminal_path_terminal_gap_improved_below_min",
                 terminal_path_rejected[0]["recommendation_reason"],
+            )
+
+            failed_one_ended_path = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.one_ended_path_rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.one_ended_path_rejected.tsv"),
+                    "--min-extra-one-ended-path-terminal-gap-improved",
+                    "2",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed_one_ended_path.returncode, 0)
+            one_ended_path_rejected = read_tsv(
+                root / "recommendations.one_ended_path_rejected.tsv"
+            )
+            self.assertEqual(one_ended_path_rejected[0]["recommended"], "false")
+            self.assertIn(
+                "extra_one_ended_path_terminal_gap_improved_below_min",
+                one_ended_path_rejected[0]["recommendation_reason"],
             )
 
 

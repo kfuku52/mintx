@@ -266,6 +266,76 @@ class ProbeReadTerminalMateUnionsTest(unittest.TestCase):
             self.assertEqual(summary_rows[0]["path_internal_variant_rows"], "1")
             self.assertEqual(summary_rows[0]["fasta_records"], "0")
 
+    def test_component_mate_scan_adds_one_ended_terminal_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            applied = root / "applied.tsv"
+            applied.write_text(
+                "record_idx\trecord_path\tcomponent_id\tstep\tside\t"
+                "sequence_after_max_same_component_shared_record_idx\t"
+                "sequence_after_max_same_component_shared_record_path\t"
+                "sequence_after_max_same_component_shared_bases\t"
+                "sequence_after_max_same_component_shared_fraction\t"
+                "sequence_after\n"
+                "1\tu1,u2\t7\t1\tprefix\t\t\t0\t0.0\tGGGAAAACCCC\n"
+            )
+            component_fasta = root / "components.fa"
+            component_fasta.write_text(
+                ">MinTx_cp2 path=u1,u2\nGGGAAAACCCC\n"
+                ">MinTx_cp3 path=u1,u3\nTTTAAAACCCCTTTT\n"
+                ">MinTx_cp4 path=u1\nAAAA\n"
+            )
+            candidates = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={applied}",
+                    "--component-fasta",
+                    f"sample={component_fasta}",
+                    "--out",
+                    str(candidates),
+                    "--summary-out",
+                    str(summary),
+                    "--min-overlap",
+                    "8",
+                    "--alignment-mode",
+                    "anchor",
+                    "--mate-kind",
+                    "sequence_after_max_shared",
+                    "--component-mate-scan",
+                    "one_ended_terminal",
+                    "--fasta-include-contained",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(candidates)
+            extension = next(
+                row
+                for row in rows
+                if row["mate_kind"] == "component_one_ended_terminal_scan"
+                and row["candidate_status"] == "anchor_union_candidate"
+            )
+            self.assertEqual(extension["mate_record_id"], "MinTx_cp3")
+            self.assertEqual(extension["path_relation"], "shared_prefix")
+            self.assertEqual(extension["candidate_sequence"], "GGGAAAACCCCTTTT")
+            self.assertEqual(extension["candidate_contains_extra_component_records"], "1")
+            self.assertEqual(extension["candidate_contains_extra_component_record_ids"], "MinTx_cp4")
+
+            summary_rows = {
+                (row["mate_kind"], row["candidate_status"]): row
+                for row in read_tsv(summary)
+            }
+            scan_summary = summary_rows[
+                ("component_one_ended_terminal_scan", "anchor_union_candidate")
+            ]
+            self.assertEqual(scan_summary["path_one_ended_terminal_rows"], "1")
+            self.assertEqual(scan_summary["path_shared_prefix_rows"], "1")
+            self.assertEqual(scan_summary["candidate_contains_extra_component_records_max"], "1.000000")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

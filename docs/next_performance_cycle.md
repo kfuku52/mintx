@@ -6,6 +6,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 89 broadens the mate-union worklist from precomputed terminal mates to
+  a component-wide one-ended terminal scan. `bench/probe_read_terminal_mate_unions.py`
+  now parses `path=` from component FASTA headers and accepts
+  `--component-mate-scan one_ended_terminal`, which keeps ordinary terminal
+  path relations plus `shared_prefix`/`shared_suffix` component pairs. The
+  candidate and aggregate mate-union summarizers now expose
+  `extra_one_ended_path_*` truth/gap counters and matching min/max gates, while
+  the aggregate replay converts `component_one_ended_terminal_scan` back into
+  the component mate-scan compare option
+  `--mintx-component-read-terminal-mate-union-component-mate-scan` with
+  `one_ended_terminal` instead of treating it as a normal mate-kind. On
+  `work/readterm-mate-union-one-ended-scan-cycle89/`, the Arabidopsis component
+  probe grows to `248` rows / `200` FASTA records and exposes `100` one-ended
+  path rows. The safety result is negative but useful: the `4` extra
+  one-ended rows are all truth-uncontained (`0` truth-supported, `0`
+  truth-class improved, `2` truth-class worsened), so no replay is
+  recommended. Full transcript recall, full/contained recall, partial interval
+  recall, mean transcript coverage, and k-mer recall remain flat versus Cycle
+  88. This rules out naive one-ended shared-prefix/suffix stitching as the next
+  mutation; the next cycle should require a replacement/ambiguity model or
+  paired-read bridge that explains the extra partial without worsening the
+  source truth class;
 - Cycle 88 turns the Cycle 87 mate-union extra-anchor score into a stricter
   terminal-path-safe recommendation gate. The candidate and aggregate
   mate-union summarizers now accept

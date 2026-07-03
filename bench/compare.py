@@ -1580,6 +1580,11 @@ def main() -> int:
         default="terminal",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-component-mate-scan",
+        choices=["none", "terminal_path", "one_ended_terminal", "any_shared", "all"],
+        default="none",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-mate-kind",
         action="append",
         default=[],
@@ -6301,6 +6306,8 @@ def read_terminal_mate_union_probe_command(
         str(getattr(args, "mintx_component_read_terminal_mate_union_min_overlap", 25)),
         "--alignment-mode",
         getattr(args, "mintx_component_read_terminal_mate_union_alignment_mode", "terminal"),
+        "--component-mate-scan",
+        getattr(args, "mintx_component_read_terminal_mate_union_component_mate_scan", "none"),
         "--require-path-relation",
         getattr(
             args,

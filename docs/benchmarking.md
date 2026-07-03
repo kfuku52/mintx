@@ -4257,3 +4257,60 @@ Cycle 78 is the 10-cycle baseline and Cycle 87 is the previous cycle.
 | terminal-safe extra-terminal-path truth-class improved rows | n/a | n/a | 0 | n/a | n/a |
 | terminal-safe extra-terminal-path terminal-gap improved rows | n/a | n/a | 0 | n/a | n/a |
 | terminal-safe truth-class worsened rows | n/a | n/a | 2 | n/a | n/a |
+
+## Cycle 89 Performance Snapshot
+
+Cycle 89 broadens read-terminal mate-union discovery from the precomputed best
+mates to a component-wide one-ended terminal scan. `bench/probe_read_terminal_mate_unions.py`
+now parses `path=` from component FASTA headers and accepts
+`--component-mate-scan one_ended_terminal`, which scans all component records
+whose paths are terminal-related or share exactly one terminal side
+(`shared_prefix`/`shared_suffix`). The candidate and aggregate mate-union
+summarizers now expose `extra_one_ended_path_*` truth/gap counters and matching
+min/max safety gates. The aggregate replay also maps
+`component_one_ended_terminal_scan` back to
+`--mintx-component-read-terminal-mate-union-component-mate-scan` with
+`one_ended_terminal`, avoiding an invalid normal mate-kind replay.
+
+The broadened scan finds the missing class of candidate rows but rejects it as
+unsafe for native promotion. On the Arabidopsis component diagnostic it emits
+`248` probe rows / `200` FASTA records, including `100` one-ended path rows and
+`4` extra one-ended rows that contain another component record. All `4` are
+truth-uncontained, `0` are truth-supported, `0` improve truth class, and `2`
+worsen truth class. The rank-1 aggregate therefore reports no passing
+recommendation. Headline full, full/contained, partial, mean-coverage, and
+k-mer metrics remain flat versus Cycle 88; the useful outcome is a sharper
+negative result for naive shared-prefix/suffix stitching.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-one-ended-scan-cycle89/`. The
+machine-readable table is
+`work/readterm-mate-union-one-ended-scan-cycle89/cycle89_performance_summary.tsv`.
+Cycle 79 is the 10-cycle baseline and Cycle 88 is the previous cycle.
+
+| metric | Cycle 79 baseline | Cycle 88 previous | Cycle 89 current | delta Cycle 89 vs Cycle 88 | delta Cycle 89 vs Cycle 79 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000196868986534 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 460 | 460 | 0 | +11 |
+| assembly bases | 87973 | 91185 | 91185 | 0 | +3212 |
+| mate-union probe rows | n/a | 192 | 248 | +56 | n/a |
+| mate-union FASTA records | n/a | 144 | 200 | +56 | n/a |
+| mate-union one-ended path rows | n/a | not scanned | 100 | n/a | n/a |
+| mate-union extra one-ended rows | n/a | not scanned | 4 | n/a | n/a |
+| mate-union extra one-ended truth-supported rows | n/a | not scanned | 0 | n/a | n/a |
+| mate-union extra one-ended truth-uncontained rows | n/a | not scanned | 4 | n/a | n/a |
+| mate-union extra one-ended truth-class improved rows | n/a | not scanned | 0 | n/a | n/a |
+| mate-union extra one-ended truth-class worsened rows | n/a | not scanned | 2 | n/a | n/a |
+| one-ended mate-union recommended | n/a | not evaluated | false | n/a | n/a |

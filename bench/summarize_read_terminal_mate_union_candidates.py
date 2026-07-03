@@ -126,6 +126,19 @@ SUMMARY_FIELDS = [
     "extra_terminal_path_terminal_gap_worsened",
     "extra_terminal_path_terminal_gap_unchanged",
     "extra_terminal_path_terminal_gap_delta_evaluated",
+    "extra_one_ended_path_candidate_rows",
+    "extra_one_ended_path_candidate_truth_evaluated",
+    "extra_one_ended_path_candidate_truth_supported",
+    "extra_one_ended_path_candidate_contains_truth",
+    "extra_one_ended_path_candidate_truth_uncontained",
+    "extra_one_ended_path_candidate_uncontained_novel",
+    "extra_one_ended_path_truth_class_improved",
+    "extra_one_ended_path_truth_class_worsened",
+    "extra_one_ended_path_truth_class_unchanged",
+    "extra_one_ended_path_terminal_gap_improved",
+    "extra_one_ended_path_terminal_gap_worsened",
+    "extra_one_ended_path_terminal_gap_unchanged",
+    "extra_one_ended_path_terminal_gap_delta_evaluated",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -236,12 +249,18 @@ def main() -> int:
     parser.add_argument("--min-extra-terminal-path-candidate-truth-supported", type=float, default=0.0)
     parser.add_argument("--min-extra-terminal-path-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-extra-terminal-path-terminal-gap-improved", type=float, default=0.0)
+    parser.add_argument("--min-extra-one-ended-path-candidate-truth-supported", type=float, default=0.0)
+    parser.add_argument("--min-extra-one-ended-path-truth-class-improved", type=float, default=0.0)
+    parser.add_argument("--min-extra-one-ended-path-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
     parser.add_argument("--max-extra-terminal-path-candidate-truth-uncontained", type=float)
     parser.add_argument("--max-extra-terminal-path-truth-class-worsened", type=float)
     parser.add_argument("--max-extra-terminal-path-terminal-gap-worsened", type=float)
+    parser.add_argument("--max-extra-one-ended-path-candidate-truth-uncontained", type=float)
+    parser.add_argument("--max-extra-one-ended-path-truth-class-worsened", type=float)
+    parser.add_argument("--max-extra-one-ended-path-terminal-gap-worsened", type=float)
     parser.add_argument("--max-truth-class-worsened", type=float)
     parser.add_argument("--max-terminal-gap-worsened", type=float)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -684,14 +703,24 @@ def summarize_group(
         row.get("terminal_gap_delta_class", "") for row in extra_rows
     )
     extra_terminal_path_rows = terminal_path_rows(extra_rows)
+    extra_one_ended_path_rows = one_ended_path_rows(extra_rows)
     extra_terminal_path_candidate_counts = Counter(
         row.get("candidate_truth_class", "") for row in extra_terminal_path_rows
+    )
+    extra_one_ended_path_candidate_counts = Counter(
+        row.get("candidate_truth_class", "") for row in extra_one_ended_path_rows
     )
     extra_terminal_path_delta_counts = Counter(
         row.get("truth_class_delta", "") for row in extra_terminal_path_rows
     )
+    extra_one_ended_path_delta_counts = Counter(
+        row.get("truth_class_delta", "") for row in extra_one_ended_path_rows
+    )
     extra_terminal_path_gap_delta_counts = Counter(
         row.get("terminal_gap_delta_class", "") for row in extra_terminal_path_rows
+    )
+    extra_one_ended_path_gap_delta_counts = Counter(
+        row.get("terminal_gap_delta_class", "") for row in extra_one_ended_path_rows
     )
     sequences = {row.get("candidate_sequence_key", "") for row in rows}
     sequences.discard("")
@@ -793,6 +822,34 @@ def summarize_group(
         ),
         "extra_terminal_path_terminal_gap_delta_evaluated": str(
             sum(1 for row in extra_terminal_path_rows if row.get("terminal_gap_delta"))
+        ),
+        **subset_truth_counts("extra_one_ended_path", extra_one_ended_path_rows),
+        "extra_one_ended_path_candidate_truth_supported": str(
+            extra_one_ended_path_candidate_counts.get("truth_supported", 0)
+        ),
+        "extra_one_ended_path_candidate_truth_uncontained": str(
+            extra_one_ended_path_candidate_counts.get("truth_uncontained", 0)
+        ),
+        "extra_one_ended_path_truth_class_improved": str(
+            extra_one_ended_path_delta_counts.get("improved", 0)
+        ),
+        "extra_one_ended_path_truth_class_worsened": str(
+            extra_one_ended_path_delta_counts.get("worsened", 0)
+        ),
+        "extra_one_ended_path_truth_class_unchanged": str(
+            extra_one_ended_path_delta_counts.get("unchanged", 0)
+        ),
+        "extra_one_ended_path_terminal_gap_improved": str(
+            extra_one_ended_path_gap_delta_counts.get("improved", 0)
+        ),
+        "extra_one_ended_path_terminal_gap_worsened": str(
+            extra_one_ended_path_gap_delta_counts.get("worsened", 0)
+        ),
+        "extra_one_ended_path_terminal_gap_unchanged": str(
+            extra_one_ended_path_gap_delta_counts.get("unchanged", 0)
+        ),
+        "extra_one_ended_path_terminal_gap_delta_evaluated": str(
+            sum(1 for row in extra_one_ended_path_rows if row.get("terminal_gap_delta"))
         ),
         "truth_class_improved": str(delta_counts.get("improved", 0)),
         "truth_class_worsened": str(delta_counts.get("worsened", 0)),
@@ -1040,6 +1097,21 @@ def recommendation_status(
             "extra_terminal_path_terminal_gap_improved_below_min",
         ),
         (
+            "extra_one_ended_path_candidate_truth_supported",
+            args.min_extra_one_ended_path_candidate_truth_supported,
+            "extra_one_ended_path_candidate_truth_supported_below_min",
+        ),
+        (
+            "extra_one_ended_path_truth_class_improved",
+            args.min_extra_one_ended_path_truth_class_improved,
+            "extra_one_ended_path_truth_class_improved_below_min",
+        ),
+        (
+            "extra_one_ended_path_terminal_gap_improved",
+            args.min_extra_one_ended_path_terminal_gap_improved,
+            "extra_one_ended_path_terminal_gap_improved_below_min",
+        ),
+        (
             "truth_class_improved",
             args.min_truth_class_improved,
             "truth_class_improved_below_min",
@@ -1073,6 +1145,21 @@ def recommendation_status(
             "extra_terminal_path_terminal_gap_worsened",
             args.max_extra_terminal_path_terminal_gap_worsened,
             "extra_terminal_path_terminal_gap_worsened_above_max",
+        ),
+        (
+            "extra_one_ended_path_candidate_truth_uncontained",
+            args.max_extra_one_ended_path_candidate_truth_uncontained,
+            "extra_one_ended_path_candidate_truth_uncontained_above_max",
+        ),
+        (
+            "extra_one_ended_path_truth_class_worsened",
+            args.max_extra_one_ended_path_truth_class_worsened,
+            "extra_one_ended_path_truth_class_worsened_above_max",
+        ),
+        (
+            "extra_one_ended_path_terminal_gap_worsened",
+            args.max_extra_one_ended_path_terminal_gap_worsened,
+            "extra_one_ended_path_terminal_gap_worsened_above_max",
         ),
         (
             "truth_class_worsened",
@@ -1110,9 +1197,11 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("truth_class_improved", "")),
         number(row.get("extra_truth_class_improved", "")),
         number(row.get("extra_terminal_path_truth_class_improved", "")),
+        number(row.get("extra_one_ended_path_truth_class_improved", "")),
         number(row.get("candidate_truth_supported", "")),
         number(row.get("extra_candidate_truth_supported", "")),
         number(row.get("extra_terminal_path_candidate_truth_supported", "")),
+        number(row.get("extra_one_ended_path_candidate_truth_supported", "")),
         number(row.get("coverage_delta_median", "")),
         number(row.get("candidate_contains_extra_anchor_score_max", "")),
         number(row.get("candidate_contains_extra_anchor_score_median", "")),
@@ -1120,6 +1209,8 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("candidate_contains_extra_component_records_median", "")),
         -number(row.get("extra_terminal_path_truth_class_worsened", "")),
         -number(row.get("extra_terminal_path_candidate_truth_uncontained", "")),
+        -number(row.get("extra_one_ended_path_truth_class_worsened", "")),
+        -number(row.get("extra_one_ended_path_candidate_truth_uncontained", "")),
         -number(row.get("extra_truth_class_worsened", "")),
         -number(row.get("extra_candidate_truth_uncontained", "")),
         -number(row.get("truth_class_worsened", "")),
@@ -1167,6 +1258,18 @@ def terminal_path_relation(relation: str) -> bool:
             "mate_then_source_path_overlap",
         }
     )
+
+
+def one_ended_path_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        row
+        for row in rows
+        if one_ended_path_relation(row.get("path_relation", ""))
+    ]
+
+
+def one_ended_path_relation(relation: str) -> bool:
+    return relation in {"shared_prefix", "shared_suffix"}
 
 
 def subset_truth_counts(prefix: str, rows: list[dict[str, str]]) -> dict[str, str]:

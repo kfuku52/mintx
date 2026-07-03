@@ -39,6 +39,14 @@ MATE_SPECS = {
 
 DEFAULT_MATE_KINDS = list(MATE_SPECS)
 
+COMPONENT_MATE_SCAN_KINDS = [
+    "none",
+    "terminal_path",
+    "one_ended_terminal",
+    "any_shared",
+    "all",
+]
+
 CANDIDATE_FIELDS = [
     "candidate_id",
     "label",
@@ -97,6 +105,9 @@ SUMMARY_FIELDS = [
     "path_relation_counts",
     "path_mate_extends_source_rows",
     "path_source_extends_mate_rows",
+    "path_one_ended_terminal_rows",
+    "path_shared_prefix_rows",
+    "path_shared_suffix_rows",
     "path_internal_variant_rows",
     "path_terminal_overlap_rows",
     "overlap_bases_min",
@@ -170,6 +181,17 @@ def main() -> int:
         help="also write source/mate containment rows to FASTA",
     )
     parser.add_argument(
+        "--component-mate-scan",
+        choices=COMPONENT_MATE_SCAN_KINDS,
+        default="none",
+        help=(
+            "optionally scan component FASTA records as additional mate "
+            "candidates. one_ended_terminal keeps terminal path relations plus "
+            "shared_prefix/shared_suffix records, which can expose partial "
+            "extension worklists missed by the precomputed mate columns."
+        ),
+    )
+    parser.add_argument(
         "--require-path-relation",
         choices=[
             "any",
@@ -199,7 +221,7 @@ def main() -> int:
     all_rows: list[dict[str, str]] = []
     for spec in args.applied_tsvs:
         label, path = parse_input_spec(spec)
-        component_path, component_records = component_records_for_label(
+        component_path, component_records, component_record_paths = component_records_for_label(
             label, component_fastas
         )
         rows = read_applied_tsv(path, label)
@@ -209,10 +231,12 @@ def main() -> int:
             path,
             component_path,
             component_records,
+            component_record_paths,
             selected_kinds,
             args.min_overlap,
             args.alignment_mode,
             args.require_path_relation,
+            args.component_mate_scan,
         )
         grouped.append((label, path, component_path, candidates))
         all_rows.extend(candidates)
@@ -250,25 +274,29 @@ def parse_input_spec(spec: str) -> tuple[str, Path]:
 
 def read_component_fasta_specs(
     specs: list[str],
-) -> tuple[dict[str, tuple[Path, dict[str, str]]], tuple[Path, dict[str, str]] | None]:
-    labeled: dict[str, tuple[Path, dict[str, str]]] = {}
-    fallback: tuple[Path, dict[str, str]] | None = None
+) -> tuple[
+    dict[str, tuple[Path, dict[str, str], dict[str, str]]],
+    tuple[Path, dict[str, str], dict[str, str]] | None,
+]:
+    labeled: dict[str, tuple[Path, dict[str, str], dict[str, str]]] = {}
+    fallback: tuple[Path, dict[str, str], dict[str, str]] | None = None
     for spec in specs:
         label, path = parse_input_spec(spec)
-        records = read_fasta(path)
+        records, record_paths = read_fasta(path)
         if "=" in spec:
-            labeled[label] = (path, records)
+            labeled[label] = (path, records, record_paths)
         else:
-            fallback = (path, records)
+            fallback = (path, records, record_paths)
     return labeled, fallback
 
 
 def component_records_for_label(
     label: str,
     component_fastas: tuple[
-        dict[str, tuple[Path, dict[str, str]]], tuple[Path, dict[str, str]] | None
+        dict[str, tuple[Path, dict[str, str], dict[str, str]]],
+        tuple[Path, dict[str, str], dict[str, str]] | None,
     ],
-) -> tuple[Path, dict[str, str]]:
+) -> tuple[Path, dict[str, str], dict[str, str]]:
     labeled, fallback = component_fastas
     if label in labeled:
         return labeled[label]
@@ -314,10 +342,12 @@ def probe_rows(
     source: Path,
     component_path: Path,
     component_records: dict[str, str],
+    component_record_paths: dict[str, str],
     mate_kinds: list[str],
     min_overlap: int,
     alignment_mode: str,
     required_path_relation: str,
+    component_mate_scan: str,
 ) -> list[dict[str, str]]:
     candidates = []
     seen_ids: Counter[str] = Counter()
@@ -491,6 +521,88 @@ def probe_rows(
                         seen_ids,
                     )
                 )
+        if component_mate_scan != "none":
+            source_id = component_record_id(row.get("record_idx", ""))
+            for mate_id, mate_seq in component_records.items():
+                if mate_id == source_id:
+                    continue
+                mate_path = component_record_paths.get(mate_id, "")
+                path_relation = mate_path_relation(row.get("record_path", ""), mate_path)
+                if not component_mate_scan_relation_allowed(
+                    path_relation,
+                    component_mate_scan,
+                ):
+                    continue
+                unions = exact_superstrings(
+                    source_seq,
+                    mate_seq,
+                    min_overlap,
+                    alignment_mode,
+                )
+                if not unions:
+                    best_overlap = best_exact_overlap(
+                        source_seq,
+                        mate_seq,
+                        alignment_mode,
+                    )
+                    candidates.append(
+                        candidate_row(
+                            row,
+                            source,
+                            component_path,
+                            f"component_{component_mate_scan}_scan",
+                            alignment_mode,
+                            f"no_{alignment_mode}_overlap",
+                            "",
+                            0,
+                            component_record_idx(mate_id),
+                            mate_path,
+                            mate_id,
+                            source_seq,
+                            mate_seq,
+                            "",
+                            "",
+                            "",
+                            "",
+                            "",
+                            best_overlap,
+                            0,
+                            "",
+                            path_relation,
+                            component_records,
+                            seen_ids,
+                        )
+                    )
+                    continue
+                for union in unions:
+                    candidates.append(
+                        candidate_row(
+                            row,
+                            source,
+                            component_path,
+                            f"component_{component_mate_scan}_scan",
+                            alignment_mode,
+                            union.status,
+                            union.mode,
+                            union.offset,
+                            component_record_idx(mate_id),
+                            mate_path,
+                            mate_id,
+                            source_seq,
+                            mate_seq,
+                            "",
+                            "",
+                            union.source_anchor_start,
+                            union.mate_anchor_start,
+                            union.anchor_bases,
+                            union.overlap,
+                            len(union.sequence) - len(source_seq),
+                            union.sequence,
+                            path_relation,
+                            component_records,
+                            seen_ids,
+                        )
+                    )
     return candidates
 
 
@@ -910,6 +1022,27 @@ def path_relation_allowed(relation: str, required: str) -> bool:
     raise ValueError(f"unknown required path relation: {required}")
 
 
+def component_mate_scan_relation_allowed(
+    path_relation: PathRelation,
+    scan_kind: str,
+) -> bool:
+    relation = path_relation.relation
+    if scan_kind == "none":
+        return False
+    if scan_kind == "terminal_path":
+        return path_relation_allowed(relation, "terminal_extension_or_overlap")
+    if scan_kind == "one_ended_terminal":
+        return path_relation_allowed(
+            relation,
+            "terminal_extension_or_overlap",
+        ) or relation in {"shared_prefix", "shared_suffix"}
+    if scan_kind == "any_shared":
+        return path_relation.shared_units > 0
+    if scan_kind == "all":
+        return relation not in {"missing_path", "identical"}
+    raise ValueError(f"unknown component mate scan kind: {scan_kind}")
+
+
 def candidate_row(
     row: dict[str, str],
     source: Path,
@@ -1065,6 +1198,12 @@ def candidate_containment_fields(
     }
 
 
+def component_record_idx(record_id: str) -> str:
+    if record_id.startswith("MinTx_cp"):
+        return record_id[len("MinTx_cp") :]
+    return ""
+
+
 def write_candidates(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as handle:
@@ -1203,6 +1342,14 @@ def summarize_status_rows(
                 for row in rows
             )
         ),
+        "path_one_ended_terminal_rows": str(
+            sum(
+                row.get("path_relation", "") in {"shared_prefix", "shared_suffix"}
+                for row in rows
+            )
+        ),
+        "path_shared_prefix_rows": str(path_relation_counts.get("shared_prefix", 0)),
+        "path_shared_suffix_rows": str(path_relation_counts.get("shared_suffix", 0)),
         "path_internal_variant_rows": str(
             path_relation_counts.get("internal_variant_same_ends", 0)
         ),
@@ -1253,8 +1400,9 @@ def summarize_status_rows(
     }
 
 
-def read_fasta(path: Path) -> dict[str, str]:
+def read_fasta(path: Path) -> tuple[dict[str, str], dict[str, str]]:
     records: dict[str, list[str]] = {}
+    paths: dict[str, str] = {}
     current: str | None = None
     with path.open() as handle:
         for line in handle:
@@ -1262,11 +1410,20 @@ def read_fasta(path: Path) -> dict[str, str]:
             if not line:
                 continue
             if line.startswith(">"):
-                current = line[1:].split()[0]
+                header = line[1:]
+                current = header.split()[0]
                 records[current] = []
+                paths[current] = fasta_header_path(header)
             elif current is not None:
                 records[current].append(normalize_seq(line))
-    return {name: "".join(parts) for name, parts in records.items()}
+    return {name: "".join(parts) for name, parts in records.items()}, paths
+
+
+def fasta_header_path(header: str) -> str:
+    for token in header.split():
+        if token.startswith("path="):
+            return token.split("=", 1)[1]
+    return ""
 
 
 def normalize_seq(seq: str) -> str:
