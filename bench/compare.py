@@ -1638,6 +1638,11 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-anchor-score",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -6382,6 +6387,14 @@ def read_terminal_mate_union_summary_command(
                 0.0,
             )
         ),
+        "--min-candidate-contains-extra-anchor-score",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_mate_union_summary_min_candidate_contains_extra_anchor_score",
+                0.0,
+            )
+        ),
         "--min-truth-class-improved",
         str(
             getattr(
@@ -6537,6 +6550,18 @@ def read_terminal_mate_union_summary_metrics(
             "candidate_contains_extra_component_records_max",
             "candidate_contains_extra_component_records_max",
         ),
+        (
+            "candidate_bridge_evidence_bases_max",
+            "candidate_bridge_evidence_bases_max",
+        ),
+        (
+            "candidate_contains_component_anchor_score_max",
+            "candidate_contains_component_anchor_score_max",
+        ),
+        (
+            "candidate_contains_extra_anchor_score_max",
+            "candidate_contains_extra_anchor_score_max",
+        ),
     ]:
         value = max_tsv_number(rows, source_key)
         if value != "":
@@ -6604,6 +6629,10 @@ def read_terminal_mate_union_summary_metrics(
             (
                 "candidate_contains_extra_component_records_max",
                 "recommended_candidate_contains_extra_component_records_max",
+            ),
+            (
+                "candidate_contains_extra_anchor_score_max",
+                "recommended_candidate_contains_extra_anchor_score_max",
             ),
         ]:
             result[f"read_terminal_mate_union_summary_{target_key}"] = (

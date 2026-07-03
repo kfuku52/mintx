@@ -33,6 +33,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         candidate_contains_extra_component_records_max="1",
                         candidate_contains_component_records_median="1.5",
                         candidate_contains_extra_component_records_median="0.5",
+                        candidate_bridge_evidence_bases_max="80",
+                        candidate_bridge_evidence_bases_median="60",
+                        candidate_contains_component_anchor_score_max="160",
+                        candidate_contains_component_anchor_score_median="90",
+                        candidate_contains_extra_anchor_score_max="80",
+                        candidate_contains_extra_anchor_score_median="40",
                         extra_candidate_rows="1",
                         extra_candidate_truth_evaluated="1",
                         extra_candidate_truth_supported="1",
@@ -67,6 +73,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         candidate_contains_extra_component_records_max="2",
                         candidate_contains_component_records_median="2.5",
                         candidate_contains_extra_component_records_median="1.5",
+                        candidate_bridge_evidence_bases_max="90",
+                        candidate_bridge_evidence_bases_median="70",
+                        candidate_contains_component_anchor_score_max="270",
+                        candidate_contains_component_anchor_score_median="175",
+                        candidate_contains_extra_anchor_score_max="180",
+                        candidate_contains_extra_anchor_score_median="90",
                         extra_candidate_rows="2",
                         extra_candidate_truth_evaluated="2",
                         extra_candidate_truth_supported="2",
@@ -135,6 +147,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     "3",
                     "--min-candidate-contains-extra-component-records",
                     "2",
+                    "--min-candidate-contains-extra-anchor-score",
+                    "100",
                     "--min-coverage-delta-median",
                     "0.05",
                 ],
@@ -160,6 +174,12 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(row["candidate_contains_extra_component_records_max"], "2")
             self.assertEqual(row["candidate_contains_component_records_median_mean"], "2")
             self.assertEqual(row["candidate_contains_extra_component_records_median_mean"], "1")
+            self.assertEqual(row["candidate_bridge_evidence_bases_max"], "90")
+            self.assertEqual(row["candidate_bridge_evidence_bases_median_mean"], "65")
+            self.assertEqual(row["candidate_contains_component_anchor_score_max"], "270")
+            self.assertEqual(row["candidate_contains_component_anchor_score_median_mean"], "132.5")
+            self.assertEqual(row["candidate_contains_extra_anchor_score_max"], "180")
+            self.assertEqual(row["candidate_contains_extra_anchor_score_median_mean"], "65")
             self.assertEqual(row["extra_candidate_rows"], "3")
             self.assertEqual(row["extra_candidate_truth_evaluated"], "3")
             self.assertEqual(row["extra_candidate_truth_supported"], "3")
@@ -527,6 +547,12 @@ def recommendation_row(
     candidate_contains_extra_component_records_max: str = "1",
     candidate_contains_component_records_median: str = "1",
     candidate_contains_extra_component_records_median: str = "1",
+    candidate_bridge_evidence_bases_max: str = "80",
+    candidate_bridge_evidence_bases_median: str = "80",
+    candidate_contains_component_anchor_score_max: str = "80",
+    candidate_contains_component_anchor_score_median: str = "80",
+    candidate_contains_extra_anchor_score_max: str = "80",
+    candidate_contains_extra_anchor_score_median: str = "80",
     extra_candidate_rows: str = "1",
     extra_candidate_truth_evaluated: str = "1",
     extra_candidate_truth_supported: str = "1",
@@ -665,10 +691,16 @@ def recommendation_row(
         "source_coverage_median": "0.7",
         "added_bases_median": "20",
         "anchor_bases_median": "80",
+        "candidate_bridge_evidence_bases_median": candidate_bridge_evidence_bases_median,
+        "candidate_bridge_evidence_bases_max": candidate_bridge_evidence_bases_max,
         "candidate_contains_component_records_median": candidate_contains_component_records_median,
         "candidate_contains_component_records_max": candidate_contains_component_records_max,
         "candidate_contains_extra_component_records_median": candidate_contains_extra_component_records_median,
         "candidate_contains_extra_component_records_max": candidate_contains_extra_component_records_max,
+        "candidate_contains_component_anchor_score_median": candidate_contains_component_anchor_score_median,
+        "candidate_contains_component_anchor_score_max": candidate_contains_component_anchor_score_max,
+        "candidate_contains_extra_anchor_score_median": candidate_contains_extra_anchor_score_median,
+        "candidate_contains_extra_anchor_score_max": candidate_contains_extra_anchor_score_max,
     }
 
 

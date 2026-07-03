@@ -42,6 +42,9 @@ RECORD_FIELDS = [
     "candidate_bases",
     "candidate_contains_component_records",
     "candidate_contains_extra_component_records",
+    "candidate_bridge_evidence_bases",
+    "candidate_contains_component_anchor_score",
+    "candidate_contains_extra_anchor_score",
     "source_truth_status",
     "source_truth_class",
     "source_contains_truth",
@@ -148,10 +151,16 @@ SUMMARY_FIELDS = [
     "source_coverage_median",
     "added_bases_median",
     "anchor_bases_median",
+    "candidate_bridge_evidence_bases_median",
+    "candidate_bridge_evidence_bases_max",
     "candidate_contains_component_records_median",
     "candidate_contains_component_records_max",
     "candidate_contains_extra_component_records_median",
     "candidate_contains_extra_component_records_max",
+    "candidate_contains_component_anchor_score_median",
+    "candidate_contains_component_anchor_score_max",
+    "candidate_contains_extra_anchor_score_median",
+    "candidate_contains_extra_anchor_score_max",
 ]
 
 PLAN_GATE_FIELDS = [
@@ -223,6 +232,7 @@ def main() -> int:
     parser.add_argument("--min-candidate-contains-truth", type=float, default=0.0)
     parser.add_argument("--min-candidate-contains-component-records", type=float, default=0.0)
     parser.add_argument("--min-candidate-contains-extra-component-records", type=float, default=0.0)
+    parser.add_argument("--min-candidate-contains-extra-anchor-score", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=0.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
@@ -833,6 +843,12 @@ def summarize_group(
         ),
         "added_bases_median": format_optional_float(median_float(rows, "added_bases")),
         "anchor_bases_median": format_optional_float(median_float(rows, "anchor_bases")),
+        "candidate_bridge_evidence_bases_median": format_optional_float(
+            median_float(rows, "candidate_bridge_evidence_bases")
+        ),
+        "candidate_bridge_evidence_bases_max": format_optional_float(
+            max_float(rows, "candidate_bridge_evidence_bases")
+        ),
         "candidate_contains_component_records_median": format_optional_float(
             median_float(rows, "candidate_contains_component_records")
         ),
@@ -844,6 +860,18 @@ def summarize_group(
         ),
         "candidate_contains_extra_component_records_max": format_optional_float(
             max_float(rows, "candidate_contains_extra_component_records")
+        ),
+        "candidate_contains_component_anchor_score_median": format_optional_float(
+            median_float(rows, "candidate_contains_component_anchor_score")
+        ),
+        "candidate_contains_component_anchor_score_max": format_optional_float(
+            max_float(rows, "candidate_contains_component_anchor_score")
+        ),
+        "candidate_contains_extra_anchor_score_median": format_optional_float(
+            median_float(rows, "candidate_contains_extra_anchor_score")
+        ),
+        "candidate_contains_extra_anchor_score_max": format_optional_float(
+            max_float(rows, "candidate_contains_extra_anchor_score")
         ),
     }
 
@@ -986,6 +1014,11 @@ def recommendation_status(
             "candidate_contains_extra_component_records_below_min",
         ),
         (
+            "candidate_contains_extra_anchor_score_max",
+            args.min_candidate_contains_extra_anchor_score,
+            "candidate_contains_extra_anchor_score_below_min",
+        ),
+        (
             "truth_class_improved",
             args.min_truth_class_improved,
             "truth_class_improved_below_min",
@@ -1045,6 +1078,8 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         number(row.get("extra_candidate_truth_supported", "")),
         number(row.get("extra_terminal_path_candidate_truth_supported", "")),
         number(row.get("coverage_delta_median", "")),
+        number(row.get("candidate_contains_extra_anchor_score_max", "")),
+        number(row.get("candidate_contains_extra_anchor_score_median", "")),
         number(row.get("candidate_contains_extra_component_records_max", "")),
         number(row.get("candidate_contains_extra_component_records_median", "")),
         -number(row.get("extra_terminal_path_truth_class_worsened", "")),

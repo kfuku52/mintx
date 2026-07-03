@@ -6,6 +6,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 87 carries the Cycle 86 consolidation idea into read-terminal
+  mate-union diagnostics. `bench/probe_read_terminal_mate_unions.py` now emits
+  `candidate_bridge_evidence_bases`, `candidate_contains_component_anchor_score`,
+  and `candidate_contains_extra_anchor_score` for each union candidate, where
+  the evidence bases are the exact anchor/overlap length and the score
+  multiplies that by contained existing component records. The candidate
+  summarizer, recommendation summarizer, `bench/compare.py`, and both panel
+  runners now surface and can gate/rank by
+  `--min-candidate-contains-extra-anchor-score`. On
+  `work/readterm-mate-union-anchor-score-cycle87/`, the three-seed Cycle
+  60-style native input still has no useful mate-union candidate FASTA records,
+  but the existing Arabidopsis component-level mate-union probe shows that the
+  score is informative: `192` rows / `144` FASTA records,
+  `candidate_contains_extra_component_records_max=1`,
+  `candidate_bridge_evidence_bases_max=1153`, and
+  `candidate_contains_extra_anchor_score_max=722`. The highest-ranked
+  loose-threshold recommendation is still unsafe for native promotion: it has
+  `17` truth-uncontained candidate rows, `2` truth-class worsenings, and `0`
+  terminal-gap improvements. Full transcript recall, full/contained recall,
+  partial interval recall, mean transcript coverage, and k-mer recall are flat
+  versus Cycle 86. This is another selector/evidence step, but it gives the
+  next mutating cycle a sharper target: require extra-anchor score together
+  with terminal-path relation and terminal-gap or full-containing improvement,
+  then replay only mate-union candidates that pass those stricter guards;
 - Cycle 86 adds a truth-free consolidation/read-pair bridge score to the
   source-copy stitch selector. `bench/stitch_support_rejected_replay.py` now
   reports `target_consolidated`, newly contained `consolidated_records`,

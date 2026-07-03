@@ -4134,3 +4134,64 @@ Cycle 76 is the 10-cycle baseline and Cycle 85 is the previous cycle.
 | unsafe min_overlap=4 uncontained contigs avoided | n/a | 4 | 4 | 0 | n/a |
 | unsafe min_overlap=4 target interval worsenings avoided | n/a | 8 | 8 | 0 | n/a |
 | unsafe min_overlap=4 target terminal-gap worsenings avoided | n/a | 7 | 7 | 0 | n/a |
+
+## Cycle 87 Performance Snapshot
+
+Cycle 87 moves the partial-to-full work from exact-overlap source-copy stitching
+into read-terminal mate-union candidate selection. The mate-union probe now
+reports bridge evidence bases and containment-weighted anchor scores:
+`candidate_bridge_evidence_bases`,
+`candidate_contains_component_anchor_score`, and
+`candidate_contains_extra_anchor_score`. The candidate summarizer,
+recommendation summarizer, `bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py` all forward a new
+`--min-candidate-contains-extra-anchor-score` gate so candidate ranking can
+prefer unions that absorb an additional existing partial with a longer
+read/mate-supported bridge.
+
+The three-seed native Cycle 60-style input still produces no useful mate-union
+candidate FASTA records, so headline assembly metrics are flat versus Cycle 86.
+The component-level Arabidopsis diagnostic does produce a useful score
+distribution: `192` rows / `144` candidate FASTA records, maximum bridge
+evidence `1153` bases, and maximum extra-anchor score `722`. However, the
+current loose-threshold rank-1 recommendation is diagnostic only, not safe for
+native promotion: it has `17` truth-uncontained candidate rows, `2`
+truth-class worsenings, and `0` terminal-gap improvements. The next mutating
+cycle should combine the new extra-anchor score with terminal-path and
+terminal-gap or full-containing guards before replaying mate-union candidates
+into the assembly.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-anchor-score-cycle87/`. The
+machine-readable table is
+`work/readterm-mate-union-anchor-score-cycle87/cycle87_performance_summary.tsv`.
+Cycle 77 is the 10-cycle baseline and Cycle 86 is the previous cycle.
+
+| metric | Cycle 77 baseline | Cycle 86 previous | Cycle 87 current | delta Cycle 87 vs Cycle 86 | delta Cycle 87 vs Cycle 77 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000196868986534 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 460 | 460 | 0 | +11 |
+| assembly bases | 87973 | 91185 | 91185 | 0 | +3212 |
+| mate-union probe rows | n/a | n/a | 192 | n/a | n/a |
+| mate-union FASTA records | n/a | n/a | 144 | n/a | n/a |
+| mate-union extra component records max | n/a | n/a | 1 | n/a | n/a |
+| mate-union bridge evidence bases max | n/a | n/a | 1153 | n/a | n/a |
+| mate-union extra anchor score max | n/a | n/a | 722 | n/a | n/a |
+| mate-union rank-1 candidate truth-supported rows | n/a | n/a | 8 | n/a | n/a |
+| mate-union rank-1 candidate truth-uncontained rows | n/a | n/a | 17 | n/a | n/a |
+| mate-union rank-1 truth-class improved rows | n/a | n/a | 1 | n/a | n/a |
+| mate-union rank-1 truth-class worsened rows | n/a | n/a | 2 | n/a | n/a |
+| mate-union rank-1 terminal-gap improved rows | n/a | n/a | 0 | n/a | n/a |
+| mate-union rank-1 terminal-gap worsened rows | n/a | n/a | 0 | n/a | n/a |

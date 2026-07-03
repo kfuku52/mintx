@@ -181,6 +181,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "2",
                     "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records",
                     "1",
+                    "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-anchor-score",
+                    "50",
                     "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
                     "1",
                     "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
@@ -426,6 +428,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-component-records 1",
+                commands[-1]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-summary-min-candidate-contains-extra-anchor-score 50",
                 commands[-1]["command"],
             )
             self.assertIn(
@@ -774,6 +780,8 @@ class RunRealPanelTest(unittest.TestCase):
                     "2",
                     "--read-terminal-mate-union-recommendations-min-candidate-contains-extra-component-records",
                     "1",
+                    "--read-terminal-mate-union-recommendations-min-candidate-contains-extra-anchor-score",
+                    "50",
                     "--read-terminal-mate-union-recommendations-min-truth-class-improved",
                     "1",
                     "--read-terminal-mate-union-recommendations-min-terminal-gap-improved",
@@ -1603,6 +1611,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--min-candidate-contains-extra-component-records 1",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--min-candidate-contains-extra-anchor-score 50",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn(

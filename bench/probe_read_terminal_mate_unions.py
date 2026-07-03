@@ -78,6 +78,9 @@ CANDIDATE_FIELDS = [
     "candidate_contains_extra_component_records",
     "candidate_contains_extra_component_bases",
     "candidate_contains_extra_component_record_ids",
+    "candidate_bridge_evidence_bases",
+    "candidate_contains_component_anchor_score",
+    "candidate_contains_extra_anchor_score",
     "candidate_sequence",
 ]
 
@@ -106,6 +109,12 @@ SUMMARY_FIELDS = [
     "candidate_contains_component_records_max",
     "candidate_contains_extra_component_records_median",
     "candidate_contains_extra_component_records_max",
+    "candidate_bridge_evidence_bases_median",
+    "candidate_bridge_evidence_bases_max",
+    "candidate_contains_component_anchor_score_median",
+    "candidate_contains_component_anchor_score_max",
+    "candidate_contains_extra_anchor_score_median",
+    "candidate_contains_extra_anchor_score_max",
 ]
 
 
@@ -945,6 +954,15 @@ def candidate_row(
         component_records,
         {source_id, mate_id},
     )
+    bridge_evidence_bases = candidate_bridge_evidence_bases(
+        anchor_bases,
+        overlap_bases,
+        candidate_sequence,
+    )
+    containment_scores = candidate_containment_anchor_scores(
+        containment,
+        bridge_evidence_bases,
+    )
     return {
         "candidate_id": candidate_id,
         "label": row.get("label", ""),
@@ -981,7 +999,35 @@ def candidate_row(
         "added_bases": str(added_bases),
         "candidate_bases": str(len(candidate_sequence)) if candidate_sequence else "",
         **containment,
+        "candidate_bridge_evidence_bases": str(bridge_evidence_bases),
+        **containment_scores,
         "candidate_sequence": candidate_sequence,
+    }
+
+
+def candidate_bridge_evidence_bases(
+    anchor_bases: str,
+    overlap_bases: int,
+    candidate_sequence: str,
+) -> int:
+    if not candidate_sequence:
+        return 0
+    return max(parse_int(anchor_bases), overlap_bases)
+
+
+def candidate_containment_anchor_scores(
+    containment: dict[str, str],
+    bridge_evidence_bases: int,
+) -> dict[str, str]:
+    return {
+        "candidate_contains_component_anchor_score": str(
+            parse_int(containment["candidate_contains_component_records"])
+            * bridge_evidence_bases
+        ),
+        "candidate_contains_extra_anchor_score": str(
+            parse_int(containment["candidate_contains_extra_component_records"])
+            * bridge_evidence_bases
+        ),
     }
 
 
@@ -1185,6 +1231,24 @@ def summarize_status_rows(
         ),
         "candidate_contains_extra_component_records_max": format_optional_float(
             max_float(fasta_rows, "candidate_contains_extra_component_records")
+        ),
+        "candidate_bridge_evidence_bases_median": format_optional_float(
+            median_float(fasta_rows, "candidate_bridge_evidence_bases")
+        ),
+        "candidate_bridge_evidence_bases_max": format_optional_float(
+            max_float(fasta_rows, "candidate_bridge_evidence_bases")
+        ),
+        "candidate_contains_component_anchor_score_median": format_optional_float(
+            median_float(fasta_rows, "candidate_contains_component_anchor_score")
+        ),
+        "candidate_contains_component_anchor_score_max": format_optional_float(
+            max_float(fasta_rows, "candidate_contains_component_anchor_score")
+        ),
+        "candidate_contains_extra_anchor_score_median": format_optional_float(
+            median_float(fasta_rows, "candidate_contains_extra_anchor_score")
+        ),
+        "candidate_contains_extra_anchor_score_max": format_optional_float(
+            max_float(fasta_rows, "candidate_contains_extra_anchor_score")
         ),
     }
 
