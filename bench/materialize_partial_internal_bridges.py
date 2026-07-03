@@ -25,6 +25,8 @@ APPLIED_FIELDS = [
     "right_materialized_endpoint",
     "left_materialized_endpoint_extension_bases",
     "right_materialized_endpoint_extension_bases",
+    "left_record_reused",
+    "right_record_reused",
     "bridge_sequence",
     "bridge_bases",
     "gap_bases",
@@ -63,6 +65,8 @@ SUMMARY_FIELDS = [
     "unsupported_orientation_rows",
     "existing_sequence_rows",
     "conflict_rows",
+    "applied_record_reuse_rows",
+    "rejected_record_reuse_rows",
     "filtered_pair_support_rows",
     "filtered_low_pair_bridge_read_kmers_rows",
     "materialized_endpoint_rejected_rows",
@@ -85,6 +89,7 @@ SUMMARY_FIELDS = [
     "min_selected_pair_support",
     "low_pair_support_below",
     "min_low_pair_bridge_read_kmers",
+    "allow_record_reuse",
     "reject_materialized_endpoints",
     "min_materialized_endpoint_extension_bases",
     "junction_read_kmer_safety_enabled",
@@ -132,6 +137,11 @@ def main() -> int:
         "--reject-materialized-endpoints",
         action="store_true",
         help="reject bridges that immediately reuse a materialized partial record as either endpoint",
+    )
+    parser.add_argument(
+        "--allow-record-reuse",
+        action="store_true",
+        help="allow multiple accepted bridge records to share an input left/right endpoint record",
     )
     parser.add_argument(
         "--min-selected-pair-support",
@@ -333,8 +343,22 @@ def materialize(
                 )
             )
             continue
-        if left in used_records or right in used_records:
-            reports.append(report_row(row, "", "conflict", "record_reused", left_record, right_record, safety))
+        left_reused = left in used_records
+        right_reused = right in used_records
+        if not args.allow_record_reuse and (left_reused or right_reused):
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "conflict",
+                    "record_reused",
+                    left_record,
+                    right_record,
+                    safety,
+                    left_reused,
+                    right_reused,
+                )
+            )
             continue
         used_records.add(left)
         used_records.add(right)
@@ -342,7 +366,19 @@ def materialize(
         output_name = next_output_name(applied_count, used_output_names)
         used_output_names.add(output_name)
         existing_sequences.add(seq)
-        reports.append(report_row(row, output_name, "applied", "", left_record, right_record, safety))
+        reports.append(
+            report_row(
+                row,
+                output_name,
+                "applied",
+                "",
+                left_record,
+                right_record,
+                safety,
+                left_reused,
+                right_reused,
+            )
+        )
         selected_by_left.setdefault(left, []).append(row | {"output_record_name": output_name})
 
     out: list[FastaRecord] = []
@@ -374,6 +410,8 @@ def report_row(
     left_record: FastaRecord | None = None,
     right_record: FastaRecord | None = None,
     safety: ReadKmerSafety | None = None,
+    left_reused: bool = False,
+    right_reused: bool = False,
 ) -> dict[str, str]:
     safety = safety or ReadKmerSafety("not_evaluated", 0, 0, 0, 1.0)
     return {
@@ -390,6 +428,8 @@ def report_row(
         "right_materialized_endpoint": "true" if is_materialized_partial_record(right_record) else "false",
         "left_materialized_endpoint_extension_bases": str(materialized_terminal_extension_bases(left_record)),
         "right_materialized_endpoint_extension_bases": str(materialized_terminal_extension_bases(right_record)),
+        "left_record_reused": "true" if left_reused else "false",
+        "right_record_reused": "true" if right_reused else "false",
         "bridge_sequence": row.get("bridge_sequence", ""),
         "bridge_bases": row.get("bridge_bases", ""),
         "gap_bases": row.get("gap_bases", ""),
@@ -443,6 +483,16 @@ def summary_row(
 ) -> dict[str, str]:
     counts = Counter(row.get("status", "") for row in applied_rows)
     applied = [row for row in applied_rows if row.get("status") == "applied"]
+    applied_record_reuse = sum(
+        row.get("status") == "applied"
+        and (row.get("left_record_reused") == "true" or row.get("right_record_reused") == "true")
+        for row in applied_rows
+    )
+    rejected_record_reuse = sum(
+        row.get("status") == "conflict"
+        and row.get("reject_reason") == "record_reused"
+        for row in applied_rows
+    )
     top = applied[0] if applied else {}
     return {
         "input_records": str(len(input_records)),
@@ -460,6 +510,8 @@ def summary_row(
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
+        "applied_record_reuse_rows": str(applied_record_reuse),
+        "rejected_record_reuse_rows": str(rejected_record_reuse),
         "filtered_pair_support_rows": str(counts.get("filtered_pair_support", 0)),
         "filtered_low_pair_bridge_read_kmers_rows": str(
             counts.get("filtered_low_pair_bridge_read_kmers", 0)
@@ -504,6 +556,7 @@ def summary_row(
         "min_selected_pair_support": str(args.min_selected_pair_support),
         "low_pair_support_below": str(args.low_pair_support_below),
         "min_low_pair_bridge_read_kmers": str(args.min_low_pair_bridge_read_kmers),
+        "allow_record_reuse": "true" if args.allow_record_reuse else "false",
         "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
         "min_materialized_endpoint_extension_bases": str(
             args.min_materialized_endpoint_extension_bases

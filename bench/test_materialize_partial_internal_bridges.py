@@ -118,6 +118,63 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual([row["status"] for row in rows], ["applied", "conflict"])
             self.assertEqual(read_tsv(summary)[0]["conflict_rows"], "1")
 
+    def test_allow_record_reuse_materializes_shared_endpoint_bridge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+                ">other\n"
+                "CCCCAAAA\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t8\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+                "sel2\tseedA\tgene1\tleft\tother\tAA\t2\t2\t8\t2\t7\t1\t1\t0\t"
+                "1\ttx2\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--allow-record-reuse",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["applied", "applied"])
+            self.assertEqual(rows[1]["left_record_reused"], "true")
+            self.assertEqual(rows[1]["right_record_reused"], "false")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_rows"], "2")
+            self.assertEqual(summary_row["conflict_rows"], "0")
+            self.assertEqual(summary_row["applied_record_reuse_rows"], "1")
+            self.assertEqual(summary_row["rejected_record_reuse_rows"], "0")
+            self.assertEqual(summary_row["allow_record_reuse"], "true")
+
     def test_avoids_existing_materialized_record_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

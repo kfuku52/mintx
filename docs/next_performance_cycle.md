@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 147 inspects the Cycle146 bridge products as compaction/reuse
+  candidates. A direct endpoint-drop diagnostic is rejected: removing the
+  `14` input endpoint records covered by the accepted Cycle146 bridges lowers
+  partial interval recall `0.6533333333333333 -> 0.6433333333333333` even though
+  k-mer recall and precision stay unchanged, so shorter partials cannot be
+  suppressed solely because their sequence is contained in a longer bridge. The
+  accepted implementation instead adds `bench/materialize_partial_internal_bridges.py
+  --allow-record-reuse`, with `left_record_reused` / `right_record_reused` in
+  applied rows and `applied_record_reuse_rows`, `rejected_record_reuse_rows`,
+  and `allow_record_reuse` in summaries. With the Cycle146 safety gates
+  retained, this admits one shared-endpoint AT4G25880 bridge that previously
+  failed only as `record_reused`: `pair_support=35`, `bridge_bases=239`, and
+  `bridge_read_kmers=215`. The replay applies `8` bridges total, turns the
+  previous `40` conflict rows into `146` existing-sequence duplicates after the
+  one unique shared-endpoint bridge is emitted, and keeps
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`. Full and full-contained
+  recall remain `0`, partial interval recall remains `0.6533333333333333`, and
+  interval-75 recall remains `0.04`, but mean transcript coverage improves
+  `0.1868689903036029 -> 0.18687888485894846` and k-mer recall improves
+  `0.09775057268391603 -> 0.09791444051085794`. The Cycle146 delta guard passes
+  with `1 / 8` interval improvements, `2 / 8` k-mer improvements, and no
+  regressions. The next cycle should build a truth-free replacement/suppression
+  candidate report instead of immediately dropping endpoints: for each bridge,
+  measure which endpoint records are k-mer-contained by the bridge product,
+  whether their per-read support is redundant, and whether removing them would
+  reduce transcript interval evidence in a held-out guard;
 - Cycle 146 lowers the internal bridge pair-support floor only under an
   additional bridge read-kmer evidence guard. A diagnostic with
   `pair_support >= 10` plus the Cycle145 endpoint-extension guard applies `8`

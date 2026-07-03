@@ -4834,6 +4834,74 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 147 Performance Snapshot
+
+Cycle 147 tests whether the remaining `record_reused` conflicts hide safe
+bridge products. A first compaction diagnostic removed the input endpoint
+records covered by Cycle146 bridges; that reduced record count from `246` to
+`232`, but it also lowered partial interval recall from
+`0.6533333333333333` to `0.6433333333333333`, so endpoint dropping is not an
+accepted move yet. The accepted implementation instead adds an opt-in shared
+endpoint mode to `bench/materialize_partial_internal_bridges.py`:
+`--allow-record-reuse`. Applied TSV rows now report `left_record_reused` and
+`right_record_reused`; summaries report `applied_record_reuse_rows`,
+`rejected_record_reuse_rows`, and `allow_record_reuse`.
+
+With the Cycle146 safety gates retained (`pair_support >= 10`, low-pair
+`bridge_read_kmers >= 40`, materialized endpoint extension `>= 10`, and strict
+final-junction read-kmer safety), allowing record reuse admits one additional
+AT4G25880 bridge that previously failed only because its left endpoint was
+already used. The new bridge has `pair_support=35`, `bridge_bases=239`, and
+`bridge_read_kmers=215`. It raises applied rows from `7` to `8`; the old
+`40` conflict rows become existing-sequence duplicates after the one unique
+shared-endpoint product is emitted.
+
+Full and full/contained recall remain `0`, partial interval recall remains
+`0.6533333333333333`, and interval-75 recall remains `0.04`. The accepted gain
+is smaller than Cycle146 but still safe: mean transcript coverage improves from
+`0.1868689903036029` to `0.18687888485894846`, and k-mer recall improves from
+`0.09775057268391603` to `0.09791444051085794`. K-mer precision remains `1.0`,
+with uncontained/path-chimeric counts still `0`/`0`. The delta guard against
+Cycle146 passes: `1 / 8` scoped rows improve interval coverage, `2 / 8` improve
+k-mer coverage, and there are no interval, k-mer, status, or full-loss
+regressions.
+
+Cycle 147 shared-endpoint internal replay audit:
+`work/readterm-partial-to-full-cycle147/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle147/cycle147_performance_summary.tsv`.
+Cycle 137 is the 10-cycle baseline and Cycle 146 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 137 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17359921523239835 | 0.08856373263598469 | 1.0 | 0 | 0 | 174 | 36626 |
+| 146 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.1868689903036029 | 0.09775057268391603 | 1.0 | 0 | 0 | 246 | 57831 |
+| 147 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 247 | 58451 |
+
+| metric | Cycle 147 current | delta Cycle 147 vs Cycle 146 | delta Cycle 147 vs Cycle 137 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04 | 0 | +0.0133333333333333 |
+| seed3 replay mean transcript coverage | 0.18687888485894846 | +0.00000989455534555761 | +0.0132796696265501 |
+| seed3 replay k-mer recall | 0.09791444051085794 | +0.000163867826941916 | +0.00935070787487326 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 247 | +1 | +73 |
+| seed3 replay assembly bases | 58451 | +620 | +21825 |
+| bridge target rows | 143 | 0 | n/a |
+| pair-window candidate rows | 2860 | 0 | n/a |
+| strict local-walk selected rows | 664 | 0 | n/a |
+| internal applied rows | 8 | +1 | +8 |
+| applied record-reuse rows | 1 | +1 | n/a |
+| rejected record-reuse rows | 0 | -40 | n/a |
+| low-pair bridge-read-kmer rejected rows | 58 | 0 | n/a |
+| short materialized-endpoint rejected rows | 40 | 0 | n/a |
+| scoped interval improved rows | 1 / 8 | +1 | n/a |
+| scoped k-mer improved rows | 2 / 8 | +2 | n/a |
+| scoped full-loss rows | 0 / 8 | 0 | n/a |
+
 ## Cycle 146 Performance Snapshot
 
 Cycle 146 lowers the internal-bridge pair-support floor only where an additional
