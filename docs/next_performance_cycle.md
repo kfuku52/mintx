@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 133 turns shared terminal-extension evidence into one materialized
+  isoform-grouped row instead of several duplicate/no-op rows.
+  `bench/materialize_partial_terminal_extensions.py` now groups candidates by
+  the final extended sequence before materialization, merges candidate IDs,
+  transcripts, and guard roles, and keeps the strongest support fields on the
+  applied row. On the Cycle132 seed3 replay, AT2G16970 has `16` terminal
+  targets and `5` read-supported right-extension candidates. The three
+  equivalent candidates that extend `partial_terminal_extension_2` by `34` bp
+  are emitted as one `162` bp `partial_terminal_extension_3` row for
+  `AT2G16970.4;AT2G16970.8;AT2G16970.6`; all `34` extension-context 25-mers are
+  read-observed and novel extension-context 25-mers are `0`, so the
+  regression-review row is promoted by read-kmer safety. The post-extension
+  internal scan finds `5` residual bridge gaps, `5` pair-window candidates, and
+  `2` materialization-ready gap-shrink rows, but both selected rows bridge into
+  an already-present cp83 sequence and are skipped as `existing_sequence`.
+  Full/full-contained recall remain `0`, partial interval recall remains
+  `0.6533333333333333`, interval-75 recall remains
+  `0.02666666666666667`, and k-mer recall remains `0.08841352046128793`.
+  Mean transcript coverage rises to `0.17232108732142296`, with precision
+  `1.0`, uncontained contigs `0`, and path-chimeric records `0`. AT2G16970
+  interval coverage improves for `3 / 8` isoforms and worsens for `0 / 8`;
+  the next cycle should stop rewarding already-present cp83 closure and instead
+  require a candidate to both create a non-existing final sequence and absorb or
+  replace at least one older partial record, then re-rank the residual cp82-side
+  and terminal-left gaps under the same read-kmer safety gate;
 - Cycle 132 moves the Cycle131 suffix-only gain back into internal bridging.
   `bench/validate_partial_internal_local_walks.py` now accepts
   `--allow-read-kmer-safe`, so non-safe-role local-walk rows can become

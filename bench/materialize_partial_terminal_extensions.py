@@ -7,6 +7,7 @@ import argparse
 import csv
 import gzip
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,6 +98,13 @@ class ReadKmerSafety:
         return self.status in {"disabled", "pass"}
 
 
+@dataclass(frozen=True)
+class PreparedCandidate:
+    row: dict[str, str]
+    seq: str
+    safety: ReadKmerSafety
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--component-fasta", required=True, type=Path)
@@ -169,6 +177,7 @@ def materialize(
     output = list(records)
     applied_rows: list[dict[str, str]] = []
     applied_count = 0
+    prepared: list[PreparedCandidate] = []
 
     for row in candidates:
         terminal = by_name.get(row.get("terminal_record", ""))
@@ -196,17 +205,46 @@ def materialize(
         if not seq:
             applied_rows.append(report_row(row, "", "missing_record", "empty_extension_sequence", safety))
             continue
-        if seq in seen_sequences:
+        prepared.append(PreparedCandidate(row, seq, safety))
+
+    for group in group_equivalent_candidates(prepared):
+        primary = group[0]
+        row = aggregate_candidate_rows([item.row for item in group])
+        safety = primary.safety
+        if primary.seq in seen_sequences:
             applied_rows.append(report_row(row, "", "existing_sequence", "extended_sequence_already_present", safety))
             continue
 
         applied_count += 1
         output_name = next_output_name(args.record_prefix, applied_count, used_names)
         used_names.add(output_name)
-        seen_sequences.add(seq)
-        output.append(FastaRecord(extended_header(output_name, row, len(seq)), seq))
+        seen_sequences.add(primary.seq)
+        output.append(FastaRecord(extended_header(output_name, row, len(primary.seq)), primary.seq))
         applied_rows.append(report_row(row, output_name, "applied", "", safety))
     return output, applied_rows
+
+
+def group_equivalent_candidates(candidates: list[PreparedCandidate]) -> list[list[PreparedCandidate]]:
+    groups: list[list[PreparedCandidate]] = []
+    index_by_seq: dict[str, int] = {}
+    for candidate in candidates:
+        group_idx = index_by_seq.get(candidate.seq)
+        if group_idx is None:
+            index_by_seq[candidate.seq] = len(groups)
+            groups.append([candidate])
+        else:
+            groups[group_idx].append(candidate)
+    return groups
+
+
+def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
+    primary = dict(rows[0])
+    primary["candidate_id"] = unique_join(row.get("candidate_id", "") for row in rows)
+    primary["transcript"] = unique_join(row.get("transcript", "") for row in rows)
+    primary["guard_roles"] = role_join(row.get("guard_roles", "") for row in rows)
+    for field in ("read_support", "overlap_bases", "extension_bases"):
+        primary[field] = max_int_string(row.get(field, "") for row in rows)
+    return primary
 
 
 def extension_read_kmer_safety(
@@ -307,7 +345,10 @@ def summary_row(
         "output_records": str(len(output_records)),
         "output_bases": str(sum(len(record.seq) for record in output_records)),
         "added_records": str(len(output_records) - len(input_records)),
-        "added_bases": str(sum(len(record.seq) for record in output_records) - sum(len(record.seq) for record in input_records)),
+        "added_bases": str(
+            sum(len(record.seq) for record in output_records)
+            - sum(len(record.seq) for record in input_records)
+        ),
         "filtered_role_rows": str(counts.get("filtered_role", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
@@ -353,6 +394,38 @@ def next_output_name(prefix: str, start_index: int, used_names: set[str]) -> str
 
 def has_role(row: dict[str, str], role: str) -> bool:
     return role in row.get("guard_roles", "").split(";")
+
+
+def role_join(values: Iterable[object]) -> str:
+    roles: set[str] = set()
+    for value in values:
+        roles.update(part for part in str(value).split(";") if part)
+    ordered = [role for role in ("safe", "regression_review", "calibration") if role in roles]
+    ordered.extend(sorted(roles - set(ordered)))
+    return ";".join(ordered)
+
+
+def unique_join(values: Iterable[object]) -> str:
+    seen: set[str] = set()
+    out: list[str] = []
+    for value in values:
+        for part in str(value).split(";"):
+            if part and part not in seen:
+                seen.add(part)
+                out.append(part)
+    return ";".join(out)
+
+
+def max_int_string(values: Iterable[object]) -> str:
+    parsed = [parse_int(value) for value in values if str(value) != ""]
+    return str(max(parsed, default=0))
+
+
+def parse_int(value: object) -> int:
+    try:
+        return int(str(value))
+    except ValueError:
+        return 0
 
 
 def orient_sequence(seq: str, orientation: str) -> str | None:

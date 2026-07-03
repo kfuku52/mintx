@@ -141,6 +141,56 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(summary)[0]["existing_sequence_rows"], "1")
             self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1", "existing"])
 
+    def test_aggregates_equivalent_extended_sequence_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t1\t4\n"
+                "ext2\tseedA\tgene1\ttx2\tsafe;calibration\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t3\t5\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual([row[0].split()[0] for row in records], ["rec1", "partial_terminal_extension_1"])
+            self.assertEqual(records[-1][1], "AAAACCCCGG")
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["candidate_id"], "ext1;ext2")
+            self.assertEqual(applied_row["transcripts"], "tx1;tx2")
+            self.assertEqual(applied_row["guard_roles"], "safe;calibration")
+            self.assertEqual(applied_row["read_support"], "3")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "2")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["existing_sequence_rows"], "0")
+
     def test_read_kmer_safe_candidate_can_bypass_safe_role_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
