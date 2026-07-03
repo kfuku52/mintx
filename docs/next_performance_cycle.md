@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 101 turns the Cycle 100 read-terminal surface diagnosis into an
+  executable calibration profile. `bench/replay_read_terminal_support_rejected.py`
+  now accepts `--surface-profile open_terminal`, which truth-free opens the
+  `support_rejected`/`not_required` read-terminal extension surface without
+  requiring boundary-container provenance; `bench/compare.py` forwards the
+  same profile through
+  `--mintx-component-read-terminal-support-rejected-replay-surface-profile`.
+  Replaying the profile across the three Cycle 66 Arabidopsis degraded seeds
+  under `work/readterm-open-terminal-surface-cycle101/` shows why this path
+  needs a tight guard. Broad open-terminal replay moves k-mer recall
+  (`+0.000976379` mean) and mean transcript coverage (`+0.00129949` for copy
+  mode), but loses precision and adds `4` uncontained contigs. A conservative
+  `--max-trimmed-extension-bases 5` profile is the first safe surface:
+  `16` selected rows, `45` added bases, `61` changed transcripts, `32`
+  interval-improved transcripts, `0` interval-worsened transcripts, `24`
+  terminal-gap improvements, no precision loss, no uncontained-contig increase,
+  and small positive mean-coverage/k-mer deltas. Headline full recall is still
+  unchanged, so the next mutating cycle should promote this max5 open-terminal
+  replay into a compare variant and then add bridge/pair evidence to safely
+  unlock the longer extension rows that currently cause uncontained output;
 - Cycle 100 adds a cross-source candidate surface audit for the
   partial-to-full conversion path. `bench/summarize_candidate_surfaces.py`
   reads heterogeneous candidate TSVs and normalizes candidate status, truth

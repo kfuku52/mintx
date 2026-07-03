@@ -4834,6 +4834,81 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 101 Performance Snapshot
+
+Cycle 101 makes the Cycle 100 read-terminal surface actionable as a replay
+profile. `bench/replay_read_terminal_support_rejected.py` now accepts
+`--surface-profile open_terminal`, which selects the
+`support_rejected`/`not_required` read-terminal extension surface without
+requiring boundary-container provenance. `bench/compare.py` forwards the same
+profile with
+`--mintx-component-read-terminal-support-rejected-replay-surface-profile`, so
+the profile can be exercised by normal compare runs instead of only by a
+one-off script command.
+
+The profile confirms both opportunity and risk. Broad open-terminal replay
+changes many transcripts and improves k-mer recall, but it is not safe:
+`open_copy_both` has mean coverage delta `+0.00129948973441` and k-mer recall
+delta `+0.000976379135529`, while losing k-mer precision and adding `4`
+uncontained contigs across the three seeds. The first safe truth-free band is
+short: `open_patch_max5` selects `16` rows / `45` bases, changes `61`
+transcripts, improves `32` interval-covered transcripts and `24` terminal gaps,
+and has `0` interval-worsened transcripts, `0` precision loss, and `0`
+uncontained-contig increase. Full recall does not move yet, but this gives a
+small safe partial/k-mer gain and a clear next step: promote max5 into a
+compare variant, then add bridge/pair evidence to unlock longer extensions.
+
+Cycle 101 open-terminal support-rejected replay audit:
+`work/readterm-open-terminal-surface-cycle101/`. The machine-readable table is
+`work/readterm-open-terminal-surface-cycle101/cycle101_performance_summary.tsv`.
+Cycle 91 is the 10-cycle baseline and Cycle 100 is the previous cycle.
+
+| metric | Cycle 91 baseline | Cycle 100 previous | Cycle 101 current | delta Cycle 101 vs Cycle 100 | delta Cycle 101 vs Cycle 91 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| read-terminal truth-supported non-existing-container rows | n/a | 1239 | 1239 | 0 | n/a |
+| read-terminal truth-uncontained non-existing-container rows | n/a | 115 | 115 | 0 | n/a |
+| read-terminal rejected truth-supported rows | n/a | 845 | 845 | 0 | n/a |
+| open-terminal replay variants evaluated | n/a | not evaluated | 15 | n/a | n/a |
+| compare forwards open-terminal profile | n/a | not evaluated | true | n/a | n/a |
+| safe replay variant | n/a | not evaluated | open_patch_max5 | n/a | n/a |
+| safe replay selected rows | n/a | not evaluated | 16 | n/a | n/a |
+| safe replay added bases | n/a | not evaluated | 45 | n/a | n/a |
+| safe replay changed transcripts | n/a | not evaluated | 61 | n/a | n/a |
+| safe replay interval-improved transcripts | n/a | not evaluated | 32 | n/a | n/a |
+| safe replay interval-worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| safe replay terminal-gap improved transcripts | n/a | not evaluated | 24 | n/a | n/a |
+| safe replay terminal-gap worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| safe replay mean coverage delta mean | n/a | not evaluated | 0.0000542133082958 | n/a | n/a |
+| safe replay k-mer recall delta mean | n/a | not evaluated | 0.0000512086959194 | n/a | n/a |
+| safe replay precision delta min | n/a | not evaluated | 0 | n/a | n/a |
+| safe replay uncontained contig delta sum | n/a | not evaluated | 0 | n/a | n/a |
+| safe replay interval50 recall delta mean | n/a | not evaluated | 0 | n/a | n/a |
+| safe replay interval75 recall delta mean | n/a | not evaluated | 0 | n/a | n/a |
+| safe replay full recall delta mean | n/a | not evaluated | 0 | n/a | n/a |
+| broad copy mean coverage delta mean | n/a | not evaluated | 0.00129948973441 | n/a | n/a |
+| broad copy k-mer recall delta mean | n/a | not evaluated | 0.000976379135529 | n/a | n/a |
+| broad copy precision delta min | n/a | not evaluated | -0.00186849010098 | n/a | n/a |
+| broad copy uncontained contig delta sum | n/a | not evaluated | 4 | n/a | n/a |
+| candidate surface recommendation | n/a | not evaluated | recommend_open_patch_max5_calibration_only | n/a | n/a |
+
+Selected replay variant comparison:
+
+| variant | selected rows | added bases | changed transcripts | interval improved | interval worsened | mean coverage delta | k-mer recall delta | precision delta min | uncontained delta | recommendation |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| open_patch_max5 | 16 | 45 | 61 | 32 | 0 | 0.0000542133082958 | 0.0000512086959194 | 0 | 0 | recommended_safe_replay_surface |
+| open_copy_max5 | 16 | 45 | 61 | 32 | 0 | 0.0000542133082958 | 0.0000512086959194 | 0 | 0 | recommended_safe_replay_surface |
+| open_copy_both | 48 | 948 | 142 | 110 | 0 | 0.00129948973441 | 0.000976379135529 | -0.00186849010098 | 4 | unsafe_uncontained_increase |
+| open_patch_both | 48 | 948 | 142 | 106 | 16 | -0.000907740904214 | 0.000976379135529 | -0.00186849010098 | 4 | unsafe_uncontained_increase |
+
 ## Cycle 100 Performance Snapshot
 
 Cycle 100 moves the partial-to-full work from a boundary-only negative result

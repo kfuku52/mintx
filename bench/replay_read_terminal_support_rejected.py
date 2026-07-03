@@ -12,7 +12,9 @@ from pathlib import Path
 
 
 DEFAULT_NOVELTY_STATUSES = {"local_pass", "source_local_pass", "global_pass"}
+OPEN_TERMINAL_NOVELTY_STATUSES = DEFAULT_NOVELTY_STATUSES | {"not_required"}
 SUMMARY_FIELDS = [
+    "surface_profile",
     "input_records",
     "candidate_rows",
     "eligible_rows",
@@ -208,6 +210,16 @@ def main() -> int:
         action="append",
         default=[],
         help="eligible candidate status; defaults to support_rejected",
+    )
+    parser.add_argument(
+        "--surface-profile",
+        default="default",
+        help=(
+            "truth-free replay profile. Use open_terminal to audit the Cycle 100 "
+            "read-terminal surface: support_rejected rows with not_required "
+            "novelty and no boundary-container requirement. Defaults to the "
+            "older guarded boundary-container replay profile."
+        ),
     )
     parser.add_argument(
         "--novelty-status",
@@ -454,6 +466,7 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    apply_surface_profile(args)
 
     records = read_fasta(Path(args.component_fasta))
     record_path_index = build_record_path_index(records)
@@ -528,6 +541,7 @@ def main() -> int:
         args.resolve_record_idx_by_path,
         args.copy_source_extension_rows,
         args.min_selected_sides_per_record,
+        args.surface_profile,
     )
     return 0
 
@@ -543,6 +557,23 @@ def parse_csv_options(values: list[str]) -> set[str]:
 
 def format_csv_options(values: list[str]) -> str:
     return ",".join(sorted(parse_csv_options(values)))
+
+
+def apply_surface_profile(args: argparse.Namespace) -> None:
+    profile = args.surface_profile.strip().replace("-", "_")
+    args.surface_profile = profile
+    if profile == "default":
+        return
+    if profile != "open_terminal":
+        raise SystemExit(f"unknown --surface-profile: {args.surface_profile}")
+    if not args.status:
+        args.status = ["support_rejected"]
+    if not args.novelty_status:
+        args.novelty_status = sorted(OPEN_TERMINAL_NOVELTY_STATUSES)
+    args.min_boundary_container_records = 0
+    args.allow_non_boundary_source = True
+    args.allow_non_exact_boundary = True
+    args.allow_cross_component_boundary = True
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
@@ -927,6 +958,7 @@ def candidate_rank(candidate: ReplayCandidate) -> tuple[int, int, int, int, int,
         "source_local_pass": 3,
         "local_pass": 2,
         "global_pass": 1,
+        "not_required": 1,
     }.get(row.get("novelty_status", ""), 0)
     return (
         0 if candidate.sequence_mode == "append_candidate" else 1,
@@ -1563,6 +1595,7 @@ def write_summary(
     resolve_record_idx_by_path: bool,
     copy_source_extension_rows: bool,
     min_sides_per_record: int,
+    surface_profile: str,
 ) -> None:
     source_patches = [
         candidate for candidate in selected if candidate.sequence_mode == "extend_source"
@@ -1582,6 +1615,7 @@ def write_summary(
         for candidate in selected_before_side_filter
     } - {candidate.record_idx for candidate in selected}
     row = {
+        "surface_profile": surface_profile,
         "input_records": str(len(records)),
         "candidate_rows": str(len(candidate_rows)),
         "eligible_rows": str(len(eligible)),

@@ -306,6 +306,14 @@ non-existing-container rows separately from existing-container no-ops and from
 candidates that absorb existing same-component partials, so read-terminal
 support-rejected extension backlogs can be compared directly against boundary
 or stitch candidates.
+To exercise that surface as a calibration replay, pass
+`--surface-profile open_terminal` to
+`bench/replay_read_terminal_support_rejected.py`, or use
+`--mintx-component-read-terminal-support-rejected-replay-surface-profile open_terminal`
+through `bench/compare.py`. This opens the `support_rejected`/`not_required`
+terminal-extension surface without requiring boundary-container provenance; use
+ordinary replay gates such as `--max-trimmed-extension-bases` to keep the
+profile conservative before promoting a compare variant.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require

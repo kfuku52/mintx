@@ -1176,6 +1176,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-surface-profile",
+        help=(
+            "forward --surface-profile to replay_read_terminal_support_rejected.py. "
+            "Use open_terminal to audit Cycle 100-style support_rejected "
+            "not_required rows without requiring a boundary-container source."
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
         action="append",
         default=[],
@@ -5214,6 +5222,13 @@ def run_read_terminal_support_rejected_replay(
         "--applied-out",
         str(applied_path),
     ]
+    surface_profile = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_surface_profile",
+        None,
+    )
+    if surface_profile:
+        cmd.extend(["--surface-profile", surface_profile])
     for status in getattr(
         args, "mintx_component_read_terminal_support_rejected_replay_status", []
     ):
