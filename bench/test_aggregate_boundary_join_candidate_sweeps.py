@@ -770,6 +770,102 @@ class AggregateBoundaryJoinCandidateSweepsTest(unittest.TestCase):
                 "boundary_join_candidate_sweep_gate_existing_container_exact_records>=1",
             )
 
+    def test_recommendation_can_require_non_existing_truth_supported_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweep = root / "sweep.tsv"
+            write_tsv(
+                sweep,
+                [
+                    recommendation_row(
+                        "0",
+                        "4",
+                        "4",
+                        "1",
+                        "1",
+                        "3",
+                        "3",
+                        "0",
+                        truth_supported_non_existing_container="1",
+                        kept_truth_supported_non_existing_container="1",
+                        truth_uncontained_non_existing_container="3",
+                        kept_truth_uncontained_non_existing_container="3",
+                        dropped_truth_uncontained_non_existing_container="0",
+                    ),
+                    recommendation_row(
+                        "0.5",
+                        "4",
+                        "1",
+                        "1",
+                        "0",
+                        "3",
+                        "1",
+                        "2",
+                        truth_supported_non_existing_container="1",
+                        kept_truth_supported_non_existing_container="0",
+                        truth_uncontained_non_existing_container="3",
+                        kept_truth_uncontained_non_existing_container="1",
+                        dropped_truth_uncontained_non_existing_container="2",
+                    ),
+                ],
+            )
+
+            out = root / "aggregate.tsv"
+            recommendation_out = root / "recommendations.tsv"
+            variant_plan_out = root / "variant_plan.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--sweep",
+                    f"noncontainer={sweep}",
+                    "--group-by",
+                    "all",
+                    "--recommend",
+                    "--min-kept-truth-supported-non-existing-container-records",
+                    "1",
+                    "--base-compare-arg",
+                    "--mintx-component-boundary-join-max-patches 8",
+                    "--recommendation-out",
+                    str(recommendation_out),
+                    "--variant-plan-out",
+                    str(variant_plan_out),
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+            )
+
+            rows = {row["threshold"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["0"]["recommended"], "true")
+            self.assertEqual(
+                rows["0"]["kept_truth_supported_non_existing_container_records"],
+                "1",
+            )
+            self.assertEqual(rows["0.5"]["recommendation_status"], "rejected")
+            self.assertIn(
+                "kept_truth_supported_non_existing_container_records_below_min",
+                rows["0.5"]["recommendation_reason"],
+            )
+
+            recommendations = read_tsv(recommendation_out)
+            self.assertEqual(recommendations[0]["recommended"], "true")
+            self.assertEqual(
+                recommendations[0]["required_report_sum"],
+                (
+                    "boundary_join_candidate_sweep_gate_kept_truth_supported_"
+                    "non_existing_container_records>=1"
+                ),
+            )
+            plan_rows = read_tsv(variant_plan_out)
+            self.assertEqual(
+                plan_rows[0]["required_report_sum"],
+                (
+                    "boundary_join_candidate_sweep_gate_kept_truth_supported_"
+                    "non_existing_container_records>=1"
+                ),
+            )
+
 
 def write_run(
     root: Path,
@@ -891,6 +987,13 @@ def recommendation_row(
     existing_container_prefix: str = "0",
     existing_container_suffix: str = "0",
     existing_container_internal: str = "0",
+    non_existing_container: str = "0",
+    kept_non_existing_container: str = "0",
+    truth_supported_non_existing_container: str = "0",
+    kept_truth_supported_non_existing_container: str = "0",
+    truth_uncontained_non_existing_container: str = "0",
+    kept_truth_uncontained_non_existing_container: str = "0",
+    dropped_truth_uncontained_non_existing_container: str = "0",
 ) -> dict[str, str]:
     truth_supported_count = int(truth_supported)
     kept_truth_supported_count = int(kept_truth_supported)
@@ -907,6 +1010,14 @@ def recommendation_row(
     truth_uncontained_consolidating_count = int(truth_uncontained_consolidating)
     kept_truth_uncontained_consolidating_count = int(
         kept_truth_uncontained_consolidating
+    )
+    non_existing_container_count = int(non_existing_container)
+    kept_non_existing_container_count = int(kept_non_existing_container)
+    truth_supported_non_existing_container_count = int(
+        truth_supported_non_existing_container
+    )
+    kept_truth_supported_non_existing_container_count = int(
+        kept_truth_supported_non_existing_container
     )
     return {
         "label": "mintx",
@@ -958,6 +1069,30 @@ def recommendation_row(
         "existing_container_prefix_records": existing_container_prefix,
         "existing_container_suffix_records": existing_container_suffix,
         "existing_container_internal_records": existing_container_internal,
+        "non_existing_container_records": non_existing_container,
+        "kept_non_existing_container_records": kept_non_existing_container,
+        "dropped_non_existing_container_records": str(
+            non_existing_container_count - kept_non_existing_container_count
+        ),
+        "truth_supported_non_existing_container_records": (
+            truth_supported_non_existing_container
+        ),
+        "kept_truth_supported_non_existing_container_records": (
+            kept_truth_supported_non_existing_container
+        ),
+        "dropped_truth_supported_non_existing_container_records": str(
+            truth_supported_non_existing_container_count
+            - kept_truth_supported_non_existing_container_count
+        ),
+        "truth_uncontained_non_existing_container_records": (
+            truth_uncontained_non_existing_container
+        ),
+        "kept_truth_uncontained_non_existing_container_records": (
+            kept_truth_uncontained_non_existing_container
+        ),
+        "dropped_truth_uncontained_non_existing_container_records": (
+            dropped_truth_uncontained_non_existing_container
+        ),
     }
 
 

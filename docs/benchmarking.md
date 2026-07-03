@@ -4773,6 +4773,67 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 99 Performance Snapshot
+
+Cycle 99 makes the Cycle 98 boundary diagnosis part of the normal
+machine-readable sweep path. `bench/summarize_boundary_join_candidates.py`
+now reports `non_existing_container_*` counters for candidate rows that are
+not existing-container rediscoveries, including truth-supported and
+truth-uncontained retention/drop rates. `bench/aggregate_boundary_join_candidate_sweeps.py`
+propagates those counts and can require
+`--min-kept-truth-supported-non-existing-container-records` before writing a
+boundary replay recommendation. `bench/compare.py` and `bench/matrix.py` also
+forward the active threshold-row counters into their summary outputs.
+
+On the Cycle 98 all-status boundary diagnostic, the new counters confirm the
+same negative result in a reusable gate: `428` non-existing-container rows,
+`0` truth-supported non-existing-container rows, and `428`
+truth-uncontained non-existing-container rows. Requiring even one retained
+truth-supported non-existing-container row produces `no_recommendation`. The
+`0.01` abundance threshold can drop `228/428` truth-uncontained
+non-existing-container rows, but it still retains `0` truth-supported
+non-existing-container rows, so it is not a partial-to-full replay source.
+
+Cycle 99 non-existing-container boundary surface audit:
+`work/boundary-noncontainer-surface-cycle99/`. The machine-readable table is
+`work/boundary-noncontainer-surface-cycle99/cycle99_performance_summary.tsv`.
+Cycle 89 is the 10-cycle baseline and Cycle 98 is the previous cycle.
+
+| metric | Cycle 89 baseline | Cycle 98 previous | Cycle 99 current | delta Cycle 99 vs Cycle 98 | delta Cycle 99 vs Cycle 89 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| all-status boundary candidate rows | n/a | 956 | 956 | 0 | n/a |
+| all-status effect-annotated rows | n/a | 956 | 956 | 0 | n/a |
+| existing-contained truth-supported rows | n/a | 526 | 526 | 0 | n/a |
+| non-existing-container rows | n/a | not evaluated | 428 | n/a | n/a |
+| truth-supported non-existing-container rows | n/a | not evaluated | 0 | n/a | n/a |
+| truth-uncontained non-existing-container rows | n/a | not evaluated | 428 | n/a | n/a |
+| retained truth-supported non-existing-container rows | n/a | not evaluated | 0 | n/a | n/a |
+| boundary replay recommendation | n/a | not evaluated | no_recommendation | n/a | n/a |
+| threshold 0.01 kept non-existing-container rows | n/a | not evaluated | 200 | n/a | n/a |
+| threshold 0.01 dropped truth-uncontained non-existing-container rows | n/a | not evaluated | 228 | n/a | n/a |
+| threshold 0.01 truth-uncontained non-existing-container drop rate | n/a | not evaluated | 0.532710280374 | n/a | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | Cycle 98 focused previous | Cycle 99 focused current | delta Cycle 99 vs Cycle 98 |
+|---|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 13 | 0 |
+| assembly records | 51 | 51 | 0 |
+
 ## Cycle 98 Performance Snapshot
 
 Cycle 98 keeps the boundary-join work on the partial-to-full conversion

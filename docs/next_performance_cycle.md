@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 99 promotes the Cycle 98 non-contained boundary surface audit from an
+  ad hoc Python check into the normal boundary candidate sweep and aggregate
+  machinery. `bench/summarize_boundary_join_candidates.py` now emits
+  `non_existing_container_*` counters, including truth-supported and
+  truth-uncontained retention/drop rates for candidates that are not merely
+  rediscoveries of an existing container. `bench/aggregate_boundary_join_candidate_sweeps.py`
+  carries those counters across runs and can require
+  `--min-kept-truth-supported-non-existing-container-records` before a
+  boundary replay is recommended; `bench/compare.py` and `bench/matrix.py`
+  forward the active threshold row into `summary.tsv`/`matrix.tsv`. Replaying
+  the Cycle 98 all-status boundary diagnostic under
+  `work/boundary-noncontainer-surface-cycle99/` confirms the key blocker in
+  machine-readable form: `428` non-existing-container rows, `0`
+  truth-supported non-existing-container rows, and `428`
+  truth-uncontained non-existing-container rows. Requiring even one retained
+  truth-supported non-existing-container row yields `no_recommendation`. The
+  next mutating cycle should therefore leave the current boundary non-contained
+  set alone and either mine exact existing-container rediscoveries for safe
+  no-op consolidation proof, or move to a different candidate generator that
+  can create non-contained truth-supported bridges;
 - Cycle 98 extends the Rust boundary-join candidate diagnostics so every
   emitted candidate status gets `boundary_join_effect` annotation when
   `--component-boundary-join-candidates` is active. Previously the useful

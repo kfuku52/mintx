@@ -884,6 +884,51 @@ def boundary_join_candidate_sweep_gate_metrics(path: Path, threshold: float) -> 
             "existing_container_right_overhang_records",
             "gate_existing_container_right_overhang_records",
         ),
+        ("non_existing_container_records", "gate_non_existing_container_records"),
+        (
+            "kept_non_existing_container_records",
+            "gate_kept_non_existing_container_records",
+        ),
+        (
+            "dropped_non_existing_container_records",
+            "gate_dropped_non_existing_container_records",
+        ),
+        (
+            "non_existing_container_recall",
+            "gate_non_existing_container_recall",
+        ),
+        (
+            "truth_supported_non_existing_container_records",
+            "gate_truth_supported_non_existing_container_records",
+        ),
+        (
+            "kept_truth_supported_non_existing_container_records",
+            "gate_kept_truth_supported_non_existing_container_records",
+        ),
+        (
+            "dropped_truth_supported_non_existing_container_records",
+            "gate_dropped_truth_supported_non_existing_container_records",
+        ),
+        (
+            "truth_supported_non_existing_container_recall",
+            "gate_truth_supported_non_existing_container_recall",
+        ),
+        (
+            "truth_uncontained_non_existing_container_records",
+            "gate_truth_uncontained_non_existing_container_records",
+        ),
+        (
+            "kept_truth_uncontained_non_existing_container_records",
+            "gate_kept_truth_uncontained_non_existing_container_records",
+        ),
+        (
+            "dropped_truth_uncontained_non_existing_container_records",
+            "gate_dropped_truth_uncontained_non_existing_container_records",
+        ),
+        (
+            "truth_uncontained_non_existing_container_drop_rate",
+            "gate_truth_uncontained_non_existing_container_drop_rate",
+        ),
     ]:
         result[f"boundary_join_candidate_sweep_{target_key}"] = gate_row.get(source_key, "")
     return result
@@ -1857,6 +1902,18 @@ def write_matrix(path: Path, rows: list[dict[str, object]]) -> None:
         "boundary_join_candidate_sweep_gate_existing_container_internal_records",
         "boundary_join_candidate_sweep_gate_existing_container_left_overhang_records",
         "boundary_join_candidate_sweep_gate_existing_container_right_overhang_records",
+        "boundary_join_candidate_sweep_gate_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_kept_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_dropped_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_non_existing_container_recall",
+        "boundary_join_candidate_sweep_gate_truth_supported_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_kept_truth_supported_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_dropped_truth_supported_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_truth_supported_non_existing_container_recall",
+        "boundary_join_candidate_sweep_gate_truth_uncontained_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_kept_truth_uncontained_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_dropped_truth_uncontained_non_existing_container_records",
+        "boundary_join_candidate_sweep_gate_truth_uncontained_non_existing_container_drop_rate",
         "boundary_join_candidate_sweep_truth_log",
         "boundary_join_candidate_sweep_truth_command",
         "boundary_join_candidate_sweep_log",

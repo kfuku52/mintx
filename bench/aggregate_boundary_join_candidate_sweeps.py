@@ -66,6 +66,15 @@ COUNT_FIELDS = [
     "existing_container_internal_records",
     "existing_container_left_overhang_records",
     "existing_container_right_overhang_records",
+    "non_existing_container_records",
+    "kept_non_existing_container_records",
+    "dropped_non_existing_container_records",
+    "truth_supported_non_existing_container_records",
+    "kept_truth_supported_non_existing_container_records",
+    "dropped_truth_supported_non_existing_container_records",
+    "truth_uncontained_non_existing_container_records",
+    "kept_truth_uncontained_non_existing_container_records",
+    "dropped_truth_uncontained_non_existing_container_records",
     "accepted_records",
     "accepted_kept",
     "accepted_dropped",
@@ -115,6 +124,21 @@ RATE_FIELDS = [
         "truth_uncontained_consolidating_drop_rate",
         "dropped_truth_uncontained_consolidating_records",
         "truth_uncontained_consolidating_records",
+    ),
+    (
+        "non_existing_container_recall",
+        "kept_non_existing_container_records",
+        "non_existing_container_records",
+    ),
+    (
+        "truth_supported_non_existing_container_recall",
+        "kept_truth_supported_non_existing_container_records",
+        "truth_supported_non_existing_container_records",
+    ),
+    (
+        "truth_uncontained_non_existing_container_drop_rate",
+        "dropped_truth_uncontained_non_existing_container_records",
+        "truth_uncontained_non_existing_container_records",
     ),
 ]
 
@@ -362,6 +386,15 @@ def main() -> int:
         type=float,
         default=0.0,
         help="minimum exact same-container rediscovery rows required for recommendation",
+    )
+    parser.add_argument(
+        "--min-kept-truth-supported-non-existing-container-records",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum retained truth-supported rows that are not existing-container "
+            "rediscoveries required for recommendation"
+        ),
     )
     args = parser.parse_args()
     if args.variant_plan_out and not args.base_compare_arg.strip():
@@ -779,6 +812,11 @@ def recommendation_status(row: dict[str, str], args: argparse.Namespace) -> tupl
         < args.min_existing_container_exact_records
     ):
         reasons.append("existing_container_exact_records_below_min")
+    if (
+        (parse_float(row.get("kept_truth_supported_non_existing_container_records")) or 0.0)
+        < args.min_kept_truth_supported_non_existing_container_records
+    ):
+        reasons.append("kept_truth_supported_non_existing_container_records_below_min")
     if not rate_at_least(row, "kept_positive_records", "positive_records", args.min_positive_recall):
         reasons.append("positive_recall_below_min")
     if not rate_at_least(
@@ -822,6 +860,11 @@ def default_required_report_sum(row: dict[str, str], args: argparse.Namespace) -
         return required_report_sum_min(
             "boundary_join_candidate_sweep_gate_existing_container_records",
             args.min_existing_container_records,
+        )
+    if args.min_kept_truth_supported_non_existing_container_records > 0:
+        return required_report_sum_min(
+            "boundary_join_candidate_sweep_gate_kept_truth_supported_non_existing_container_records",
+            args.min_kept_truth_supported_non_existing_container_records,
         )
     return BOUNDARY_JOIN_PATCH_REQUIRED_REPORT_SUM
 

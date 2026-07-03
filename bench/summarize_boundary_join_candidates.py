@@ -105,6 +105,18 @@ SUMMARY_FIELDS = [
     "existing_container_internal_records",
     "existing_container_left_overhang_records",
     "existing_container_right_overhang_records",
+    "non_existing_container_records",
+    "kept_non_existing_container_records",
+    "dropped_non_existing_container_records",
+    "non_existing_container_recall",
+    "truth_supported_non_existing_container_records",
+    "kept_truth_supported_non_existing_container_records",
+    "dropped_truth_supported_non_existing_container_records",
+    "truth_supported_non_existing_container_recall",
+    "truth_uncontained_non_existing_container_records",
+    "kept_truth_uncontained_non_existing_container_records",
+    "dropped_truth_uncontained_non_existing_container_records",
+    "truth_uncontained_non_existing_container_drop_rate",
 ] + [
     f"{status}_{suffix}"
     for status in STATUS_COUNT_STATUSES
@@ -424,6 +436,33 @@ def summary_row(
         if is_consolidating(record) and record.get("truth_class") == "truth_uncontained"
     ]
     existing_container = [record for record in records if record.get("container_idx")]
+    non_existing_container = [
+        record for record in records if not record.get("container_idx")
+    ]
+    kept_non_existing_container = [
+        record for record in kept if not record.get("container_idx")
+    ]
+    truth_supported_non_existing_container = [
+        record
+        for record in non_existing_container
+        if record.get("truth_class") == "truth_supported"
+    ]
+    kept_truth_supported_non_existing_container = [
+        record
+        for record in kept_non_existing_container
+        if record.get("truth_class") == "truth_supported"
+    ]
+    truth_uncontained_non_existing_container = [
+        record
+        for record in non_existing_container
+        if record.get("truth_class") == "truth_uncontained"
+    ]
+    dropped_truth_uncontained_non_existing_container = [
+        record
+        for record in dropped
+        if not record.get("container_idx")
+        and record.get("truth_class") == "truth_uncontained"
+    ]
     abundance_values = [float_field(record, "abundance_fraction") for record in records]
     row = {
         "label": label,
@@ -563,6 +602,42 @@ def summary_row(
                 for record in existing_container
                 if float_field(record, "container_right_overhang") > 0
             )
+        ),
+        "non_existing_container_records": str(len(non_existing_container)),
+        "kept_non_existing_container_records": str(len(kept_non_existing_container)),
+        "dropped_non_existing_container_records": str(
+            len(non_existing_container) - len(kept_non_existing_container)
+        ),
+        "non_existing_container_recall": format_ratio(
+            len(kept_non_existing_container), len(non_existing_container)
+        ),
+        "truth_supported_non_existing_container_records": str(
+            len(truth_supported_non_existing_container)
+        ),
+        "kept_truth_supported_non_existing_container_records": str(
+            len(kept_truth_supported_non_existing_container)
+        ),
+        "dropped_truth_supported_non_existing_container_records": str(
+            len(truth_supported_non_existing_container)
+            - len(kept_truth_supported_non_existing_container)
+        ),
+        "truth_supported_non_existing_container_recall": format_ratio(
+            len(kept_truth_supported_non_existing_container),
+            len(truth_supported_non_existing_container),
+        ),
+        "truth_uncontained_non_existing_container_records": str(
+            len(truth_uncontained_non_existing_container)
+        ),
+        "kept_truth_uncontained_non_existing_container_records": str(
+            len(truth_uncontained_non_existing_container)
+            - len(dropped_truth_uncontained_non_existing_container)
+        ),
+        "dropped_truth_uncontained_non_existing_container_records": str(
+            len(dropped_truth_uncontained_non_existing_container)
+        ),
+        "truth_uncontained_non_existing_container_drop_rate": format_ratio(
+            len(dropped_truth_uncontained_non_existing_container),
+            len(truth_uncontained_non_existing_container),
         ),
     }
     status_totals = Counter(record["status"] for record in records)

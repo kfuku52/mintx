@@ -116,6 +116,36 @@ class SummarizeBoundaryJoinCandidatesTest(unittest.TestCase):
             self.assertEqual(rows["0"]["existing_container_internal_records"], "1")
             self.assertEqual(rows["0"]["existing_container_left_overhang_records"], "1")
             self.assertEqual(rows["0"]["existing_container_right_overhang_records"], "1")
+            self.assertEqual(rows["0"]["non_existing_container_records"], "3")
+            self.assertEqual(rows["0"]["kept_non_existing_container_records"], "3")
+            self.assertEqual(rows["0"]["truth_supported_non_existing_container_records"], "1")
+            self.assertEqual(
+                rows["0"]["kept_truth_supported_non_existing_container_records"],
+                "1",
+            )
+            self.assertEqual(rows["0"]["truth_uncontained_non_existing_container_records"], "2")
+            self.assertEqual(
+                rows["0"]["truth_uncontained_non_existing_container_drop_rate"],
+                "0",
+            )
+            self.assertEqual(rows["0.1"]["non_existing_container_records"], "3")
+            self.assertEqual(rows["0.1"]["kept_non_existing_container_records"], "1")
+            self.assertEqual(
+                rows["0.1"]["dropped_non_existing_container_records"],
+                "2",
+            )
+            self.assertEqual(
+                rows["0.1"]["kept_truth_supported_non_existing_container_records"],
+                "1",
+            )
+            self.assertEqual(
+                rows["0.1"]["dropped_truth_uncontained_non_existing_container_records"],
+                "2",
+            )
+            self.assertEqual(
+                rows["0.1"]["truth_uncontained_non_existing_container_drop_rate"],
+                "1",
+            )
             self.assertEqual(rows["0"]["consolidating_recall"], "1")
             self.assertEqual(rows["0.1"]["consolidating_records"], "1")
             self.assertEqual(rows["0.1"]["kept_consolidating_records"], "0")
