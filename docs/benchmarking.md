@@ -4834,6 +4834,84 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 135 Performance Snapshot
+
+Cycle 135 adds an opt-in terminal materialization support floor so replay can
+keep read-kmer-safe extensions that have enough independent read support while
+rejecting low-support extensions that look read-observed but risky. The new
+`bench/materialize_partial_terminal_extensions.py --min-candidate-read-support`
+gate runs before equivalent-sequence grouping and reports `filtered_support`
+rows plus the configured floor in the materialization summary.
+
+On the Cycle134 seed3 replay, the refreshed AT2G16970 terminal surface still has
+`16` terminal targets and `13` read-supported candidates. An unfiltered replay
+would apply both a `16` bp right extension of `partial_terminal_extension_4` and
+a `39` bp left extension of `partial_terminal_extension_5`; the latter has only
+one supporting read and produced one uncontained/path-chimeric record in the
+diagnostic replay. Cycle 135 therefore uses
+`--min-candidate-read-support 2` with the same strict read-kmer safety gate
+(`read_kmer_safety_k=25`, `max_extension_novel_read_kmers=0`, support fraction
+`1.0`). This filters all eight low-support left-extension rows and applies only
+the grouped right-extension row for `AT2G16970.8;AT2G16970.6;AT2G16970.4`.
+
+The applied right extension adds one `191` bp truth-contained record with `16`
+extension bases, `6` compatible reads, and `0` novel extension-context 25-mers.
+The repeated cp82 right-extension group is skipped as an existing sequence. The
+strict post-terminal internal bridge pass again selects only already-present
+cp83 rows (`2` selected, `2` existing-sequence, `0` applied), so the final replay
+is the support-gated terminal replay.
+
+Full recall and full/contained recall remain `0`, and partial interval recall
+and interval-75 recall remain `0.6533333333333333` and
+`0.02666666666666667`. Mean transcript coverage rises from
+`0.17322791993914205` to `0.1733531062220031`; k-mer recall remains
+`0.08856373263598469`, precision remains `1.0`, and uncontained/path-chimeric
+counts remain `0`/`0`. AT2G16970 interval coverage improves for `3 / 8`
+isoforms (`AT2G16970.5`, `.6`, `.8`) and worsens for `0 / 8`, while k-mer,
+largest-gap, and full-loss rows stay flat.
+
+Cycle 135 support-gated terminal-extension audit:
+`work/readterm-partial-to-full-cycle135/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle135/cycle135_performance_summary.tsv`.
+Cycle 125 is the 10-cycle baseline and Cycle 134 is the previous cycle.
+
+| metric | Cycle 125 baseline | Cycle 134 previous | Cycle 135 current | delta Cycle 135 vs Cycle 134 | delta Cycle 135 vs Cycle 125 |
+|---|---:|---:|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0.6533333333333333 | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.02666666666666667 | 0.02666666666666667 | 0.02666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1702960351969788 | 0.17322791993914205 | 0.1733531062220031 | +0.0001251862828610395 | +0.0030570710250242827 |
+| seed3 replay k-mer recall | 0.08832475872169439 | 0.08856373263598469 | 0.08856373263598469 | 0 | +0.00023897391429029968 |
+| seed3 replay k-mer precision | 1.0 | 1.0 | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay assembly records | 166 | 172 | 173 | +1 | +7 |
+| seed3 replay assembly bases | 34376 | 36196 | 36387 | +191 | +2011 |
+| terminal targets | n/a | n/a | 16 | n/a | n/a |
+| terminal extension candidate rows | n/a | n/a | 13 | n/a | n/a |
+| terminal right / left candidate rows | n/a | n/a | 5 / 8 | n/a | n/a |
+| terminal top extension bases | n/a | n/a | 16 | n/a | n/a |
+| terminal top gap after extension | n/a | n/a | 145 | n/a | n/a |
+| terminal top gap closed fraction | n/a | n/a | 0.0993788819876 | n/a | n/a |
+| terminal applied rows | n/a | n/a | 1 | n/a | n/a |
+| terminal filtered-support rows | n/a | n/a | 8 | n/a | n/a |
+| terminal existing-sequence rows | n/a | n/a | 1 | n/a | n/a |
+| terminal read-kmer-safe rows | n/a | n/a | 10 | n/a | n/a |
+| terminal read-kmer-safety-promoted rows | n/a | n/a | 1 | n/a | n/a |
+| terminal min candidate read support | n/a | n/a | 2 | n/a | n/a |
+| bridge gaps | n/a | n/a | 5 | n/a | n/a |
+| pair-window candidate rows | n/a | n/a | 5 | n/a | n/a |
+| materialization-ready rows | n/a | n/a | 2 | n/a | n/a |
+| internal selected rows | n/a | n/a | 2 | n/a | n/a |
+| internal applied rows | n/a | n/a | 0 | n/a | n/a |
+| internal existing-sequence rows | n/a | n/a | 2 | n/a | n/a |
+| AT2G16970 interval-improved rows | n/a | n/a | 3 / 8 | n/a | n/a |
+| AT2G16970 interval-worsened rows | n/a | n/a | 0 / 8 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | n/a | n/a | 0 / 8 | n/a | n/a |
+| AT2G16970 largest-gap-improved rows | n/a | n/a | 0 / 8 | n/a | n/a |
+| AT2G16970 full-loss rows | n/a | n/a | 0 / 8 | n/a | n/a |
+
 ## Cycle 134 Performance Snapshot
 
 Cycle 134 moves the terminal-extension probe from a single suffix-only gain to

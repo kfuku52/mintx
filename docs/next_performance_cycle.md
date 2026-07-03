@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 135 adds a terminal materialization support floor to avoid promoting
+  read-kmer-observed but single-read terminal extensions. The new
+  `bench/materialize_partial_terminal_extensions.py --min-candidate-read-support`
+  gate runs before equivalent-sequence grouping, reports `filtered_support`
+  rows, and records the configured floor in the materialization summary. On the
+  Cycle134 seed3 replay, the refreshed AT2G16970 terminal surface still has
+  `16` terminal targets and `13` read-supported candidates. An unfiltered
+  diagnostic applied both a `16` bp right extension of
+  `partial_terminal_extension_4` and a `39` bp left extension of
+  `partial_terminal_extension_5`; the left extension had only one supporting
+  read and produced one uncontained/path-chimeric record. With
+  `--min-candidate-read-support 2`, Cycle135 filters all eight low-support left
+  rows, applies only the grouped right extension for AT2G16970.8/6/4, and keeps
+  strict extension read-kmer safety (`0` novel extension-context 25-mers,
+  support fraction `1.0`). Full/full-contained recall remain `0`, partial
+  interval recall remains `0.6533333333333333`, and interval-75 recall remains
+  `0.02666666666666667`. Mean transcript coverage rises to
+  `0.1733531062220031`, precision stays `1.0`, and uncontained/path-chimeric
+  counts remain `0`/`0`. The strict internal follow-up again selects only
+  already-present cp83 rows, so the next cycle should either find a
+  multi-read-supported left-terminal continuation for `partial_terminal_extension_5`
+  or add a truth-free applied-record delta gate around non-existing internal
+  bridge outputs before revisiting the cp82-side candidate;
 - Cycle 134 adds terminal-gap closure accounting and uses it to replay a safer
   bidirectional terminal sweep. `bench/probe_partial_terminal_extensions.py`
   now writes `gap_after_extension_bases` and `gap_closed_fraction`, plus top-row

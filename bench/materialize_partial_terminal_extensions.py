@@ -46,6 +46,7 @@ SUMMARY_FIELDS = [
     "added_records",
     "added_bases",
     "filtered_role_rows",
+    "filtered_support_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
     "existing_sequence_rows",
@@ -67,6 +68,7 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_k",
     "max_extension_novel_read_kmers",
     "min_extension_read_kmer_support_fraction",
+    "min_candidate_read_support",
     "out",
     "applied_out",
 ]
@@ -128,6 +130,12 @@ def main() -> int:
     parser.add_argument("--max-extension-novel-read-kmers", type=int, default=0)
     parser.add_argument("--min-extension-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument(
+        "--min-candidate-read-support",
+        type=int,
+        default=0,
+        help="require each terminal-extension candidate row to have at least this read_support before grouping",
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -141,6 +149,8 @@ def main() -> int:
 
     if args.read_kmer_safety_k < 0:
         parser.error("--read-kmer-safety-k must be non-negative")
+    if args.min_candidate_read_support < 0:
+        parser.error("--min-candidate-read-support must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--read-kmer-safety-k requires --left or --right reads")
 
@@ -196,6 +206,11 @@ def materialize(
             and safety.passes
             and not has_role(row, "safe")
         )
+        if parse_int(row.get("read_support", "0")) < args.min_candidate_read_support:
+            applied_rows.append(
+                report_row(row, "", "filtered_support", "min_candidate_read_support", safety)
+            )
+            continue
         if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
             applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required", safety))
             continue
@@ -350,6 +365,7 @@ def summary_row(
             - sum(len(record.seq) for record in input_records)
         ),
         "filtered_role_rows": str(counts.get("filtered_role", 0)),
+        "filtered_support_rows": str(counts.get("filtered_support", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
@@ -378,6 +394,7 @@ def summary_row(
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
         "max_extension_novel_read_kmers": str(args.max_extension_novel_read_kmers),
         "min_extension_read_kmer_support_fraction": str(args.min_extension_read_kmer_support_fraction),
+        "min_candidate_read_support": str(args.min_candidate_read_support),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
