@@ -403,6 +403,14 @@ the TSV, and can emit extended candidate FASTA records for a replay
 `evaluate_sim.py` pass. Its summary separates safe, regression-review, and
 calibration candidates plus left/right activity, so a short terminal gain can
 be checked before stitching the extension back onto a longer partial bridge.
+Use `bench/materialize_partial_terminal_stitches.py` after that probe to
+materialize an ordered exact-overlap chain of existing records and terminal
+extension candidates. The selected TSV lists `record:NAME` and
+`extension:CANDIDATE_ID` parts plus a minimum suffix-prefix overlap. The tool
+adds a new stitched replay record without deleting the sources and writes an
+applied/summary TSV with overlap profile, missing-part, short-overlap, and
+duplicate accounting, making low-overlap partial-to-full chains auditable by
+the per-transcript delta guard before native promotion.
 Use `--read-terminal-candidate-recommendations-min-runs`,
 `--read-terminal-candidate-recommendations-min-input-rows`, and the matching
 truth-supported/uncontained floors when a guarded extend replay should require

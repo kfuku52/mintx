@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 119 materializes the first terminal-extension stitch instead of leaving
+  the Cycle 118 extensions as standalone short records. `bench/materialize_partial_terminal_stitches.py`
+  reads a selected ordered chain of `record:*` and `extension:*` parts and
+  emits a new replay FASTA record only when every adjacent pair has exact
+  suffix-prefix overlap above the selected floor. The Cycle 119 seed3 chain is
+  `extension:partial_terminal_extension_4 -> partial_internal_bridge_1 ->
+  partial_internal_bridge_2 -> extension:partial_terminal_extension_2`, with
+  overlap profile `2;610;133`, producing one `1107` bp
+  `partial_terminal_stitch_1` record. The stitched-only replay passes the
+  AT2G16970 delta guard over all eight isoforms. Keeping the Cycle 118
+  terminal-extension candidates alongside the stitched record keeps
+  full/full-contained/partial recall unchanged, keeps k-mer precision `1.0`,
+  keeps uncontained contigs `0`, and raises seed3 k-mer recall from
+  `0.08778536045801058` to `0.08786046654535895` versus Cycle 118. The
+  AT2G16970 guard passes with `8/8` interval-improved rows, `8/8` k-mer
+  improved rows, and `0` interval/k-mer/status/full-loss regressions. This is
+  still not a full transcript; the next cycle should either convert the
+  selected stitch path into a native guarded replay primitive or probe the
+  remaining `34` bp right terminal gap after `MinTx_cp82`;
 - Cycle 118 probes the Cycle 117 terminal targets against the matched seed3
   reads instead of guessing the next stitch. `bench/probe_partial_terminal_extensions.py`
   consumes the terminal-target TSV, the Cycle 116 local-walk replay FASTA, and

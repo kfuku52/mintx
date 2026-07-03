@@ -4834,6 +4834,60 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 119 Performance Snapshot
+
+Cycle 119 takes the read-supported terminal extensions from Cycle 118 and
+materializes an ordered exact-overlap stitch into the existing AT2G16970 bridge
+replay. `bench/materialize_partial_terminal_stitches.py` consumes a selected
+chain of `record:*` and `extension:*` parts, requires exact suffix-prefix
+overlap at every boundary, and appends a new stitched replay record while
+leaving all source records intact.
+
+The selected seed3 chain is
+`extension:partial_terminal_extension_4 -> partial_internal_bridge_1 ->
+partial_internal_bridge_2 -> extension:partial_terminal_extension_2`. Its
+overlap profile is `2;610;133`, yielding one `1107` bp
+`partial_terminal_stitch_1` record. The stitched-only replay passes the
+AT2G16970 delta guard over all eight isoforms. The Cycle 119 evaluation keeps
+the Cycle 118 terminal-extension candidate records and adds this stitched
+record, so full/full-contained/partial recall are still unchanged, k-mer
+precision remains `1.0`, uncontained contigs remain `0`, and seed3 k-mer recall
+improves from `0.08778536045801058` to `0.08786046654535895` versus Cycle 118.
+The guard sees `8/8` interval-improved rows, `8/8` k-mer-improved rows, and
+`0` interval, k-mer, status, or full-loss regressions.
+
+Cycle 119 terminal-stitch audit:
+`work/readterm-partial-terminal-stitch-cycle119/`. The machine-readable cycle
+table is
+`work/readterm-partial-terminal-stitch-cycle119/cycle119_performance_summary.tsv`.
+Cycle 109 is the 10-cycle baseline and Cycle 118 is the previous cycle.
+
+| metric | Cycle 109 baseline | Cycle 118 previous | Cycle 119 current | delta Cycle 119 vs Cycle 118 | delta Cycle 119 vs Cycle 109 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal-stitch selected/applied rows | n/a | not evaluated | 1 / 1 | n/a | n/a |
+| terminal-stitch added record | n/a | not evaluated | 1107 bp, overlap 2;610;133 | n/a | n/a |
+| AT2G16970 delta guard | n/a | not evaluated | pass | n/a | n/a |
+| AT2G16970 interval-improved rows | n/a | not evaluated | 8 / 8 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | n/a | not evaluated | 8 / 8 | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1670539044185212 | 0.1670539044185212 | 0 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08778536045801058 | 0.08786046654535895 | +0.00007510608734836999 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| AT2G16970.3 right / left gaps | n/a | 34 / 428 | 34 / 428 | 0 / 0 | n/a |
+| AT2G16970.3 k-mer delta vs Cycle 118 | n/a | not evaluated | +0.014239482200647302 | n/a | n/a |
+
 ## Cycle 118 Performance Snapshot
 
 Cycle 118 tests the Cycle 117 terminal-extension targets against matched reads.
