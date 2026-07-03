@@ -403,6 +403,13 @@ the TSV, and can emit extended candidate FASTA records for a replay
 `evaluate_sim.py` pass. Its summary separates safe, regression-review, and
 calibration candidates plus left/right activity, so a short terminal gain can
 be checked before stitching the extension back onto a longer partial bridge.
+Use `bench/probe_partial_terminal_walk_extensions.py` when exact read-overlap
+terminal extension is exhausted but a boundary k-mer still has a unique read
+graph continuation. It builds a compact read de Bruijn graph, walks a left or
+right terminal seed while the outgoing edge is unique, records ambiguous and
+no-walk rows explicitly, and emits candidate FASTA for guarded replay. This is
+intended for the last partial-to-full terminal bases where direct read overlap
+support may be shorter than the remaining gap.
 Use `bench/materialize_partial_terminal_stitches.py` after that probe to
 materialize an ordered exact-overlap chain of existing records and terminal
 extension candidates. The selected TSV lists `record:NAME` and

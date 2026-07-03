@@ -6,6 +6,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 120 probes the remaining Cycle 119 right-terminal gap with a unique
+  read-graph walk instead of another exact read-overlap scan.
+  `bench/probe_partial_terminal_walk_extensions.py` builds a read de Bruijn
+  graph from the matched seed3 read pairs, starts from the terminal record
+  k-mer, and walks only while the next edge is unique. On the
+  `seed3_stitched_plus` right-terminal targets it finds `5` walk candidates,
+  including `3` safe rows, and leaves the `AT2G16970.4` right target as an
+  explicit ambiguous branch. The top safe continuation extends
+  `partial_terminal_extension_1` by `14` bp with sequence `ATTTTTTTTACAAA`
+  and minimum walk-edge count `1`. Appending the walk candidates to the Cycle
+  119 replay keeps full/full-contained/partial recall unchanged, keeps k-mer
+  precision `1.0`, keeps uncontained contigs `0`, raises seed3 mean transcript
+  coverage from `0.1670539044185212` to `0.1671474829777671`, and raises seed3
+  k-mer recall from `0.08786046654535895` to `0.08790826132821701`. The
+  AT2G16970 guard passes over all eight isoforms with `3/8`
+  interval-improved rows, `3/8` k-mer-improved rows, and `0`
+  interval/k-mer/status/full-loss regressions. The top safe right gaps for
+  `AT2G16970.2`, `.3`, and `.5` shrink from `34` to `20` bp, so this is
+  measurable partial-to-longer-partial progress but still not a full transcript.
+  The next cycle should deduplicate identical walk records and either chain the
+  remaining left-prefix gap or convert this terminal-walk replay into a native
+  guarded primitive;
 - Cycle 119 materializes the first terminal-extension stitch instead of leaving
   the Cycle 118 extensions as standalone short records. `bench/materialize_partial_terminal_stitches.py`
   reads a selected ordered chain of `record:*` and `extension:*` parts and

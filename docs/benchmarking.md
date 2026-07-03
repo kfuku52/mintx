@@ -4834,6 +4834,63 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 120 Performance Snapshot
+
+Cycle 120 attacks the remaining Cycle 119 right-terminal tail with a unique
+read-graph walk. `bench/probe_partial_terminal_walk_extensions.py` builds a
+read de Bruijn graph from the matched seed3 read pairs, starts from each
+terminal record k-mer, and walks only while the outgoing edge is unique. On
+the `seed3_stitched_plus` right-terminal targets it emits `5` walk candidates,
+including `3` safe rows, and records the `AT2G16970.4` target as an ambiguous
+branch instead of forcing a sequence.
+
+The top safe continuation extends
+`work|readterm-partial-terminal-extension-cycle118|partial_terminal_extension_1`
+by `14` bp with sequence `ATTTTTTTTACAAA` and minimum walk-edge count `1`.
+Appending the walk candidates to the Cycle 119 replay keeps full/full-contained
+and partial recall unchanged, keeps k-mer precision at `1.0`, keeps
+uncontained contigs at `0`, and improves the seed3 replay locally. The
+AT2G16970 delta guard passes over all eight isoforms with `3/8`
+interval-improved rows, `3/8` k-mer-improved rows, and `0`
+interval, k-mer, status, or full-loss regressions. For `AT2G16970.3`, the
+right gap shrinks from `34` to `20` bp while the left gap remains `428` bp.
+
+Cycle 120 terminal-walk audit:
+`work/readterm-partial-terminal-walk-cycle120/`. The machine-readable cycle
+table is
+`work/readterm-partial-terminal-walk-cycle120/cycle120_performance_summary.tsv`.
+Cycle 110 is the 10-cycle baseline and Cycle 119 is the previous cycle.
+
+| metric | Cycle 110 baseline | Cycle 119 previous | Cycle 120 current | delta Cycle 120 vs Cycle 119 | delta Cycle 120 vs Cycle 110 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal-walk targets | n/a | not evaluated | 6 | n/a | n/a |
+| terminal-walk candidates | n/a | not evaluated | 5 total / 3 safe | n/a | n/a |
+| terminal-walk ambiguous rows | n/a | not evaluated | 1 | n/a | n/a |
+| AT2G16970 delta guard | n/a | not evaluated | pass | n/a | n/a |
+| AT2G16970 interval-improved rows | n/a | not evaluated | 3 / 8 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | n/a | not evaluated | 3 / 8 | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1670539044185212 | 0.1671474829777671 | +0.00009357855924591041 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08786046654535895 | 0.08790826132821701 | +0.00004779478285805994 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 162 | 163 | +1 | n/a |
+| seed3 replay assembly bases | n/a | 33716 | 33890 | +174 | n/a |
+| AT2G16970.3 right / left gaps | n/a | 34 / 428 | 20 / 428 | -14 / 0 | n/a |
+| AT2G16970.3 interval delta | n/a | not evaluated | +0.008922880815806278 | n/a | n/a |
+| AT2G16970.3 k-mer delta | n/a | not evaluated | +0.009061488673139162 | n/a | n/a |
+
 ## Cycle 119 Performance Snapshot
 
 Cycle 119 takes the read-supported terminal extensions from Cycle 118 and

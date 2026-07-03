@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""Probe de Bruijn local walks from partial terminal-extension targets."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+
+CANDIDATE_FIELDS = [
+    "candidate_id",
+    "label",
+    "gene_id",
+    "transcript",
+    "guard_roles",
+    "status",
+    "terminal_action",
+    "terminal_side",
+    "gap_bases",
+    "terminal_record",
+    "record_orientation",
+    "walk_k",
+    "seed",
+    "extension_bases",
+    "extension_sequence",
+    "path_min_edge_count",
+    "walk_status",
+    "walk_stop_reason",
+    "states_visited",
+    "record_len",
+    "extended_len",
+    "extended_record_name",
+    "terminal_walk_priority_score",
+    "source_target_row",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "target_rows",
+    "eligible_rows",
+    "missing_record_rows",
+    "unsupported_orientation_rows",
+    "walk_candidate_rows",
+    "safe_walk_candidate_rows",
+    "regression_review_walk_candidate_rows",
+    "calibration_walk_candidate_rows",
+    "right_walk_candidate_rows",
+    "left_walk_candidate_rows",
+    "no_walk_rows",
+    "ambiguous_rows",
+    "top_gene",
+    "top_transcript",
+    "top_terminal_side",
+    "top_terminal_record",
+    "top_extension_bases",
+    "top_path_min_edge_count",
+    "walk_k",
+    "min_edge_count",
+    "min_extension_bases",
+    "max_extension_bases",
+    "component_fasta",
+    "left_reads",
+    "right_reads",
+    "out",
+    "fasta_out",
+]
+
+
+DNA_COMPLEMENT = str.maketrans("ACGTN", "TGCAN")
+
+
+@dataclass(frozen=True)
+class FastaRecord:
+    header: str
+    seq: str
+
+    @property
+    def name(self) -> str:
+        return self.header.split()[0] if self.header.split() else self.header
+
+
+@dataclass(frozen=True)
+class TerminalWalk:
+    extension: str
+    min_edge_count: int
+    status: str
+    stop_reason: str
+    states_visited: int
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--terminal-targets", required=True, type=Path)
+    parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--label", help="only probe target rows with this label")
+    parser.add_argument("--side", choices=["left", "right", "both"], default="both")
+    parser.add_argument("--left", required=True, type=Path, help="left FASTQ/FASTA reads")
+    parser.add_argument("--right", required=True, type=Path, help="right FASTQ/FASTA reads")
+    parser.add_argument("--walk-k", type=int, default=21)
+    parser.add_argument("--min-edge-count", type=int, default=1)
+    parser.add_argument("--min-extension-bases", type=int, default=1)
+    parser.add_argument("--max-extension-bases", type=int, default=120)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--fasta-out", type=Path)
+    parser.add_argument(
+        "--scan-revcomp-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="add observed and reverse-complement read orientations to the graph",
+    )
+    args = parser.parse_args()
+
+    if args.walk_k <= 0:
+        parser.error("--walk-k must be positive")
+    if args.min_edge_count <= 0:
+        parser.error("--min-edge-count must be positive")
+    if args.min_extension_bases <= 0:
+        parser.error("--min-extension-bases must be positive")
+    if args.max_extension_bases < args.min_extension_bases:
+        parser.error("--max-extension-bases must be at least --min-extension-bases")
+
+    records = read_fasta_by_name(args.component_fasta)
+    targets = [
+        row
+        for row in read_tsv(args.terminal_targets)
+        if (not args.label or row.get("label", "") == args.label)
+        and (args.side == "both" or row.get("terminal_side", "") == args.side)
+    ]
+    reads = read_fastx(args.left) + read_fastx(args.right)
+    graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
+
+    rows: list[dict[str, str]] = []
+    extended_records: dict[str, FastaRecord] = {}
+    counts = Counter()
+    for row_index, row in enumerate(targets, start=1):
+        out_row, extended = probe_row(row, row_index, records, graph, args)
+        counts[out_row["status"]] += 1
+        rows.append(out_row)
+        if extended is not None:
+            extended_records[out_row["source_target_row"]] = extended
+
+    rows.sort(key=row_sort_key)
+    for rank, row in enumerate(rows, start=1):
+        if row.get("status") == "walk_candidate":
+            row["candidate_id"] = f"partial_terminal_walk_{rank}"
+            if row.get("extended_record_name"):
+                row["extended_record_name"] = row["candidate_id"]
+
+    write_tsv(args.out, rows, CANDIDATE_FIELDS)
+    if args.fasta_out:
+        write_fasta(args.fasta_out, refresh_record_names(extended_records, rows))
+    write_tsv(args.summary_out, [summary_row(targets, rows, counts, args)], SUMMARY_FIELDS)
+    return 0
+
+
+def probe_row(
+    row: dict[str, str],
+    row_index: int,
+    records: dict[str, FastaRecord],
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+) -> tuple[dict[str, str], FastaRecord | None]:
+    record = records.get(row.get("terminal_record", ""))
+    if record is None:
+        return result_row(row, row_index, "missing_record", "", empty_walk(), record, args), None
+    if row.get("record_orientation", "+") != "+":
+        return (
+            result_row(row, row_index, "unsupported_orientation", "", empty_walk(), record, args),
+            None,
+        )
+    if len(record.seq) < args.walk_k:
+        return result_row(row, row_index, "seed_too_short", "", empty_walk(), record, args), None
+
+    side = row.get("terminal_side", "")
+    if side == "left":
+        walk_seed_seq = reverse_complement(record.seq)
+        seed = walk_seed_seq[-args.walk_k :]
+        walk = terminal_walk(graph, seed, args.max_extension_bases)
+        extension = reverse_complement(walk.extension)
+    else:
+        seed = record.seq[-args.walk_k :]
+        walk = terminal_walk(graph, seed, args.max_extension_bases)
+        extension = walk.extension
+
+    status = (
+        "walk_candidate"
+        if walk.status == "walk" and len(extension) >= args.min_extension_bases
+        else "ambiguous_walk"
+        if walk.status == "ambiguous"
+        else "no_walk"
+    )
+    out = result_row(row, row_index, status, seed, walk, record, args, extension)
+    if status != "walk_candidate":
+        return out, None
+    extended_seq = extension + record.seq if side == "left" else record.seq + extension
+    return out, FastaRecord(extended_header(out, row, record), extended_seq)
+
+
+def terminal_walk(
+    graph: dict[str, dict[str, int]],
+    seed: str,
+    max_extension_bases: int,
+) -> TerminalWalk:
+    node = seed
+    extension = []
+    min_edge = 10**9
+    states = 0
+    for _ in range(max_extension_bases):
+        states += 1
+        outs = sorted(graph.get(node, {}).items(), key=lambda item: (-item[1], item[0]))
+        if not outs:
+            break
+        if len(outs) > 1:
+            return TerminalWalk(
+                "".join(extension),
+                min_edge if extension else 0,
+                "ambiguous",
+                "branch",
+                states,
+            )
+        next_node, count = outs[0]
+        extension.append(next_node[-1])
+        min_edge = min(min_edge, count)
+        node = next_node
+    stop_reason = "max_extension" if len(extension) == max_extension_bases else "dead_end"
+    return TerminalWalk(
+        "".join(extension),
+        min_edge if extension else 0,
+        "walk" if extension else "no_walk",
+        stop_reason,
+        states,
+    )
+
+
+def build_kmer_graph(
+    reads: list[str],
+    k: int,
+    min_edge_count: int,
+    scan_revcomp: bool,
+) -> dict[str, dict[str, int]]:
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for read in reads:
+        for seq in oriented_reads(read, scan_revcomp):
+            if len(seq) < k + 1:
+                continue
+            for pos in range(0, len(seq) - k):
+                left = seq[pos : pos + k]
+                right = seq[pos + 1 : pos + k + 1]
+                if "N" in left or "N" in right:
+                    continue
+                counts[left][right] += 1
+    return {
+        left: {right: count for right, count in rights.items() if count >= min_edge_count}
+        for left, rights in counts.items()
+    }
+
+
+def result_row(
+    row: dict[str, str],
+    row_index: int,
+    status: str,
+    seed: str,
+    walk: TerminalWalk,
+    record: FastaRecord | None,
+    args: argparse.Namespace,
+    extension: str | None = None,
+) -> dict[str, str]:
+    extension = walk.extension if extension is None else extension
+    record_len = len(record.seq) if record else 0
+    extended_len = record_len + len(extension) if status == "walk_candidate" else 0
+    return {
+        "candidate_id": f"target_row_{row_index}",
+        "label": row.get("label", args.label or ""),
+        "gene_id": row.get("gene_id", ""),
+        "transcript": row.get("transcript", ""),
+        "guard_roles": row.get("guard_roles", ""),
+        "status": status,
+        "terminal_action": row.get("terminal_action", ""),
+        "terminal_side": row.get("terminal_side", ""),
+        "gap_bases": row.get("gap_bases", ""),
+        "terminal_record": row.get("terminal_record", ""),
+        "record_orientation": row.get("record_orientation", ""),
+        "walk_k": str(args.walk_k),
+        "seed": seed,
+        "extension_bases": str(len(extension) if status == "walk_candidate" else 0),
+        "extension_sequence": extension if status == "walk_candidate" else "",
+        "path_min_edge_count": str(walk.min_edge_count if status == "walk_candidate" else 0),
+        "walk_status": walk.status,
+        "walk_stop_reason": walk.stop_reason,
+        "states_visited": str(walk.states_visited),
+        "record_len": str(record_len),
+        "extended_len": str(extended_len),
+        "extended_record_name": "candidate" if status == "walk_candidate" else "",
+        "terminal_walk_priority_score": priority_score(row, status, walk, extension),
+        "source_target_row": str(row_index),
+    }
+
+
+def priority_score(
+    row: dict[str, str],
+    status: str,
+    walk: TerminalWalk,
+    extension: str,
+) -> str:
+    status_bonus = 1000.0 if status == "walk_candidate" else 0.0
+    role_bonus = 100.0 if "safe" in row.get("guard_roles", "").split(";") else 0.0
+    gap = parse_int(row.get("gap_bases", "0"))
+    coverage = parse_float(row.get("interval_coverage", "0"))
+    kmer = parse_float(row.get("kmer_coverage", "0"))
+    score = (
+        status_bonus
+        + role_bonus
+        + len(extension) * 2.0
+        + walk.min_edge_count * 10.0
+        + coverage * 100.0
+        + kmer * 25.0
+        - gap / 100.0
+    )
+    return f"{score:.6f}"
+
+
+def summary_row(
+    targets: list[dict[str, str]],
+    rows: list[dict[str, str]],
+    counts: Counter[str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    selected = [row for row in rows if row.get("status") == "walk_candidate"]
+    top = selected[0] if selected else {}
+    return {
+        "label": args.label or unique_join(row.get("label", "") for row in targets),
+        "target_rows": str(len(targets)),
+        "eligible_rows": str(
+            len(targets)
+            - counts.get("missing_record", 0)
+            - counts.get("unsupported_orientation", 0)
+        ),
+        "missing_record_rows": str(counts.get("missing_record", 0)),
+        "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
+        "walk_candidate_rows": str(counts.get("walk_candidate", 0)),
+        "safe_walk_candidate_rows": str(count_role(selected, "safe")),
+        "regression_review_walk_candidate_rows": str(count_role(selected, "regression_review")),
+        "calibration_walk_candidate_rows": str(count_role(selected, "calibration")),
+        "right_walk_candidate_rows": str(
+            sum(row.get("terminal_side") == "right" for row in selected)
+        ),
+        "left_walk_candidate_rows": str(
+            sum(row.get("terminal_side") == "left" for row in selected)
+        ),
+        "no_walk_rows": str(counts.get("no_walk", 0)),
+        "ambiguous_rows": str(counts.get("ambiguous_walk", 0)),
+        "top_gene": top.get("gene_id", ""),
+        "top_transcript": top.get("transcript", ""),
+        "top_terminal_side": top.get("terminal_side", ""),
+        "top_terminal_record": top.get("terminal_record", ""),
+        "top_extension_bases": top.get("extension_bases", ""),
+        "top_path_min_edge_count": top.get("path_min_edge_count", ""),
+        "walk_k": str(args.walk_k),
+        "min_edge_count": str(args.min_edge_count),
+        "min_extension_bases": str(args.min_extension_bases),
+        "max_extension_bases": str(args.max_extension_bases),
+        "component_fasta": str(args.component_fasta),
+        "left_reads": str(args.left),
+        "right_reads": str(args.right),
+        "out": str(args.out),
+        "fasta_out": str(args.fasta_out or ""),
+    }
+
+
+def row_sort_key(row: dict[str, str]) -> tuple[float, int, int, str, str]:
+    return (
+        -parse_float(row.get("terminal_walk_priority_score", "0")),
+        parse_int(row.get("gap_bases", "0")),
+        -parse_int(row.get("extension_bases", "0")),
+        row.get("transcript", ""),
+        row.get("terminal_side", ""),
+    )
+
+
+def refresh_record_names(
+    records: dict[str, FastaRecord],
+    rows: list[dict[str, str]],
+) -> list[FastaRecord]:
+    out: list[FastaRecord] = []
+    for row in rows:
+        if row.get("status") != "walk_candidate":
+            continue
+        record = records.get(row.get("source_target_row", ""))
+        if record is None:
+            continue
+        header = re.sub(r"^\S+", row.get("candidate_id", ""), record.header, count=1)
+        out.append(FastaRecord(header, record.seq))
+    return out
+
+
+def extended_header(
+    row_out: dict[str, str],
+    row: dict[str, str],
+    record: FastaRecord,
+) -> str:
+    return (
+        f"{row_out['extended_record_name']} len={row_out['extended_len']}"
+        f" materialized_partial_terminal_walk=true"
+        f" label={row_out['label']}"
+        f" gene_id={row_out['gene_id']}"
+        f" transcript={row_out['transcript']}"
+        f" terminal_record={record.name}"
+        f" terminal_side={row_out['terminal_side']}"
+        f" gap_bases={row.get('gap_bases', '')}"
+        f" walk_k={row_out['walk_k']}"
+        f" extension_bases={row_out['extension_bases']}"
+        f" path_min_edge_count={row_out['path_min_edge_count']}"
+    )
+
+
+def empty_walk() -> TerminalWalk:
+    return TerminalWalk("", 0, "no_walk", "", 0)
+
+
+def count_role(rows: list[dict[str, str]], role: str) -> int:
+    return sum(role in row.get("guard_roles", "").split(";") for row in rows)
+
+
+def unique_join(values) -> str:
+    return ";".join(sorted({value for value in values if value}))
+
+
+def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:
+    return {record.name: record for record in read_fasta(path)}
+
+
+def read_fasta(path: Path) -> list[FastaRecord]:
+    records: list[FastaRecord] = []
+    header: str | None = None
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    records.append(FastaRecord(header, "".join(parts).upper()))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header is not None:
+        records.append(FastaRecord(header, "".join(parts).upper()))
+    return records
+
+
+def read_fastx(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences(handle)
+        return read_fasta_sequences(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_sequences(handle) -> list[str]:
+    reads: list[str] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(seq)
+
+
+def read_fasta_sequences(handle) -> list[str]:
+    records: list[str] = []
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if parts:
+                records.append("".join(parts).upper())
+                parts = []
+        else:
+            parts.append(line)
+    if parts:
+        records.append("".join(parts).upper())
+    return records
+
+
+def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
+    seq = seq.upper()
+    if not scan_revcomp:
+        return [seq]
+    rc = reverse_complement(seq)
+    return [seq] if rc == seq else [seq, rc]
+
+
+def reverse_complement(seq: str) -> str:
+    return seq.translate(DNA_COMPLEMENT)[::-1]
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fields,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def write_fasta(path: Path, records: list[FastaRecord]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in records:
+            handle.write(f">{record.header}\n")
+            for offset in range(0, len(record.seq), 80):
+                handle.write(record.seq[offset : offset + 80] + "\n")
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except ValueError:
+        return 0
+
+
+def parse_float(raw: str) -> float:
+    try:
+        return float(raw)
+    except ValueError:
+        return 0.0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
