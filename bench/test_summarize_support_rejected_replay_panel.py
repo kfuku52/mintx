@@ -198,6 +198,14 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 row["required_summary_sum_delta"],
             )
             self.assertIn(
+                "read_terminal_support_rejected_replay_delta_target_terminal_gap_improved_transcripts>=1",
+                row["required_summary_sum_delta"],
+            )
+            self.assertIn(
+                "read_terminal_support_rejected_replay_delta_target_terminal_gap_worsened_transcripts<=0",
+                row["required_summary_sum_delta"],
+            )
+            self.assertIn(
                 "read_terminal_support_rejected_replay_selected_rows>=1",
                 row["required_report_sum"],
             )

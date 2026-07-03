@@ -41,7 +41,10 @@ DEFAULT_REQUIRED_REPORT_SUM = (
 DEFAULT_REQUIRED_SUMMARY_SUM_DELTA = (
     f"{DELTA_PREFIX}kmer_improved_transcripts>=1;"
     f"{DELTA_PREFIX}kmer_worsened_transcripts<=0;"
-    f"{DELTA_PREFIX}interval_worsened_transcripts<=0"
+    f"{DELTA_PREFIX}interval_worsened_transcripts<=0;"
+    f"{DELTA_PREFIX}target_terminal_gap_improved_transcripts>=1;"
+    f"{DELTA_PREFIX}target_terminal_gap_worsened_transcripts<=0;"
+    f"{DELTA_PREFIX}target_interval_worsened_transcripts<=0"
 )
 
 PER_RUN_FIELDS = [

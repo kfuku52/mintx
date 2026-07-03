@@ -1386,6 +1386,34 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-target-interval-improved-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-target-terminal-gap-improved-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-target-recovered-converted-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-min-target-completion-bucket-resolved-transcripts",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-max-target-interval-worsened-transcripts",
+        type=float,
+    )
+    parser.add_argument(
+        "--read-terminal-support-rejected-replay-recommendations-max-target-terminal-gap-worsened-transcripts",
+        type=float,
+    )
+    parser.add_argument(
         "--read-terminal-support-rejected-replay-recommendations-required-eval-sum-delta",
         action="append",
         default=[],
@@ -4574,7 +4602,35 @@ def build_read_terminal_support_rejected_replay_recommendations_cmd(
         f"{args.read_terminal_support_rejected_replay_recommendations_min_interval_improved_transcripts:.12g}",
         "--min-terminal-gap-improved-transcripts",
         f"{args.read_terminal_support_rejected_replay_recommendations_min_terminal_gap_improved_transcripts:.12g}",
+        "--min-target-interval-improved-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_target_interval_improved_transcripts:.12g}",
+        "--min-target-terminal-gap-improved-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_target_terminal_gap_improved_transcripts:.12g}",
+        "--min-target-recovered-converted-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_target_recovered_converted_transcripts:.12g}",
+        "--min-target-completion-bucket-resolved-transcripts",
+        f"{args.read_terminal_support_rejected_replay_recommendations_min_target_completion_bucket_resolved_transcripts:.12g}",
     ]
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_max_target_interval_worsened_transcripts
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--max-target-interval-worsened-transcripts",
+                f"{args.read_terminal_support_rejected_replay_recommendations_max_target_interval_worsened_transcripts:.12g}",
+            ]
+        )
+    if (
+        args.read_terminal_support_rejected_replay_recommendations_max_target_terminal_gap_worsened_transcripts
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--max-target-terminal-gap-worsened-transcripts",
+                f"{args.read_terminal_support_rejected_replay_recommendations_max_target_terminal_gap_worsened_transcripts:.12g}",
+            ]
+        )
     if args.read_terminal_support_rejected_replay_recommendations_per_run_out:
         cmd.extend(
             [

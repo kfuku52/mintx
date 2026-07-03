@@ -3461,3 +3461,68 @@ worsenings). That should not be interpreted as a full-recall improvement; it is
 the worklist for the next cycle. The missing piece is a promotion rule that
 turns those safe gap reductions into bucket resolution or full/contained
 recovery.
+
+## Cycle 76 Performance Snapshot
+
+Cycle 76 connects the target-aware partial-completion signal to the standard
+replay recommendation path. `bench/summarize_support_rejected_replay_panel.py`
+now includes target terminal-gap improvement, target terminal-gap non-worsening,
+and target interval non-worsening in its default `candidate_delta_gate` and
+`required_summary_sum_delta`, so emitted variant plans carry those conditions
+into strict-delta replay without hand-copying extra gates. Both
+`bench/run_real_panel.py` and `bench/run_real_read_panel.py` now forward explicit
+target thresholds for the same support-rejected replay recommendation step.
+
+The target-gated aggregate in
+`work/degraded-recall-target-gates-cycle76/` recommends the existing safe suffix
+replay only after requiring `28` target terminal-gap improvements and `0`
+worsenings. Because this is a handoff/gating cycle rather than an assembler
+mutation, headline assembly metrics are intentionally flat versus Cycle 75. The
+important change is that the next broader rescue replay will be filtered by
+measured target-gap movement by default.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-target-gates-cycle76/`. The machine-readable table is
+`work/degraded-recall-target-gates-cycle76/cycle76_performance_summary.tsv`.
+Cycle 66 is the 10-cycle baseline and Cycle 75 is the previous cycle.
+
+| metric | Cycle 66 baseline | Cycle 75 previous | Cycle 76 current | delta Cycle 76 vs Cycle 75 | delta Cycle 76 vs Cycle 66 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.255555555555556 | 0.255555555555556 | 0 | 0 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0566666666666667 | 0.0566666666666667 | 0 | 0 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.159992708082545 | 0.159992708082545 | 0 | 0 |
+| k-mer recall | 0.0863481030592075 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0000386910146946 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 449 | 449 | 0 | 0 |
+| assembly bases | 87734 | 87973 | 87973 | 0 | +239 |
+| support-rejected replay selected rows | 8 | 8 | 8 | 0 | 0 |
+| support-rejected replay added bases | 44 | 44 | 44 | 0 | 0 |
+| replay k-mer-improved transcripts | 45 | 45 | 45 | 0 | 0 |
+| replay interval-improved transcripts | 39 | 39 | 39 | 0 | 0 |
+| replay interval-worsened transcripts | 0 | 0 | 0 | 0 | 0 |
+| target terminal-gap-improved transcripts | n/a | 28 | 28 | 0 | n/a |
+| target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| target uncovered-bases delta | n/a | -250 | -250 | 0 | n/a |
+| target completion buckets resolved | n/a | 0 | 0 | 0 | n/a |
+| target-gated recommendation | n/a | n/a | true | n/a | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| stitch candidate report rows | n/a | 92 | 92 | 0 | n/a |
+| candidate source-context truth-supported rows | n/a | 92 | 92 | 0 | n/a |
+| candidate source-context boundary rows | n/a | 0 | 0 | 0 | n/a |
+| candidate source-context same-component shared rows | n/a | 0 | 0 | 0 | n/a |
+| report min_len | 116 | 116 | 116 | 0 | 0 |
+| mean wall time, seconds | 0.200666666666667 | 0.2 | 0.2 | 0 | -0.000666666666667 |
+| max peak RSS, bytes | 38092800 | 36089856 | 36089856 | 0 | -2002944 |
+
+The gate handoff is now ready for the next actual mutating cycle: broaden the
+rescue/stitch candidate class, then require the emitted strict-delta row to
+retain precision/uncontained safety while reducing a target gap and, preferably,
+moving at least one transcript out of a completion bucket.

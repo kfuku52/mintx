@@ -699,6 +699,10 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "2",
                     "--read-terminal-support-rejected-replay-recommendations-min-terminal-gap-improved-transcripts",
                     "1",
+                    "--read-terminal-support-rejected-replay-recommendations-min-target-terminal-gap-improved-transcripts",
+                    "1",
+                    "--read-terminal-support-rejected-replay-recommendations-max-target-terminal-gap-worsened-transcripts",
+                    "0",
                     "--read-terminal-support-rejected-replay-recommendations-required-eval-sum-delta",
                     "interval_covered_75_recall>=0",
                     "--read-terminal-support-rejected-replay-recommendations-candidate-delta-gate",
@@ -1463,6 +1467,14 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn("--min-kmer-improved-transcripts 2", support_rejected_command)
             self.assertIn(
                 "--min-terminal-gap-improved-transcripts 1",
+                support_rejected_command,
+            )
+            self.assertIn(
+                "--min-target-terminal-gap-improved-transcripts 1",
+                support_rejected_command,
+            )
+            self.assertIn(
+                "--max-target-terminal-gap-worsened-transcripts 0",
                 support_rejected_command,
             )
             self.assertIn(

@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 76 turns the Cycle 75 target-aware replay delta from a manual
+  diagnostic into the standard replay recommendation handoff. The
+  support-rejected replay panel aggregator now includes target terminal-gap
+  improvement, target terminal-gap non-worsening, and target interval
+  non-worsening in its default `candidate_delta_gate` and
+  `required_summary_sum_delta`. `bench/run_real_panel.py` and
+  `bench/run_real_read_panel.py` also forward explicit target-aware thresholds
+  such as
+  `--read-terminal-support-rejected-replay-recommendations-min-target-terminal-gap-improved-transcripts`
+  and
+  `--read-terminal-support-rejected-replay-recommendations-max-target-terminal-gap-worsened-transcripts`.
+  The target-gated aggregate in
+  `work/degraded-recall-target-gates-cycle76/` recommends the existing safe
+  suffix replay only after it clears `28` target terminal-gap improvements and
+  `0` target terminal-gap worsenings, and its variant plan now carries those
+  target gates into strict-delta replay. Headline assembly metrics remain flat
+  versus Cycle 75: full transcript recall `0.00111111111111111`,
+  full/contained recall `0.00111111111111111`, partial interval recall
+  `0.637777777777778`, mean transcript coverage `0.159992708082545`, k-mer
+  recall `0.0863867940739021`, k-mer precision `1`, and novel-kmer
+  uncontained contigs `0`. The next mutating step should use this standard
+  target-gated handoff to test broader bridge/extend/stitch rescue rows, with
+  bucket resolution or full/contained conversion as the acceptance signal;
 - Cycle 75 adds target-aware partial-completion accounting to
   `bench/summarize_support_rejected_replay_deltas.py` and forwards those fields
   through `bench/summarize_support_rejected_replay_panel.py`. Replay delta
