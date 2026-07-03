@@ -28,6 +28,9 @@ APPLIED_FIELDS = [
     "read_support",
     "conflicting_read_count",
     "support_margin",
+    "near_conflicting_read_count",
+    "distant_conflicting_read_count",
+    "distant_support_margin",
     "overlap_bases",
     "output_record_name",
     "read_kmer_safety_status",
@@ -50,6 +53,7 @@ SUMMARY_FIELDS = [
     "filtered_role_rows",
     "filtered_support_rows",
     "filtered_support_margin_rows",
+    "filtered_distant_support_margin_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
     "existing_sequence_rows",
@@ -73,6 +77,7 @@ SUMMARY_FIELDS = [
     "min_extension_read_kmer_support_fraction",
     "min_candidate_read_support",
     "min_candidate_support_margin",
+    "min_candidate_distant_support_margin",
     "out",
     "applied_out",
 ]
@@ -149,6 +154,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-candidate-distant-support-margin",
+        type=int,
+        default=0,
+        help=(
+            "require read_support minus distant_conflicting_read_count to be at least "
+            "this value before grouping"
+        ),
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -166,6 +180,8 @@ def main() -> int:
         parser.error("--min-candidate-read-support must be non-negative")
     if args.min_candidate_support_margin < 0:
         parser.error("--min-candidate-support-margin must be non-negative")
+    if args.min_candidate_distant_support_margin < 0:
+        parser.error("--min-candidate-distant-support-margin must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--read-kmer-safety-k requires --left or --right reads")
 
@@ -231,6 +247,17 @@ def materialize(
                 report_row(row, "", "filtered_support_margin", "min_candidate_support_margin", safety)
             )
             continue
+        if candidate_distant_support_margin(row) < args.min_candidate_distant_support_margin:
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_distant_support_margin",
+                    "min_candidate_distant_support_margin",
+                    safety,
+                )
+            )
+            continue
         if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
             applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required", safety))
             continue
@@ -281,6 +308,15 @@ def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
         primary[field] = max_int_string(row.get(field, "") for row in rows)
     primary["conflicting_read_count"] = max_int_string(row.get("conflicting_read_count", "") for row in rows)
     primary["support_margin"] = max_int_string(candidate_support_margin(row) for row in rows)
+    primary["near_conflicting_read_count"] = max_int_string(
+        row.get("near_conflicting_read_count", "") for row in rows
+    )
+    primary["distant_conflicting_read_count"] = max_int_string(
+        distant_conflicting_read_count(row) for row in rows
+    )
+    primary["distant_support_margin"] = max_int_string(
+        candidate_distant_support_margin(row) for row in rows
+    )
     return primary
 
 
@@ -350,6 +386,9 @@ def report_row(
         "read_support": row.get("read_support", ""),
         "conflicting_read_count": row.get("conflicting_read_count", ""),
         "support_margin": row.get("support_margin", str(candidate_support_margin(row))),
+        "near_conflicting_read_count": row.get("near_conflicting_read_count", "0"),
+        "distant_conflicting_read_count": str(distant_conflicting_read_count(row)),
+        "distant_support_margin": str(candidate_distant_support_margin(row)),
         "overlap_bases": row.get("overlap_bases", ""),
         "output_record_name": output_name,
         "read_kmer_safety_status": safety.status,
@@ -391,6 +430,9 @@ def summary_row(
         "filtered_role_rows": str(counts.get("filtered_role", 0)),
         "filtered_support_rows": str(counts.get("filtered_support", 0)),
         "filtered_support_margin_rows": str(counts.get("filtered_support_margin", 0)),
+        "filtered_distant_support_margin_rows": str(
+            counts.get("filtered_distant_support_margin", 0)
+        ),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
@@ -421,6 +463,9 @@ def summary_row(
         "min_extension_read_kmer_support_fraction": str(args.min_extension_read_kmer_support_fraction),
         "min_candidate_read_support": str(args.min_candidate_read_support),
         "min_candidate_support_margin": str(args.min_candidate_support_margin),
+        "min_candidate_distant_support_margin": str(
+            args.min_candidate_distant_support_margin
+        ),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
     }
@@ -466,6 +511,18 @@ def max_int_string(values: Iterable[object]) -> str:
 
 def candidate_support_margin(row: dict[str, str]) -> int:
     return parse_int(row.get("read_support", "0")) - parse_int(row.get("conflicting_read_count", "0"))
+
+
+def distant_conflicting_read_count(row: dict[str, str]) -> int:
+    if row.get("distant_conflicting_read_count", "") != "":
+        return parse_int(row.get("distant_conflicting_read_count", "0"))
+    return parse_int(row.get("conflicting_read_count", "0"))
+
+
+def candidate_distant_support_margin(row: dict[str, str]) -> int:
+    if row.get("distant_support_margin", "") != "":
+        return parse_int(row.get("distant_support_margin", "0"))
+    return parse_int(row.get("read_support", "0")) - distant_conflicting_read_count(row)
 
 
 def parse_int(value: object) -> int:

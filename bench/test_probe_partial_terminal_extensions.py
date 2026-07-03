@@ -199,6 +199,131 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             fasta_rows = read_fasta(fasta)
             self.assertEqual(fasta_rows[0][1], "AAAACCCCGGGGTTTT")
 
+    def test_reports_near_and_distant_extension_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nCCCCGGGG\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe\tleft\t4\t"
+                "rec1\t+\tleft_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text(
+                "@r1\nAAAACCCC\n+\n########\n"
+                "@r2\nAAATCCCC\n+\n########\n"
+                "@r3\nTTTTCCCC\n+\n########\n"
+            )
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--near-conflict-mismatches",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["extension_sequence"], "AAAT")
+            self.assertEqual(row["read_support"], "1")
+            self.assertEqual(row["conflicting_read_count"], "2")
+            self.assertEqual(row["support_margin"], "-1")
+            self.assertEqual(row["near_conflicting_read_count"], "1")
+            self.assertEqual(row["distant_conflicting_read_count"], "1")
+            self.assertEqual(row["distant_support_margin"], "0")
+
+    def test_mate_containment_breaks_near_conflict_tie(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nCCCCGGGG\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe\tleft\t4\t"
+                "rec1\t+\tleft_terminal_extend\t0.7\t0.8\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@r1/1\nAAAACCCC\n+\n########\n"
+                "@r2/1\nAAATCCCC\n+\n########\n"
+            )
+            right.write_text(
+                "@r1/2\nAAAACCCCGGGG\n+\n############\n"
+                "@r2/2\nTTTTAAAA\n+\n########\n"
+            )
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--min-anchor",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--near-conflict-mismatches",
+                    "1",
+                    "--mate-containment-min-bases",
+                    "8",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["extension_sequence"], "AAAA")
+            self.assertEqual(row["conflicting_read_count"], "1")
+            self.assertEqual(row["near_conflicting_read_count"], "1")
+            self.assertEqual(row["distant_conflicting_read_count"], "0")
+            self.assertEqual(row["distant_support_margin"], "1")
+            self.assertEqual(row["mate_containment_support"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

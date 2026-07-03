@@ -33,7 +33,11 @@ CANDIDATE_FIELDS = [
     "read_support",
     "exact_read_support",
     "conflicting_read_count",
+    "near_conflicting_read_count",
+    "distant_conflicting_read_count",
     "support_margin",
+    "distant_support_margin",
+    "mate_containment_support",
     "supported_overlap_count",
     "min_supported_overlap",
     "max_supported_overlap",
@@ -100,6 +104,9 @@ class ExtensionSupport:
     read_support: int
     exact_read_support: int
     conflicting_read_count: int
+    near_conflicting_read_count: int
+    distant_conflicting_read_count: int
+    mate_containment_support: int
     overlap_bases: int
     extension_sequence: str
     supported_overlap_count: int
@@ -115,6 +122,23 @@ class ExtensionSupport:
     def support_margin(self) -> int:
         return self.read_support - self.conflicting_read_count
 
+    @property
+    def distant_support_margin(self) -> int:
+        return self.read_support - self.distant_conflicting_read_count
+
+
+@dataclass(frozen=True)
+class ReadInput:
+    read: str
+    mate: str = ""
+
+
+@dataclass(frozen=True)
+class ExtensionObservation:
+    extension: str
+    overlap: int
+    mate: str = ""
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -128,6 +152,24 @@ def main() -> int:
     parser.add_argument("--max-overlap", type=int, default=100)
     parser.add_argument("--max-extension-bases", type=int, default=120)
     parser.add_argument("--min-read-support", type=int, default=1)
+    parser.add_argument(
+        "--near-conflict-mismatches",
+        type=int,
+        default=0,
+        help=(
+            "count same-length conflicting extensions within this Hamming distance "
+            "as near conflicts instead of distant conflicts"
+        ),
+    )
+    parser.add_argument(
+        "--mate-containment-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "when paired reads are provided, prefer extensions whose supporting read's mate "
+            "shares at least this many exact bases with the candidate extended sequence"
+        ),
+    )
     parser.add_argument("--max-profile-entries", type=int, default=20)
     parser.add_argument(
         "--scan-revcomp-reads",
@@ -148,6 +190,10 @@ def main() -> int:
         parser.error("--max-extension-bases must be positive")
     if args.min_read_support <= 0:
         parser.error("--min-read-support must be positive")
+    if args.near_conflict_mismatches < 0:
+        parser.error("--near-conflict-mismatches must be non-negative")
+    if args.mate_containment_min_bases < 0:
+        parser.error("--mate-containment-min-bases must be non-negative")
 
     records = read_fasta_by_name(args.component_fasta)
     targets = [
@@ -156,17 +202,13 @@ def main() -> int:
         if (not args.label or row.get("label", "") == args.label)
         and (args.side == "both" or row.get("terminal_side", "") == args.side)
     ]
-    reads = []
-    if args.left:
-        reads.extend(read_fastx(args.left))
-    if args.right:
-        reads.extend(read_fastx(args.right))
+    read_inputs = read_inputs_from_args(args)
 
     rows: list[dict[str, str]] = []
     extended_records: dict[str, FastaRecord] = {}
     counters = Counter()
     for row_index, row in enumerate(targets, start=1):
-        out_row, extended = probe_target_row(row, row_index, records, reads, args)
+        out_row, extended = probe_target_row(row, row_index, records, read_inputs, args)
         counters[out_row["status"]] += 1
         rows.append(out_row)
         if extended is not None:
@@ -186,11 +228,32 @@ def main() -> int:
     return 0
 
 
+def read_inputs_from_args(args: argparse.Namespace) -> list[ReadInput]:
+    if args.left and args.right:
+        left_reads = read_fastx(args.left)
+        right_reads = read_fastx(args.right)
+        paired = [
+            ReadInput(left, right)
+            for left, right in zip(left_reads, right_reads, strict=False)
+        ]
+        paired.extend(
+            ReadInput(right, left)
+            for left, right in zip(left_reads, right_reads, strict=False)
+        )
+        return paired
+    reads: list[str] = []
+    if args.left:
+        reads.extend(read_fastx(args.left))
+    if args.right:
+        reads.extend(read_fastx(args.right))
+    return [ReadInput(read) for read in reads]
+
+
 def probe_target_row(
     row: dict[str, str],
     row_index: int,
     records: dict[str, FastaRecord],
-    reads: list[str],
+    read_inputs: list[ReadInput],
     args: argparse.Namespace,
 ) -> tuple[dict[str, str], FastaRecord | None]:
     record = records.get(row.get("terminal_record", ""))
@@ -210,12 +273,14 @@ def probe_target_row(
     support = terminal_support(
         oriented_seq,
         row.get("terminal_side", ""),
-        reads,
+        read_inputs,
         args.min_anchor,
         args.max_overlap,
         args.max_extension_bases,
         args.max_profile_entries,
         args.scan_revcomp_reads,
+        args.near_conflict_mismatches,
+        args.mate_containment_min_bases,
     )
     status = (
         "candidate"
@@ -236,46 +301,79 @@ def probe_target_row(
 def terminal_support(
     seq: str,
     side: str,
-    reads: list[str],
+    read_inputs: list[ReadInput],
     min_anchor: int,
     max_overlap: int,
     max_extension_bases: int,
     max_profile_entries: int,
     scan_revcomp: bool,
+    near_conflict_mismatches: int,
+    mate_containment_min_bases: int,
 ) -> ExtensionSupport:
-    observed: list[tuple[str, int]] = []
-    for read in reads:
+    observed: list[ExtensionObservation] = []
+    for read_input in read_inputs:
         best = best_read_extension(
             seq,
             side,
-            read,
+            read_input.read,
             min_anchor,
             max_overlap,
             max_extension_bases,
             scan_revcomp,
         )
         if best:
-            observed.append(best)
+            observed.append(
+                ExtensionObservation(
+                    extension=best[0],
+                    overlap=best[1],
+                    mate=read_input.mate,
+                )
+            )
     if not observed:
         return empty_support()
 
-    exact_counts: Counter[str] = Counter(extension for extension, _overlap in observed)
+    exact_counts: Counter[str] = Counter(obs.extension for obs in observed)
     overlap_by_extension: dict[str, int] = {}
-    for extension, overlap in observed:
-        overlap_by_extension[extension] = max(overlap_by_extension.get(extension, 0), overlap)
+    for obs in observed:
+        overlap_by_extension[obs.extension] = max(
+            overlap_by_extension.get(obs.extension, 0), obs.overlap
+        )
 
     best_extension = ""
-    best_rank: tuple[int, int, int, str] | None = None
+    best_rank: tuple[int, int, int, int, int, str] | None = None
     best_support = 0
     best_conflicts = 0
+    best_near_conflicts = 0
+    best_distant_conflicts = 0
+    best_mate_containment_support = 0
     for extension in sorted(exact_counts):
         support = sum(
-            compatible_extension(extension, other, side=side)
-            for other, _overlap in observed
+            compatible_extension(extension, obs.extension, side=side)
+            for obs in observed
+        )
+        near_conflicts = sum(
+            (not compatible_extension(extension, obs.extension, side=side))
+            and near_extension_conflict(
+                extension,
+                obs.extension,
+                near_conflict_mismatches,
+            )
+            for obs in observed
         )
         conflicts = len(observed) - support
+        distant_conflicts = conflicts - near_conflicts
+        mate_containment_support = extension_mate_containment_support(
+            seq,
+            side,
+            extension,
+            observed,
+            mate_containment_min_bases,
+            scan_revcomp,
+        )
         rank = (
             support,
+            mate_containment_support,
+            -distant_conflicts,
             len(extension),
             overlap_by_extension.get(extension, 0),
             extension,
@@ -285,13 +383,16 @@ def terminal_support(
             best_extension = extension
             best_support = support
             best_conflicts = conflicts
+            best_near_conflicts = near_conflicts
+            best_distant_conflicts = distant_conflicts
+            best_mate_containment_support = mate_containment_support
 
-    overlaps = [overlap for _extension, overlap in observed]
+    overlaps = [obs.overlap for obs in observed]
     profile_items = []
     for extension, exact_support in exact_counts.items():
         compatible_support = sum(
-            compatible_extension(extension, other, side=side)
-            for other, _overlap in observed
+            compatible_extension(extension, obs.extension, side=side)
+            for obs in observed
         )
         profile_items.append(
             (
@@ -306,6 +407,9 @@ def terminal_support(
         read_support=best_support,
         exact_read_support=exact_counts[best_extension],
         conflicting_read_count=best_conflicts,
+        near_conflicting_read_count=best_near_conflicts,
+        distant_conflicting_read_count=best_distant_conflicts,
+        mate_containment_support=best_mate_containment_support,
         overlap_bases=overlap_by_extension.get(best_extension, 0),
         extension_sequence=best_extension,
         supported_overlap_count=len(set(overlaps)),
@@ -375,6 +479,47 @@ def compatible_extension(left: str, right: str, *, side: str) -> bool:
     return left.startswith(right) or right.startswith(left)
 
 
+def near_extension_conflict(left: str, right: str, max_mismatches: int) -> bool:
+    if max_mismatches <= 0 or len(left) != len(right):
+        return False
+    return sum(a != b for a, b in zip(left, right)) <= max_mismatches
+
+
+def extension_mate_containment_support(
+    seq: str,
+    side: str,
+    extension: str,
+    observations: list[ExtensionObservation],
+    min_bases: int,
+    scan_revcomp: bool,
+) -> int:
+    if min_bases <= 0:
+        return 0
+    candidate_seq = extension + seq if side == "left" else seq + extension
+    return sum(
+        compatible_extension(extension, obs.extension, side=side)
+        and mate_has_exact_match(obs.mate, candidate_seq, min_bases, scan_revcomp)
+        for obs in observations
+    )
+
+
+def mate_has_exact_match(
+    mate: str,
+    candidate_seq: str,
+    min_bases: int,
+    scan_revcomp: bool,
+) -> bool:
+    if not mate:
+        return False
+    for oriented in oriented_reads(mate, scan_revcomp):
+        max_len = min(len(oriented), len(candidate_seq))
+        for length in range(max_len, min_bases - 1, -1):
+            for start in range(0, len(oriented) - length + 1):
+                if oriented[start : start + length] in candidate_seq:
+                    return True
+    return False
+
+
 def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
     seq = seq.upper()
     if not scan_revcomp:
@@ -420,7 +565,11 @@ def candidate_row(
         "read_support": str(support.read_support),
         "exact_read_support": str(support.exact_read_support),
         "conflicting_read_count": str(support.conflicting_read_count),
+        "near_conflicting_read_count": str(support.near_conflicting_read_count),
+        "distant_conflicting_read_count": str(support.distant_conflicting_read_count),
         "support_margin": str(support.support_margin),
+        "distant_support_margin": str(support.distant_support_margin),
+        "mate_containment_support": str(support.mate_containment_support),
         "supported_overlap_count": str(support.supported_overlap_count),
         "min_supported_overlap": str(support.min_supported_overlap),
         "max_supported_overlap": str(support.max_supported_overlap),
@@ -575,6 +724,9 @@ def empty_support() -> ExtensionSupport:
         read_support=0,
         exact_read_support=0,
         conflicting_read_count=0,
+        near_conflicting_read_count=0,
+        distant_conflicting_read_count=0,
+        mate_containment_support=0,
         overlap_bases=0,
         extension_sequence="",
         supported_overlap_count=0,

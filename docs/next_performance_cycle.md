@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 142 breaks the terminal-left support-margin tie with a paired-read
+  consistency signal instead of relaxing safety. `bench/probe_partial_terminal_extensions.py`
+  now reports `near_conflicting_read_count`, `distant_conflicting_read_count`,
+  `distant_support_margin`, and `mate_containment_support`; the probe can count
+  one-base same-length conflicts separately with `--near-conflict-mismatches`
+  and use `--mate-containment-min-bases` as a tie-break. `bench/materialize_partial_terminal_extensions.py`
+  carries the near/distant conflict fields into applied TSVs and can require
+  `--min-candidate-distant-support-margin`. On the Cycle141 accepted seed3
+  replay, the raw near-conflict left extension of `partial_terminal_extension_5`
+  is ambiguous: choosing the wrong one-base allele raises k-mer recall but
+  drops precision to `0.9990377583618798` and adds `1` uncontained/path-chimeric
+  record. With the mate-containment tie-break, Cycle142 selects the read-pair
+  consistent `39` bp left extension instead: read support `1`, conflict count
+  `1`, near/distant conflicts `1`/`0`, distant margin `1`, mate containment
+  support `1`, and `0` novel extension-context 25-mers. The accepted replay
+  keeps full/full-contained recall at `0` but improves interval-75 recall
+  `0.03333333333333333 -> 0.03666666666666667`, mean transcript coverage
+  `0.17403991610531575 -> 0.17475354409969954`, and k-mer recall
+  `0.08856373263598469 -> 0.088696875245375`, while preserving
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`. AT2G16970 has `8 / 8`
+  interval improvements, `8 / 8` k-mer improvements, `8 / 8` largest-gap
+  improvements, one interval-75 gain, `+312` covered bases, and no full losses.
+  The post-terminal internal pass still has `3` bridge gaps, `150` pair-window
+  candidates, `43` validated local walks, `8` existing-sequence-ready rows,
+  `50` bridge read-kmer safety rejections, and `0` materialization-ready rows.
+  The next cycle should start from `replay_cycle142_terminal_mate.fa` and look
+  for a genuinely new `final_sequence_already_present=false` internal bridge,
+  prioritizing the AT2G16970.5 cp70/mate-single gap and the cp82-side bridge
+  only when bridge 25-mers and final junction 25-mers both stay read-observed;
 - Cycle 141 moves the internal local-walk existing-sequence guard from the
   materializer handoff back into validation. `bench/validate_partial_internal_local_walks.py`
   now reports `final_sequence_already_present`, summarizes

@@ -4834,6 +4834,79 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 142 Performance Snapshot
+
+Cycle 142 moves the terminal-left partial-to-full path past the Cycle140/141
+support-margin tie. `bench/probe_partial_terminal_extensions.py` now separates
+near conflicts from distant conflicts for same-length terminal extensions and
+adds `mate_containment_support`, a paired-read tie-break that prefers the
+extension whose supporting read's mate is contained in the candidate extended
+sequence. `bench/materialize_partial_terminal_extensions.py` now records
+near/distant conflict counts and can require
+`--min-candidate-distant-support-margin` before grouping.
+
+This distinction matters on AT2G16970. The two left-extension reads for
+`partial_terminal_extension_5` disagree by one base. A near-conflict replay
+without mate tie-breaking picked the lexicographic `ACGT` allele, raised k-mer
+recall slightly, but dropped k-mer precision to `0.9990377583618798` and added
+`1` uncontained/path-chimeric record, so it is rejected. With
+`--mate-containment-min-bases 70`, the probe selects the read-pair-consistent
+`ACAT` allele instead: read support `1`, conflict count `1`,
+near/distant conflicts `1`/`0`, distant support margin `1`, mate containment
+support `1`, and `0` novel extension-context 25-mers. Materialization adds one
+new 378 bp record from a 39 bp left extension.
+
+The accepted replay keeps full and full/contained recall at `0`, but improves
+partial quality without a safety regression. Interval-75 recall rises from
+Cycle141 `0.03333333333333333` to `0.03666666666666667`, mean transcript
+coverage rises to `0.17475354409969954`, and k-mer recall rises to
+`0.088696875245375`. K-mer precision remains `1.0`, and
+uncontained/path-chimeric counts remain `0`/`0`. Across the eight AT2G16970
+isoforms, interval coverage improves for `8 / 8`, k-mer coverage improves for
+`8 / 8`, largest gap improves for `8 / 8`, one transcript crosses the 75%
+interval threshold, covered bases increase by `312`, and there are no interval
+worsenings or full losses.
+
+The post-terminal internal bridge pass still does not produce a new bridge:
+the refreshed surface has `3` bridge gaps, `150` pair-window candidates, `43`
+validated local walks, `8` existing-sequence-ready rows, `50` bridge read-kmer
+safety rejections, and `0` materialization-ready rows.
+
+Cycle 142 mate-aware terminal replay audit:
+`work/readterm-partial-to-full-cycle142/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle142/cycle142_performance_summary.tsv`.
+Cycle 132 is the 10-cycle baseline and Cycle 141 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 132 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17205506647034333 | 0.08841352046128793 | 1.0 | 0 | 0 | 169 | 35520 |
+| 141 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03333333333333333 | 0.17403991610531575 | 0.08856373263598469 | 1.0 | 0 | 0 | 176 | 37410 |
+| 142 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.17475354409969954 | 0.088696875245375 | 1.0 | 0 | 0 | 177 | 37788 |
+
+| metric | Cycle 142 current | delta Cycle 142 vs Cycle 141 | delta Cycle 142 vs Cycle 132 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.03666666666666667 | +0.00333333333333333 | +0.01 |
+| seed3 replay mean transcript coverage | 0.17475354409969954 | +0.000713627994383792 | +0.00269847762935621 |
+| seed3 replay k-mer recall | 0.088696875245375 | +0.000133142609390319 | +0.000283354784087073 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 177 | +1 | +8 |
+| seed3 replay assembly bases | 37788 | +378 | +2268 |
+| terminal candidate rows | 13 | n/a | n/a |
+| terminal applied rows | 1 | +1 | n/a |
+| terminal top mate-containment support | 1 | +1 | n/a |
+| internal materialization-ready rows | 0 | 0 | n/a |
+| internal existing-sequence ready rows | 8 | -2 | n/a |
+| AT2G16970 interval improved rows | 8 / 8 | +8 | n/a |
+| AT2G16970 k-mer improved rows | 8 / 8 | +8 | n/a |
+| AT2G16970 interval75 gain rows | 1 / 8 | +1 | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | 0 | n/a |
+| AT2G16970 covered bases delta sum | +312 | +312 | n/a |
+
 ## Cycle 141 Performance Snapshot
 
 Cycle 141 moves the internal local-walk validator closer to the materializer by
