@@ -1934,3 +1934,63 @@ prefix/suffix graft candidates are still inactive here, so the next conversion
 cycle should turn the newly exposed `min_count=2` partial records into
 multi-record bridge/stitch opportunities rather than just emitting more
 standalone partials.
+
+## Cycle 52 Performance Snapshot
+
+Cycle 52 keeps pushing the partial-to-full conversion path, but the honest
+headline is: full and full/contained recall did not improve in this cycle. The
+implementation lowers the `degraded-recall` effective output floor to
+`min_len=150` so already recovered sub-200 bp truth-supported fragments are no
+longer hidden, then retunes the degraded read-terminal preset so singleton
+prefix extension can advance only under a very short `3` bp prefix-add cap
+with raw k-mer support floor `1`; suffix extension stays capped at `16` bp.
+This produces a small native prefix-extension signal without adding
+uncontained contigs. An aggressive `min_len=100` probe was rejected because it
+added two truth-kmer-supported uncontained contigs.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-prefix3-minlen150-cycle52/`. The machine-readable table
+is `work/degraded-recall-prefix3-minlen150-cycle52/cycle52_performance_summary.tsv`.
+
+| metric | Cycle 42 focused default guard | Cycle 51 mincount2 selected-similar promote | Cycle 52 minlen150 prefix3 read-terminal | delta Cycle 52 vs Cycle 51 | delta Cycle 52 vs Cycle 42 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.182222222222 | 0.312222222222 | 0.453333333333 | +0.141111111111 | +0.271111111111 |
+| interval-covered transcripts | 164 | 282 | 409 | +127 | +245 |
+| interval-covered 25 recall | 0.075555555556 | 0.143333333333 | 0.176666666667 | +0.033333333333 | +0.101111111111 |
+| interval-covered 50 recall | 0.008888888889 | 0.028888888889 | 0.033333333333 | +0.004444444444 | +0.024444444444 |
+| interval-covered 75 recall | 0.001111111111 | 0.003333333333 | 0.003333333333 | 0 | +0.002222222222 |
+| mean transcript coverage | 0.044019496706 | 0.085409808972 | 0.113084872693 | +0.027675063720 | +0.069065375987 |
+| k-mer recall | 0.018506822705 | 0.045115999076 | 0.060161113937 | +0.015045114861 | +0.041654291232 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 50 | 122 | 218 | +96 | +168 |
+| assembly bases | 17941 | 43653 | 59384 | +15731 | +41443 |
+| read-terminal prefix added bases | 0 | 0 | 22 | +22 | +22 |
+| read-terminal suffix added bases | 77 | 63 | 132 | +69 | +55 |
+| read-terminal extended paths | 8 | 10 | 26 | +16 | +18 |
+| selected-tail restored records | 0 | 17 | 20 | +3 | +20 |
+| selected-tail restored bases | 0 | 188 | 219 | +31 | +219 |
+| selected-similar promote records | 0 | 6 | 6 | 0 | +6 |
+| selected-similar promote added bases | 0 | 117 | 117 | 0 | +117 |
+| post-stitch edges | 0 | 0 | 0 | 0 | 0 |
+| mean wall time, seconds | 0.159333333333 | 0.229000000000 | 0.191333333333 | -0.037666666667 | +0.032000000000 |
+| max peak RSS, bytes | 19750912 | 25956352 | 29241344 | +3284992 | +9490432 |
+
+Rejected Cycle 52 probe:
+
+| probe | full/contained recall | partial interval recall | mean transcript coverage | k-mer recall | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 52 minlen100 rejected | 0.001111111111 | 0.742222222222 | 0.186552505146 | 0.101752816763 | 2 | 0 | 2 |
+
+Cycle 52 is therefore a partial-inclusive recall improvement, not a solved
+full-transcript recall improvement. The useful new signal is that native
+read-terminal prefix extension is no longer completely inert (`22` prefix bp
+across three seeds) while precision and all uncontained counters stay clean.
+The next cycle should use these shorter emitted fragments and tiny safe prefix
+extensions as bridge anchors for multi-record stitch/extend logic; simply
+lowering `min_len` further is attractive on recall but currently fails the
+uncontained gate.

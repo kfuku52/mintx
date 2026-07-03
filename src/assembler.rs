@@ -3466,6 +3466,7 @@ fn apply_component_preset(args: &mut AssembleArgs) {
         ComponentPreset::DegradedRecall => {
             args.k = 25;
             args.min_count = 2;
+            args.min_len = 150;
             apply_large_component_base_preset(args, 4);
             args.component_source_sink_selected_tail_replay = true;
             args.component_source_sink_selected_tail_post_stitch = true;
@@ -3836,17 +3837,17 @@ fn read_terminal_extend_preset_values(
                 max_overlap: 140,
                 min_support: 1,
                 suffix_min_support: 2,
-                min_raw_kmer_count: 2,
-                min_novel_kmer_fraction: 0.12,
-                min_local_novel_kmer_fraction: 0.55,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
                 min_source_bridge_support_sum: 0,
-                min_source_mean_cov: 44.0,
+                min_source_mean_cov: 0.0,
                 suffix_min_source_bridge_support_sum: -1,
                 suffix_min_source_mean_cov: 0.0,
-                singleton_require_source_local: true,
+                singleton_require_source_local: false,
                 max_iters: 20,
-                max_add_per_side: 1000,
-                suffix_max_add_per_side: 0,
+                max_add_per_side: 3,
+                suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
                 prefix_max_same_component_shared_fraction_increase: 0.05,
@@ -31771,18 +31772,18 @@ mod tests {
                 max_overlap: 140,
                 min_support: 1,
                 suffix_min_support: 2,
-                min_raw_kmer_count: 2,
-                min_novel_kmer_fraction: 0.12,
-                min_local_novel_kmer_fraction: 0.55,
+                min_raw_kmer_count: 1,
+                min_novel_kmer_fraction: 0.0,
+                min_local_novel_kmer_fraction: 0.0,
                 min_source_bridge_support_sum: 0,
-                min_source_mean_cov: 44.0,
+                min_source_mean_cov: 0.0,
                 suffix_min_source_bridge_support_sum: -1,
                 suffix_min_source_mean_cov: 0.0,
-                singleton_require_source_local: true,
+                singleton_require_source_local: false,
 
                 max_iters: 20,
-                max_add_per_side: 1000,
-                suffix_max_add_per_side: 0,
+                max_add_per_side: 3,
+                suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
                 prefix_max_same_component_shared_fraction_increase: 0.05,
@@ -39467,6 +39468,7 @@ mod tests {
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
+        assert_eq!(args.min_len, 150);
         assert!(args.component_source_sink_selected_tail_replay);
         assert!(args.component_source_sink_selected_tail_post_stitch);
         assert!(args.component_source_sink_selected_similar_promote);
