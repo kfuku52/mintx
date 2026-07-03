@@ -223,6 +223,8 @@ def mintx_component_source_sink_candidate_output_value(
     value = getattr(args, "mintx_component_source_sink_candidates", None)
     if value:
         return value
+    if mintx_source_sink_terminal_tail_replay_requested(args):
+        return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
         return "auto"
     return None
@@ -284,6 +286,20 @@ def mintx_component_read_terminal_support_rejected_replay_path(
         return None
     if value == "auto":
         return outdir / f"{stem}.component_read_terminal_support_rejected_replay.fa"
+    return Path(value)
+
+
+def mintx_source_sink_terminal_tail_replay_requested(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "mintx_source_sink_terminal_tail_replay", None))
+
+
+def mintx_source_sink_terminal_tail_replay_path(
+    value: str | None, outdir: Path, stem: str
+) -> Path | None:
+    if not value:
+        return None
+    if value == "auto":
+        return outdir / f"{stem}.source_sink_terminal_tail_replay.fa"
     return Path(value)
 
 
@@ -448,6 +464,63 @@ def main() -> int:
         type=int,
         default=1,
         help="minimum exact bridge-read support counted as supported for source-sink short tails",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay",
+        nargs="?",
+        const="auto",
+        help=(
+            "write a guarded replay FASTA from read-supported source-sink "
+            "terminal-tail handoff rows; use auto for "
+            "mintx.source_sink_terminal_tail_replay.fa"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-as-assembly",
+        action="store_true",
+        help="evaluate the source-sink terminal-tail replay FASTA as the mintx assembly",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-status",
+        action="append",
+        default=[],
+        help=(
+            "candidate status passed to replay_source_sink_terminal_tails.py "
+            "--status; defaults to selected_similar and may be repeated or comma-separated"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-handoff-class",
+        action="append",
+        default=[],
+        help=(
+            "handoff class passed to replay_source_sink_terminal_tails.py "
+            "--handoff-class; defaults to short_tail_read_pair"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-min-bridge-reads",
+        type=int,
+        default=1,
+        help="minimum bridge-read matches required for source-sink terminal-tail replay",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-min-anchor",
+        type=int,
+        default=20,
+        help="minimum component-side bridge anchor required for source-sink terminal-tail replay",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-min-tail-bases",
+        type=int,
+        default=1,
+        help="minimum tail length required for source-sink terminal-tail replay",
+    )
+    parser.add_argument(
+        "--mintx-source-sink-terminal-tail-replay-max-tail-bases",
+        type=int,
+        default=0,
+        help="maximum tail length allowed for source-sink terminal-tail replay; zero disables the ceiling",
     )
     parser.add_argument(
         "--mintx-adaptive-selector-mode",
@@ -1494,12 +1567,24 @@ def main() -> int:
                 }[name]
                 row.update(prefix_keys(read_metric_tsv(run_dir / report_name), "report_"))
             if result.returncode == 0:
+                source_sink_result: dict[str, str] = {}
                 if name == "mintx":
                     row.update(run_boundary_join_candidate_sweep(args, run_dir))
-                    row.update(run_source_sink_candidate_eval(args, run_dir))
+                    source_sink_result = run_source_sink_candidate_eval(args, run_dir)
+                    row.update(source_sink_result)
                 assembly = find_assembly_output(name, run_dir, args)
                 component_per_record_path = None
                 if name == "mintx":
+                    replay_result = run_source_sink_terminal_tail_replay(
+                        args,
+                        run_dir,
+                        assembly,
+                        source_sink_result,
+                    )
+                    assembly_override = replay_result.pop("_assembly_override", "")
+                    row.update(replay_result)
+                    if assembly_override:
+                        assembly = Path(assembly_override)
                     candidate_summary = run_read_terminal_candidate_summary(args, run_dir)
                     row.update(candidate_summary)
                     replay_result = run_read_terminal_support_rejected_replay(
@@ -1687,6 +1772,7 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     or mintx_component_source_sink_candidate_output_value(args)
                     or mintx_component_source_sink_candidate_records_output_value(args)
                     or mintx_component_read_terminal_support_rejected_replay_requested(args)
+                    or mintx_source_sink_terminal_tail_replay_requested(args)
                     else []
                 ),
                 *mintx_component_source_sink_candidates_args(
@@ -4653,6 +4739,269 @@ def run_read_terminal_support_rejected_replay(
         and replay_path.exists()
     ):
         result["_assembly_override"] = str(replay_path)
+    return result
+
+
+def run_source_sink_terminal_tail_replay(
+    args: argparse.Namespace,
+    run_dir: Path,
+    component_fasta_path: Path | None,
+    source_sink_result: dict[str, str],
+) -> dict[str, str]:
+    replay_path = mintx_source_sink_terminal_tail_replay_path(
+        getattr(args, "mintx_source_sink_terminal_tail_replay", None),
+        run_dir,
+        "mintx",
+    )
+    if replay_path is None:
+        return {}
+
+    handoff_raw = source_sink_result.get(
+        "source_sink_candidate_records_terminal_tail_handoff", ""
+    )
+    support_raw = source_sink_result.get(
+        "source_sink_candidate_records_terminal_tail_read_support", ""
+    )
+    handoff_path = Path(handoff_raw) if handoff_raw else None
+    support_path = Path(support_raw) if support_raw else None
+    summary_path = run_dir / "mintx.source_sink_terminal_tail_replay.summary.tsv"
+    selected_path = run_dir / "mintx.source_sink_terminal_tail_replay.selected.tsv"
+    baseline_eval_path = run_dir / "mintx.source_sink_terminal_tail_replay.baseline.eval.tsv"
+    baseline_per_transcript_path = (
+        run_dir / "mintx.source_sink_terminal_tail_replay.baseline.per_transcript.tsv"
+    )
+    replay_eval_path = run_dir / "mintx.source_sink_terminal_tail_replay.eval.tsv"
+    replay_per_transcript_path = (
+        run_dir / "mintx.source_sink_terminal_tail_replay.per_transcript.tsv"
+    )
+    delta_summary_path = (
+        run_dir / "mintx.source_sink_terminal_tail_replay.delta_summary.tsv"
+    )
+    delta_records_path = (
+        run_dir / "mintx.source_sink_terminal_tail_replay.delta_records.tsv"
+    )
+    log_path = run_dir / "mintx.source_sink_terminal_tail_replay.log"
+    eval_log_path = run_dir / "mintx.source_sink_terminal_tail_replay.evaluate_sim.log"
+    delta_log_path = run_dir / "mintx.source_sink_terminal_tail_replay.delta.log"
+    result = {
+        "source_sink_terminal_tail_replay_status": "",
+        "source_sink_terminal_tail_replay": str(replay_path),
+        "source_sink_terminal_tail_replay_component_fasta": str(
+            component_fasta_path or ""
+        ),
+        "source_sink_terminal_tail_replay_handoff": str(handoff_path or ""),
+        "source_sink_terminal_tail_replay_read_support": str(support_path or ""),
+        "source_sink_terminal_tail_replay_summary": str(summary_path),
+        "source_sink_terminal_tail_replay_selected": str(selected_path),
+        "source_sink_terminal_tail_replay_baseline_eval": str(baseline_eval_path),
+        "source_sink_terminal_tail_replay_baseline_per_transcript": str(
+            baseline_per_transcript_path
+        ),
+        "source_sink_terminal_tail_replay_eval": str(replay_eval_path),
+        "source_sink_terminal_tail_replay_per_transcript": str(
+            replay_per_transcript_path
+        ),
+        "source_sink_terminal_tail_replay_delta_summary": str(delta_summary_path),
+        "source_sink_terminal_tail_replay_delta_records": str(delta_records_path),
+        "source_sink_terminal_tail_replay_log": str(log_path),
+        "source_sink_terminal_tail_replay_eval_log": str(eval_log_path),
+        "source_sink_terminal_tail_replay_delta_log": str(delta_log_path),
+        "source_sink_terminal_tail_replay_command": "",
+        "source_sink_terminal_tail_replay_eval_status": "",
+        "source_sink_terminal_tail_replay_eval_command": "",
+        "source_sink_terminal_tail_replay_delta_status": "",
+        "source_sink_terminal_tail_replay_delta_command": "",
+    }
+    if component_fasta_path is None or not component_fasta_path.exists():
+        result["source_sink_terminal_tail_replay_status"] = "missing_component_fasta"
+        log_path.write_text(f"missing component FASTA: {component_fasta_path}\n")
+        return result
+    if handoff_path is None or not handoff_path.exists():
+        result["source_sink_terminal_tail_replay_status"] = "missing_handoff"
+        log_path.write_text(f"missing source-sink terminal-tail handoff TSV: {handoff_path}\n")
+        return result
+    if support_path is None or not support_path.exists():
+        result["source_sink_terminal_tail_replay_status"] = "missing_read_support"
+        log_path.write_text(
+            f"missing source-sink terminal-tail read-support TSV: {support_path}\n"
+        )
+        return result
+
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("replay_source_sink_terminal_tails.py")),
+        "--handoff",
+        str(handoff_path),
+        "--read-support",
+        str(support_path),
+        "--component-fasta",
+        str(component_fasta_path),
+        "--out",
+        str(replay_path),
+        "--summary-out",
+        str(summary_path),
+        "--selected-out",
+        str(selected_path),
+        "--min-bridge-reads",
+        str(getattr(args, "mintx_source_sink_terminal_tail_replay_min_bridge_reads", 1)),
+        "--min-anchor",
+        str(getattr(args, "mintx_source_sink_terminal_tail_replay_min_anchor", 20)),
+        "--min-tail-bases",
+        str(getattr(args, "mintx_source_sink_terminal_tail_replay_min_tail_bases", 1)),
+        "--max-tail-bases",
+        str(getattr(args, "mintx_source_sink_terminal_tail_replay_max_tail_bases", 0)),
+    ]
+    for status in getattr(args, "mintx_source_sink_terminal_tail_replay_status", []):
+        cmd.extend(["--status", status])
+    for handoff_class in getattr(
+        args, "mintx_source_sink_terminal_tail_replay_handoff_class", []
+    ):
+        cmd.extend(["--handoff-class", handoff_class])
+    result["source_sink_terminal_tail_replay_command"] = " ".join(cmd)
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["source_sink_terminal_tail_replay_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["source_sink_terminal_tail_replay_status"] = "ok"
+    summary_row = first_tsv_row(summary_path)
+    if summary_row is not None:
+        result.update(prefix_keys(summary_row, "source_sink_terminal_tail_replay_"))
+
+    if getattr(args, "truth", None):
+        eval_result = run_source_sink_terminal_tail_replay_eval(
+            args,
+            component_fasta_path,
+            baseline_eval_path,
+            baseline_per_transcript_path,
+            replay_path,
+            replay_eval_path,
+            replay_per_transcript_path,
+            eval_log_path,
+        )
+        result.update(eval_result)
+        if eval_result.get("source_sink_terminal_tail_replay_eval_status") == "ok":
+            delta_result = run_source_sink_terminal_tail_replay_delta(
+                baseline_per_transcript_path,
+                replay_per_transcript_path,
+                selected_path,
+                delta_summary_path,
+                delta_records_path,
+                delta_log_path,
+            )
+            result.update(delta_result)
+
+    if (
+        getattr(args, "mintx_source_sink_terminal_tail_replay_as_assembly", False)
+        and result["source_sink_terminal_tail_replay_status"] == "ok"
+        and replay_path.exists()
+    ):
+        result["_assembly_override"] = str(replay_path)
+    return result
+
+
+def run_source_sink_terminal_tail_replay_eval(
+    args: argparse.Namespace,
+    baseline_fasta: Path,
+    baseline_eval_path: Path,
+    baseline_per_transcript_path: Path,
+    replay_fasta: Path,
+    replay_eval_path: Path,
+    replay_per_transcript_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    result = {
+        "source_sink_terminal_tail_replay_eval_status": "",
+        "source_sink_terminal_tail_replay_eval_command": "",
+    }
+    commands = [
+        (baseline_fasta, baseline_eval_path, baseline_per_transcript_path),
+        (replay_fasta, replay_eval_path, replay_per_transcript_path),
+    ]
+    logs: list[str] = []
+    command_texts: list[str] = []
+    for assembly, eval_path, per_transcript_path in commands:
+        cmd = [
+            sys.executable,
+            str(Path(__file__).with_name("evaluate_sim.py")),
+            "--truth",
+            args.truth,
+            "--assembly",
+            str(assembly),
+            "--out",
+            str(eval_path),
+            "--per-transcript-out",
+            str(per_transcript_path),
+            "-k",
+            str(args.eval_k or args.k),
+        ]
+        command_texts.append(" ".join(cmd))
+        proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if proc.stdout or proc.stderr:
+            logs.append(proc.stdout + proc.stderr)
+        if proc.returncode != 0:
+            result["source_sink_terminal_tail_replay_eval_status"] = "failed"
+            result["source_sink_terminal_tail_replay_eval_command"] = " && ".join(
+                command_texts
+            )
+            log_path.write_text("".join(logs))
+            return result
+    if logs:
+        log_path.write_text("".join(logs))
+    result["source_sink_terminal_tail_replay_eval_status"] = "ok"
+    result["source_sink_terminal_tail_replay_eval_command"] = " && ".join(command_texts)
+    result.update(
+        prefix_keys(
+            read_metric_tsv(replay_eval_path),
+            "source_sink_terminal_tail_replay_eval_",
+        )
+    )
+    return result
+
+
+def run_source_sink_terminal_tail_replay_delta(
+    baseline_per_transcript_path: Path,
+    replay_per_transcript_path: Path,
+    selected_path: Path,
+    delta_summary_path: Path,
+    delta_records_path: Path,
+    log_path: Path,
+) -> dict[str, str]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).with_name("summarize_support_rejected_replay_deltas.py")),
+        "--baseline-per-transcript",
+        str(baseline_per_transcript_path),
+        "--replay-per-transcript",
+        str(replay_per_transcript_path),
+        "--selected",
+        str(selected_path),
+        "--out",
+        str(delta_summary_path),
+        "--records-out",
+        str(delta_records_path),
+        "--label",
+        "mintx",
+    ]
+    result = {
+        "source_sink_terminal_tail_replay_delta_status": "",
+        "source_sink_terminal_tail_replay_delta_command": " ".join(cmd),
+    }
+    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        result["source_sink_terminal_tail_replay_delta_status"] = "failed"
+        log_path.write_text(proc.stdout + proc.stderr)
+        return result
+    if proc.stdout or proc.stderr:
+        log_path.write_text(proc.stdout + proc.stderr)
+    result["source_sink_terminal_tail_replay_delta_status"] = "ok"
+    summary_row = first_tsv_row(delta_summary_path)
+    if summary_row is not None:
+        result.update(
+            prefix_keys(summary_row, "source_sink_terminal_tail_replay_delta_")
+        )
     return result
 
 

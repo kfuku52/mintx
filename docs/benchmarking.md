@@ -263,6 +263,15 @@ anchor between `20` and `60` bp and at least `1` bridge read; the lifted summary
 columns include supported rows/bases, supported short-tail rows,
 pair-rescued-supported rows, max bridge-read matches, and the configured
 thresholds.
+`bench/replay_source_sink_terminal_tails.py` can then patch those supported
+prefix/suffix tails onto the matching component FASTA record and report selected
+rows, added bases, bridge-read support, and replay deltas. `bench/compare.py`
+forwards this through `--mintx-source-sink-terminal-tail-replay auto`; add
+`--mintx-source-sink-terminal-tail-replay-as-assembly` only for calibration
+runs where the patched FASTA should replace the normal MinTx assembly in the
+main eval columns. The replayer defaults to `status=selected_similar`; use
+explicit `--mintx-source-sink-terminal-tail-replay-status` values for broader
+unsafe probes such as `pair_rescued`.
 Together, the `source_sink_candidate_*` and `source_sink_candidate_records_*`
 columns make it clear whether the current graph-side source-to-sink gates
 emitted replayable candidates, whether an opt-in rescue survived into

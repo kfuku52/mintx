@@ -95,6 +95,29 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             ],
         )
 
+    def test_source_sink_terminal_tail_replay_request_enables_required_sidecars(
+        self,
+    ) -> None:
+        args = argparse.Namespace(
+            mintx_component_read_terminal_support_rejected_replay=None,
+            mintx_source_sink_terminal_tail_replay="auto",
+            mintx_component_source_sink_candidates=None,
+            mintx_component_source_sink_candidate_records=None,
+        )
+
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_component_source_sink_candidate_records_output_value(args),
+            "auto",
+        )
+        self.assertEqual(
+            compare.mintx_source_sink_terminal_tail_replay_path("auto", Path("out"), "mintx"),
+            Path("out/mintx.source_sink_terminal_tail_replay.fa"),
+        )
+
     def test_run_source_sink_candidate_eval_with_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

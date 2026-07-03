@@ -1509,6 +1509,30 @@ cycle numbers; Cycle 45 also updates `bench/summarize_cycle_performance.py` so
 Markdown output preserves labels such as `Cycle 35`, `Cycle 44`, and `Cycle 45`
 instead of older relative headers.
 
+Cycle 46 is recorded under
+`work/source-sink-terminal-tail-replay-selected-cycle/`. The new
+`bench/replay_source_sink_terminal_tails.py` calibration helper consumes
+`mintx.source_sink_terminal_tail_handoff.tsv`,
+`mintx.source_sink_terminal_tail_read_support.tsv`, and
+`mintx.component_paths.fa`, then patches only read-supported terminal tails onto
+the matching component record. `bench/compare.py` forwards this as
+`--mintx-source-sink-terminal-tail-replay auto` and can evaluate the patched
+FASTA as the assembly with
+`--mintx-source-sink-terminal-tail-replay-as-assembly`. After calibration, the
+default replay status is `selected_similar`: on the three-seed Arabidopsis
+degraded focus panel, selected-similar tail replay applies `6` rows / `65` bp,
+changes `25` transcripts, improves k-mer coverage on all `25`, improves
+terminal gaps on `11`, worsens neither interval nor k-mer coverage, keeps
+interval-covered transcripts at `164`, keeps uncontained contigs at `0`, raises
+mean transcript coverage `0.044019497 -> 0.044103930`, and raises k-mer recall
+`0.018506823 -> 0.018580791`. The strict default delta passes. The broader
+all-status replay applies `7` rows / `80` bp and the `pair_rescued`-only replay
+applies `1` row / `15` bp, but both drop interval-covered transcripts
+`164 -> 163`; read support alone is therefore not enough for `pair_rescued`
+tail replay. The next mutating/native cycle should graduate the selected-similar
+tail guard first, while adding a stronger truth-free guard for pair-rescued
+tails before replaying them.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
