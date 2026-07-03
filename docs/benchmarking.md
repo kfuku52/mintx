@@ -2299,3 +2299,57 @@ prefix opportunities beyond 8 bp. The next partial-to-full step should not
 make this raw guard looser blindly; it should add read-pair/mate-consistency
 or bridge/stitch evidence so singleton terminal additions can be distinguished
 from cross-transcript boundary sequence before they are promoted.
+
+## Cycle 58 Performance Snapshot
+
+Cycle 58 keeps the Cycle 57 cap10 extra-raw guard, but allows a very narrow
+rescue: prefix extensions beyond the previous safe cap of `8` may bypass the
+raw-count-2 requirement when the source path has `bridge_support_sum>=3`. The
+diagnostic cap10-open rows showed two such extra prefix candidates across the
+three Arabidopsis degraded seeds, both truth-contained, while the two
+novel-kmer uncontained rows had bridge support `0`.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-prefixcap10-bridge-rescue-cycle58/`. The
+machine-readable table is
+`work/degraded-recall-prefixcap10-bridge-rescue-cycle58/cycle58_performance_summary.tsv`.
+Cycle 48 is the 10-cycle comparison point.
+
+| metric | Cycle 48 baseline | Cycle 57 previous | Cycle 58 current | delta Cycle 58 vs Cycle 57 | delta Cycle 58 vs Cycle 48 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.178888888889 | 0.553333333333 | 0.553333333333 | 0 | +0.374444444444 |
+| interval-covered transcripts | 161 | 499 | 499 | 0 | +338 |
+| interval-covered 25 recall | n/a | 0.240000000000 | 0.240000000000 | 0 | n/a |
+| interval-covered 50 recall | n/a | 0.051111111111 | 0.051111111111 | 0 | n/a |
+| interval-covered 75 recall | n/a | 0.006666666667 | 0.006666666667 | 0 | n/a |
+| mean transcript coverage | 0.042973912993 | 0.145507803943 | 0.145509579631 | +0.000001775688 | +0.102535666638 |
+| k-mer recall | 0.018506822705 | 0.076390856630 | 0.076390856630 | 0 | +0.057884033925 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| read-terminal prefix cap | n/a | 10 | 10 | 0 | n/a |
+| read-terminal prefix extra-raw rejected extensions | n/a | 380 | 340 | -40 | n/a |
+| read-terminal prefix bridge-rescued extensions | n/a | n/a | 2 | n/a | n/a |
+| read-terminal prefix added bases | n/a | 187 | 205 | +18 | n/a |
+| read-terminal suffix added bases | n/a | 180 | 180 | 0 | n/a |
+| read-terminal extended paths | n/a | 65 | 67 | +2 | n/a |
+| selected-tail min bridge sum | n/a | 3 | 3 | 0 | n/a |
+| selected-tail bridge-sum rejected candidates | n/a | 23 | 23 | 0 | n/a |
+| selected-tail bridge-sum filtered records | n/a | 6 | 6 | 0 | n/a |
+| selected-tail restored records | 0 | 17 | 15 | -2 | +15 |
+| selected-tail restored bases | 0 | 202 | 184 | -18 | +184 |
+| mean wall time, seconds | 0.170000000000 | 0.222666666667 | 0.195666666667 | -0.027000000000 | +0.025666666667 |
+| max peak RSS, bytes | 21245952 | 28463104 | 30154752 | +1691648 | +8908800 |
+
+Cycle 58 is still not a full-recall conversion. The accepted movement is tiny:
+two bridge-supported cap10 prefix extensions add `18` prefix bases and raise
+mean transcript coverage by `0.000001775688` while keeping precision and all
+uncontained counts unchanged. The useful lesson is that bridge support can
+select a safe subset of the cap10 opportunities that raw-count-2 alone
+discarded. The next cycle should broaden this selector with mate/bridge
+consistency so more singleton terminal extensions can be distinguished from
+the two bridge-free novel-kmer failures without lowering the raw guard
+globally.

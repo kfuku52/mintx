@@ -1898,6 +1898,7 @@ struct ComponentPathStats {
     read_terminal_prefix_terminal_same_component_shared_rejected_extensions: usize,
     read_terminal_prefix_same_component_path_relation_rejected_extensions: usize,
     read_terminal_prefix_extra_raw_rejected_extensions: usize,
+    read_terminal_prefix_extra_raw_bridge_rescued_extensions: usize,
     read_terminal_extension_prefix_max_same_component_shared_fraction: f64,
     read_terminal_extension_prefix_max_same_component_shared_fraction_increase: f64,
     read_terminal_extension_prefix_max_terminal_same_component_shared_fraction: f64,
@@ -6856,6 +6857,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_read_terminal_prefix_extra_raw_rejected_extensions\t{}",
             paths.read_terminal_prefix_extra_raw_rejected_extensions
+        )?;
+        writeln!(
+            writer,
+            "component_path_read_terminal_prefix_extra_raw_bridge_rescued_extensions\t{}",
+            paths.read_terminal_prefix_extra_raw_bridge_rescued_extensions
         )?;
         writeln!(
             writer,
@@ -17493,6 +17499,7 @@ struct PathSequenceReadTerminalExtendStats {
     prefix_terminal_same_component_shared_rejected_extensions: usize,
     prefix_same_component_path_relation_rejected_extensions: usize,
     prefix_extra_raw_rejected_extensions: usize,
+    prefix_extra_raw_bridge_rescued_extensions: usize,
     suffix_same_component_shared_rejected_extensions: usize,
     suffix_same_component_shared_increase_rejected_extensions: usize,
     suffix_terminal_same_component_shared_rejected_extensions: usize,
@@ -17972,14 +17979,24 @@ fn extend_path_sequence_prefixes_with_reads(
                         && added_prefix.saturating_add(applied.extension.len())
                             <= config.max_add_per_side
                     {
+                        let extra_raw_bridge_rescued =
+                            read_terminal_prefix_extra_raw_guard_bridge_rescued(
+                                &record,
+                                &applied.extension,
+                                config,
+                            );
                         if read_terminal_prefix_extra_raw_guard_rejects(
                             &record.seq,
                             &applied.extension,
                             &evidence.raw_kmer_counts,
                             config,
+                            extra_raw_bridge_rescued,
                         ) {
                             stats.prefix_extra_raw_rejected_extensions += 1;
                             continue;
+                        }
+                        if extra_raw_bridge_rescued {
+                            stats.prefix_extra_raw_bridge_rescued_extensions += 1;
                         }
                         let extension_bases = applied.extension.len();
                         let source_bases = record.seq.len();
@@ -18194,16 +18211,30 @@ fn read_terminal_same_component_shared_gate_result(
 
 const READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES: usize = 8;
 const READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_MIN_COUNT: u32 = 2;
+const READ_TERMINAL_PREFIX_EXTRA_RAW_BRIDGE_RESCUE_MIN_SUM: u32 = 3;
+
+fn read_terminal_prefix_extra_raw_guard_bridge_rescued(
+    record: &PathSequenceRecord,
+    extension: &[u8],
+    config: ReadTerminalExtendConfig<'_>,
+) -> bool {
+    config.max_add_per_side > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        && config.min_raw_kmer_count <= 1
+        && extension.len() > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        && record.bridge_support_sum >= READ_TERMINAL_PREFIX_EXTRA_RAW_BRIDGE_RESCUE_MIN_SUM
+}
 
 fn read_terminal_prefix_extra_raw_guard_rejects(
     seq: &[u8],
     extension: &[u8],
     raw_kmer_counts: &[(u64, u32)],
     config: ReadTerminalExtendConfig<'_>,
+    bridge_rescued: bool,
 ) -> bool {
     config.max_add_per_side > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
         && config.min_raw_kmer_count <= 1
         && extension.len() > READ_TERMINAL_PREFIX_EXTRA_RAW_GUARD_BASES
+        && !bridge_rescued
         && !prefix_extension_kmers_supported(
             extension,
             seq,
@@ -30216,6 +30247,8 @@ fn write_component_paths(
             read_terminal_extend_stats.prefix_same_component_path_relation_rejected_extensions,
         read_terminal_prefix_extra_raw_rejected_extensions: read_terminal_extend_stats
             .prefix_extra_raw_rejected_extensions,
+        read_terminal_prefix_extra_raw_bridge_rescued_extensions: read_terminal_extend_stats
+            .prefix_extra_raw_bridge_rescued_extensions,
         read_terminal_suffix_same_component_shared_rejected_extensions: read_terminal_extend_stats
             .suffix_same_component_shared_rejected_extensions,
         read_terminal_suffix_same_component_shared_increase_rejected_extensions:
