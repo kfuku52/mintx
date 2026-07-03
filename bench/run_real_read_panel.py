@@ -851,6 +851,31 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-candidate-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-terminal-gap-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-coverage-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-same-truth-hit",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -876,6 +901,31 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-candidate-truth-uncontained",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-truth-class-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-coverage-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-changed-truth-hit",
         type=float,
         default=0.0,
     )
@@ -1668,6 +1718,31 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-extra-one-ended-path-candidate-truth-supported",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-extra-one-ended-path-truth-class-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-extra-one-ended-path-terminal-gap-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-extra-one-ended-path-coverage-improved",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-min-extra-one-ended-path-same-truth-hit",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-min-truth-class-improved",
         type=float,
         default=0.0,
@@ -1693,6 +1768,31 @@ def main() -> int:
     )
     parser.add_argument(
         "--read-terminal-mate-union-recommendations-max-extra-terminal-path-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-candidate-truth-uncontained",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-truth-class-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-terminal-gap-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-coverage-worsened",
+        type=float,
+        default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-changed-truth-hit",
         type=float,
         default=0.0,
     )
@@ -3791,6 +3891,16 @@ def build_compare_cmd(
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_truth_class_improved:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-extra-terminal-path-terminal-gap-improved",
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_terminal_path_terminal_gap_improved:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-candidate-truth-supported",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_candidate_truth_supported:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-truth-class-improved",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_truth_class_improved:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-terminal-gap-improved",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_terminal_gap_improved:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-coverage-improved",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_coverage_improved:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-min-extra-one-ended-path-same-truth-hit",
+                f"{args.mintx_component_read_terminal_mate_union_summary_min_extra_one_ended_path_same_truth_hit:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-truth-class-improved",
                 f"{args.mintx_component_read_terminal_mate_union_summary_min_truth_class_improved:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-min-terminal-gap-improved",
@@ -3801,6 +3911,16 @@ def build_compare_cmd(
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_truth_class_worsened:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-max-extra-terminal-path-terminal-gap-worsened",
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_terminal_path_terminal_gap_worsened:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-candidate-truth-uncontained",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_candidate_truth_uncontained:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-truth-class-worsened",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_truth_class_worsened:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-terminal-gap-worsened",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_terminal_gap_worsened:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-coverage-worsened",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_coverage_worsened:.12g}",
+                "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-changed-truth-hit",
+                f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_changed_truth_hit:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened:.12g}",
                 "--mintx-component-read-terminal-mate-union-summary-max-terminal-gap-worsened",
@@ -4916,6 +5036,16 @@ def build_read_terminal_mate_union_recommendations_cmd(
         f"{args.read_terminal_mate_union_recommendations_min_extra_terminal_path_truth_class_improved:.12g}",
         "--min-extra-terminal-path-terminal-gap-improved",
         f"{args.read_terminal_mate_union_recommendations_min_extra_terminal_path_terminal_gap_improved:.12g}",
+        "--min-extra-one-ended-path-candidate-truth-supported",
+        f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_candidate_truth_supported:.12g}",
+        "--min-extra-one-ended-path-truth-class-improved",
+        f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_truth_class_improved:.12g}",
+        "--min-extra-one-ended-path-terminal-gap-improved",
+        f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_terminal_gap_improved:.12g}",
+        "--min-extra-one-ended-path-coverage-improved",
+        f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_coverage_improved:.12g}",
+        "--min-extra-one-ended-path-same-truth-hit",
+        f"{args.read_terminal_mate_union_recommendations_min_extra_one_ended_path_same_truth_hit:.12g}",
         "--min-truth-class-improved",
         f"{args.read_terminal_mate_union_recommendations_min_truth_class_improved:.12g}",
         "--min-terminal-gap-improved",
@@ -4926,6 +5056,16 @@ def build_read_terminal_mate_union_recommendations_cmd(
         f"{args.read_terminal_mate_union_recommendations_max_extra_terminal_path_truth_class_worsened:.12g}",
         "--max-extra-terminal-path-terminal-gap-worsened",
         f"{args.read_terminal_mate_union_recommendations_max_extra_terminal_path_terminal_gap_worsened:.12g}",
+        "--max-extra-one-ended-path-candidate-truth-uncontained",
+        f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_candidate_truth_uncontained:.12g}",
+        "--max-extra-one-ended-path-truth-class-worsened",
+        f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_truth_class_worsened:.12g}",
+        "--max-extra-one-ended-path-terminal-gap-worsened",
+        f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_terminal_gap_worsened:.12g}",
+        "--max-extra-one-ended-path-coverage-worsened",
+        f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_coverage_worsened:.12g}",
+        "--max-extra-one-ended-path-changed-truth-hit",
+        f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_changed_truth_hit:.12g}",
         "--max-truth-class-worsened",
         f"{args.read_terminal_mate_union_recommendations_max_truth_class_worsened:.12g}",
         "--max-terminal-gap-worsened",

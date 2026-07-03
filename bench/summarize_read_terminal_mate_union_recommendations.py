@@ -67,6 +67,13 @@ SUM_FIELDS = [
     "extra_one_ended_path_terminal_gap_worsened",
     "extra_one_ended_path_terminal_gap_unchanged",
     "extra_one_ended_path_terminal_gap_delta_evaluated",
+    "extra_one_ended_path_coverage_improved",
+    "extra_one_ended_path_coverage_worsened",
+    "extra_one_ended_path_coverage_unchanged",
+    "extra_one_ended_path_coverage_delta_evaluated",
+    "extra_one_ended_path_same_truth_hit",
+    "extra_one_ended_path_changed_truth_hit",
+    "extra_one_ended_path_truth_hit_evaluated",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -131,6 +138,8 @@ DERIVED_FIELDS = [
     "extra_one_ended_path_candidate_uncontained_novel_rate",
     "extra_one_ended_path_truth_class_improvement_rate",
     "extra_one_ended_path_terminal_gap_improvement_rate",
+    "extra_one_ended_path_coverage_improvement_rate",
+    "extra_one_ended_path_same_truth_hit_rate",
     "truth_class_improvement_rate",
     "terminal_gap_improvement_rate",
 ]
@@ -291,6 +300,8 @@ def main() -> int:
     parser.add_argument("--min-extra-one-ended-path-candidate-truth-supported", type=float, default=0.0)
     parser.add_argument("--min-extra-one-ended-path-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-extra-one-ended-path-terminal-gap-improved", type=float, default=0.0)
+    parser.add_argument("--min-extra-one-ended-path-coverage-improved", type=float, default=0.0)
+    parser.add_argument("--min-extra-one-ended-path-same-truth-hit", type=float, default=0.0)
     parser.add_argument("--min-truth-class-improved", type=float, default=0.0)
     parser.add_argument("--min-terminal-gap-improved", type=float, default=1.0)
     parser.add_argument("--min-coverage-delta-median", type=float)
@@ -300,6 +311,8 @@ def main() -> int:
     parser.add_argument("--max-extra-one-ended-path-candidate-truth-uncontained", type=float, default=0.0)
     parser.add_argument("--max-extra-one-ended-path-truth-class-worsened", type=float, default=0.0)
     parser.add_argument("--max-extra-one-ended-path-terminal-gap-worsened", type=float, default=0.0)
+    parser.add_argument("--max-extra-one-ended-path-coverage-worsened", type=float, default=0.0)
+    parser.add_argument("--max-extra-one-ended-path-changed-truth-hit", type=float, default=0.0)
     parser.add_argument("--max-truth-class-worsened", type=float, default=0.0)
     parser.add_argument("--max-terminal-gap-worsened", type=float, default=0.0)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -677,6 +690,16 @@ def add_derived_fields(result: dict[str, str], totals: dict[str, float]) -> None
             totals["extra_one_ended_path_terminal_gap_delta_evaluated"],
         )
     )
+    result["extra_one_ended_path_coverage_improvement_rate"] = (
+        format_optional_ratio(
+            totals["extra_one_ended_path_coverage_improved"],
+            totals["extra_one_ended_path_coverage_delta_evaluated"],
+        )
+    )
+    result["extra_one_ended_path_same_truth_hit_rate"] = format_optional_ratio(
+        totals["extra_one_ended_path_same_truth_hit"],
+        totals["extra_one_ended_path_truth_hit_evaluated"],
+    )
     truth_class_delta = (
         totals["truth_class_improved"]
         + totals["truth_class_worsened"]
@@ -772,6 +795,16 @@ def recommendation_status(
             "extra_one_ended_path_terminal_gap_improved_below_min",
         ),
         (
+            "extra_one_ended_path_coverage_improved",
+            args.min_extra_one_ended_path_coverage_improved,
+            "extra_one_ended_path_coverage_improved_below_min",
+        ),
+        (
+            "extra_one_ended_path_same_truth_hit",
+            args.min_extra_one_ended_path_same_truth_hit,
+            "extra_one_ended_path_same_truth_hit_below_min",
+        ),
+        (
             "truth_class_improved",
             args.min_truth_class_improved,
             "truth_class_improved_below_min",
@@ -823,6 +856,16 @@ def recommendation_status(
             "extra_one_ended_path_terminal_gap_worsened",
             args.max_extra_one_ended_path_terminal_gap_worsened,
             "extra_one_ended_path_terminal_gap_worsened_above_max",
+        ),
+        (
+            "extra_one_ended_path_coverage_worsened",
+            args.max_extra_one_ended_path_coverage_worsened,
+            "extra_one_ended_path_coverage_worsened_above_max",
+        ),
+        (
+            "extra_one_ended_path_changed_truth_hit",
+            args.max_extra_one_ended_path_changed_truth_hit,
+            "extra_one_ended_path_changed_truth_hit_above_max",
         ),
         (
             "truth_class_worsened",
@@ -973,9 +1016,13 @@ def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         -parse_float(row.get("extra_truth_class_improved", "")),
         -parse_float(row.get("extra_terminal_path_truth_class_improved", "")),
         -parse_float(row.get("extra_one_ended_path_truth_class_improved", "")),
+        -parse_float(row.get("extra_one_ended_path_coverage_improved", "")),
+        -parse_float(row.get("extra_one_ended_path_same_truth_hit", "")),
         parse_float(row.get("extra_truth_class_worsened", "")),
         parse_float(row.get("extra_terminal_path_truth_class_worsened", "")),
         parse_float(row.get("extra_one_ended_path_truth_class_worsened", "")),
+        parse_float(row.get("extra_one_ended_path_coverage_worsened", "")),
+        parse_float(row.get("extra_one_ended_path_changed_truth_hit", "")),
         -parse_float(row.get("terminal_gap_improved", "")),
         -parse_float(row.get("truth_class_improved", "")),
         parse_float(row.get("truth_class_worsened", "")),
@@ -995,6 +1042,8 @@ def recommendation_score(row: dict[str, str]) -> float:
         + parse_float(row.get("extra_truth_class_improved", "")) * 2.0
         + parse_float(row.get("extra_terminal_path_truth_class_improved", "")) * 3.0
         + parse_float(row.get("extra_one_ended_path_truth_class_improved", "")) * 3.0
+        + parse_float(row.get("extra_one_ended_path_coverage_improved", "")) * 2.0
+        + parse_float(row.get("extra_one_ended_path_same_truth_hit", ""))
         + parse_float(row.get("extra_candidate_truth_supported", "")) / 2.0
         + parse_float(
             row.get("extra_terminal_path_candidate_truth_supported", "")
@@ -1012,6 +1061,8 @@ def recommendation_score(row: dict[str, str]) -> float:
         - parse_float(row.get("extra_terminal_path_candidate_truth_uncontained", ""))
         - parse_float(row.get("extra_one_ended_path_truth_class_worsened", "")) * 6.0
         - parse_float(row.get("extra_one_ended_path_candidate_truth_uncontained", ""))
+        - parse_float(row.get("extra_one_ended_path_coverage_worsened", "")) * 4.0
+        - parse_float(row.get("extra_one_ended_path_changed_truth_hit", "")) * 4.0
         - parse_float(row.get("extra_truth_class_worsened", "")) * 4.0
         - parse_float(row.get("extra_candidate_truth_uncontained", "")) / 2.0
         - parse_float(row.get("truth_class_worsened", "")) * 8.0

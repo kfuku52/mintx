@@ -255,6 +255,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     "1",
                     "--min-extra-one-ended-path-terminal-gap-improved",
                     "1",
+                    "--min-extra-one-ended-path-coverage-improved",
+                    "1",
+                    "--min-extra-one-ended-path-same-truth-hit",
+                    "1",
                     "--min-truth-class-improved",
                     "1",
                     "--min-terminal-gap-improved",
@@ -270,6 +274,10 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                     "--max-extra-one-ended-path-truth-class-worsened",
                     "0",
                     "--max-extra-one-ended-path-terminal-gap-worsened",
+                    "0",
+                    "--max-extra-one-ended-path-coverage-worsened",
+                    "0",
+                    "--max-extra-one-ended-path-changed-truth-hit",
                     "0",
                     "--max-truth-class-worsened",
                     "0",
@@ -300,6 +308,12 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertEqual(rows[0]["extra_one_ended_path_candidate_truth_supported"], "1")
             self.assertEqual(rows[0]["extra_one_ended_path_truth_class_improved"], "1")
             self.assertEqual(rows[0]["extra_one_ended_path_terminal_gap_improved"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_coverage_improved"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_coverage_worsened"], "0")
+            self.assertEqual(rows[0]["extra_one_ended_path_coverage_delta_evaluated"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_same_truth_hit"], "1")
+            self.assertEqual(rows[0]["extra_one_ended_path_changed_truth_hit"], "0")
+            self.assertEqual(rows[0]["extra_one_ended_path_truth_hit_evaluated"], "1")
             self.assertEqual(rows[0]["truth_class_improved"], "2")
             self.assertEqual(rows[0]["terminal_gap_improved"], "2")
             self.assertEqual(
@@ -483,6 +497,39 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertIn(
                 "extra_one_ended_path_terminal_gap_improved_below_min",
                 one_ended_path_rejected[0]["recommendation_reason"],
+            )
+
+            failed_one_ended_coverage = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.one_ended_coverage_rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.one_ended_coverage_rejected.tsv"),
+                    "--min-extra-one-ended-path-coverage-improved",
+                    "2",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed_one_ended_coverage.returncode, 0)
+            one_ended_coverage_rejected = read_tsv(
+                root / "recommendations.one_ended_coverage_rejected.tsv"
+            )
+            self.assertEqual(one_ended_coverage_rejected[0]["recommended"], "false")
+            self.assertIn(
+                "extra_one_ended_path_coverage_improved_below_min",
+                one_ended_coverage_rejected[0]["recommendation_reason"],
             )
 
 

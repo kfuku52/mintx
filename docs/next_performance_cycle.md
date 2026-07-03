@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 90 adds coverage-retention and truth-hit-retention gates for the
+  one-ended mate-union subset from Cycle 89. The candidate and aggregate
+  mate-union summarizers now report `extra_one_ended_path_coverage_*` and
+  `extra_one_ended_path_*_truth_hit` counters, with min/max gates for coverage
+  improved/worsened and same/changed truth hit. `bench/compare.py`,
+  `bench/run_real_panel.py`, and `bench/run_real_read_panel.py` forward those
+  gates so per-run and panel aggregate recommendations cannot silently promote
+  a one-ended shared-prefix/suffix join that merely preserves class labels
+  while reducing transcript coverage. Replaying the Cycle 89 Arabidopsis
+  one-ended candidate set under
+  `work/readterm-mate-union-coverage-retention-cycle90/` shows the sharper
+  failure mode: all `4` extra one-ended rows have negative coverage delta
+  (`coverage_improved=0`, `coverage_worsened=4`), `0` truth-supported rows,
+  `4` truth-uncontained rows, and no evaluable same truth hit. The rank-1
+  aggregate remains `false/no_recommendation`. Full transcript recall,
+  full/contained recall, partial interval recall, mean transcript coverage, and
+  k-mer recall remain flat versus Cycle 89. This is the replacement/ambiguity
+  safety layer needed before trying a mutating one-ended stitch: future
+  candidates must improve coverage on the retained truth target, not just share
+  one component path end;
 - Cycle 89 broadens the mate-union worklist from precomputed terminal mates to
   a component-wide one-ended terminal scan. `bench/probe_read_terminal_mate_unions.py`
   now parses `path=` from component FASTA headers and accepts

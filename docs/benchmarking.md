@@ -4314,3 +4314,58 @@ Cycle 79 is the 10-cycle baseline and Cycle 88 is the previous cycle.
 | mate-union extra one-ended truth-class improved rows | n/a | not scanned | 0 | n/a | n/a |
 | mate-union extra one-ended truth-class worsened rows | n/a | not scanned | 2 | n/a | n/a |
 | one-ended mate-union recommended | n/a | not evaluated | false | n/a | n/a |
+
+## Cycle 90 Performance Snapshot
+
+Cycle 90 adds a coverage-retention layer to the one-ended mate-union worklist
+from Cycle 89. The candidate and aggregate mate-union summarizers now count
+`extra_one_ended_path_coverage_improved`,
+`extra_one_ended_path_coverage_worsened`,
+`extra_one_ended_path_same_truth_hit`, and
+`extra_one_ended_path_changed_truth_hit`, with matching min/max gates.
+`bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py` forward the new gates for both per-run
+candidate summaries and panel-level mate-union recommendation aggregation.
+
+Replaying the Cycle 89 Arabidopsis one-ended component candidates under the
+new gate gives a sharper rejection. The `4` extra one-ended rows are all
+truth-uncontained, none are truth-supported, and all `4/4` have negative
+coverage delta (`coverage_improved=0`, `coverage_worsened=4`). No row retains
+an evaluable source/candidate truth hit pair. The rank-1 aggregate remains
+`false/no_recommendation`. Headline full, full/contained, partial,
+mean-coverage, and k-mer metrics are flat versus Cycle 89; this cycle is a
+safety/diagnostic layer that rules out coverage-regressing one-ended
+shared-prefix/suffix stitching.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-coverage-retention-cycle90/`. The
+machine-readable table is
+`work/readterm-mate-union-coverage-retention-cycle90/cycle90_performance_summary.tsv`.
+Cycle 80 is the 10-cycle baseline and Cycle 89 is the previous cycle.
+
+| metric | Cycle 80 baseline | Cycle 89 previous | Cycle 90 current | delta Cycle 90 vs Cycle 89 | delta Cycle 90 vs Cycle 80 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160010698316418 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000268941182846 |
+| k-mer recall | 0.0864106914653311 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000172971595105 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 451 | 460 | 460 | 0 | +9 |
+| assembly bases | 88652 | 91185 | 91185 | 0 | +2533 |
+| mate-union probe rows | n/a | 248 | 248 | 0 | n/a |
+| mate-union FASTA records | n/a | 200 | 200 | 0 | n/a |
+| mate-union extra one-ended rows | n/a | 4 | 4 | 0 | n/a |
+| mate-union extra one-ended truth-supported rows | n/a | 0 | 0 | 0 | n/a |
+| mate-union extra one-ended truth-uncontained rows | n/a | 4 | 4 | 0 | n/a |
+| mate-union extra one-ended coverage-improved rows | n/a | not evaluated | 0 | n/a | n/a |
+| mate-union extra one-ended coverage-worsened rows | n/a | not evaluated | 4 | n/a | n/a |
+| mate-union extra one-ended same-truth-hit rows | n/a | not evaluated | 0 | n/a | n/a |
+| one-ended coverage-retention recommended | n/a | not evaluated | false | n/a | n/a |
