@@ -959,6 +959,10 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-divergence-units",
+        type=float,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
         type=float,
         default=0.0,
@@ -1826,6 +1830,10 @@ def main() -> int:
         "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-branch-risk-rows",
         type=float,
         default=0.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-max-extra-one-ended-path-branch-risk-divergence-units",
+        type=float,
     )
     parser.add_argument(
         "--read-terminal-mate-union-recommendations-max-truth-class-worsened",
@@ -3990,6 +3998,16 @@ def build_compare_cmd(
                 f"{args.mintx_component_read_terminal_mate_union_summary_max_candidate_uncontained_novel:.12g}",
             ]
         )
+        if (
+            args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_divergence_units
+            is not None
+        ):
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-divergence-units",
+                    f"{args.mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_divergence_units:.12g}",
+                ]
+            )
         for mate_kind in args.mintx_component_read_terminal_mate_union_mate_kind:
             cmd.extend(
                 [
@@ -5160,6 +5178,16 @@ def build_read_terminal_mate_union_recommendations_cmd(
         "--max-candidate-uncontained-novel",
         f"{args.read_terminal_mate_union_recommendations_max_candidate_uncontained_novel:.12g}",
     ]
+    if (
+        args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_branch_risk_divergence_units
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--max-extra-one-ended-path-branch-risk-divergence-units",
+                f"{args.read_terminal_mate_union_recommendations_max_extra_one_ended_path_branch_risk_divergence_units:.12g}",
+            ]
+        )
     if args.read_terminal_mate_union_recommendations_per_run_out:
         cmd.extend(
             [

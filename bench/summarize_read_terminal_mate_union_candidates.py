@@ -152,6 +152,11 @@ SUMMARY_FIELDS = [
     "extra_one_ended_path_branch_risk_candidate_truth_uncontained",
     "extra_one_ended_path_branch_risk_truth_class_worsened",
     "extra_one_ended_path_branch_risk_coverage_worsened",
+    "extra_one_ended_path_branch_risk_divergence_units_median",
+    "extra_one_ended_path_branch_risk_divergence_units_max",
+    "extra_one_ended_path_branch_risk_source_unique_units_max",
+    "extra_one_ended_path_branch_risk_mate_unique_units_max",
+    "extra_one_ended_path_branch_risk_extra_anchor_score_max",
     "truth_class_improved",
     "truth_class_worsened",
     "truth_class_unchanged",
@@ -279,6 +284,7 @@ def main() -> int:
     parser.add_argument("--max-extra-one-ended-path-coverage-worsened", type=float)
     parser.add_argument("--max-extra-one-ended-path-changed-truth-hit", type=float)
     parser.add_argument("--max-extra-one-ended-path-branch-risk-rows", type=float)
+    parser.add_argument("--max-extra-one-ended-path-branch-risk-divergence-units", type=float)
     parser.add_argument("--max-truth-class-worsened", type=float)
     parser.add_argument("--max-terminal-gap-worsened", type=float)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -932,6 +938,46 @@ def summarize_group(
                 0,
             )
         ),
+        "extra_one_ended_path_branch_risk_divergence_units_median": (
+            format_optional_float(
+                median_float(
+                    extra_one_ended_path_branch_risk_rows,
+                    "path_one_ended_divergence_units",
+                )
+            )
+        ),
+        "extra_one_ended_path_branch_risk_divergence_units_max": (
+            format_optional_float(
+                max_float(
+                    extra_one_ended_path_branch_risk_rows,
+                    "path_one_ended_divergence_units",
+                )
+            )
+        ),
+        "extra_one_ended_path_branch_risk_source_unique_units_max": (
+            format_optional_float(
+                max_float(
+                    extra_one_ended_path_branch_risk_rows,
+                    "path_source_unique_units",
+                )
+            )
+        ),
+        "extra_one_ended_path_branch_risk_mate_unique_units_max": (
+            format_optional_float(
+                max_float(
+                    extra_one_ended_path_branch_risk_rows,
+                    "path_mate_unique_units",
+                )
+            )
+        ),
+        "extra_one_ended_path_branch_risk_extra_anchor_score_max": (
+            format_optional_float(
+                max_float(
+                    extra_one_ended_path_branch_risk_rows,
+                    "candidate_contains_extra_anchor_score",
+                )
+            )
+        ),
         "truth_class_improved": str(delta_counts.get("improved", 0)),
         "truth_class_worsened": str(delta_counts.get("worsened", 0)),
         "truth_class_unchanged": str(delta_counts.get("unchanged", 0)),
@@ -1268,6 +1314,11 @@ def recommendation_status(
             "extra_one_ended_path_branch_risk_rows_above_max",
         ),
         (
+            "extra_one_ended_path_branch_risk_divergence_units_max",
+            args.max_extra_one_ended_path_branch_risk_divergence_units,
+            "extra_one_ended_path_branch_risk_divergence_units_above_max",
+        ),
+        (
             "truth_class_worsened",
             args.max_truth_class_worsened,
             "truth_class_worsened_above_max",
@@ -1322,6 +1373,7 @@ def recommendation_score(row: dict[str, str]) -> tuple[float, ...]:
         -number(row.get("extra_one_ended_path_coverage_worsened", "")),
         -number(row.get("extra_one_ended_path_changed_truth_hit", "")),
         -number(row.get("extra_one_ended_path_branch_risk_rows", "")),
+        -number(row.get("extra_one_ended_path_branch_risk_divergence_units_max", "")),
         -number(row.get("extra_truth_class_worsened", "")),
         -number(row.get("extra_candidate_truth_uncontained", "")),
         -number(row.get("truth_class_worsened", "")),

@@ -6,6 +6,27 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 92 turns the Cycle 91 binary branch-risk gate into a more usable
+  divergence selector for partial-to-full bridge work. The candidate and
+  aggregate mate-union summarizers now report
+  `extra_one_ended_path_branch_risk_divergence_units_{median,max}`,
+  source/mate unique-unit maxima, and branch-risk extra-anchor score, and they
+  expose `--max-extra-one-ended-path-branch-risk-divergence-units`.
+  `bench/compare.py`, `bench/run_real_panel.py`, and
+  `bench/run_real_read_panel.py` forward the new gate. Replaying the
+  Arabidopsis one-ended scan under
+  `work/readterm-mate-union-branch-divergence-cycle92/` keeps the same `248`
+  probe rows / `200` FASTA records and the same `4` extra one-ended rows, but
+  shows that every unsafe extra branch-risk row is a high-divergence join:
+  divergence units are at least `6` and max `8`, with source/mate unique-unit
+  maxima `5/5` and extra-anchor score max `664`. A conservative
+  `max divergence units=5` gate rejects the current branch-risk worklist; the
+  aggregate remains `false/no_recommendation`. Headline full transcript recall,
+  full/contained recall, partial interval recall, mean transcript coverage, and
+  k-mer recall are flat versus Cycle 91. The next mutating attempt should not
+  spend effort on these high-divergence shared-prefix/suffix joins; it should
+  either find low-divergence branch-risk rows or add read-pair/consolidation
+  evidence that resolves the divergent unique path side before stitching;
 - Cycle 91 adds a truth-free branch-risk diagnostic for one-ended mate-union
   candidates before using them as partial-to-full stitch inputs. The probe now
   emits `path_one_ended_branch_risk` and

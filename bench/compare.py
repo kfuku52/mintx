@@ -1747,6 +1747,10 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-summary-max-extra-one-ended-path-branch-risk-divergence-units",
+        type=float,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-max-truth-class-worsened",
         type=float,
         default=0.0,
@@ -6610,6 +6614,10 @@ def read_terminal_mate_union_summary_command(
             "--max-extra-one-ended-path-branch-risk-rows",
         ),
         (
+            "mintx_component_read_terminal_mate_union_summary_max_extra_one_ended_path_branch_risk_divergence_units",
+            "--max-extra-one-ended-path-branch-risk-divergence-units",
+        ),
+        (
             "mintx_component_read_terminal_mate_union_summary_max_truth_class_worsened",
             "--max-truth-class-worsened",
         ),
@@ -6795,6 +6803,22 @@ def read_terminal_mate_union_summary_metrics(
             "extra_one_ended_path_branch_risk_coverage_worsened",
             "extra_one_ended_path_branch_risk_coverage_worsened",
         ),
+        (
+            "extra_one_ended_path_branch_risk_divergence_units_max",
+            "extra_one_ended_path_branch_risk_divergence_units_max",
+        ),
+        (
+            "extra_one_ended_path_branch_risk_source_unique_units_max",
+            "extra_one_ended_path_branch_risk_source_unique_units_max",
+        ),
+        (
+            "extra_one_ended_path_branch_risk_mate_unique_units_max",
+            "extra_one_ended_path_branch_risk_mate_unique_units_max",
+        ),
+        (
+            "extra_one_ended_path_branch_risk_extra_anchor_score_max",
+            "extra_one_ended_path_branch_risk_extra_anchor_score_max",
+        ),
         ("truth_class_improved", "truth_class_improved"),
         ("truth_class_worsened", "truth_class_worsened"),
         ("terminal_gap_improved", "terminal_gap_improved"),
@@ -6919,6 +6943,14 @@ def read_terminal_mate_union_summary_metrics(
             (
                 "extra_one_ended_path_branch_risk_rows",
                 "recommended_extra_one_ended_path_branch_risk_rows",
+            ),
+            (
+                "extra_one_ended_path_branch_risk_divergence_units_max",
+                "recommended_extra_one_ended_path_branch_risk_divergence_units_max",
+            ),
+            (
+                "extra_one_ended_path_branch_risk_extra_anchor_score_max",
+                "recommended_extra_one_ended_path_branch_risk_extra_anchor_score_max",
             ),
             ("truth_class_improved", "recommended_truth_class_improved"),
             ("truth_class_worsened", "recommended_truth_class_worsened"),

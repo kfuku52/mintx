@@ -338,6 +338,26 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
                 rows[0]["extra_one_ended_path_branch_risk_coverage_worsened"],
                 "0",
             )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_divergence_units_median"],
+                "2.000000",
+            )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_divergence_units_max"],
+                "2.000000",
+            )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_source_unique_units_max"],
+                "1.000000",
+            )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_mate_unique_units_max"],
+                "1.000000",
+            )
+            self.assertEqual(
+                rows[0]["extra_one_ended_path_branch_risk_extra_anchor_score_max"],
+                "85.000000",
+            )
             self.assertEqual(rows[0]["truth_class_improved"], "2")
             self.assertEqual(rows[0]["terminal_gap_improved"], "2")
             self.assertEqual(
@@ -592,6 +612,44 @@ class SummarizeReadTerminalMateUnionCandidatesTest(unittest.TestCase):
             self.assertIn(
                 "extra_one_ended_path_branch_risk_rows_above_max",
                 one_ended_branch_risk_rejected[0]["recommendation_reason"],
+            )
+
+            failed_one_ended_branch_divergence = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={candidates}",
+                    "--candidate-per-record",
+                    f"sample={candidate_per_record}",
+                    "--source-per-record",
+                    f"sample={source_per_record}",
+                    "--truth",
+                    f"sample={truth}",
+                    "--out",
+                    str(root / "summary.one_ended_branch_divergence_rejected.tsv"),
+                    "--recommendation-out",
+                    str(root / "recommendations.one_ended_branch_divergence_rejected.tsv"),
+                    "--min-extra-one-ended-path-candidate-truth-supported",
+                    "1",
+                    "--max-extra-one-ended-path-branch-risk-divergence-units",
+                    "1",
+                    "--require-recommendation",
+                ],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            self.assertNotEqual(failed_one_ended_branch_divergence.returncode, 0)
+            one_ended_branch_divergence_rejected = read_tsv(
+                root / "recommendations.one_ended_branch_divergence_rejected.tsv"
+            )
+            self.assertEqual(
+                one_ended_branch_divergence_rejected[0]["recommended"],
+                "false",
+            )
+            self.assertIn(
+                "extra_one_ended_path_branch_risk_divergence_units_above_max",
+                one_ended_branch_divergence_rejected[0]["recommendation_reason"],
             )
 
 

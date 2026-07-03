@@ -4427,3 +4427,60 @@ Cycle 81 is the 10-cycle baseline and Cycle 90 is the previous cycle.
 | branch-risk truth-class worsened rows | n/a | not evaluated | 2 | n/a | n/a |
 | branch-risk coverage-worsened rows | n/a | not evaluated | 4 | n/a | n/a |
 | one-ended branch-risk recommended | n/a | not evaluated | false | n/a | n/a |
+
+## Cycle 92 Performance Snapshot
+
+Cycle 92 refines the one-ended branch-risk selector from Cycle 91. Instead of
+only counting branch-risk rows, the candidate and aggregate mate-union
+summarizers now report branch-risk divergence units, source/mate unique-unit
+maxima, and branch-risk extra-anchor score. They also expose
+`--max-extra-one-ended-path-branch-risk-divergence-units`, with forwarding from
+`bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py`.
+
+Replaying the Arabidopsis one-ended component scan shows that the current
+unsafe extra one-ended subset is not merely branch-risk; it is high-divergence
+branch-risk. The same `4` extra one-ended rows are all branch-risk rows, all
+truth-uncontained, `2` truth-class worsened, and all `4` coverage worsened.
+Their divergence units are at least `6` and max `8`, with source/mate unique
+unit maxima `5/5` and extra-anchor score max `664`. A conservative
+`max divergence units=5` gate rejects this worklist, and the aggregate remains
+`false/no_recommendation`. Headline full, full/contained, partial,
+mean-coverage, and k-mer metrics are flat versus Cycle 91; this cycle narrows
+the next mutating bridge search to low-divergence branch-risk rows or rows
+with additional read-pair/consolidation evidence that resolves the divergent
+unique path side.
+
+Arabidopsis degraded three-seed focused panel plus component mate-union
+diagnostic: `work/readterm-mate-union-branch-divergence-cycle92/`. The
+machine-readable table is
+`work/readterm-mate-union-branch-divergence-cycle92/cycle92_performance_summary.tsv`.
+Cycle 82 is the 10-cycle baseline and Cycle 91 is the previous cycle.
+
+| metric | Cycle 82 baseline | Cycle 91 previous | Cycle 92 current | delta Cycle 92 vs Cycle 91 | delta Cycle 92 vs Cycle 82 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160186949893896 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000092689605368 |
+| k-mer recall | 0.0864994532049247 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000084209855512 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 452 | 460 | 460 | 0 | +8 |
+| assembly bases | 88814 | 91185 | 91185 | 0 | +2371 |
+| mate-union probe rows | n/a | 248 | 248 | 0 | n/a |
+| mate-union FASTA records | n/a | 200 | 200 | 0 | n/a |
+| mate-union extra one-ended rows | n/a | 4 | 4 | 0 | n/a |
+| extra one-ended branch-risk rows | n/a | 4 | 4 | 0 | n/a |
+| branch-risk divergence max | n/a | not evaluated | 8 | n/a | n/a |
+| branch-risk source unique units max | n/a | not evaluated | 5 | n/a | n/a |
+| branch-risk mate unique units max | n/a | not evaluated | 5 | n/a | n/a |
+| branch-risk extra anchor score max | n/a | not evaluated | 664 | n/a | n/a |
+| branch-risk divergence max gate | n/a | not evaluated | 5 | n/a | n/a |
+| one-ended branch-divergence recommended | n/a | not evaluated | false | n/a | n/a |

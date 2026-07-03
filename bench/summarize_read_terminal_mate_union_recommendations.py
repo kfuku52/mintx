@@ -104,6 +104,22 @@ MAX_AGG_FIELDS = [
     ("candidate_bridge_evidence_bases_max", "candidate_bridge_evidence_bases_max"),
     ("candidate_contains_component_anchor_score_max", "candidate_contains_component_anchor_score_max"),
     ("candidate_contains_extra_anchor_score_max", "candidate_contains_extra_anchor_score_max"),
+    (
+        "extra_one_ended_path_branch_risk_divergence_units_max",
+        "extra_one_ended_path_branch_risk_divergence_units_max",
+    ),
+    (
+        "extra_one_ended_path_branch_risk_source_unique_units_max",
+        "extra_one_ended_path_branch_risk_source_unique_units_max",
+    ),
+    (
+        "extra_one_ended_path_branch_risk_mate_unique_units_max",
+        "extra_one_ended_path_branch_risk_mate_unique_units_max",
+    ),
+    (
+        "extra_one_ended_path_branch_risk_extra_anchor_score_max",
+        "extra_one_ended_path_branch_risk_extra_anchor_score_max",
+    ),
 ]
 
 MEAN_AGG_FIELDS = [
@@ -124,6 +140,10 @@ MEAN_AGG_FIELDS = [
     ("candidate_contains_extra_component_records_median", "candidate_contains_extra_component_records_median_mean"),
     ("candidate_contains_component_anchor_score_median", "candidate_contains_component_anchor_score_median_mean"),
     ("candidate_contains_extra_anchor_score_median", "candidate_contains_extra_anchor_score_median_mean"),
+    (
+        "extra_one_ended_path_branch_risk_divergence_units_median",
+        "extra_one_ended_path_branch_risk_divergence_units_median_mean",
+    ),
 ]
 
 DERIVED_FIELDS = [
@@ -318,6 +338,7 @@ def main() -> int:
     parser.add_argument("--max-extra-one-ended-path-coverage-worsened", type=float, default=0.0)
     parser.add_argument("--max-extra-one-ended-path-changed-truth-hit", type=float, default=0.0)
     parser.add_argument("--max-extra-one-ended-path-branch-risk-rows", type=float, default=0.0)
+    parser.add_argument("--max-extra-one-ended-path-branch-risk-divergence-units", type=float)
     parser.add_argument("--max-truth-class-worsened", type=float, default=0.0)
     parser.add_argument("--max-terminal-gap-worsened", type=float, default=0.0)
     parser.add_argument("--max-candidate-truth-uncontained", type=float)
@@ -878,6 +899,11 @@ def recommendation_status(
             "extra_one_ended_path_branch_risk_rows_above_max",
         ),
         (
+            "extra_one_ended_path_branch_risk_divergence_units_max",
+            args.max_extra_one_ended_path_branch_risk_divergence_units,
+            "extra_one_ended_path_branch_risk_divergence_units_above_max",
+        ),
+        (
             "truth_class_worsened",
             args.max_truth_class_worsened,
             "truth_class_worsened_above_max",
@@ -1034,6 +1060,7 @@ def rank_sort_key(row: dict[str, str]) -> tuple[int, float, float, float, float,
         parse_float(row.get("extra_one_ended_path_coverage_worsened", "")),
         parse_float(row.get("extra_one_ended_path_changed_truth_hit", "")),
         parse_float(row.get("extra_one_ended_path_branch_risk_rows", "")),
+        parse_float(row.get("extra_one_ended_path_branch_risk_divergence_units_max", "")),
         -parse_float(row.get("terminal_gap_improved", "")),
         -parse_float(row.get("truth_class_improved", "")),
         parse_float(row.get("truth_class_worsened", "")),
@@ -1075,6 +1102,9 @@ def recommendation_score(row: dict[str, str]) -> float:
         - parse_float(row.get("extra_one_ended_path_coverage_worsened", "")) * 4.0
         - parse_float(row.get("extra_one_ended_path_changed_truth_hit", "")) * 4.0
         - parse_float(row.get("extra_one_ended_path_branch_risk_rows", "")) * 4.0
+        - parse_float(
+            row.get("extra_one_ended_path_branch_risk_divergence_units_max", "")
+        )
         - parse_float(row.get("extra_truth_class_worsened", "")) * 4.0
         - parse_float(row.get("extra_candidate_truth_uncontained", "")) / 2.0
         - parse_float(row.get("truth_class_worsened", "")) * 8.0

@@ -63,6 +63,11 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_one_ended_path_same_truth_hit="1",
                         extra_one_ended_path_truth_hit_evaluated="1",
                         extra_one_ended_path_branch_risk_rows="1",
+                        extra_one_ended_path_branch_risk_divergence_units_median="2",
+                        extra_one_ended_path_branch_risk_divergence_units_max="2",
+                        extra_one_ended_path_branch_risk_source_unique_units_max="1",
+                        extra_one_ended_path_branch_risk_mate_unique_units_max="1",
+                        extra_one_ended_path_branch_risk_extra_anchor_score_max="85",
                         truth_class_improved="1",
                         terminal_gap_improved="1",
                         terminal_gap_delta_evaluated="2",
@@ -117,6 +122,11 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                         extra_one_ended_path_same_truth_hit="1",
                         extra_one_ended_path_truth_hit_evaluated="1",
                         extra_one_ended_path_branch_risk_rows="1",
+                        extra_one_ended_path_branch_risk_divergence_units_median="4",
+                        extra_one_ended_path_branch_risk_divergence_units_max="4",
+                        extra_one_ended_path_branch_risk_source_unique_units_max="3",
+                        extra_one_ended_path_branch_risk_mate_unique_units_max="2",
+                        extra_one_ended_path_branch_risk_extra_anchor_score_max="90",
                         truth_class_improved="2",
                         terminal_gap_improved="2",
                         terminal_gap_delta_evaluated="3",
@@ -211,6 +221,8 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     "0",
                     "--max-extra-one-ended-path-branch-risk-rows",
                     "2",
+                    "--max-extra-one-ended-path-branch-risk-divergence-units",
+                    "4",
                     "--min-coverage-delta-median",
                     "0.05",
                 ],
@@ -282,6 +294,26 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             self.assertEqual(
                 row["extra_one_ended_path_branch_risk_coverage_worsened"],
                 "0",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_divergence_units_max"],
+                "4",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_divergence_units_median_mean"],
+                "3",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_source_unique_units_max"],
+                "3",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_mate_unique_units_max"],
+                "2",
+            )
+            self.assertEqual(
+                row["extra_one_ended_path_branch_risk_extra_anchor_score_max"],
+                "90",
             )
             self.assertEqual(row["extra_one_ended_path_candidate_truth_support_rate"], "1")
             self.assertEqual(row["extra_one_ended_path_truth_class_improvement_rate"], "1")
@@ -732,6 +764,11 @@ def recommendation_row(
     extra_one_ended_path_branch_risk_candidate_truth_uncontained: str = "0",
     extra_one_ended_path_branch_risk_truth_class_worsened: str = "0",
     extra_one_ended_path_branch_risk_coverage_worsened: str = "0",
+    extra_one_ended_path_branch_risk_divergence_units_median: str = "0",
+    extra_one_ended_path_branch_risk_divergence_units_max: str = "0",
+    extra_one_ended_path_branch_risk_source_unique_units_max: str = "0",
+    extra_one_ended_path_branch_risk_mate_unique_units_max: str = "0",
+    extra_one_ended_path_branch_risk_extra_anchor_score_max: str = "0",
     truth_class_improved: str = "0",
     terminal_gap_improved: str = "1",
     terminal_gap_delta_evaluated: str = "1",
@@ -887,6 +924,21 @@ def recommendation_row(
         ),
         "extra_one_ended_path_branch_risk_coverage_worsened": (
             extra_one_ended_path_branch_risk_coverage_worsened
+        ),
+        "extra_one_ended_path_branch_risk_divergence_units_median": (
+            extra_one_ended_path_branch_risk_divergence_units_median
+        ),
+        "extra_one_ended_path_branch_risk_divergence_units_max": (
+            extra_one_ended_path_branch_risk_divergence_units_max
+        ),
+        "extra_one_ended_path_branch_risk_source_unique_units_max": (
+            extra_one_ended_path_branch_risk_source_unique_units_max
+        ),
+        "extra_one_ended_path_branch_risk_mate_unique_units_max": (
+            extra_one_ended_path_branch_risk_mate_unique_units_max
+        ),
+        "extra_one_ended_path_branch_risk_extra_anchor_score_max": (
+            extra_one_ended_path_branch_risk_extra_anchor_score_max
         ),
         "truth_class_improved": truth_class_improved,
         "truth_class_worsened": "0",
