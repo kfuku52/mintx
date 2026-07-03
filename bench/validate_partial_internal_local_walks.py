@@ -52,6 +52,7 @@ VALIDATION_FIELDS = [
     "junction_read_kmer_support_fraction",
     "junction_read_kmer_safety_pass",
     "bridge_matches_gap",
+    "final_sequence_already_present",
     "pre_junction_materialization_ready",
     "materialization_ready",
     "selection_reason",
@@ -67,6 +68,7 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_promoted_rows",
     "exact_gap_validated_rows",
     "materialization_ready_rows",
+    "existing_sequence_ready_rows",
     "gap_shrink_ready_rows",
     "read_kmer_safety_rejected_rows",
     "junction_read_kmer_safety_rejected_rows",
@@ -240,8 +242,18 @@ def main() -> int:
         args.scan_revcomp_reads,
     )
 
+    existing_sequences = {record.seq for record in records.values()}
     validations = [
-        validate_row(row, idx, records, graph, safety_kmers, junction_safety_kmers, args)
+        validate_row(
+            row,
+            idx,
+            records,
+            graph,
+            safety_kmers,
+            junction_safety_kmers,
+            existing_sequences,
+            args,
+        )
         for idx, row in enumerate(rows, start=1)
     ]
     validations.sort(key=validation_sort_key)
@@ -266,12 +278,24 @@ def validate_row(
     graph: dict[str, dict[str, int]],
     safety_kmers: set[str],
     junction_safety_kmers: set[str],
+    existing_sequences: set[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     left = records.get(row.get("left_record", ""))
     right = records.get(row.get("right_record", ""))
     if left is None or right is None:
-        return validation_row(row, row_index, "missing_record", args, "", "", None, safety_kmers, junction_safety_kmers)
+        return validation_row(
+            row,
+            row_index,
+            "missing_record",
+            args,
+            "",
+            "",
+            None,
+            safety_kmers,
+            junction_safety_kmers,
+            existing_sequences,
+        )
     left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
     right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
     if left_seq is None or right_seq is None:
@@ -285,6 +309,7 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            existing_sequences,
         )
 
     walk_k = args.walk_k
@@ -302,6 +327,7 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            existing_sequences,
             left_seq,
             right_seq,
         )
@@ -329,6 +355,7 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            existing_sequences,
             left_seq,
             right_seq,
         )
@@ -343,6 +370,7 @@ def validate_row(
             walk,
             safety_kmers,
             junction_safety_kmers,
+            existing_sequences,
             left_seq,
             right_seq,
         )
@@ -357,6 +385,7 @@ def validate_row(
             walk,
             safety_kmers,
             junction_safety_kmers,
+            existing_sequences,
             left_seq,
             right_seq,
         )
@@ -378,6 +407,7 @@ def validate_row(
         walk,
         safety_kmers,
         junction_safety_kmers,
+        existing_sequences,
         left_seq,
         right_seq,
     )
@@ -579,6 +609,7 @@ def validation_row(
     walk: WalkPath | None,
     safety_kmers: set[str],
     junction_safety_kmers: set[str],
+    existing_sequences: set[str] | None = None,
     left_seq: str = "",
     right_seq: str = "",
 ) -> dict[str, str]:
@@ -594,6 +625,13 @@ def validation_row(
     )
     bridge_matches_gap = len(bridge) == gap_bases
     gap_shrink = gap_bases - len(bridge)
+    final_sequence_already_present = bool(
+        bridge
+        and left_seq
+        and right_seq
+        and existing_sequences is not None
+        and left_seq + bridge + right_seq in existing_sequences
+    )
     safety = bridge_read_kmer_safety(bridge, safety_kmers, args)
     junction_safety = junction_read_kmer_safety(left_seq, bridge, right_seq, junction_safety_kmers, args)
     safe_role = has_role(source, "safe")
@@ -623,7 +661,7 @@ def validation_row(
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
     pre_junction_ready = (exact_ready or shrink_ready) and safety["pass"]
-    ready = pre_junction_ready and junction_safety["pass"]
+    ready = pre_junction_ready and junction_safety["pass"] and not final_sequence_already_present
     return {
         "validation_id": f"input_row_{row_index}",
         "status": status,
@@ -665,6 +703,7 @@ def validation_row(
         "junction_read_kmer_support_fraction": f"{junction_safety['support_fraction']:.12g}",
         "junction_read_kmer_safety_pass": "true" if junction_safety["pass"] else "false",
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
+        "final_sequence_already_present": "true" if final_sequence_already_present else "false",
         "pre_junction_materialization_ready": "true" if pre_junction_ready else "false",
         "materialization_ready": "true" if ready else "false",
         "selection_reason": selection_reason(args),
@@ -822,6 +861,14 @@ def summary_row(
         ),
         "materialization_ready_rows": str(
             sum(row.get("materialization_ready") == "true" for row in validations)
+        ),
+        "existing_sequence_ready_rows": str(
+            sum(
+                row.get("pre_junction_materialization_ready") == "true"
+                and row.get("junction_read_kmer_safety_pass") == "true"
+                and row.get("final_sequence_already_present") == "true"
+                for row in validations
+            )
         ),
         "gap_shrink_ready_rows": str(
             sum(

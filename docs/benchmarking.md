@@ -4834,6 +4834,72 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 141 Performance Snapshot
+
+Cycle 141 moves the internal local-walk validator closer to the materializer by
+detecting already-present final bridge sequences before writing `selected.tsv`.
+`bench/validate_partial_internal_local_walks.py` now reports
+`final_sequence_already_present`, counts `existing_sequence_ready_rows` in the
+summary TSV, and prevents read/junction-safe rows from becoming
+`materialization_ready=true` when the final left/bridge/right sequence is
+already present in the input FASTA. This does not relax bridge novelty or final
+junction safety; it removes redundant handoff rows earlier.
+
+On the Cycle140 accepted seed3 replay, the cp82-side exact bridges still fail
+bridge read-kmer safety with `7` novel bridge 25-mers. A wider long-shrink
+diagnostic (`--max-gap-shrink-bases 160`) finds `10` local-walk rows that pass
+both bridge read-kmer safety and final junction-context safety, but all `10`
+produce a final sequence already present in the component FASTA. Before Cycle
+141, those rows would be selected and then skipped by the materializer as
+`existing_sequence`. With the new validator guard, the same surface reports
+`existing_sequence_ready_rows=10`, `materialization_ready_rows=0`, and
+`selected_rows=0`.
+
+The accepted replay is therefore a clean no-op relative to Cycle140. Full recall
+and full/contained recall remain `0`, partial interval recall remains
+`0.6533333333333333`, interval-75 recall remains `0.03333333333333333`, mean
+transcript coverage remains `0.17403991610531575`, k-mer recall remains
+`0.08856373263598469`, precision remains `1.0`, and uncontained/path-chimeric
+counts remain `0`/`0`. Across AT2G16970 there are `0 / 8` interval improvements,
+`0 / 8` interval regressions, and `0 / 8` full losses. This cycle does not claim
+a recall gain; it prevents already-materialized safe bridges from occupying the
+selection surface.
+
+Cycle 141 existing-sequence guarded internal replay audit:
+`work/readterm-partial-to-full-cycle141/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle141/cycle141_performance_summary.tsv`.
+Cycle 131 is the 10-cycle baseline and Cycle 140 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 131 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17073264458351725 | 0.08841352046128793 | 1.0 | 0 | 0 | 168 | 35076 |
+| 140 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03333333333333333 | 0.17403991610531575 | 0.08856373263598469 | 1.0 | 0 | 0 | 176 | 37410 |
+| 141 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03333333333333333 | 0.17403991610531575 | 0.08856373263598469 | 1.0 | 0 | 0 | 176 | 37410 |
+
+| metric | Cycle 141 current | delta Cycle 141 vs Cycle 140 | delta Cycle 141 vs Cycle 131 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.03333333333333333 | 0 | +0.0066666666666666645 |
+| seed3 replay mean transcript coverage | 0.17403991610531575 | 0 | +0.0033072715217984938 |
+| seed3 replay k-mer recall | 0.08856373263598469 | 0 | +0.00015021217469675385 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 176 | 0 | +8 |
+| seed3 replay assembly bases | 37410 | 0 | +2334 |
+| internal input rows | 30 | 0 | n/a |
+| internal validated rows | 10 | 0 | n/a |
+| internal exact-gap validated rows | 10 | 0 | n/a |
+| internal existing-sequence ready rows | 10 | +10 | n/a |
+| internal materialization-ready rows | 0 | 0 | n/a |
+| internal selected rows | 0 | 0 | n/a |
+| internal applied rows | 0 | 0 | n/a |
+| AT2G16970 interval-improved rows | 0 / 8 | n/a | n/a |
+| AT2G16970 interval75-gain rows | 0 / 8 | n/a | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | 0 | n/a |
+
 ## Cycle 140 Performance Snapshot
 
 Cycle 140 returns to terminal completion after the Cycle139 safe internal

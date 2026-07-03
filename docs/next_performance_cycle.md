@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 141 moves the internal local-walk existing-sequence guard from the
+  materializer handoff back into validation. `bench/validate_partial_internal_local_walks.py`
+  now reports `final_sequence_already_present`, summarizes
+  `existing_sequence_ready_rows`, and prevents a read/junction-safe local walk
+  from becoming `materialization_ready=true` when the final left/bridge/right
+  sequence is already present in the component FASTA. On the Cycle140 accepted
+  seed3 replay, a wider long-shrink diagnostic with
+  `--max-gap-shrink-bases 160` finds `10` local-walk rows that pass bridge
+  read-kmer safety and final junction-context safety, but every one recreates an
+  existing sequence. Cycle141 therefore reports `existing_sequence_ready_rows=10`,
+  `materialization_ready_rows=0`, and `selected_rows=0` before materialization.
+  The accepted replay is a clean no-op: full/full-contained recall remain `0`,
+  partial interval recall remains `0.6533333333333333`, interval-75 recall
+  remains `0.03333333333333333`, mean transcript coverage remains
+  `0.17403991610531575`, k-mer recall remains `0.08856373263598469`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`. The next cycle
+  should use `final_sequence_already_present=false` as a hard filter while
+  searching for a genuinely new zero-novel bridge, or a terminal-left candidate
+  whose support margin becomes positive under a more specific read/mate
+  grouping;
 - Cycle 140 makes terminal-extension support-vs-conflict visible at probe time.
   `bench/probe_partial_terminal_extensions.py` now reports `support_margin`
   (`read_support - conflicting_read_count`), lifts `top_support_margin` into the

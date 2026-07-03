@@ -331,6 +331,71 @@ class ValidatePartialInternalLocalWalksTest(unittest.TestCase):
             self.assertIn("allow_gap_shrink_stitches<=2bp", selected_row["selection_reason"])
             self.assertEqual(read_tsv(summary)[0]["gap_shrink_ready_rows"], "1")
 
+    def test_existing_final_sequence_is_not_selected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=10 path=a\n"
+                "AAAACCCCTT\n"
+                ">right len=10 path=b\n"
+                "TTAAAAGGGG\n"
+                ">existing len=23 path=c\n"
+                "AAAACCCCTTGGGTTAAAAGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tgap_bases\tpair_support\tanchor_bases\t"
+                "left_anchor_offset\tright_anchor_offset\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tpair_window_candidate\t"
+                "left\tright\t3\t5\t4\t2\t2\n"
+            )
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text("@r1/1\nCCCCTTGGGTTAAAA\n+\n###############\n")
+            right_reads.write_text("@r1/2\nTACGTACGTACGTAC\n+\n###############\n")
+            out = root / "validations.tsv"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--walk-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "validated_local_walk")
+            self.assertEqual(row["bridge_sequence"], "GGG")
+            self.assertEqual(row["pre_junction_materialization_ready"], "true")
+            self.assertEqual(row["final_sequence_already_present"], "true")
+            self.assertEqual(row["materialization_ready"], "false")
+
+            self.assertEqual(read_tsv(selected), [])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["existing_sequence_ready_rows"], "1")
+            self.assertEqual(summary_row["materialization_ready_rows"], "0")
+            self.assertEqual(summary_row["selected_rows"], "0")
+
     def test_read_kmer_safety_rejects_unobserved_gap_shrink_bridge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
