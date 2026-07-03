@@ -424,6 +424,13 @@ reverse-complement read orientations, and reports exact-boundary versus
 window-only support separately. This distinguishes "no read evidence" from
 "paired evidence exists, but no contiguous extension sequence has been
 materialized yet."
+Use `bench/extract_partial_terminal_mate_sequences.py` after that pair-window
+probe to turn supported terminal anchors into mate-read sequence candidates.
+The extractor keeps only the opposite read in a pair whose other read carries
+the terminal anchor, groups the source pair-window evidence, requires safe-role
+support by default, and writes candidate TSV/FASTA for replay. This is a
+guarded diagnostic for recovering missing terminal-prefix sequence before
+attempting to stitch or chain those reads into longer transcript records.
 Use `bench/materialize_partial_terminal_stitches.py` after that probe to
 materialize an ordered exact-overlap chain of existing records and terminal
 extension candidates. The selected TSV lists `record:NAME` and

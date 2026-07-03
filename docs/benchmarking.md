@@ -4834,6 +4834,58 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 123 Performance Snapshot
+
+Cycle 123 converts the Cycle 122 left-terminal pair-window evidence into
+mate-read sequence candidates. `bench/extract_partial_terminal_mate_sequences.py`
+uses terminal pair-window rows plus matched read pairs, keeps the opposite mate
+read when the other read carries the terminal boundary k-mer, and requires
+safe-role support by default before writing candidate TSV/FASTA outputs.
+
+On the Cycle122 safe left-terminal rows, the extractor emits `6` unique `75`
+bp mate-sequence candidates. Appending those candidates to the Cycle121
+selected replay improves the seed3 local replay while preserving precision:
+k-mer precision remains `1.0`, uncontained contigs remain `0`, seed3 mean
+transcript coverage rises to `0.1702960351969788`, and seed3 k-mer recall
+rises to `0.08825648046046859`. Full/full-contained recall is still unchanged;
+this is a partial-coverage gain, not full recovery. The AT2G16970 delta guard
+passes over `6` scoped transcripts with `6/6` interval-improved rows, `6/6`
+k-mer-improved rows, `6/6` largest-gap-improved rows, and no interval, k-mer,
+status, or full-loss regressions.
+
+Cycle 123 terminal-mate-sequence audit:
+`work/readterm-terminal-mate-sequence-cycle123/`. The machine-readable cycle
+table is
+`work/readterm-terminal-mate-sequence-cycle123/cycle123_performance_summary.tsv`.
+Cycle 113 is the 10-cycle baseline and Cycle 122 is the previous cycle.
+
+| metric | Cycle 113 baseline | Cycle 122 previous | Cycle 123 current | delta Cycle 123 vs Cycle 122 | delta Cycle 123 vs Cycle 113 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| terminal mate-sequence candidates | n/a | not evaluated | 6 | n/a | n/a |
+| AT2G16970 delta guard | n/a | not evaluated | pass | n/a | n/a |
+| AT2G16970 interval-improved rows | n/a | not evaluated | 6 / 6 | n/a | n/a |
+| AT2G16970 k-mer-improved rows | n/a | not evaluated | 6 / 6 | n/a | n/a |
+| AT2G16970 largest-gap-improved rows | n/a | not evaluated | 6 / 6 | n/a | n/a |
+| seed3 replay full recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay full/contained recall | n/a | 0.0 | 0.0 | 0 | n/a |
+| seed3 replay partial interval recall | n/a | 0.6533333333333333 | 0.6533333333333333 | 0 | n/a |
+| seed3 replay interval_covered_75 recall | n/a | 0.013333333333333334 | 0.02666666666666667 | +0.013333333333333334 | n/a |
+| seed3 replay mean transcript coverage | n/a | 0.1671474829777671 | 0.1702960351969788 | +0.003148552219211697 | n/a |
+| seed3 replay k-mer recall | n/a | 0.08790826132821701 | 0.08825648046046859 | +0.000348219132251576 | n/a |
+| seed3 replay k-mer precision | n/a | 1.0 | 1.0 | 0 | n/a |
+| seed3 replay uncontained contigs | n/a | 0 | 0 | 0 | n/a |
+| seed3 replay assembly records | n/a | 163 | 169 | +6 | n/a |
+| seed3 replay assembly bases | n/a | 33890 | 34340 | +450 | n/a |
+
 ## Cycle 122 Performance Snapshot
 
 Cycle 122 adds a terminal mate-pair window probe for the remaining

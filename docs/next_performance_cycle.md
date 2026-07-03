@@ -6,6 +6,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 123 converts the Cycle 122 left-terminal pair-window evidence into
+  mate-read sequence candidates. `bench/extract_partial_terminal_mate_sequences.py`
+  reads terminal pair-window rows and matched read pairs, keeps the opposite
+  mate read when the other read carries the terminal boundary k-mer, and
+  requires safe-role evidence by default. On the Cycle122 safe left-terminal
+  rows it emits `6` unique `75` bp mate-sequence candidates. Appending those
+  candidates to the Cycle121 selected replay raises seed3 mean transcript
+  coverage from `0.1671474829777671` to `0.1702960351969788`, k-mer recall
+  from `0.08790826132821701` to `0.08825648046046859`, and
+  interval_covered_75_recall from `0.013333333333333334` to
+  `0.02666666666666667`, while preserving k-mer precision `1.0` and
+  uncontained contigs `0`. The AT2G16970 delta guard passes over `6` scoped
+  transcripts with `6/6` interval-improved rows, `6/6` k-mer-improved rows,
+  `6/6` largest-gap-improved rows, and `0` interval/k-mer/status/full-loss
+  regressions. This is still not full recovery; it is a real partial-coverage
+  gain from mate-derived left-prefix evidence. The next cycle should stitch or
+  chain these mate sequences into a longer left-prefix path, reducing record
+  inflation and moving toward full transcript recovery;
 - Cycle 122 adds a terminal mate-pair window probe for the remaining
   post-Cycle121 terminal gaps. `bench/probe_partial_terminal_pair_windows.py`
   consumes terminal-target rows, the selected replay FASTA, and matched read
