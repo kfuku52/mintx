@@ -33,6 +33,7 @@ CANDIDATE_FIELDS = [
     "read_support",
     "exact_read_support",
     "conflicting_read_count",
+    "support_margin",
     "supported_overlap_count",
     "min_supported_overlap",
     "max_supported_overlap",
@@ -66,6 +67,7 @@ SUMMARY_FIELDS = [
     "top_gap_after_extension_bases",
     "top_gap_closed_fraction",
     "top_read_support",
+    "top_support_margin",
     "top_overlap_bases",
     "max_gap_bases",
     "min_anchor",
@@ -108,6 +110,10 @@ class ExtensionSupport:
     @property
     def extension_bases(self) -> int:
         return len(self.extension_sequence)
+
+    @property
+    def support_margin(self) -> int:
+        return self.read_support - self.conflicting_read_count
 
 
 def main() -> int:
@@ -414,6 +420,7 @@ def candidate_row(
         "read_support": str(support.read_support),
         "exact_read_support": str(support.exact_read_support),
         "conflicting_read_count": str(support.conflicting_read_count),
+        "support_margin": str(support.support_margin),
         "supported_overlap_count": str(support.supported_overlap_count),
         "min_supported_overlap": str(support.min_supported_overlap),
         "max_supported_overlap": str(support.max_supported_overlap),
@@ -439,6 +446,7 @@ def priority_score(
     score = (
         status_bonus
         + role_bonus
+        + support.support_margin * 30.0
         + support.read_support * 20.0
         + support.exact_read_support * 5.0
         + support.overlap_bases
@@ -509,6 +517,7 @@ def summary_row(
             "gap_closed_fraction", "0" if candidates else ""
         ),
         "top_read_support": top.get("read_support", "0" if candidates else ""),
+        "top_support_margin": top.get("support_margin", "0" if candidates else ""),
         "top_overlap_bases": top.get("overlap_bases", "0" if candidates else ""),
         "max_gap_bases": str(
             max((parse_int(row.get("gap_bases", "0")) for row in candidates), default=0)

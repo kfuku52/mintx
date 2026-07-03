@@ -73,6 +73,7 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["gap_closed_fraction"], "1")
             self.assertEqual(rows[0]["read_support"], "2")
             self.assertEqual(rows[0]["exact_read_support"], "1")
+            self.assertEqual(rows[0]["support_margin"], "2")
             self.assertEqual(rows[0]["extended_len"], "12")
 
             summary_row = read_tsv(summary)[0]
@@ -81,6 +82,7 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["right_candidate_rows"], "1")
             self.assertEqual(summary_row["top_gap_after_extension_bases"], "0")
             self.assertEqual(summary_row["top_gap_closed_fraction"], "1")
+            self.assertEqual(summary_row["top_support_margin"], "2")
             self.assertEqual(summary_row["top_transcript"], "tx1")
 
             fasta_rows = read_fasta(fasta)
@@ -135,6 +137,7 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["gap_after_extension_bases"], "0")
             self.assertEqual(rows[0]["gap_closed_fraction"], "1")
             self.assertEqual(rows[0]["read_support"], "1")
+            self.assertEqual(rows[0]["support_margin"], "1")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_regression_review_rows"], "1")

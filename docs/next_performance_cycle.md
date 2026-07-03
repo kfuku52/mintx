@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 140 makes terminal-extension support-vs-conflict visible at probe time.
+  `bench/probe_partial_terminal_extensions.py` now reports `support_margin`
+  (`read_support - conflicting_read_count`), lifts `top_support_margin` into the
+  summary, and includes the margin in `terminal_priority_score`. On the
+  Cycle139 accepted seed3 replay, the refreshed AT2G16970 terminal surface has
+  `16` targets and `13` read-supported candidates. With strict extension
+  read-kmer safety and `--min-candidate-support-margin 1`, materialization
+  applies one grouped right extension of `partial_terminal_extension_7` for
+  `AT2G16970.6;AT2G16970.4`: `48` extension bases, read support `5`,
+  conflict count `0`, support margin `5`, and `0` novel extension-context
+  25-mers. The eight left-extension rows on `partial_terminal_extension_5`
+  remain support/conflict ties with margin `0` and are rejected. Full and
+  full/contained recall remain `0`, partial interval recall stays
+  `0.6533333333333333`, and k-mer recall stays `0.08856373263598469`, but
+  interval-75 recall improves from `0.03` to `0.03333333333333333` and mean
+  transcript coverage improves from `0.17391511111311608` to
+  `0.17403991610531575`. Precision/uncontained/path-chimeric stay
+  `1.0`/`0`/`0`, and AT2G16970.6 crosses the 75% interval threshold with no
+  AT2G16970 interval regressions or full losses. The post-terminal internal
+  pass narrows to `3` bridge gaps and `30` pair-window candidates, but all `10`
+  validated local walks fail bridge read-kmer safety, so no internal row is
+  selected. The next cycle should diagnose those read-kmer-safety failures
+  around the cp82-side gaps and look for either a zero-novel alternate local
+  walk or a terminal-left candidate with positive support margin, rather than
+  relaxing bridge novelty;
 - Cycle 139 expands the partial-internal pair-window probe from a single best
   window per bridge target to a ranked top-N surface.
   `bench/probe_partial_internal_pair_windows.py` now accepts

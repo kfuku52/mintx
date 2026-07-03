@@ -4834,6 +4834,80 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 140 Performance Snapshot
+
+Cycle 140 returns to terminal completion after the Cycle139 safe internal
+bridge. The terminal-extension probe now reports `support_margin` as
+`read_support - conflicting_read_count`, lifts `top_support_margin` into the
+summary TSV, and uses the margin in `terminal_priority_score`. This makes the
+probe surface line up with the materializer's support-margin gate, so low-margin
+terminal candidates are visible before replay instead of only after rejection.
+
+On the Cycle139 accepted seed3 replay, the refreshed AT2G16970 terminal surface
+has `16` terminal targets and `13` read-supported candidates. With the strict
+extension read-kmer gate (`read_kmer_safety_k=25`, `0` novel extension-context
+25-mers, support fraction `1.0`) and `--min-candidate-support-margin 1`, Cycle
+140 applies one grouped right extension of `partial_terminal_extension_7`. The
+applied row is shared by `AT2G16970.6;AT2G16970.4`, adds `48` extension bases,
+has read support `5`, conflict count `0`, and support margin `5`. The eight
+left-extension rows on `partial_terminal_extension_5` still have support margin
+`0` and are rejected. Two right-extension groups are existing sequences.
+
+The post-terminal internal pass rebuilds the AT2G16970 bridge surface and finds
+`3` bridge gaps, `30` pair-window candidates, and `10` validated local walks,
+but `10` rows fail bridge read-kmer safety and no internal row is selected. The
+accepted Cycle140 replay is therefore the terminal extension only, with no
+internal bridge materialization.
+
+The result is another partial-to-longer-partial gain, not full recovery. Full
+recall and full/contained recall remain `0`, and partial interval recall remains
+`0.6533333333333333`. Interval-75 recall rises from `0.03` to
+`0.03333333333333333`, mean transcript coverage rises from
+`0.17391511111311608` to `0.17403991610531575`, k-mer recall remains
+`0.08856373263598469`, precision remains `1.0`, and
+uncontained/path-chimeric counts remain `0`/`0`. In AT2G16970, interval
+coverage improves for `1 / 8` isoforms and worsens for `0 / 8`; AT2G16970.6
+gains `48` covered bases and crosses the 75% interval threshold.
+
+Cycle 140 support-margin-ranked terminal replay audit:
+`work/readterm-partial-to-full-cycle140/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle140/cycle140_performance_summary.tsv`.
+Cycle 130 is the 10-cycle baseline and Cycle 139 is the previous cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 130 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.02666666666666667 | 0.17049009616047409 | 0.08841352046128793 | 1.0 | 0 | 0 | 167 | 34948 |
+| 139 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03 | 0.17391511111311608 | 0.08856373263598469 | 1.0 | 0 | 0 | 175 | 37123 |
+| 140 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.03333333333333333 | 0.17403991610531575 | 0.08856373263598469 | 1.0 | 0 | 0 | 176 | 37410 |
+
+| metric | Cycle 140 current | delta Cycle 140 vs Cycle 139 | delta Cycle 140 vs Cycle 130 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.03333333333333333 | +0.003333333333333334 | +0.0066666666666666645 |
+| seed3 replay mean transcript coverage | 0.17403991610531575 | +0.0001248049921996619 | +0.003549819944841659 |
+| seed3 replay k-mer recall | 0.08856373263598469 | 0 | +0.00015021217469675385 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 176 | +1 | +9 |
+| seed3 replay assembly bases | 37410 | +287 | +2462 |
+| terminal targets | 16 | n/a | n/a |
+| terminal candidate rows | 13 | n/a | n/a |
+| terminal top support margin | 5 | n/a | n/a |
+| terminal applied rows | 1 | +1 | n/a |
+| terminal filtered-support-margin rows | 8 | +8 | n/a |
+| internal bridge gaps | 3 | -2 | n/a |
+| internal pair-window candidate rows | 30 | -20 | n/a |
+| internal validated rows | 10 | +7 | n/a |
+| internal read-kmer-safety rejected rows | 10 | 0 | n/a |
+| internal selected rows | 0 | -2 | n/a |
+| internal applied rows | 0 | -1 | n/a |
+| AT2G16970 interval-improved rows | 1 / 8 | 0 | n/a |
+| AT2G16970 interval75-gain rows | 1 / 8 | 0 | n/a |
+| AT2G16970 full-loss rows | 0 / 8 | 0 | n/a |
+
 ## Cycle 139 Performance Snapshot
 
 Cycle 139 attacks the partial-to-full conversion bottleneck by widening the
