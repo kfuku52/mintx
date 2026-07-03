@@ -357,6 +357,14 @@ left-suffix and right-prefix offset windows, and reports exact-boundary versus
 window-only pair support without emitting a FASTA candidate. Treat these rows
 as graph-fill or local-walk handoff evidence, not as materialization-ready
 bridges by themselves.
+Use `bench/validate_partial_internal_local_walks.py` on those pair-window rows
+to ask whether the read k-mer graph contains a unique local walk from the left
+window seed to the right window seed. When the walk length exactly matches the
+target gap geometry, the validator extracts the missing bridge sequence and can
+write a `bench/materialize_partial_internal_bridges.py`-compatible selected TSV.
+Materialization remains guarded: the validator records k, pair support,
+minimum walk-edge count, exact-gap status, and whether the row is
+materialization-ready.
 Use `bench/select_partial_internal_bridge_candidates.py` to collapse those
 probe rows by record pair and bridge sequence before materialization. The
 selector keeps only guarded groups such as `bridge_bases == gap_bases`,
@@ -367,7 +375,9 @@ guarded bridge records into a component replay FASTA in deterministic source
 record order. It preserves the original records, appends one materialized
 bridge record per nonconflicting selected row, and writes applied/summary TSVs
 so missing records, record-reuse conflicts, added bases, and role coverage are
-auditable before a native assembler mutation.
+auditable before a native assembler mutation. Chained materialization avoids
+reusing existing `partial_internal_bridge_N` record names so downstream
+per-record and per-transcript evaluation sees every replayed bridge.
 Use `bench/guard_partial_internal_bridge_deltas.py` after materialization to
 compare the baseline and materialized `evaluate_sim.py --per-transcript-out`
 tables for the applied transcript scope. The guard reports interval, k-mer,

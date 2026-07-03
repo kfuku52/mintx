@@ -118,6 +118,54 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual([row["status"] for row in rows], ["applied", "conflict"])
             self.assertEqual(read_tsv(summary)[0]["conflict_rows"], "1")
 
+    def test_avoids_existing_materialized_record_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">partial_internal_bridge_1\n"
+                "AAAACCCCGGGGTTTT\n"
+                ">right\n"
+                "GGGGTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\tTT\t2\t2\t8\t2\t1\t1\t1\t0\t"
+                "1\ttx1\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            record_names = [record[0].split()[0] for record in read_fasta(out)]
+            self.assertIn("partial_internal_bridge_1", record_names)
+            self.assertIn("partial_internal_bridge_2", record_names)
+            self.assertEqual(read_tsv(applied)[0]["output_record_name"], "partial_internal_bridge_2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

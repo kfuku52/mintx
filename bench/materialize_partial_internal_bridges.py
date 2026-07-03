@@ -102,6 +102,7 @@ def materialize(
     selected_by_left: dict[str, list[dict[str, str]]] = {}
     reports: list[dict[str, str]] = []
     used_records: set[str] = set()
+    used_output_names = set(by_name)
     applied_count = 0
     for row in selected_rows:
         left = row.get("left_record", "")
@@ -115,7 +116,8 @@ def materialize(
         used_records.add(left)
         used_records.add(right)
         applied_count += 1
-        output_name = f"partial_internal_bridge_{applied_count}"
+        output_name = next_output_name(applied_count, used_output_names)
+        used_output_names.add(output_name)
         reports.append(report_row(row, output_name, "applied", ""))
         selected_by_left.setdefault(left, []).append(row | {"output_record_name": output_name})
 
@@ -127,6 +129,15 @@ def materialize(
             seq = record.seq + row.get("bridge_sequence", "") + right.seq
             out.append(FastaRecord(materialized_header(row, len(seq)), seq))
     return out, reports
+
+
+def next_output_name(start_index: int, used_names: set[str]) -> str:
+    idx = start_index
+    while True:
+        name = f"partial_internal_bridge_{idx}"
+        if name not in used_names:
+            return name
+        idx += 1
 
 
 def report_row(

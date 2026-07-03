@@ -6,6 +6,29 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 116 turns the Cycle 115 safe pair-window evidence into the first
+  local-walk validated chained internal bridge. `bench/validate_partial_internal_local_walks.py`
+  builds a directed read k-mer graph, walks from the left window seed to the
+  right window seed, and emits a materializer-compatible selected TSV only when
+  a unique path has exact target geometry. It also exposed and fixed a replay
+  audit bug in `bench/materialize_partial_internal_bridges.py`: chained
+  materialization now avoids reusing existing `partial_internal_bridge_N`
+  record names, so downstream evaluation no longer hides newly materialized
+  bridge records behind a duplicate id. On the Cycle 115 seed3 safe rows, k=17
+  validates `AT2G16970.3 MinTx_cp4 -> MinTx_cp82`, extracting a `59` bp bridge
+  with pair support `10` and minimum walk-edge count `1`; `MinTx_cp70 ->
+  MinTx_cp83` has no k=17 walk, and k=21 validates `0` safe rows. Materializing
+  the k=17 bridge adds `partial_internal_bridge_2` (`802` bp) on top of the
+  Cycle 113 replay. Seed3 full and full/contained recall remain unchanged, but
+  k-mer precision stays `1.0`, uncontained stays `0`, mean transcript coverage
+  rises by `0.0001253452305077507`, k-mer recall rises by
+  `0.00015704000081934177`, and `AT2G16970.3` joins from
+  `437-1316;1375-1508` to `437-1508` with interval coverage
+  `+0.0376035691523263`. This is a real partial-to-longer-partial bridge, not
+  yet a full transcript; the next cycle should either require additional k=21
+  or independent support before native promotion, or chain the newly joined
+  `AT2G16970.3` record toward its remaining terminal gaps under the same
+  no-regression guard;
 - Cycle 115 adds a mate-pair window probe for the safe chained gaps that Cycle
   114 could not support with same-read bridge sequence. `bench/probe_partial_internal_pair_windows.py`
   indexes paired-read k-mers, scans configurable left-suffix and right-prefix

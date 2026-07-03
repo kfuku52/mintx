@@ -1,0 +1,635 @@
+#!/usr/bin/env python3
+"""Validate pair-window internal bridges with read-k-mer local walks."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass
+from pathlib import Path
+
+
+VALIDATION_FIELDS = [
+    "validation_id",
+    "status",
+    "label",
+    "gene_id",
+    "transcript",
+    "guard_roles",
+    "left_record",
+    "right_record",
+    "gap_bases",
+    "pair_support",
+    "pair_window_anchor_bases",
+    "left_anchor_offset",
+    "right_anchor_offset",
+    "walk_k",
+    "left_seed",
+    "right_seed",
+    "expected_extension_bases",
+    "walk_extension_bases",
+    "expected_walk_sequence_bases",
+    "walk_sequence_bases",
+    "paths_found",
+    "path_min_edge_count",
+    "states_visited",
+    "bridge_sequence",
+    "bridge_bases",
+    "bridge_matches_gap",
+    "materialization_ready",
+    "selection_reason",
+    "source_row_id",
+]
+
+SUMMARY_FIELDS = [
+    "input_rows",
+    "eligible_rows",
+    "safe_eligible_rows",
+    "validated_rows",
+    "safe_validated_rows",
+    "exact_gap_validated_rows",
+    "materialization_ready_rows",
+    "no_walk_rows",
+    "ambiguous_rows",
+    "length_mismatch_rows",
+    "seed_too_short_rows",
+    "state_limit_rows",
+    "selected_rows",
+    "top_gene",
+    "top_transcript",
+    "top_left_record",
+    "top_right_record",
+    "top_bridge_bases",
+    "top_pair_support",
+    "top_path_min_edge_count",
+    "walk_k",
+    "min_pair_support",
+    "min_path_edge_count",
+    "ready_min_path_edge_count",
+    "max_extra_extension_bases",
+    "max_states",
+    "validations_out",
+    "selected_out",
+]
+
+SELECTED_FIELDS = [
+    "selected_id",
+    "status",
+    "label",
+    "gene_id",
+    "left_record",
+    "right_record",
+    "bridge_sequence",
+    "bridge_bases",
+    "gap_bases",
+    "anchor_bases",
+    "read_support",
+    "pair_support",
+    "candidate_rows",
+    "safe_rows",
+    "regression_review_rows",
+    "calibration_rows",
+    "transcripts",
+    "guard_roles",
+    "source_candidate_ids",
+    "bridged_len",
+    "selection_reason",
+]
+
+
+@dataclass(frozen=True)
+class FastaRecord:
+    header: str
+    seq: str
+
+    @property
+    def name(self) -> str:
+        return self.header.split()[0] if self.header.split() else self.header
+
+
+@dataclass(frozen=True)
+class WalkPath:
+    sequence: str
+    extension_bases: int
+    min_edge_count: int
+    states_visited: int
+    paths_found: int
+    state_limit_hit: bool = False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pair-windows", required=True, type=Path)
+    parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--left", required=True, type=Path, help="left FASTQ/FASTA reads")
+    parser.add_argument("--right", required=True, type=Path, help="right FASTQ/FASTA reads")
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--selected-out", type=Path)
+    parser.add_argument("--label", help="only validate pair-window rows with this label")
+    parser.add_argument("--walk-k", type=int, default=17)
+    parser.add_argument("--min-pair-support", type=int, default=1)
+    parser.add_argument("--min-path-edge-count", type=int, default=1)
+    parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
+    parser.add_argument("--max-extra-extension-bases", type=int, default=50)
+    parser.add_argument("--max-states", type=int, default=200000)
+    parser.add_argument("--max-paths", type=int, default=2)
+    parser.add_argument("--require-safe", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument(
+        "--scan-revcomp-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="add observed and reverse-complement read orientations to the walk graph",
+    )
+    args = parser.parse_args()
+
+    records = read_fasta_by_name(args.component_fasta)
+    rows = [
+        row
+        for row in read_tsv(args.pair_windows)
+        if (not args.label or row.get("label", "") == args.label)
+        and row.get("status") == "pair_window_candidate"
+        and parse_int(row.get("pair_support", "0")) >= args.min_pair_support
+        and (not args.require_safe or has_role(row, "safe"))
+    ]
+    reads = read_fastx(args.left) + read_fastx(args.right)
+    graph = build_kmer_graph(reads, args.walk_k, args.min_path_edge_count, args.scan_revcomp_reads)
+
+    validations = [
+        validate_row(row, idx, records, graph, args)
+        for idx, row in enumerate(rows, start=1)
+    ]
+    validations.sort(key=validation_sort_key)
+    for idx, row in enumerate(validations, start=1):
+        row["validation_id"] = f"local_walk_{idx}"
+    selected = selected_rows(validations, records)
+    write_tsv(args.out, validations, VALIDATION_FIELDS)
+    if args.selected_out:
+        write_tsv(args.selected_out, selected, SELECTED_FIELDS)
+    write_tsv(
+        args.summary_out,
+        [summary_row(rows, validations, selected, args)],
+        SUMMARY_FIELDS,
+    )
+    return 0
+
+
+def validate_row(
+    row: dict[str, str],
+    row_index: int,
+    records: dict[str, FastaRecord],
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    left = records.get(row.get("left_record", ""))
+    right = records.get(row.get("right_record", ""))
+    if left is None or right is None:
+        return validation_row(row, row_index, "missing_record", args, "", "", None)
+
+    walk_k = args.walk_k
+    left_offset = parse_int(row.get("left_anchor_offset", "0"))
+    right_offset = parse_int(row.get("right_anchor_offset", "0"))
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    if len(left.seq) < left_offset + walk_k or len(right.seq) < right_offset + walk_k:
+        return validation_row(row, row_index, "seed_too_short", args, "", "", None)
+
+    left_seed = left.seq[len(left.seq) - left_offset - walk_k : len(left.seq) - left_offset]
+    right_seed = right.seq[right_offset : right_offset + walk_k]
+    expected_extension = left_offset + gap_bases + right_offset + walk_k
+    max_extension = expected_extension + args.max_extra_extension_bases
+    walk = find_local_walk(
+        graph,
+        left_seed,
+        right_seed,
+        max_extension,
+        args.max_states,
+        args.max_paths,
+    )
+    if walk is None:
+        return validation_row(row, row_index, "no_local_walk", args, left_seed, right_seed, None)
+    if walk.state_limit_hit:
+        return validation_row(row, row_index, "state_limit", args, left_seed, right_seed, walk)
+    if walk.paths_found > 1:
+        return validation_row(row, row_index, "ambiguous_local_walk", args, left_seed, right_seed, walk)
+
+    bridge = bridge_from_walk(walk.sequence, walk_k, left_offset, right_offset)
+    status = (
+        "validated_local_walk"
+        if walk.extension_bases == expected_extension
+        and len(bridge) == gap_bases
+        else "walk_length_mismatch"
+    )
+    return validation_row(row, row_index, status, args, left_seed, right_seed, walk)
+
+
+def find_local_walk(
+    graph: dict[str, dict[str, int]],
+    start: str,
+    target: str,
+    max_extension: int,
+    max_states: int,
+    max_paths: int,
+) -> WalkPath | None:
+    queue = deque([(start, start, 0, 10**9)])
+    best_depth: dict[str, int] = {start: 0}
+    found: list[tuple[str, int, int]] = []
+    states = 0
+    while queue:
+        node, sequence, extension, min_edge_count = queue.popleft()
+        states += 1
+        if states > max_states:
+            best = best_found_path(found, states, max_paths, state_limit_hit=True)
+            return best if best is not None else WalkPath("", 0, 0, states, 0, True)
+        if node == target and extension > 0:
+            found.append((sequence, extension, min_edge_count))
+            if len(found) >= max_paths:
+                break
+            continue
+        if extension >= max_extension:
+            continue
+        for next_node, edge_count in sorted(
+            graph.get(node, {}).items(),
+            key=lambda item: (-item[1], item[0]),
+        ):
+            next_extension = extension + 1
+            if best_depth.get(next_node, 10**9) <= next_extension:
+                continue
+            best_depth[next_node] = next_extension
+            queue.append(
+                (
+                    next_node,
+                    sequence + next_node[-1],
+                    next_extension,
+                    min(min_edge_count, edge_count),
+                )
+            )
+    return best_found_path(found, states, max_paths, state_limit_hit=False)
+
+
+def best_found_path(
+    found: list[tuple[str, int, int]],
+    states: int,
+    max_paths: int,
+    state_limit_hit: bool,
+) -> WalkPath | None:
+    if not found:
+        return None
+    found.sort(key=lambda item: (-item[2], item[1], item[0]))
+    sequence, extension, min_edge_count = found[0]
+    return WalkPath(
+        sequence=sequence,
+        extension_bases=extension,
+        min_edge_count=min_edge_count,
+        states_visited=states,
+        paths_found=min(len(found), max_paths),
+        state_limit_hit=state_limit_hit,
+    )
+
+
+def build_kmer_graph(
+    reads: list[str],
+    k: int,
+    min_edge_count: int,
+    scan_revcomp: bool,
+) -> dict[str, dict[str, int]]:
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for read in reads:
+        for seq in oriented_reads(read, scan_revcomp):
+            if len(seq) < k + 1:
+                continue
+            for pos in range(0, len(seq) - k):
+                left = seq[pos : pos + k]
+                right = seq[pos + 1 : pos + k + 1]
+                if "N" in left or "N" in right:
+                    continue
+                counts[left][right] += 1
+    return {
+        left: {
+            right: count
+            for right, count in rights.items()
+            if count >= min_edge_count
+        }
+        for left, rights in counts.items()
+    }
+
+
+def validation_row(
+    source: dict[str, str],
+    row_index: int,
+    status: str,
+    args: argparse.Namespace,
+    left_seed: str,
+    right_seed: str,
+    walk: WalkPath | None,
+) -> dict[str, str]:
+    walk_sequence = walk.sequence if walk else ""
+    left_offset = parse_int(source.get("left_anchor_offset", "0"))
+    right_offset = parse_int(source.get("right_anchor_offset", "0"))
+    gap_bases = parse_int(source.get("gap_bases", "0"))
+    expected_extension = left_offset + gap_bases + right_offset + args.walk_k
+    bridge = (
+        bridge_from_walk(walk_sequence, args.walk_k, left_offset, right_offset)
+        if walk_sequence
+        else ""
+    )
+    bridge_matches_gap = len(bridge) == gap_bases
+    ready = (
+        status == "validated_local_walk"
+        and bridge_matches_gap
+        and has_role(source, "safe")
+        and walk is not None
+        and walk.min_edge_count >= args.ready_min_path_edge_count
+    )
+    return {
+        "validation_id": f"input_row_{row_index}",
+        "status": status,
+        "label": source.get("label", ""),
+        "gene_id": source.get("gene_id", ""),
+        "transcript": source.get("transcript", ""),
+        "guard_roles": source.get("guard_roles", ""),
+        "left_record": source.get("left_record", ""),
+        "right_record": source.get("right_record", ""),
+        "gap_bases": source.get("gap_bases", ""),
+        "pair_support": source.get("pair_support", ""),
+        "pair_window_anchor_bases": source.get("anchor_bases", ""),
+        "left_anchor_offset": source.get("left_anchor_offset", ""),
+        "right_anchor_offset": source.get("right_anchor_offset", ""),
+        "walk_k": str(args.walk_k),
+        "left_seed": left_seed,
+        "right_seed": right_seed,
+        "expected_extension_bases": str(expected_extension),
+        "walk_extension_bases": str(walk.extension_bases if walk else 0),
+        "expected_walk_sequence_bases": str(args.walk_k + expected_extension),
+        "walk_sequence_bases": str(len(walk_sequence)),
+        "paths_found": str(walk.paths_found if walk else 0),
+        "path_min_edge_count": str(walk.min_edge_count if walk else 0),
+        "states_visited": str(walk.states_visited if walk else 0),
+        "bridge_sequence": bridge,
+        "bridge_bases": str(len(bridge)),
+        "bridge_matches_gap": "true" if bridge_matches_gap else "false",
+        "materialization_ready": "true" if ready else "false",
+        "selection_reason": selection_reason(args),
+        "source_row_id": source.get("row_id", ""),
+    }
+
+
+def bridge_from_walk(
+    walk_sequence: str,
+    walk_k: int,
+    left_offset: int,
+    right_offset: int,
+) -> str:
+    bridge_start = walk_k + left_offset
+    bridge_end = len(walk_sequence) - walk_k - right_offset
+    if bridge_end < bridge_start:
+        return ""
+    return walk_sequence[bridge_start:bridge_end]
+
+
+def selected_rows(
+    validations: list[dict[str, str]],
+    records: dict[str, FastaRecord],
+) -> list[dict[str, str]]:
+    rows = [row for row in validations if row.get("materialization_ready") == "true"]
+    rows.sort(key=selected_sort_key)
+    selected: list[dict[str, str]] = []
+    for idx, row in enumerate(rows, start=1):
+        left = records.get(row.get("left_record", ""))
+        right = records.get(row.get("right_record", ""))
+        bridged_len = (
+            len(left.seq) + parse_int(row.get("bridge_bases", "0")) + len(right.seq)
+            if left and right
+            else 0
+        )
+        selected.append(
+            {
+                "selected_id": f"local_walk_partial_bridge_{idx}",
+                "status": "selected",
+                "label": row.get("label", ""),
+                "gene_id": row.get("gene_id", ""),
+                "left_record": row.get("left_record", ""),
+                "right_record": row.get("right_record", ""),
+                "bridge_sequence": row.get("bridge_sequence", ""),
+                "bridge_bases": row.get("bridge_bases", ""),
+                "gap_bases": row.get("gap_bases", ""),
+                "anchor_bases": row.get("walk_k", ""),
+                "read_support": row.get("path_min_edge_count", ""),
+                "pair_support": row.get("pair_support", ""),
+                "candidate_rows": "1",
+                "safe_rows": str(int(has_role(row, "safe"))),
+                "regression_review_rows": str(int(has_role(row, "regression_review"))),
+                "calibration_rows": str(int(has_role(row, "calibration"))),
+                "transcripts": row.get("transcript", ""),
+                "guard_roles": row.get("guard_roles", ""),
+                "source_candidate_ids": row.get("validation_id", ""),
+                "bridged_len": str(bridged_len),
+                "selection_reason": row.get("selection_reason", ""),
+            }
+        )
+    return selected
+
+
+def selection_reason(args: argparse.Namespace) -> str:
+    return (
+        f"walk_k={args.walk_k};"
+        f"min_pair_support>={args.min_pair_support};"
+        f"min_path_edge_count>={args.min_path_edge_count};"
+        f"ready_min_path_edge_count>={args.ready_min_path_edge_count};"
+        "unique_exact_gap_local_walk;safe_rows>=1"
+    )
+
+
+def validation_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, str]:
+    return (
+        0 if row.get("materialization_ready") == "true" else 1,
+        -parse_int(row.get("pair_support", "0")),
+        -parse_int(row.get("path_min_edge_count", "0")),
+        parse_int(row.get("gap_bases", "0")),
+        row.get("transcript", ""),
+    )
+
+
+def selected_sort_key(row: dict[str, str]) -> tuple[int, int, int, str]:
+    return (
+        -parse_int(row.get("pair_support", "0")),
+        -parse_int(row.get("path_min_edge_count", "0")),
+        parse_int(row.get("gap_bases", "0")),
+        row.get("transcript", ""),
+    )
+
+
+def summary_row(
+    input_rows: list[dict[str, str]],
+    validations: list[dict[str, str]],
+    selected: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    counts = Counter(row.get("status", "") for row in validations)
+    top = selected[0] if selected else {}
+    return {
+        "input_rows": str(len(input_rows)),
+        "eligible_rows": str(len(validations)),
+        "safe_eligible_rows": str(count_role(input_rows, "safe")),
+        "validated_rows": str(counts.get("validated_local_walk", 0)),
+        "safe_validated_rows": str(
+            sum(
+                row.get("status") == "validated_local_walk" and has_role(row, "safe")
+                for row in validations
+            )
+        ),
+        "exact_gap_validated_rows": str(
+            sum(
+                row.get("status") == "validated_local_walk"
+                and row.get("bridge_matches_gap") == "true"
+                for row in validations
+            )
+        ),
+        "materialization_ready_rows": str(
+            sum(row.get("materialization_ready") == "true" for row in validations)
+        ),
+        "no_walk_rows": str(counts.get("no_local_walk", 0)),
+        "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
+        "length_mismatch_rows": str(counts.get("walk_length_mismatch", 0)),
+        "seed_too_short_rows": str(counts.get("seed_too_short", 0)),
+        "state_limit_rows": str(counts.get("state_limit", 0)),
+        "selected_rows": str(len(selected)),
+        "top_gene": top.get("gene_id", ""),
+        "top_transcript": top.get("transcripts", ""),
+        "top_left_record": top.get("left_record", ""),
+        "top_right_record": top.get("right_record", ""),
+        "top_bridge_bases": top.get("bridge_bases", ""),
+        "top_pair_support": top.get("pair_support", ""),
+        "top_path_min_edge_count": top.get("read_support", ""),
+        "walk_k": str(args.walk_k),
+        "min_pair_support": str(args.min_pair_support),
+        "min_path_edge_count": str(args.min_path_edge_count),
+        "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
+        "max_extra_extension_bases": str(args.max_extra_extension_bases),
+        "max_states": str(args.max_states),
+        "validations_out": str(args.out),
+        "selected_out": str(args.selected_out or ""),
+    }
+
+
+def count_role(rows: list[dict[str, str]], role: str) -> int:
+    return sum(has_role(row, role) for row in rows)
+
+
+def has_role(row: dict[str, str], role: str) -> bool:
+    return role in row.get("guard_roles", "").split(";")
+
+
+def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:
+    return {record.name: record for record in read_fasta(path)}
+
+
+def read_fasta(path: Path) -> list[FastaRecord]:
+    records: list[FastaRecord] = []
+    header: str | None = None
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if header is not None:
+                    records.append(FastaRecord(header, "".join(parts).upper()))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header is not None:
+        records.append(FastaRecord(header, "".join(parts).upper()))
+    return records
+
+
+def read_fastx(path: Path) -> list[str]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_sequences(handle)
+        return read_fasta_sequences(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_sequences(handle) -> list[str]:
+    reads: list[str] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(seq)
+
+
+def read_fasta_sequences(handle) -> list[str]:
+    records: list[str] = []
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if parts:
+                records.append("".join(parts).upper())
+                parts = []
+        else:
+            parts.append(line)
+    if parts:
+        records.append("".join(parts).upper())
+    return records
+
+
+def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
+    seq = seq.upper()
+    if not scan_revcomp:
+        return [seq]
+    rc = reverse_complement(seq)
+    return [seq] if rc == seq else [seq, rc]
+
+
+def reverse_complement(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTN", "TGCAN"))[::-1]
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fields,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except ValueError:
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4834,6 +4834,61 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 116 Performance Snapshot
+
+Cycle 116 adds a read-k-mer local-walk validator for the safe pair-window
+targets from Cycle 115. `bench/validate_partial_internal_local_walks.py` builds
+a directed read k-mer graph from the matched reads, seeds the walk from the
+left and right window anchors, and extracts a bridge sequence only when the
+unique local path has exact target geometry. It can also emit a
+`bench/materialize_partial_internal_bridges.py`-compatible selected TSV. During
+the replay, Cycle 116 fixes chained materialization naming: the materializer
+now avoids reusing an existing `partial_internal_bridge_N` record id, so
+downstream per-record/per-transcript evaluation sees newly added bridges rather
+than collapsing them behind an earlier materialized record name.
+
+On the Cycle 115 seed3 safe pair-window rows, k=17 validates one exact-gap
+local walk: `AT2G16970.3 MinTx_cp4 -> MinTx_cp82`, a `59` bp bridge with pair
+support `10` and minimum walk-edge count `1`. The longer safe
+`MinTx_cp70 -> MinTx_cp83` gap has no k=17 walk, and k=21 validates `0` safe
+rows, so this remains a replay candidate rather than a native-default
+promotion. Materializing the k=17 bridge on top of the Cycle 113 replay adds
+`partial_internal_bridge_2` (`802` bp), keeps k-mer precision at `1.0`, keeps
+uncontained contigs at `0`, and passes the AT2G16970 per-transcript delta
+guard. Locally, `AT2G16970.3` interval coverage improves by
+`0.0376035691523263`, k-mer coverage improves by `0.0297734627831715`, and the
+covered intervals join from `437-1316;1375-1508` to `437-1508`. Seed3 aggregate
+mean transcript coverage improves by `0.0001253452305077507` and k-mer recall
+by `0.00015704000081934177`; full/full-contained recall is still unchanged.
+
+Cycle 116 local-walk audit:
+`work/readterm-partial-internal-local-walk-cycle116/`. The machine-readable
+cycle table is
+`work/readterm-partial-internal-local-walk-cycle116/cycle116_performance_summary.tsv`.
+Cycle 106 is the 10-cycle baseline and Cycle 115 is the previous cycle.
+
+| metric | Cycle 106 baseline | Cycle 115 previous | Cycle 116 current | delta Cycle 116 vs Cycle 115 | delta Cycle 116 vs Cycle 106 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| k17 local-walk safe rows | n/a | not evaluated | 2 | n/a | n/a |
+| k17 validated exact-gap rows | n/a | not evaluated | 1 | n/a | n/a |
+| k21 validated exact-gap rows | n/a | not evaluated | 0 | n/a | n/a |
+| local-walk selected bridges | n/a | not evaluated | 1 | n/a | n/a |
+| materialized local-walk bridge | n/a | not evaluated | AT2G16970.3 MinTx_cp4->MinTx_cp82 59 bp | n/a | n/a |
+| seed3 local-walk mean coverage delta | n/a | not evaluated | 0.0001253452305077507 | n/a | n/a |
+| seed3 local-walk k-mer recall delta | n/a | not evaluated | 0.00015704000081934177 | n/a | n/a |
+| AT2G16970.3 interval delta | n/a | not evaluated | 0.0376035691523263 | n/a | n/a |
+| AT2G16970.3 k-mer delta | n/a | not evaluated | 0.0297734627831715 | n/a | n/a |
+| delta guard status | n/a | not evaluated | pass | n/a | n/a |
+
 ## Cycle 115 Performance Snapshot
 
 Cycle 115 adds a pair-window probe for the safe chained internal gaps that
