@@ -4834,6 +4834,60 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 104 Performance Snapshot
+
+Cycle 104 starts widening the safe open-terminal surface beyond the Cycle 101
+five-base cap. `bench/replay_read_terminal_support_rejected.py` now has an
+explicit `--allow-primary-shorter-sequence-added-bases` calibration flag for
+primary rows whose `candidate_sequence` is a concrete prefix/suffix extension
+but adds fewer bases than `trimmed_extension_bases`. `bench/compare.py` forwards
+the same control, and the support-rejected replay panel aggregator preserves it
+in emitted compare args. The named `open_terminal_bridge12_max30` profile
+combines that flag with the open-terminal surface, `source_bridge_support_sum`
+at least `12`, and a `30` bp trimmed-extension ceiling.
+
+On the Cycle 65 Arabidopsis degraded three-seed sidecars, the looser
+`bridge>=4,max30` probe is rejected despite retaining k-mer precision and
+uncontained safety: it selects `4` rows / `27` bp but causes `5`
+interval-worsened transcripts, `3` terminal-gap regressions, and
+`interval_50_delta=-3`. Tightening to the named `open_terminal_bridge12_max30`
+profile leaves `2` rows / `10` bp, both primary-shorter rows, with `2`
+interval improvements, `0` interval worsenings, `7` k-mer improvements, `0`
+k-mer worsenings, `2` terminal-gap improvements, and `0` terminal-gap
+worsenings. This is still a focused replay probe rather than a default
+assembler gain, so headline full/contained recall remains flat.
+
+Cycle 104 primary-shorter bridge profile audit:
+`work/readterm-primary-shorter-bridge-cycle104/`. The machine-readable table is
+`work/readterm-primary-shorter-bridge-cycle104/cycle104_performance_summary.tsv`.
+Cycle 94 is the 10-cycle baseline and Cycle 103 is the previous cycle.
+
+| metric | Cycle 94 baseline | Cycle 103 previous | Cycle 104 current | delta Cycle 104 vs Cycle 103 | delta Cycle 104 vs Cycle 94 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| bridge12 max30 selected rows | n/a | not evaluated | 2 | n/a | n/a |
+| bridge12 max30 added bases | n/a | not evaluated | 10 | n/a | n/a |
+| bridge12 max30 primary-shorter rows | n/a | not evaluated | 2 | n/a | n/a |
+| bridge12 max30 trimmed-minus-added bases | n/a | not evaluated | 31 | n/a | n/a |
+| bridge12 max30 changed transcripts | n/a | not evaluated | 7 | n/a | n/a |
+| bridge12 max30 interval-improved transcripts | n/a | not evaluated | 2 | n/a | n/a |
+| bridge12 max30 interval-worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| bridge12 max30 k-mer improved transcripts | n/a | not evaluated | 7 | n/a | n/a |
+| bridge12 max30 terminal-gap improved transcripts | n/a | not evaluated | 2 | n/a | n/a |
+| bridge12 max30 terminal-gap worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| bridge12 max30 full interval delta | n/a | not evaluated | 0 | n/a | n/a |
+| bridge12 max30 interval-50 delta | n/a | not evaluated | 0 | n/a | n/a |
+| bridge12 max30 uncovered-bases delta | n/a | not evaluated | -10 | n/a | n/a |
+| bridge4 max30 interval-worsened transcripts | n/a | not evaluated | 5 | n/a | n/a |
+| bridge4 max30 terminal-gap worsened transcripts | n/a | not evaluated | 3 | n/a | n/a |
+| bridge4 max30 interval-50 delta | n/a | not evaluated | -3 | n/a | n/a |
+
 ## Cycle 103 Performance Snapshot
 
 Cycle 103 carries the Cycle 102 `open_terminal_max5` named profile into the

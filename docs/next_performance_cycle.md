@@ -6,6 +6,23 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 104 starts widening the Cycle 101/103 short-tail open-terminal path.
+  `bench/replay_read_terminal_support_rejected.py` now has
+  `--allow-primary-shorter-sequence-added-bases` for bridge-gated primary rows
+  whose `candidate_sequence` is a concrete prefix/suffix extension but adds
+  fewer bases than `trimmed_extension_bases`; `bench/compare.py` forwards the
+  same flag, and the recommendation panel preserves it in emitted compare args.
+  The named `open_terminal_bridge12_max30` profile combines that behavior with
+  the open-terminal surface, `source_bridge_support_sum>=12`, and a `30` bp
+  trimmed-extension ceiling. On the Cycle 65 Arabidopsis degraded three-seed
+  sidecars, the looser `bridge>=4,max30` probe is unsafe (`5`
+  interval-worsened transcripts, `3` terminal-gap regressions,
+  `interval_50_delta=-3`), while `open_terminal_bridge12_max30` selects `2`
+  primary-shorter rows / `10` bp, improves `2` intervals and `7` k-mer profiles,
+  and has `0` interval, k-mer, terminal-gap, precision, or uncontained
+  regressions. Headline full/contained recall is still unchanged; the next
+  mutating cycle should run this named profile as a compare variant and add a
+  truth-free regression guard before testing lower bridge thresholds;
 - Cycle 103 wires the Cycle 102 `open_terminal_max5` named profile into the
   support-rejected replay recommendation handoff. The panel aggregator now
   forwards replay `--surface-profile` settings into emitted compare args and

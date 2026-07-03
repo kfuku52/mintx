@@ -1181,7 +1181,9 @@ def main() -> int:
             "forward --surface-profile to replay_read_terminal_support_rejected.py. "
             "Use open_terminal to audit Cycle 100-style support_rejected "
             "not_required rows without requiring a boundary-container source, "
-            "or open_terminal_max5 for the Cycle 101 safe short-tail band."
+            "open_terminal_max5 for the Cycle 101 safe short-tail band, or "
+            "open_terminal_bridge12_max30 for the Cycle 104 strong-bridge "
+            "primary-shorter tail band."
         ),
     )
     parser.add_argument(
@@ -1279,6 +1281,11 @@ def main() -> int:
         type=float,
         default=None,
         help="forward --min-candidate-terminal-same-component-shared-fraction",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-allow-primary-shorter-sequence-added-bases",
+        action="store_true",
+        help="forward --allow-primary-shorter-sequence-added-bases",
     )
     parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases",
@@ -5341,6 +5348,12 @@ def run_read_terminal_support_rejected_replay(
         value = getattr(args, attr, None)
         if value is not None:
             cmd.extend([option, formatter(value)])
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_allow_primary_shorter_sequence_added_bases",
+        False,
+    ):
+        cmd.append("--allow-primary-shorter-sequence-added-bases")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_replay_allow_shorter_sequence_added_bases",

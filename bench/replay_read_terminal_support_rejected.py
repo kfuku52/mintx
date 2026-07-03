@@ -30,12 +30,14 @@ SUMMARY_FIELDS = [
     "copy_source_extension_rows",
     "min_trimmed_extension_bases",
     "max_trimmed_extension_bases",
+    "min_source_bridge_support_sum",
     "min_source_mean_cov",
     "max_component_introduced_novel_kmers",
     "min_candidate_contains_same_component_records",
     "min_candidate_contained_by_same_component_records",
     "min_candidate_max_same_component_shared_fraction",
     "min_candidate_terminal_same_component_shared_fraction",
+    "allow_primary_shorter_sequence_added_bases",
     "allow_shorter_sequence_added_bases",
     "same_component_rescue_min_candidate_max_same_component_shared_fraction",
     "same_component_rescue_min_candidate_terminal_same_component_shared_fraction",
@@ -218,7 +220,9 @@ def main() -> int:
             "truth-free replay profile. Use open_terminal to audit the Cycle 100 "
             "read-terminal surface: support_rejected rows with not_required "
             "novelty and no boundary-container requirement, or "
-            "open_terminal_max5 for the Cycle 101 safe short-tail band. "
+            "open_terminal_max5 for the Cycle 101 safe short-tail band, or "
+            "open_terminal_bridge12_max30 for the Cycle 104 strong-bridge "
+            "primary-shorter tail band. "
             "Defaults to the older guarded boundary-container replay profile."
         ),
     )
@@ -331,6 +335,15 @@ def main() -> int:
         help=(
             "minimum candidate_terminal_same_component_shared_fraction required; "
             "zero disables this source-context guard"
+        ),
+    )
+    parser.add_argument(
+        "--allow-primary-shorter-sequence-added-bases",
+        action="store_true",
+        help=(
+            "allow primary rows to add fewer bases than trimmed_extension_bases "
+            "when candidate_sequence is a concrete prefix/suffix extension; "
+            "intended for bridge-gated open-terminal calibration"
         ),
     )
     parser.add_argument(
@@ -524,12 +537,14 @@ def main() -> int:
         rejected,
         args.min_trimmed_extension_bases,
         args.max_trimmed_extension_bases,
+        args.min_source_bridge_support_sum,
         args.min_source_mean_cov,
         args.max_component_introduced_novel_kmers,
         args.min_candidate_contains_same_component_records,
         args.min_candidate_contained_by_same_component_records,
         args.min_candidate_max_same_component_shared_fraction,
         args.min_candidate_terminal_same_component_shared_fraction,
+        args.allow_primary_shorter_sequence_added_bases,
         args.allow_shorter_sequence_added_bases,
         args.same_component_rescue_min_candidate_max_same_component_shared_fraction,
         args.same_component_rescue_min_candidate_terminal_same_component_shared_fraction,
@@ -565,7 +580,11 @@ def apply_surface_profile(args: argparse.Namespace) -> None:
     args.surface_profile = profile
     if profile == "default":
         return
-    if profile not in {"open_terminal", "open_terminal_max5"}:
+    if profile not in {
+        "open_terminal",
+        "open_terminal_max5",
+        "open_terminal_bridge12_max30",
+    }:
         raise SystemExit(f"unknown --surface-profile: {args.surface_profile}")
     if not args.status:
         args.status = ["support_rejected"]
@@ -573,6 +592,10 @@ def apply_surface_profile(args: argparse.Namespace) -> None:
         args.novelty_status = sorted(OPEN_TERMINAL_NOVELTY_STATUSES)
     if profile == "open_terminal_max5":
         args.max_trimmed_extension_bases = 5
+    if profile == "open_terminal_bridge12_max30":
+        args.max_trimmed_extension_bases = 30
+        args.min_source_bridge_support_sum = max(args.min_source_bridge_support_sum, 12)
+        args.allow_primary_shorter_sequence_added_bases = True
     args.min_boundary_container_records = 0
     args.allow_non_boundary_source = True
     args.allow_non_exact_boundary = True
@@ -792,7 +815,7 @@ def candidate_from_row(
         return None, "sequence_relation"
     if len(added) <= 0:
         return None, "sequence_added_bases"
-    allow_shorter_added = (
+    allow_shorter_added = args.allow_primary_shorter_sequence_added_bases or (
         args.allow_shorter_sequence_added_bases
         and selection_class == "same_component_rescue"
     )
@@ -1580,12 +1603,14 @@ def write_summary(
     rejected: Counter[str],
     min_trimmed_extension_bases: int,
     max_trimmed_extension_bases: int,
+    min_source_bridge_support_sum: int,
     min_source_mean_cov: float,
     max_component_introduced_novel_kmers: int,
     min_candidate_contains_same_component_records: int,
     min_candidate_contained_by_same_component_records: int,
     min_candidate_max_same_component_shared_fraction: float,
     min_candidate_terminal_same_component_shared_fraction: float,
+    allow_primary_shorter_sequence_added_bases: bool,
     allow_shorter_sequence_added_bases: bool,
     same_component_rescue_min_candidate_max_same_component_shared_fraction: float,
     same_component_rescue_min_candidate_terminal_same_component_shared_fraction: float,
@@ -1638,6 +1663,7 @@ def write_summary(
         ),
         "min_trimmed_extension_bases": str(min_trimmed_extension_bases),
         "max_trimmed_extension_bases": str(max_trimmed_extension_bases),
+        "min_source_bridge_support_sum": str(min_source_bridge_support_sum),
         "min_source_mean_cov": format_number(min_source_mean_cov),
         "max_component_introduced_novel_kmers": str(
             max_component_introduced_novel_kmers
@@ -1653,6 +1679,9 @@ def write_summary(
         ),
         "min_candidate_terminal_same_component_shared_fraction": format_number(
             min_candidate_terminal_same_component_shared_fraction
+        ),
+        "allow_primary_shorter_sequence_added_bases": (
+            "true" if allow_primary_shorter_sequence_added_bases else "false"
         ),
         "allow_shorter_sequence_added_bases": (
             "true" if allow_shorter_sequence_added_bases else "false"

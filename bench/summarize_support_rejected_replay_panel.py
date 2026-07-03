@@ -109,6 +109,9 @@ REPLAY_VALUE_COMPARE_ARGS = {
 }
 
 REPLAY_FLAG_COMPARE_ARGS = {
+    "--allow-primary-shorter-sequence-added-bases": (
+        "--mintx-component-read-terminal-support-rejected-replay-allow-primary-shorter-sequence-added-bases"
+    ),
     "--allow-shorter-sequence-added-bases": (
         "--mintx-component-read-terminal-support-rejected-replay-allow-shorter-sequence-added-bases"
     ),

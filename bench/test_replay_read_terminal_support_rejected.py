@@ -292,6 +292,74 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             rejected_rows = {row["candidate_id"]: row for row in read_tsv(rejected)}
             self.assertEqual(rejected_rows["rt_long"]["reject_reason"], "extension_bases")
 
+    def test_open_terminal_bridge12_max30_profile_replays_shorter_bridge_tail(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=8 path=a\nAAAACCCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_strong\t0\tsuffix\t1\t20\tnot_required\tsupport_rejected\t"
+                "AAAACCCCGGGG\tfalse\t0\t0\t0\t12\tGGGGTTTTTTTTTTTTTTTT\t35\n"
+                "rt_weak\t0\tprefix\t1\t20\tnot_required\tsupport_rejected\t"
+                "TTTTAAAACCCC\tfalse\t0\t0\t0\t11\tTTTTAAAAAAAAAAAAAAAA\t35\n"
+                "rt_long\t0\tprefix\t1\t31\tnot_required\tsupport_rejected\t"
+                "GGGGAAAACCCC\tfalse\t0\t0\t0\t12\tGGGGCCCCCCCCCCCCCCCCCCCCCCCCCCC\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--surface-profile",
+                    "open_terminal_bridge12_max30",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_fasta(out)[0][1], "AAAACCCCGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["surface_profile"], "open_terminal_bridge12_max30")
+            self.assertEqual(summary_row["max_trimmed_extension_bases"], "30")
+            self.assertEqual(summary_row["min_source_bridge_support_sum"], "12")
+            self.assertEqual(summary_row["min_source_mean_cov"], "0")
+            self.assertEqual(summary_row["allow_primary_shorter_sequence_added_bases"], "true")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["selected_shorter_sequence_added_bases_rows"], "1")
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_strong")
+            self.assertEqual(selected_row["added_bases"], "4")
+            self.assertEqual(selected_row["trimmed_minus_added_bases"], "16")
+            rejected_rows = {row["candidate_id"]: row for row in read_tsv(rejected)}
+            self.assertEqual(
+                rejected_rows["rt_weak"]["reject_reason"],
+                "source_bridge_support",
+            )
+            self.assertEqual(rejected_rows["rt_long"]["reject_reason"], "extension_bases")
+
     def test_copy_source_extension_rows_preserves_source_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1087,6 +1155,84 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             selected_row = read_tsv(selected)[0]
             self.assertEqual(selected_row["candidate_id"], "rt_short")
             self.assertEqual(selected_row["added_bases"], "3")
+
+    def test_allow_primary_shorter_sequence_added_bases_replays_bridge_tail(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=8 path=a\nAAAACCCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_bridge_support_sum\textension_sequence\toverlap\n"
+                "rt_shorter\t0\tsuffix\t1\t10\tlocal_pass\tsupport_rejected\t"
+                "AAAACCCCGGGG\ttrue\t1\t1\t1\t5\tGGGGTTTTTT\t35\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            rejected = root / "rejected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--min-source-bridge-support-sum",
+                    "4",
+                ],
+                check=True,
+            )
+            self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
+            self.assertEqual(read_tsv(rejected)[0]["reject_reason"], "sequence_added_bases")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--rejected-out",
+                    str(rejected),
+                    "--min-source-bridge-support-sum",
+                    "4",
+                    "--allow-primary-shorter-sequence-added-bases",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_fasta(out)[0][1], "AAAACCCCGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["allow_primary_shorter_sequence_added_bases"], "true")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["added_bases"], "4")
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_shorter")
+            self.assertEqual(selected_row["added_bases"], "4")
+            self.assertEqual(selected_row["trimmed_minus_added_bases"], "6")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
