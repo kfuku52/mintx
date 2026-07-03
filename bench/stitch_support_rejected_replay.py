@@ -41,6 +41,13 @@ SUMMARY_FIELDS = [
     "selected_junction_supported_max_anchor_max",
     "selected_junction_pair_supported_anchor_count_sum",
     "selected_junction_pair_supported_max_anchor_max",
+    "selected_source_context_rows",
+    "selected_source_context_truth_supported_rows",
+    "selected_source_context_truth_uncontained_rows",
+    "selected_source_context_boundary_container_rows",
+    "selected_source_context_same_component_shared_rows",
+    "selected_source_context_max_same_component_shared_fraction_max",
+    "selected_source_context_terminal_same_component_shared_fraction_max",
     "rejected_rows",
     "rejected_side",
     "rejected_record_idx",
@@ -52,6 +59,49 @@ SUMMARY_FIELDS = [
     "rejected_junction_pair_supported_max_anchor",
     "rejected_conflict",
 ]
+
+SOURCE_CONTEXT_MAP = [
+    ("source_context_truth_class", "truth_class"),
+    (
+        "source_context_truth_best_truth_kmer_coverage",
+        "truth_best_truth_kmer_coverage",
+    ),
+    ("source_context_boundary_container_records", "boundary_container_records"),
+    (
+        "source_context_boundary_container_truth_supported_records",
+        "boundary_container_truth_supported_records",
+    ),
+    (
+        "source_context_boundary_container_truth_uncontained_records",
+        "boundary_container_truth_uncontained_records",
+    ),
+    (
+        "source_context_candidate_contains_same_component_records",
+        "candidate_contains_same_component_records",
+    ),
+    (
+        "source_context_candidate_contained_by_same_component_records",
+        "candidate_contained_by_same_component_records",
+    ),
+    (
+        "source_context_candidate_max_same_component_shared_fraction",
+        "candidate_max_same_component_shared_fraction",
+    ),
+    (
+        "source_context_candidate_terminal_same_component_shared_fraction",
+        "candidate_terminal_same_component_shared_fraction",
+    ),
+    (
+        "source_context_candidate_max_same_component_shared_path_relation",
+        "candidate_max_same_component_shared_path_relation",
+    ),
+    (
+        "source_context_candidate_terminal_same_component_shared_path_relation",
+        "candidate_terminal_same_component_shared_path_relation",
+    ),
+]
+
+SOURCE_CONTEXT_FIELDS = [out for out, _src in SOURCE_CONTEXT_MAP]
 
 SELECTED_FIELDS = [
     "candidate_id",
@@ -77,6 +127,7 @@ SELECTED_FIELDS = [
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
+    *SOURCE_CONTEXT_FIELDS,
     "source_header",
     "target_header",
 ]
@@ -107,6 +158,7 @@ CANDIDATE_FIELDS = [
     "source_extension_bases",
     "source_mean_cov",
     "component_introduced_novel_kmers",
+    *SOURCE_CONTEXT_FIELDS,
     "source_header",
     "target_header",
 ]
@@ -142,6 +194,7 @@ class StitchCandidate:
     junction_pair_min_supported_anchor: int
     junction_pair_max_supported_anchor: int
     junction_pair_support_profile: str
+    source_context: dict[str, str]
 
     @property
     def candidate_id(self) -> str:
@@ -170,6 +223,14 @@ def main() -> int:
         "--candidates-out",
         type=Path,
         help="write accepted and rejected stitch candidate diagnostics",
+    )
+    parser.add_argument(
+        "--source-context",
+        type=Path,
+        help=(
+            "optional read-terminal candidate records TSV joined by candidate_id "
+            "to annotate the source replay row"
+        ),
     )
     parser.add_argument("--min-overlap-bases", type=int, default=8)
     parser.add_argument(
@@ -235,6 +296,7 @@ def main() -> int:
 
     records = read_fasta(args.component_fasta)
     selected_rows = read_tsv(args.selected)
+    source_context = read_source_context(args.source_context) if args.source_context else {}
     left_reads = read_oriented_read_file(args.left, args.revcomp_left) if args.left else []
     right_reads = read_oriented_read_file(args.right, args.revcomp_right) if args.right else []
     reads = left_reads + right_reads
@@ -244,7 +306,7 @@ def main() -> int:
     rejected = Counter()
     for row in selected_rows:
         row_candidates, row_rejected, row_reports = candidates_from_selected_row(
-            row, records, reads, read_pairs, args
+            row, records, reads, read_pairs, source_context, args
         )
         rejected.update(row_rejected)
         candidates.extend(row_candidates)
@@ -266,6 +328,7 @@ def candidates_from_selected_row(
     records: list[FastaRecord],
     reads: list[str],
     read_pairs: list[tuple[str, str]],
+    source_context: dict[str, dict[str, str]],
     args: argparse.Namespace,
 ) -> tuple[list[StitchCandidate], Counter[str], list[dict[str, str]]]:
     rejected = Counter()
@@ -277,6 +340,7 @@ def candidates_from_selected_row(
         rejected["record_idx"] += 1
         return [], rejected, []
     source = records[source_idx].seq
+    context = source_context_for(row, source_context)
     out: list[StitchCandidate] = []
     reports: list[dict[str, str]] = []
     best_overlap = 0
@@ -302,6 +366,7 @@ def candidates_from_selected_row(
                     added_bases,
                     empty_junction_support(),
                     empty_junction_support(),
+                    context,
                     "rejected_added_bases",
                 )
             )
@@ -334,6 +399,7 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    context,
                     "rejected_junction_read_support",
                 )
             )
@@ -353,6 +419,7 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    context,
                     "rejected_junction_supported_max_anchor",
                 )
             )
@@ -369,6 +436,7 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    context,
                     "rejected_junction_pair_support",
                 )
             )
@@ -389,6 +457,7 @@ def candidates_from_selected_row(
                     added_bases,
                     support,
                     pair_support,
+                    context,
                     "rejected_junction_pair_supported_max_anchor",
                 )
             )
@@ -403,6 +472,7 @@ def candidates_from_selected_row(
                 added_bases,
                 support,
                 pair_support,
+                context,
                 "candidate",
             )
         )
@@ -426,6 +496,7 @@ def candidates_from_selected_row(
                 junction_pair_min_supported_anchor=pair_support.min_supported_anchor,
                 junction_pair_max_supported_anchor=pair_support.max_supported_anchor,
                 junction_pair_support_profile=pair_support.support_profile,
+                source_context=context,
             )
         )
     if not out and best_overlap < args.min_overlap_bases:
@@ -442,6 +513,7 @@ def candidate_report_row(
     added_bases: int,
     support: JunctionSupport,
     pair_support: JunctionSupport,
+    source_context: dict[str, str],
     status: str,
 ) -> dict[str, str]:
     source = records[source_idx]
@@ -476,6 +548,7 @@ def candidate_report_row(
         "component_introduced_novel_kmers": row.get(
             "component_introduced_novel_kmers", ""
         ),
+        **source_context_fields(source_context),
         "source_header": source.header,
         "target_header": target.header,
     }
@@ -671,6 +744,30 @@ def read_tsv(path: Path) -> list[dict[str, str]]:
         return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
 
 
+def read_source_context(path: Path) -> dict[str, dict[str, str]]:
+    return {row.get("candidate_id", ""): row for row in read_tsv(path)}
+
+
+def source_context_for(
+    row: dict[str, str],
+    source_context: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    return source_context.get(row.get("candidate_id", ""), row)
+
+
+def source_context_fields(context: dict[str, str]) -> dict[str, str]:
+    return {out: context.get(src, "") for out, src in SOURCE_CONTEXT_MAP}
+
+
+def context_int(context: dict[str, str], key: str) -> int:
+    return parse_int(context.get(key, "0"))
+
+
+def context_float(context: dict[str, str], key: str) -> float:
+    value = str(context.get(key, "")).strip()
+    return float(value) if value else 0.0
+
+
 def read_fasta(path: Path) -> list[FastaRecord]:
     records: list[FastaRecord] = []
     header: str | None = None
@@ -815,6 +912,7 @@ def write_selected(
                     "component_introduced_novel_kmers": row.get(
                         "component_introduced_novel_kmers", ""
                     ),
+                    **source_context_fields(candidate.source_context),
                     "source_header": source.header,
                     "target_header": target.header,
                 }
@@ -925,6 +1023,52 @@ def write_summary(
                 ),
                 default=0,
             )
+        ),
+        "selected_source_context_rows": str(
+            sum(1 for candidate in stitched if candidate.source_context)
+        ),
+        "selected_source_context_truth_supported_rows": str(
+            sum(
+                1
+                for candidate in stitched
+                if candidate.source_context.get("truth_class") == "truth_supported"
+            )
+        ),
+        "selected_source_context_truth_uncontained_rows": str(
+            sum(
+                1
+                for candidate in stitched
+                if candidate.source_context.get("truth_class") == "truth_uncontained"
+            )
+        ),
+        "selected_source_context_boundary_container_rows": str(
+            sum(
+                1
+                for candidate in stitched
+                if context_int(candidate.source_context, "boundary_container_records") > 0
+            )
+        ),
+        "selected_source_context_same_component_shared_rows": str(
+            sum(
+                1
+                for candidate in stitched
+                if context_float(
+                    candidate.source_context,
+                    "candidate_max_same_component_shared_fraction",
+                )
+                > 0
+                or context_float(
+                    candidate.source_context,
+                    "candidate_terminal_same_component_shared_fraction",
+                )
+                > 0
+            )
+        ),
+        "selected_source_context_max_same_component_shared_fraction_max": (
+            f"{max((context_float(candidate.source_context, 'candidate_max_same_component_shared_fraction') for candidate in stitched), default=0.0):.6f}"
+        ),
+        "selected_source_context_terminal_same_component_shared_fraction_max": (
+            f"{max((context_float(candidate.source_context, 'candidate_terminal_same_component_shared_fraction') for candidate in stitched), default=0.0):.6f}"
         ),
         "rejected_rows": str(sum(rejected.values())),
     }

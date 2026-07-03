@@ -3177,3 +3177,76 @@ from generic pair support to a stronger partial-to-full signal: same-component
 partial-container relation, multiple independent long-anchor pair/read support,
 or a stitch/extend step that requires measurable conversion of a known partial
 container toward a specific transcript end.
+
+## Cycle 72 Performance Snapshot
+
+Cycle 72 joins source read-terminal context into the support-rejected stitch
+diagnostics. `bench/stitch_support_rejected_replay.py` now accepts
+`--source-context` and annotates each stitch candidate by `candidate_id` with
+the source candidate's truth/debug class, boundary-container counts,
+same-component containment/shared fractions, and path-relation labels.
+`bench/compare.py` exposes
+`--mintx-component-read-terminal-support-rejected-stitch-source-context auto`,
+and both panel runners forward the same option. This is deliberately a
+diagnostic cycle: the accepted stitch selection remains the Cycle 71 gate.
+
+The key result is a useful narrowing of the partial-to-full search space. All
+`92` Cycle 72 stitch candidate rows join to truth-supported source candidates,
+and the two selected stitches remain truth-supported, but none of those rows
+has boundary-container evidence or same-component shared/contained evidence.
+So the current safe support-rejected stitch path is not yet the desired
+partial-container completion mechanism. A broader source-context probe that
+lowered source coverage and allowed more source novel k-mers selected `9`
+stitches and raised aggregate k-mer recall by `+0.000658885220829`, but it also
+dropped partial interval recall by `-0.00111111111111106`, reduced mean
+transcript coverage by `-0.00080065832504`, lowered k-mer precision to
+`0.999173075363071`, and introduced `3` novel-kmer uncontained contigs. That
+probe is rejected and should not be promoted.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-stitch2-sourcecontext-cycle72/`. The
+machine-readable table is
+`work/degraded-recall-supportrejected-stitch2-sourcecontext-cycle72/cycle72_performance_summary.tsv`.
+Cycle 62 is the 10-cycle baseline and Cycle 71 is the previous cycle.
+
+| metric | Cycle 62 baseline | Cycle 71 previous | Cycle 72 current | delta Cycle 72 vs Cycle 71 | delta Cycle 72 vs Cycle 62 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.582222222222222 | 0.637777777777778 | 0.637777777777778 | 0 | +0.055555555555556 |
+| interval-covered transcripts | 525 | 575 | 575 | 0 | +50 |
+| interval-covered 25 recall | 0.244444444444444 | 0.255555555555556 | 0.255555555555556 | 0 | +0.011111111111112 |
+| interval-covered 50 recall | 0.0533333333333333 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.0033333333333334 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.149673829018583 | 0.159992708082545 | 0.159992708082545 | 0 | +0.010318879063962 |
+| k-mer recall | 0.0794747580958103 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.0069120359780918 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 380 | 449 | 449 | 0 | +69 |
+| assembly bases | 80038 | 87973 | 87973 | 0 | +7935 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| stitch candidate report rows | n/a | 92 | 92 | 0 | n/a |
+| stitch candidate report selected rows | n/a | 2 | 2 | 0 | n/a |
+| selected source-context truth-supported rows | n/a | n/a | 2 | n/a | n/a |
+| selected source-context truth-uncontained rows | n/a | n/a | 0 | n/a | n/a |
+| selected source-context boundary rows | n/a | n/a | 0 | n/a | n/a |
+| selected source-context same-component shared rows | n/a | n/a | 0 | n/a | n/a |
+| candidate source-context truth-supported rows | n/a | n/a | 92 | n/a | n/a |
+| candidate source-context truth-uncontained rows | n/a | n/a | 0 | n/a | n/a |
+| candidate source-context boundary rows | n/a | n/a | 0 | n/a | n/a |
+| candidate source-context same-component shared rows | n/a | n/a | 0 | n/a | n/a |
+| report min_len | 124 | 116 | 116 | 0 | -8 |
+| mean wall time, seconds | 0.182666666666667 | 0.194666666666667 | 0.189666666666667 | -0.00499999999999998 | +0.00700000000000001 |
+| max peak RSS, bytes | 35078144 | 39268352 | 33075200 | -6193152 | -2002944 |
+
+This cycle confirms that the remaining high-confidence stitch candidates are
+not enough for the full-recall jump. The next cycle should move earlier than
+the exact-overlap stitch selector: generate or replay candidates specifically
+from same-component shared partials, then require source-context evidence before
+any low-coverage/longer-extension support-rejected replay is allowed to reach
+the stitch stage.

@@ -1353,6 +1353,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-source-context",
+        nargs="?",
+        const="auto",
+        help=(
+            "join read-terminal candidate records into stitch diagnostics; use auto "
+            "for mintx.component_read_terminal_candidates.records.tsv"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="drop stitched target records from the support-rejected stitch FASTA",
@@ -1819,6 +1828,7 @@ def main() -> int:
                         args,
                         run_dir,
                         replay_result,
+                        candidate_summary,
                     )
                     assembly_override = stitch_result.pop("_assembly_override", "")
                     row.update(stitch_result)
@@ -5054,6 +5064,7 @@ def run_read_terminal_support_rejected_stitch(
     args: argparse.Namespace,
     run_dir: Path,
     replay_result: dict[str, str],
+    candidate_summary: dict[str, str] | None = None,
 ) -> dict[str, str]:
     stitch_path = mintx_component_read_terminal_support_rejected_stitch_path(
         getattr(args, "mintx_component_read_terminal_support_rejected_stitch", None),
@@ -5198,6 +5209,9 @@ def run_read_terminal_support_rejected_stitch(
     ]
     if candidates_path is not None:
         cmd.extend(["--candidates-out", str(candidates_path)])
+    source_context = stitch_source_context_path(args, run_dir, candidate_summary or {})
+    if source_context is not None:
+        cmd.extend(["--source-context", str(source_context)])
     if getattr(args, "left", None):
         cmd.extend(["--left", str(args.left)])
     if getattr(args, "right", None):
@@ -5235,6 +5249,24 @@ def run_read_terminal_support_rejected_stitch(
     ):
         result["_assembly_override"] = str(stitch_path)
     return result
+
+
+def stitch_source_context_path(
+    args: argparse.Namespace,
+    run_dir: Path,
+    candidate_summary: dict[str, str],
+) -> Path | None:
+    value = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_source_context",
+        None,
+    )
+    if not value:
+        return None
+    if value == "auto":
+        records = candidate_summary.get("read_terminal_candidate_summary_records", "")
+        return Path(records) if records else run_dir / "mintx.component_read_terminal_candidates.records.tsv"
+    return Path(value)
 
 
 def run_source_sink_terminal_tail_replay(

@@ -597,6 +597,12 @@ def main() -> int:
         help="Forward support-rejected stitch candidate diagnostics.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-source-context",
+        nargs="?",
+        const="auto",
+        help="Forward support-rejected stitch source-context diagnostics.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="Forward support-rejected stitch target-record dropping.",
@@ -3371,6 +3377,13 @@ def build_compare_cmd(
                 [
                     "--mintx-component-read-terminal-support-rejected-stitch-candidates",
                     args.mintx_component_read_terminal_support_rejected_stitch_candidates,
+                ]
+            )
+        if args.mintx_component_read_terminal_support_rejected_stitch_source_context:
+            cmd.extend(
+                [
+                    "--mintx-component-read-terminal-support-rejected-stitch-source-context",
+                    args.mintx_component_read_terminal_support_rejected_stitch_source_context,
                 ]
             )
     if args.mintx_component_read_terminal_support_rejected_stitch_as_assembly:

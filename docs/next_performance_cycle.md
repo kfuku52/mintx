@@ -1677,6 +1677,28 @@ support. Any promoted setting should still report full/full-contained recall in
 the comparison table and should require a positive k-mer or interval-coverage
 delta with zero novel-uncontained contigs.
 
+Cycle 72 is recorded under
+`work/degraded-recall-supportrejected-stitch2-sourcecontext-cycle72/`. The
+support-rejected stitch candidate TSV now joins source read-terminal context via
+`--mintx-component-read-terminal-support-rejected-stitch-source-context auto`.
+Every current stitch candidate row joins to a truth-supported source candidate,
+and the two selected stitches are truth-supported, but the source-context
+columns show `0` boundary-container rows and `0` same-component shared rows.
+The accepted run is therefore performance-flat versus Cycle 71: full and
+full/contained recall stay `0.00111111111111111`, partial interval recall stays
+`0.637777777777778`, mean transcript coverage stays `0.159992708082545`, k-mer
+recall stays `0.0863867940739021`, precision stays `1.0`, and uncontained /
+novel-kmer uncontained contigs stay `0`. A broader low-coverage source-context
+probe is explicitly rejected: it selected `9` stitches and lifted k-mer recall
+by `+0.000658885220829`, but introduced `3` novel-kmer uncontained contigs,
+lowered k-mer precision to `0.999173075363071`, and slightly reduced partial
+interval recall and mean transcript coverage. The next cycle should stop trying
+to rescue more rows at the final exact-overlap stitch stage. Instead, generate
+the next worklist from same-component shared partial rows before replay, and
+only allow those lower-coverage/longer-extension support-rejected rows to reach
+stitching when their source-context columns show a specific partial/shared
+container to complete.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

@@ -352,6 +352,98 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
                 [("1", "selected"), ("2", "rejected_junction_pair_support")],
             )
 
+    def test_source_context_annotates_stitch_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">rec1 len=8 path=a\n"
+                "AAAACCCC\n"
+                ">rec2 len=8 path=b\n"
+                "CCCCGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tadded_bases\t"
+                "source_mean_cov\tcomponent_introduced_novel_kmers\n"
+                "rt1\t0\tMinTx_u1\tsuffix\t4\t5.5\t3\n"
+            )
+            source_context = root / "source_context.tsv"
+            source_context.write_text(
+                "candidate_id\ttruth_class\ttruth_best_truth_kmer_coverage\t"
+                "boundary_container_records\t"
+                "boundary_container_truth_supported_records\t"
+                "boundary_container_truth_uncontained_records\t"
+                "candidate_contains_same_component_records\t"
+                "candidate_contained_by_same_component_records\t"
+                "candidate_max_same_component_shared_fraction\t"
+                "candidate_terminal_same_component_shared_fraction\t"
+                "candidate_max_same_component_shared_path_relation\t"
+                "candidate_terminal_same_component_shared_path_relation\n"
+                "rt1\ttruth_supported\t0.42\t2\t2\t0\t1\t0\t0.75\t0.25\t"
+                "terminal_extension\tterminal_overlap\n"
+            )
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            selected_out = root / "stitched.selected.tsv"
+            candidates_out = root / "stitched.candidates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--source-context",
+                    str(source_context),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--candidates-out",
+                    str(candidates_out),
+                    "--min-overlap-bases",
+                    "4",
+                ],
+                check=True,
+            )
+
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(selected_rows[0]["source_context_truth_class"], "truth_supported")
+            self.assertEqual(
+                selected_rows[0]["source_context_boundary_container_records"], "2"
+            )
+            self.assertEqual(
+                selected_rows[0][
+                    "source_context_candidate_max_same_component_shared_fraction"
+                ],
+                "0.75",
+            )
+
+            candidate_rows = read_tsv(candidates_out)
+            self.assertEqual(
+                candidate_rows[0][
+                    "source_context_candidate_terminal_same_component_shared_path_relation"
+                ],
+                "terminal_overlap",
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_source_context_rows"], "1")
+            self.assertEqual(
+                summary_row["selected_source_context_truth_supported_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["selected_source_context_boundary_container_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["selected_source_context_same_component_shared_rows"], "1"
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
