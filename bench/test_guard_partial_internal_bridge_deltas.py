@@ -172,6 +172,64 @@ class GuardPartialInternalBridgeDeltasTest(unittest.TestCase):
             self.assertEqual(summary_row["guard_status"], "pass")
             self.assertEqual(summary_row["scoped_transcripts"], "1")
 
+    def test_all_transcripts_scopes_baseline_and_current_union(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline = root / "baseline.tsv"
+            current = root / "current.tsv"
+            applied = root / "applied.tsv"
+            baseline.write_text(
+                "transcript\tgene_id\tstatus\tinterval_coverage\tkmer_coverage\t"
+                "covered_bases\tuncovered_bases\tlargest_gap_bases\tcovered_intervals\n"
+                "tx1\tgene1\tpartial\t0.50\t0.60\t50\t50\t10\t1-50\n"
+                "tx2\tgene2\tpartial\t0.20\t0.30\t20\t80\t80\t1-20\n"
+            )
+            current.write_text(
+                "transcript\tgene_id\tstatus\tinterval_coverage\tkmer_coverage\t"
+                "covered_bases\tuncovered_bases\tlargest_gap_bases\tcovered_intervals\n"
+                "tx1\tgene1\tpartial\t0.50\t0.60\t50\t50\t10\t1-50\n"
+                "tx3\tgene3\tpartial\t0.10\t0.20\t10\t90\t90\t1-10\n"
+            )
+            applied.write_text(
+                "status\tgene_id\ttranscripts\n"
+                "applied\tgene1\ttx1\n"
+            )
+            out = root / "delta.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--baseline-per-transcript",
+                    str(baseline),
+                    "--current-per-transcript",
+                    str(current),
+                    "--applied",
+                    str(applied),
+                    "--all-transcripts",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--min-interval-improved-rows",
+                    "0",
+                    "--min-kmer-improved-rows",
+                    "0",
+                    "--max-interval-worsened-rows",
+                    "1",
+                    "--max-kmer-worsened-rows",
+                    "1",
+                    "--max-status-worsened-rows",
+                    "1",
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual([row["transcript"] for row in rows], ["tx1", "tx2", "tx3"])
+            self.assertEqual(read_tsv(summary)[0]["scoped_transcripts"], "3")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

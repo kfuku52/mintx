@@ -81,7 +81,64 @@ class SummarizePartialInternalBridgeReplacementsTest(unittest.TestCase):
             self.assertEqual(summary_row["endpoint_rows"], "3")
             self.assertEqual(summary_row["kmer_redundant_rows"], "3")
             self.assertEqual(summary_row["automatic_suppression_rows"], "1")
+            self.assertEqual(summary_row["guarded_suppression_rows"], "0")
             self.assertEqual(summary_row["requires_interval_guard_rows"], "2")
+
+    def test_marks_filtered_support_nonmaterialized_endpoints_as_guarded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            assembly.write_text(
+                ">guarded\n"
+                "AAAACCCC\n"
+                ">plain\n"
+                "GGGTTTTA\n"
+                ">materialized\n"
+                "CCCCAAAA\n"
+                ">mat_right\n"
+                "TTTCCCCA\n"
+                ">partial_internal_bridge_1\n"
+                "AAAACCCCGGGTTTTA\n"
+                ">partial_internal_bridge_2\n"
+                "CCCCAAAATTTCCCCA\n"
+            )
+            applied = root / "applied.tsv"
+            applied.write_text(
+                "status\tleft_record\tright_record\toutput_record_name\t"
+                "left_materialized_endpoint\tright_materialized_endpoint\n"
+                "applied\tguarded\tplain\tpartial_internal_bridge_1\tfalse\tfalse\n"
+                "filtered_pair_support\tguarded\tplain\t\tfalse\tfalse\n"
+                "applied\tmaterialized\tmat_right\tpartial_internal_bridge_2\ttrue\tfalse\n"
+                "filtered_pair_support\tmaterialized\tmat_right\t\ttrue\tfalse\n"
+            )
+            out = root / "replacement.tsv"
+            summary = root / "replacement.summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--applied",
+                    str(applied),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "3",
+                ],
+                check=True,
+            )
+
+            rows = {row["endpoint_record"]: row for row in read_tsv(out)}
+            self.assertEqual(rows["guarded"]["recommendation"], "guarded_suppression_candidate")
+            self.assertEqual(rows["guarded"]["materialized_endpoint"], "false")
+            self.assertEqual(rows["materialized"]["recommendation"], "requires_interval_guard")
+            self.assertEqual(rows["materialized"]["materialized_endpoint"], "true")
+            self.assertEqual(rows["materialized"]["materialized_endpoint_sides"], "left")
+            self.assertEqual(read_tsv(summary)[0]["guarded_suppression_rows"], "3")
 
     def test_keeps_endpoint_with_unique_kmers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

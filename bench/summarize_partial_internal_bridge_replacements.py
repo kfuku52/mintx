@@ -14,6 +14,8 @@ FIELDS = [
     "endpoint_record",
     "endpoint_len",
     "endpoint_sides",
+    "materialized_endpoint_sides",
+    "materialized_endpoint",
     "endpoint_kmers",
     "redundant_kmers",
     "kmer_redundant_fraction",
@@ -44,6 +46,7 @@ SUMMARY_FIELDS = [
     "contained_by_bridge_rows",
     "contained_by_nonbridge_rows",
     "automatic_suppression_rows",
+    "guarded_suppression_rows",
     "requires_interval_guard_rows",
     "keep_unique_kmer_rows",
     "k",
@@ -119,18 +122,26 @@ def replacement_rows(
             if row.get("status") == "applied"
             and (row.get("left_record", "") == endpoint or row.get("right_record", "") == endpoint)
         ]
+        materialized_sides = materialized_endpoint_sides(endpoint, applied_for_endpoint)
         recommendation, reason = recommendation_for(
             endpoint_kmers=endpoint_kmers,
             redundant_kmers=redundant,
             containing=containing,
             containing_bridge=containing_bridge,
             containing_nonbridge=containing_nonbridge,
+            filtered_pair_support_rows=status_counts.get("filtered_pair_support", 0),
+            filtered_low_pair_bridge_read_kmers_rows=status_counts.get(
+                "filtered_low_pair_bridge_read_kmers", 0
+            ),
+            materialized_endpoint=bool(materialized_sides),
         )
         rows.append(
             {
                 "endpoint_record": endpoint,
                 "endpoint_len": str(len(record.seq)),
                 "endpoint_sides": endpoint_sides(endpoint, applied_for_endpoint),
+                "materialized_endpoint_sides": ";".join(materialized_sides),
+                "materialized_endpoint": "true" if materialized_sides else "false",
                 "endpoint_kmers": str(len(endpoint_kmers)),
                 "redundant_kmers": str(len(redundant)),
                 "kmer_redundant_fraction": format_fraction(len(redundant), len(endpoint_kmers)),
@@ -185,6 +196,8 @@ def missing_endpoint_row(endpoint: str, applied_rows: list[dict[str, str]], k: i
         "endpoint_record": endpoint,
         "endpoint_len": "0",
         "endpoint_sides": "",
+        "materialized_endpoint_sides": "",
+        "materialized_endpoint": "false",
         "endpoint_kmers": "0",
         "redundant_kmers": "0",
         "kmer_redundant_fraction": "1",
@@ -214,6 +227,9 @@ def recommendation_for(
     containing: list[str],
     containing_bridge: list[str],
     containing_nonbridge: list[str],
+    filtered_pair_support_rows: int = 0,
+    filtered_low_pair_bridge_read_kmers_rows: int = 0,
+    materialized_endpoint: bool = False,
 ) -> tuple[str, str]:
     if len(redundant_kmers) != len(endpoint_kmers):
         return "keep_unique_kmers", "endpoint has k-mers not represented by the remaining assembly"
@@ -222,6 +238,14 @@ def recommendation_for(
     if containing_nonbridge:
         return "automatic_suppression_candidate", "endpoint is k-mer redundant and contained by a non-bridge record"
     if containing_bridge:
+        if (
+            not materialized_endpoint
+            and filtered_pair_support_rows + filtered_low_pair_bridge_read_kmers_rows > 0
+        ):
+            return (
+                "guarded_suppression_candidate",
+                "endpoint is bridge-contained, non-materialized, and has filtered bridge-support evidence",
+            )
         return "requires_interval_guard", "endpoint is bridge-contained but may carry alternate interval evidence"
     return "review", "endpoint requires manual replacement review"
 
@@ -233,6 +257,23 @@ def endpoint_sides(endpoint: str, applied_rows: list[dict[str, str]]) -> str:
     if any(row.get("right_record", "") == endpoint for row in applied_rows):
         sides.append("right")
     return ";".join(sides)
+
+
+def materialized_endpoint_sides(endpoint: str, applied_rows: list[dict[str, str]]) -> list[str]:
+    sides = []
+    if any(
+        row.get("left_record", "") == endpoint
+        and parse_bool(row.get("left_materialized_endpoint", ""))
+        for row in applied_rows
+    ):
+        sides.append("left")
+    if any(
+        row.get("right_record", "") == endpoint
+        and parse_bool(row.get("right_materialized_endpoint", ""))
+        for row in applied_rows
+    ):
+        sides.append("right")
+    return sides
 
 
 def containing_records(records: list[FastaRecord], endpoint: str, seq: str) -> list[str]:
@@ -276,6 +317,7 @@ def summary_row(rows: list[dict[str, str]], args: argparse.Namespace) -> dict[st
         "contained_by_bridge_rows": str(sum(parse_int(row.get("containing_bridge_record_count", "0")) > 0 for row in rows)),
         "contained_by_nonbridge_rows": str(sum(parse_int(row.get("containing_nonbridge_record_count", "0")) > 0 for row in rows)),
         "automatic_suppression_rows": str(counts.get("automatic_suppression_candidate", 0)),
+        "guarded_suppression_rows": str(counts.get("guarded_suppression_candidate", 0)),
         "requires_interval_guard_rows": str(counts.get("requires_interval_guard", 0)),
         "keep_unique_kmer_rows": str(counts.get("keep_unique_kmers", 0)),
         "k": str(args.kmer_size),
@@ -288,10 +330,11 @@ def summary_row(rows: list[dict[str, str]], args: argparse.Namespace) -> dict[st
 def replacement_sort_key(row: dict[str, str]) -> tuple[int, int, str]:
     rank = {
         "automatic_suppression_candidate": 0,
-        "requires_interval_guard": 1,
-        "kmer_redundant_not_contained": 2,
-        "keep_unique_kmers": 3,
-        "missing_endpoint": 4,
+        "guarded_suppression_candidate": 1,
+        "requires_interval_guard": 2,
+        "kmer_redundant_not_contained": 3,
+        "keep_unique_kmers": 4,
+        "missing_endpoint": 5,
     }.get(row.get("recommendation", ""), 9)
     return (
         rank,
@@ -350,6 +393,10 @@ def parse_int(raw: str) -> int:
         return int(float(raw))
     except ValueError:
         return 0
+
+
+def parse_bool(raw: str) -> bool:
+    return raw.strip().lower() in {"1", "true", "yes"}
 
 
 if __name__ == "__main__":

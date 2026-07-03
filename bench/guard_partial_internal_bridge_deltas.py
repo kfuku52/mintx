@@ -89,6 +89,11 @@ def main() -> int:
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--gene-id", action="append", default=[])
     parser.add_argument("--transcript", action="append", default=[])
+    parser.add_argument(
+        "--all-transcripts",
+        action="store_true",
+        help="guard every transcript present in either per-transcript table",
+    )
     parser.add_argument("--max-interval-worsened-rows", type=int, default=0)
     parser.add_argument("--max-kmer-worsened-rows", type=int, default=0)
     parser.add_argument("--max-status-worsened-rows", type=int, default=0)
@@ -101,7 +106,11 @@ def main() -> int:
     current = keyed_rows(read_tsv(args.current_per_transcript), "transcript")
     applied = [row for row in read_tsv(args.applied) if row.get("status") == "applied"]
     roles = role_map(read_tsv(args.bridge_targets)) if args.bridge_targets else {}
-    scoped = scoped_transcripts(applied, args)
+    scoped = (
+        all_transcripts(baseline, current)
+        if args.all_transcripts
+        else scoped_transcripts(applied, args)
+    )
     deltas = [
         delta_row(transcript, baseline.get(transcript, {}), current.get(transcript, {}), roles)
         for transcript in sorted(scoped)
@@ -109,6 +118,13 @@ def main() -> int:
     write_tsv(args.out, deltas, DELTA_FIELDS)
     write_tsv(args.summary_out, [summary_row(deltas, applied, args, args.out)], SUMMARY_FIELDS)
     return 0
+
+
+def all_transcripts(
+    baseline: dict[str, dict[str, str]],
+    current: dict[str, dict[str, str]],
+) -> set[str]:
+    return set(baseline) | set(current)
 
 
 def scoped_transcripts(applied: list[dict[str, str]], args: argparse.Namespace) -> set[str]:

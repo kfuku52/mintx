@@ -4834,6 +4834,77 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 149 Performance Snapshot
+
+Cycle 149 narrows the remaining Cycle148 `requires_interval_guard` bucket.
+`bench/summarize_partial_internal_bridge_replacements.py` now separates a
+truth-free `guarded_suppression_candidate` class: a bridge-contained endpoint
+may enter this class only when it is not a materialized endpoint and its
+accepted bridge has filtered pair-support or low-pair bridge-read-kmer evidence
+from the same endpoint neighborhood. This keeps the risky bridge-only endpoints
+as `requires_interval_guard`, including the low-evidence cases that the
+Cycle148 individual-drop diagnostic showed could lower partial recall.
+
+The new classification splits the same `15` endpoint rows into `5` automatic
+suppression candidates, `6` guarded suppression candidates, and `4` endpoints
+that still require interval guarding. `bench/apply_partial_internal_bridge_replacements.py`
+now validates the required remaining container by recommendation type: automatic
+suppression requires a non-suppressed non-bridge container, while guarded
+suppression requires a non-suppressed bridge container. Applying both accepted
+classes suppresses `11` records / `3083` bases with `0` deferred rows.
+
+This still does not raise full recall: full and full/contained recall remain
+`0`. The important movement is that more already-bridged partial endpoints can
+be removed without losing any full, partial, coverage, k-mer, precision, or
+chimeric signal. Relative to Cycle148, partial interval recall remains
+`0.6533333333333333`, interval-75 remains `0.04`, mean transcript coverage
+remains `0.18687888485894846`, k-mer recall remains `0.09791444051085794`, and
+k-mer precision remains `1.0`. Record/path isoform inflation drops from
+`0.8066666666666666` to `0.7866666666666666`. The all-transcript delta guard
+uses the new `bench/guard_partial_internal_bridge_deltas.py --all-transcripts`
+mode and passes across all `300` truth transcripts with `0` interval, k-mer,
+status, or full-loss regressions.
+
+Cycle 149 guarded bridge endpoint replacement audit:
+`work/readterm-partial-to-full-cycle149/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle149/cycle149_performance_summary.tsv`.
+Cycle 139 is the explicit 10-cycle baseline and Cycle 148 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 139 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.03 | 0.17391511111311608 | 0.08856373263598469 | 1.0 | 0 | 0 | 0.5833333333333334 | 175 | 37123 |
+| 148 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.8066666666666666 | 242 | 56870 |
+| 149 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55368 |
+
+| metric | Cycle 149 current | delta Cycle 149 vs Cycle 148 | delta Cycle 149 vs Cycle 139 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.18687888485894846 | 0 | +0.0129637737458324 |
+| seed3 replay k-mer recall | 0.09791444051085794 | 0 | +0.00935070787487326 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7866666666666666 | -0.02 | +0.203333333333333 |
+| seed3 replay assembly records | 236 | -6 | +61 |
+| seed3 replay assembly bases | 55368 | -1502 | +18245 |
+| replacement endpoint rows | 15 | 0 | n/a |
+| k-mer redundant endpoint rows | 15 | 0 | n/a |
+| bridge-contained endpoint rows | 15 | 0 | n/a |
+| non-bridge-contained endpoint rows | 5 | 0 | n/a |
+| automatic suppression rows | 5 | 0 | n/a |
+| guarded suppression rows | 6 | +6 | n/a |
+| requires-interval-guard rows | 4 | -6 | n/a |
+| suppressed records | 11 | +6 | n/a |
+| suppressed bases | 3083 | +1502 | n/a |
+| deferred suppression records | 0 | 0 | n/a |
+| all-transcript interval worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows | 0 / 300 | 0 | n/a |
+| all-transcript status worsened rows | 0 / 300 | 0 | n/a |
+
 ## Cycle 148 Performance Snapshot
 
 Cycle 148 moves the partial-to-full work from purely additive bridge emission

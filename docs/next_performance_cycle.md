@@ -6,6 +6,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 149 splits the Cycle148 `requires_interval_guard` bucket with a
+  truth-free filtered-support rule. `bench/summarize_partial_internal_bridge_replacements.py`
+  now emits `guarded_suppression_candidate` for bridge-contained endpoints that
+  are not materialized endpoints and have filtered pair-support or low-pair
+  bridge-read-kmer evidence in the same endpoint neighborhood. The applier now
+  checks required remaining containers by recommendation type: automatic
+  candidates need a remaining non-bridge container, while guarded candidates
+  need a remaining bridge container. On the Cycle147 bridge products, the same
+  `15` endpoint rows split into `5` automatic, `6` guarded, and `4`
+  still-requires-interval-guard rows. Applying automatic+guarded suppression
+  removes `11` records / `3083` bases, preserves Cycle148 full and
+  full-contained recall at `0`, partial interval recall at
+  `0.6533333333333333`, interval-75 recall at `0.04`, mean transcript coverage
+  at `0.18687888485894846`, k-mer recall at `0.09791444051085794`, and
+  precision/uncontained/path-chimeric at `1.0`/`0`/`0`. Record/path isoform
+  inflation drops `0.8066666666666666 -> 0.7866666666666666`, and the new
+  all-transcript guard mode passes with `0 / 300` interval, k-mer, status, or
+  full-loss regressions. The next cycle should stop spending cycles only on
+  compaction: inspect the remaining `4` endpoints and their bridge products,
+  then pick one case where the longer bridge can be extended or stitched across
+  the largest missing interval rather than merely suppressing the shorter
+  endpoint;
 - Cycle 148 turns the Cycle147 bridge products into a truth-free
   replacement/suppression audit instead of adding yet more standalone records.
   `bench/summarize_partial_internal_bridge_replacements.py` classifies the
