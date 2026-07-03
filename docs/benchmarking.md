@@ -4834,6 +4834,54 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 107 Performance Snapshot
+
+Cycle 107 adds a concrete target worklist for the primary-shorter
+partial-to-full surface. `bench/summarize_read_terminal_primary_shorter_guard.py`
+now accepts `--target-records-out`, reads each replay `delta_records` TSV, and
+annotates changed transcripts with the guard recommendation state,
+`target_action`, and `next_stage_hint`. This turns the Cycle 105/106 aggregate
+guard into a transcript-level bridge/stitch planning table: safe rank-1 profile
+effects are separated from lower-threshold regressions before any global bridge
+threshold is relaxed.
+
+On the Cycle 104 three-seed replay outputs, the Cycle 107 worklist contains
+`23` transcript delta rows. The recommended `bridge12_profile` contributes `7`
+safe rows: `2` `safe_partial_extend_target` rows, `2`
+`safe_partial_kmer_target` rows, and `3` secondary k-mer signals. The two direct
+partial extend targets are `AT2G16970.2` and `AT1G30814.4`; `AT2G16970.2`
+keeps the `terminal_extend_then_stitch` bucket and is the first concrete
+bridge/stitch-after-terminal-extend target. The rejected `bridge4` group
+contributes `5` `rejected_regression_review` rows, including the large
+AT2G16970/AT1G16360 interval-loss cases that explain why lower bridge thresholds
+should be redesigned as a bridge/stitch guard rather than promoted directly.
+
+Cycle 107 primary-shorter target audit:
+`work/readterm-primary-shorter-targets-cycle107/`. The machine-readable table is
+`work/readterm-primary-shorter-targets-cycle107/cycle107_performance_summary.tsv`,
+and the per-transcript worklist is
+`work/readterm-primary-shorter-targets-cycle107/cycle107_primary_shorter_targets.tsv`.
+Cycle 97 is the 10-cycle baseline and Cycle 106 is the previous cycle.
+
+| metric | Cycle 97 baseline | Cycle 106 previous | Cycle 107 current | delta Cycle 107 vs Cycle 106 | delta Cycle 107 vs Cycle 97 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| guard recommended variant | n/a | not evaluated | bridge12_profile | n/a | n/a |
+| guard selected rows | n/a | not evaluated | 2 | n/a | n/a |
+| guard added bases | n/a | not evaluated | 10 | n/a | n/a |
+| target records | n/a | not evaluated | 23 | n/a | n/a |
+| safe partial extend targets | n/a | not evaluated | 2 | n/a | n/a |
+| safe partial k-mer targets | n/a | not evaluated | 2 | n/a | n/a |
+| safe secondary k-mer signals | n/a | not evaluated | 3 | n/a | n/a |
+| rejected regression targets | n/a | not evaluated | 5 | n/a | n/a |
+| rejected nonpromoted signals | n/a | not evaluated | 11 | n/a | n/a |
+
 ## Cycle 106 Performance Snapshot
 
 Cycle 106 upgrades the Cycle 105 primary-shorter guard from a local

@@ -102,6 +102,46 @@ SUMMARY_CANDIDATES = ["replay.summary.tsv", "replay_summary.tsv"]
 SELECTED_CANDIDATES = ["replay.selected.tsv", "replay_selected.tsv"]
 EVAL_CANDIDATES = ["replay.eval.tsv", "replay_eval.tsv"]
 DELTA_CANDIDATES = ["replay.delta_summary.tsv", "replay_delta_summary.tsv"]
+DELTA_RECORDS_CANDIDATES = ["replay.delta_records.tsv", "replay_delta_records.tsv"]
+
+TARGET_RECORD_FIELDS = [
+    "variant",
+    "recommended",
+    "recommendation_status",
+    "recommendation_reason",
+    "compare_variant",
+    "compare_arg",
+    "run_dir",
+    "run_label",
+    "target_action",
+    "next_stage_hint",
+    "transcript",
+    "gene_id",
+    "copy_group",
+    "length",
+    "status_before",
+    "status_after",
+    "completion_bucket_before",
+    "completion_bucket_after",
+    "primary_completion_action_before",
+    "primary_completion_action_after",
+    "missing_side_before",
+    "missing_side_after",
+    "target_partial",
+    "target_resolved",
+    "interval_coverage_delta",
+    "kmer_coverage_delta",
+    "terminal_gap_delta",
+    "largest_gap_delta",
+    "full_interval_before",
+    "full_interval_after",
+    "full_kmer_before",
+    "full_kmer_after",
+    "covered_intervals_before",
+    "covered_intervals_after",
+    "hits_before",
+    "hits_after",
+]
 
 
 def main() -> int:
@@ -122,6 +162,14 @@ def main() -> int:
         "--variant-plan-out",
         type=Path,
         help="optional TSV containing recommended rows with compare_arg fields",
+    )
+    parser.add_argument(
+        "--target-records-out",
+        type=Path,
+        help=(
+            "optional TSV of per-transcript delta records annotated with guard "
+            "recommendation state and next-stage hints"
+        ),
     )
     parser.add_argument("--min-runs", type=int, default=1)
     parser.add_argument("--min-selected-rows", type=int, default=1)
@@ -175,6 +223,8 @@ def main() -> int:
         write_tsv(args.recommendation_out, recommended_rows, FIELDS)
     if args.variant_plan_out:
         write_tsv(args.variant_plan_out, recommended_rows, FIELDS)
+    if args.target_records_out:
+        write_tsv(args.target_records_out, target_record_rows(rows), TARGET_RECORD_FIELDS)
     return 0
 
 
@@ -346,12 +396,141 @@ def read_run(path: Path) -> dict[str, object]:
     }
 
 
+def target_record_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for row in rows:
+        for run_dir in split_paths(row.get("run_dirs", "")):
+            delta_records_path = find_optional_existing(run_dir, DELTA_RECORDS_CANDIDATES)
+            if delta_records_path is None:
+                continue
+            for delta in read_tsv(delta_records_path):
+                out.append(build_target_record_row(row, run_dir, delta))
+    out.sort(key=target_record_sort_key)
+    return out
+
+
+def build_target_record_row(
+    guard_row: dict[str, str],
+    run_dir: Path,
+    delta: dict[str, str],
+) -> dict[str, str]:
+    action = target_action(guard_row, delta)
+    return {
+        "variant": guard_row.get("variant", ""),
+        "recommended": guard_row.get("recommended", ""),
+        "recommendation_status": guard_row.get("recommendation_status", ""),
+        "recommendation_reason": guard_row.get("recommendation_reason", ""),
+        "compare_variant": guard_row.get("compare_variant", ""),
+        "compare_arg": guard_row.get("compare_arg", ""),
+        "run_dir": str(run_dir),
+        "run_label": delta.get("label", ""),
+        "target_action": action,
+        "next_stage_hint": next_stage_hint(action, delta),
+        "transcript": delta.get("transcript", ""),
+        "gene_id": delta.get("gene_id", ""),
+        "copy_group": delta.get("copy_group", ""),
+        "length": delta.get("length", ""),
+        "status_before": delta.get("status_before", ""),
+        "status_after": delta.get("status_after", ""),
+        "completion_bucket_before": delta.get("completion_bucket_before", ""),
+        "completion_bucket_after": delta.get("completion_bucket_after", ""),
+        "primary_completion_action_before": delta.get(
+            "primary_completion_action_before",
+            "",
+        ),
+        "primary_completion_action_after": delta.get("primary_completion_action_after", ""),
+        "missing_side_before": delta.get("missing_side_before", ""),
+        "missing_side_after": delta.get("missing_side_after", ""),
+        "target_partial": delta.get("target_partial", ""),
+        "target_resolved": delta.get("target_resolved", ""),
+        "interval_coverage_delta": delta.get("interval_coverage_delta", ""),
+        "kmer_coverage_delta": delta.get("kmer_coverage_delta", ""),
+        "terminal_gap_delta": delta.get("terminal_gap_delta", ""),
+        "largest_gap_delta": delta.get("largest_gap_delta", ""),
+        "full_interval_before": delta.get("full_interval_before", ""),
+        "full_interval_after": delta.get("full_interval_after", ""),
+        "full_kmer_before": delta.get("full_kmer_before", ""),
+        "full_kmer_after": delta.get("full_kmer_after", ""),
+        "covered_intervals_before": delta.get("covered_intervals_before", ""),
+        "covered_intervals_after": delta.get("covered_intervals_after", ""),
+        "hits_before": delta.get("hits_before", ""),
+        "hits_after": delta.get("hits_after", ""),
+    }
+
+
+def target_action(guard_row: dict[str, str], delta: dict[str, str]) -> str:
+    interval_delta = parse_float(delta.get("interval_coverage_delta"))
+    kmer_delta = parse_float(delta.get("kmer_coverage_delta"))
+    terminal_gap_delta = parse_float(delta.get("terminal_gap_delta"))
+    largest_gap_delta = parse_float(delta.get("largest_gap_delta"))
+    worsened = interval_delta < 0 or terminal_gap_delta > 0 or largest_gap_delta > 0
+    if guard_row.get("recommended") != "true":
+        if worsened:
+            return "rejected_regression_review"
+        return "rejected_nonpromoted_signal"
+    if delta.get("target_partial", "") == "1" and not worsened:
+        if interval_delta > 0 or terminal_gap_delta < 0:
+            return "safe_partial_extend_target"
+        if kmer_delta > 0:
+            return "safe_partial_kmer_target"
+    if kmer_delta > 0 and not worsened:
+        return "safe_secondary_kmer_signal"
+    return "safe_neutral_delta"
+
+
+def next_stage_hint(action: str, delta: dict[str, str]) -> str:
+    if action == "rejected_regression_review":
+        return "bridge_or_stitch_guard_before_lowering_threshold"
+    if action == "rejected_nonpromoted_signal":
+        return "retain_as_calibration_only"
+    bucket = delta.get("completion_bucket_before", "")
+    primary = delta.get("primary_completion_action_before", "")
+    missing_side = delta.get("missing_side_before", "")
+    if "stitch" in bucket or "stitch" in primary:
+        return "bridge_stitch_after_terminal_extend"
+    if missing_side in {"left", "right", "mixed"}:
+        return "terminal_extend_then_recheck_stitch"
+    if missing_side == "both":
+        return "collect_more_sequence_evidence"
+    return "inspect_partial_completion"
+
+
+def split_paths(value: str) -> list[Path]:
+    return [Path(part) for part in value.split(";") if part.strip()]
+
+
 def find_existing(path: Path, names: list[str]) -> Path:
     for name in names:
         candidate = path / name
         if candidate.exists():
             return candidate
     raise FileNotFoundError(f"{path} does not contain any of: {', '.join(names)}")
+
+
+def find_optional_existing(path: Path, names: list[str]) -> Path | None:
+    for name in names:
+        candidate = path / name
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def target_record_sort_key(row: dict[str, str]) -> tuple[int, int, float, str, str]:
+    action_rank = {
+        "safe_partial_extend_target": 0,
+        "safe_partial_kmer_target": 1,
+        "safe_secondary_kmer_signal": 2,
+        "rejected_regression_review": 3,
+        "rejected_nonpromoted_signal": 4,
+    }.get(row.get("target_action", ""), 9)
+    recommended_rank = 0 if row.get("recommended") == "true" else 1
+    return (
+        recommended_rank,
+        action_rank,
+        -abs(parse_float(row.get("interval_coverage_delta"))),
+        row.get("variant", ""),
+        row.get("transcript", ""),
+    )
 
 
 def rank_rows(rows: list[dict[str, str]]) -> None:

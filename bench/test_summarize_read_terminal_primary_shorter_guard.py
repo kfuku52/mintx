@@ -114,6 +114,7 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
             out = root / "guard.tsv"
             recommendation = root / "guard.rank1.tsv"
             variant_plan = root / "guard.variant_plan.tsv"
+            targets = root / "guard.targets.tsv"
 
             subprocess.run(
                 [
@@ -137,6 +138,8 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
                     str(recommendation),
                     "--variant-plan-out",
                     str(variant_plan),
+                    "--target-records-out",
+                    str(targets),
                 ],
                 check=True,
             )
@@ -231,6 +234,29 @@ class SummarizeReadTerminalPrimaryShorterGuardTest(unittest.TestCase):
             self.assertEqual(
                 variant_rows[0]["required_eval_sum_delta"],
                 safe["required_eval_sum_delta"],
+            )
+            target_rows = read_tsv(targets)
+            safe_target = next(
+                row
+                for row in target_rows
+                if row["variant"] == "bridge12_profile"
+                and row["transcript"] == "safe_tx"
+            )
+            self.assertEqual(safe_target["target_action"], "safe_partial_extend_target")
+            self.assertEqual(
+                safe_target["next_stage_hint"],
+                "bridge_stitch_after_terminal_extend",
+            )
+            self.assertEqual(safe_target["recommended"], "true")
+            unsafe_target = next(
+                row
+                for row in target_rows
+                if row["variant"] == "bridge4" and row["transcript"] == "unsafe_tx"
+            )
+            self.assertEqual(unsafe_target["target_action"], "rejected_regression_review")
+            self.assertEqual(
+                unsafe_target["next_stage_hint"],
+                "bridge_or_stitch_guard_before_lowering_threshold",
             )
 
 
@@ -388,6 +414,122 @@ def write_run(
             }
         ],
     )
+    write_tsv(
+        path / "replay.delta_records.tsv",
+        [
+            "label",
+            "transcript",
+            "gene_id",
+            "copy_group",
+            "length",
+            "status_before",
+            "status_after",
+            "interval_coverage_delta",
+            "kmer_coverage_delta",
+            "terminal_gap_delta",
+            "largest_gap_delta",
+            "full_interval_before",
+            "full_interval_after",
+            "full_kmer_before",
+            "full_kmer_after",
+            "covered_intervals_before",
+            "covered_intervals_after",
+            "hits_before",
+            "hits_after",
+            "completion_bucket_before",
+            "completion_bucket_after",
+            "primary_completion_action_before",
+            "primary_completion_action_after",
+            "missing_side_before",
+            "missing_side_after",
+            "target_partial",
+            "target_resolved",
+        ],
+        delta_record_rows(
+            label=path.name,
+            safe=path.name.startswith("safe"),
+            interval_improved=interval_improved,
+            interval_worsened=interval_worsened,
+            kmer_improved=kmer_improved,
+            terminal_gap_worsened=terminal_gap_worsened,
+        ),
+    )
+
+
+def delta_record_rows(
+    *,
+    label: str,
+    safe: bool,
+    interval_improved: int,
+    interval_worsened: int,
+    kmer_improved: int,
+    terminal_gap_worsened: int,
+) -> list[dict[str, str]]:
+    if safe and (interval_improved or kmer_improved):
+        return [
+            {
+                "label": label,
+                "transcript": "safe_tx",
+                "gene_id": "safe_gene",
+                "copy_group": "safe_gene",
+                "length": "1000",
+                "status_before": "partial",
+                "status_after": "partial",
+                "interval_coverage_delta": "0.010000",
+                "kmer_coverage_delta": "0.012000",
+                "terminal_gap_delta": "-7.000000",
+                "largest_gap_delta": "0.000000",
+                "full_interval_before": "0",
+                "full_interval_after": "0",
+                "full_kmer_before": "0",
+                "full_kmer_after": "0",
+                "covered_intervals_before": "100-200",
+                "covered_intervals_after": "100-207",
+                "hits_before": "MinTx_cp1:100-200:+",
+                "hits_after": "MinTx_cp1:100-207:+",
+                "completion_bucket_before": "terminal_extend_then_stitch",
+                "completion_bucket_after": "terminal_extend_then_stitch",
+                "primary_completion_action_before": "extend_mixed_then_stitch",
+                "primary_completion_action_after": "extend_mixed_then_stitch",
+                "missing_side_before": "mixed",
+                "missing_side_after": "mixed",
+                "target_partial": "1",
+                "target_resolved": "0",
+            }
+        ]
+    if interval_worsened or terminal_gap_worsened:
+        return [
+            {
+                "label": label,
+                "transcript": "unsafe_tx",
+                "gene_id": "unsafe_gene",
+                "copy_group": "unsafe_gene",
+                "length": "900",
+                "status_before": "partial",
+                "status_after": "partial",
+                "interval_coverage_delta": "-0.200000",
+                "kmer_coverage_delta": "0.000000",
+                "terminal_gap_delta": "351.000000",
+                "largest_gap_delta": "0.000000",
+                "full_interval_before": "0",
+                "full_interval_after": "0",
+                "full_kmer_before": "0",
+                "full_kmer_after": "0",
+                "covered_intervals_before": "100-500",
+                "covered_intervals_after": "100-200",
+                "hits_before": "MinTx_cp1:100-500:+",
+                "hits_after": "MinTx_cp1:100-200:+",
+                "completion_bucket_before": "terminal_extend_then_stitch",
+                "completion_bucket_after": "low_coverage_expand",
+                "primary_completion_action_before": "extend_mixed_then_stitch",
+                "primary_completion_action_after": "expand_low_coverage_partial",
+                "missing_side_before": "mixed",
+                "missing_side_after": "mixed",
+                "target_partial": "1",
+                "target_resolved": "0",
+            }
+        ]
+    return []
 
 
 def write_tsv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:

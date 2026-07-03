@@ -6,6 +6,21 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 107 turns the primary-shorter guard into a transcript-level worklist.
+  `bench/summarize_read_terminal_primary_shorter_guard.py --target-records-out`
+  now annotates replay `delta_records` with recommendation state, target
+  actions, and next-stage hints. On the Cycle 104 three-seed replay outputs, the
+  worklist has `23` changed-transcript rows: the recommended
+  `bridge12_profile` contributes `2` `safe_partial_extend_target` rows
+  (`AT2G16970.2`, `AT1G30814.4`), `2` `safe_partial_kmer_target` rows, and `3`
+  secondary k-mer signals, while rejected `bridge4` contributes `5`
+  `rejected_regression_review` rows and `11` nonpromoted signals. `AT2G16970.2`
+  is the clearest next bridge/stitch-after-terminal-extend target; the
+  AT2G16970/AT1G16360 rejected rows show the failure mode to guard against when
+  widening bridge thresholds. Headline full/contained recall is still unchanged;
+  the next mutating cycle should run the emitted `bridge12_profile` compare
+  variant, then design a bridge/stitch guard around the safe worklist rather
+  than globally lowering `source_bridge_support_sum`;
 - Cycle 106 makes the Cycle 105 primary-shorter guard directly usable as a
   compare-variant handoff. `bench/summarize_read_terminal_primary_shorter_guard.py`
   now writes runner-compatible `required_eval_sum_delta`, `candidate_delta_gate`,
