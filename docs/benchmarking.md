@@ -4653,3 +4653,63 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 14 | 13 | -1 |
 | assembly records | 51 | 52 | 51 | -1 |
+
+## Cycle 96 Performance Snapshot
+
+Cycle 96 turns the Cycle 95 materialization floor into a broader audit tool.
+`bench/materialize_read_terminal_mate_union_rescue.py` now accepts
+`--select-all-union-candidates`, which selects all `union_candidate` and
+`anchor_union_candidate` rows after any explicit mate/alignment/status/id
+filters. The materializer also reports `materialize_status_counts` and
+`materialize_reason_counts`, making it possible to distinguish duplicate-only
+worklists from non-duplicate candidates blocked by a truth-free safety gate.
+
+Using this mode on an Arabidopsis `any_shared` component mate scan expands the
+audit beyond the Cycle 93 rank-1 one-ended group. The broader scan selects
+`66` union rows and `16` unique candidate sequences. None are materializable:
+`57` are exact duplicates of existing assembly records, and the remaining `9`
+non-duplicate candidates all fail
+`candidate_contains_extra_component_records_below_min`. No candidate is
+appended, focused uncontained contigs stay at the baseline `13`, and focused
+full/contained/partial/coverage/k-mer metrics remain unchanged. This rules out
+the current mate-union candidate space as an immediate partial-to-full mutation
+source; the next step needs upstream candidate generation that actually
+consolidates an extra existing partial, not just broader materialization.
+
+Cycle 96 any-shared materialization audit:
+`work/readterm-mate-union-materializable-scan-cycle96/`. The
+machine-readable table is
+`work/readterm-mate-union-materializable-scan-cycle96/cycle96_performance_summary.tsv`.
+Cycle 86 is the 10-cycle baseline and Cycle 95 is the previous cycle.
+
+| metric | Cycle 86 baseline | Cycle 95 previous | Cycle 96 current | delta Cycle 96 vs Cycle 95 | delta Cycle 96 vs Cycle 86 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| mate-union rows selected for materialization | n/a | 3 | 66 | +63 | n/a |
+| selected unique candidate sequences | n/a | not evaluated | 16 | n/a | n/a |
+| materialize status counts | n/a | not evaluated | skipped:66 | n/a | n/a |
+| materialize reason counts | n/a | not evaluated | candidate_contains_extra_component_records_below_min:9; exact_duplicate:57 | n/a | n/a |
+| exact-duplicate candidates skipped | n/a | 2 | 57 | +55 | n/a |
+| materialization-gate candidates skipped | n/a | 1 | 9 | +8 | n/a |
+| candidates appended | n/a | 0 | 0 | 0 | n/a |
+| appended bases | n/a | 0 | 0 | 0 | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | focused baseline | Cycle 95 gated replay | Cycle 96 any-shared audit | delta Cycle 96 vs Cycle 95 |
+|---|---:|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 13 | 13 | 0 |
+| assembly records | 51 | 51 | 51 | 0 |

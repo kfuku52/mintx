@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 96 broadens the materialization audit from the Cycle 93 rank-1
+  one-ended rescue group to all union candidates in an `any_shared` component
+  mate scan. `bench/materialize_read_terminal_mate_union_rescue.py` now has
+  `--select-all-union-candidates` and reports
+  `materialize_status_counts`/`materialize_reason_counts`, so a wide
+  truth-free scan can say whether candidates were appended, exact duplicates,
+  or blocked by materialization gates. On
+  `work/readterm-mate-union-materializable-scan-cycle96/`, the Arabidopsis
+  `any_shared` scan evaluates `66` union/anchor-union rows with `16` unique
+  candidate sequences. All `66` are skipped: `57` are exact duplicates and
+  `9` fail the extra-component materialization floor
+  (`candidate_contains_extra_component_records_below_min`). No rescue rows are
+  appended, focused full recall/full-contained recall/partial recall/mean
+  coverage/k-mer recall stay unchanged, and focused uncontained contigs remain
+  at the baseline `13`. This cycle proves the current mate-union search space
+  lacks a materializable non-duplicate bridge, even after broadening from
+  one-ended terminal mates to any shared component mates. The next cycle should
+  move upstream: generate candidate joins that actually absorb an extra
+  existing partial, likely by using paired-read span evidence or component-path
+  boundary joins before the materialization floor;
 - Cycle 95 adds a truth-free materialization safety gate to the Cycle 94
   mate-union rescue materializer. `bench/materialize_read_terminal_mate_union_rescue.py`
   now accepts `--min-materialize-candidate-contains-extra-component-records`

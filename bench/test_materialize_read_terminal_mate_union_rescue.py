@@ -95,6 +95,16 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_record_rows"], "3")
             self.assertEqual(summary_row["selected_candidate_rows"], "3")
+            self.assertEqual(
+                summary_row["materialize_status_counts"], "appended:1;skipped:2"
+            )
+            self.assertEqual(
+                summary_row["materialize_reason_counts"],
+                (
+                    "candidate_contains_extra_component_records_below_min:1;"
+                    "exact_duplicate:1;selected_nonduplicate:1"
+                ),
+            )
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["appended_bases"], "10")
             self.assertEqual(summary_row["skipped_exact_duplicate_candidates"], "1")
@@ -126,6 +136,82 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">mateunion_rescue|safe_new|", fasta)
             self.assertNotIn("unsafe_new", fasta)
             self.assertNotIn("other_group", fasta)
+
+    def test_all_union_audit_reports_duplicate_and_gate_reasons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+            selected_records = root / "selected.records.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+                "union_dup\tcomponent_any_shared\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t4\t0.0\t"
+                "unchanged\ttruth_uncontained\tuncontained\t8\t0\t0\n"
+                "union_gate\tcomponent_any_shared\tanchor\t"
+                "union_candidate\tshared_suffix\t1\t4\t0.0\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t0\t0\n"
+                "missing\tcomponent_any_shared\tanchor\tmissing_mate\t"
+                "missing_path\t0\t0\t0.0\tunchanged\ttruth_uncontained\t"
+                "uncontained\t0\t0\t0\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "union_dup\tAAAACCCC\tanchor_union_candidate\n"
+                "union_gate\tGGGGTTTTAA\tunion_candidate\n"
+                "missing\t\tmissing_mate\n"
+            )
+            assembly.write_text(">existing\nAAAACCCC\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--min-materialize-candidate-contains-extra-component-records",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-records-out",
+                    str(selected_records),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_record_rows"], "2")
+            self.assertEqual(summary_row["selected_candidate_rows"], "2")
+            self.assertEqual(summary_row["appended_records"], "0")
+            self.assertEqual(summary_row["skipped_exact_duplicate_candidates"], "1")
+            self.assertEqual(summary_row["skipped_materialize_gate_candidates"], "1")
+            self.assertEqual(summary_row["materialize_status_counts"], "skipped:2")
+            self.assertEqual(
+                summary_row["materialize_reason_counts"],
+                "candidate_contains_extra_component_records_below_min:1;exact_duplicate:1",
+            )
+            selected = {row["candidate_id"]: row for row in read_tsv(selected_records)}
+            self.assertEqual(set(selected), {"union_dup", "union_gate"})
+            self.assertEqual(
+                selected["union_gate"]["materialize_reason"],
+                "candidate_contains_extra_component_records_below_min",
+            )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

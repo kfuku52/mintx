@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import Counter
 from pathlib import Path
 
 from summarize_read_terminal_mate_union_candidates import (
@@ -17,6 +18,8 @@ SUMMARY_FIELDS = [
     "selected_record_rows",
     "selected_candidate_rows",
     "selected_unique_candidate_sequences",
+    "materialize_status_counts",
+    "materialize_reason_counts",
     "input_assembly_records",
     "input_assembly_bases",
     "appended_records",
@@ -90,6 +93,15 @@ def main() -> int:
             "coverage improved, and no truth-class worsening"
         ),
     )
+    parser.add_argument(
+        "--select-all-union-candidates",
+        action="store_true",
+        help=(
+            "select all union/anchor-union candidate rows after explicit "
+            "mate/alignment/status/id filters; useful for truth-free "
+            "materialization audits"
+        ),
+    )
     parser.add_argument("--mate-kind", action="append", default=[])
     parser.add_argument("--alignment-mode", action="append", default=[])
     parser.add_argument("--candidate-status", action="append", default=[])
@@ -145,6 +157,7 @@ def main() -> int:
         if selected_record(
             row,
             select_rescue=args.select_one_ended_branch_risk_rescue,
+            select_all_union_candidates=args.select_all_union_candidates,
             mate_kinds=mate_kinds,
             alignment_modes=alignment_modes,
             candidate_statuses=candidate_statuses,
@@ -223,6 +236,7 @@ def main() -> int:
         selected_candidates,
         assembly_records,
         output_records,
+        annotated_records,
         duplicate_rows,
         missing_candidate_rows,
         empty_sequence_rows,
@@ -245,6 +259,7 @@ def selected_record(
     row: dict[str, str],
     *,
     select_rescue: bool,
+    select_all_union_candidates: bool,
     mate_kinds: set[str],
     alignment_modes: set[str],
     candidate_statuses: set[str],
@@ -260,7 +275,12 @@ def selected_record(
         return False
     if select_rescue and not branch_risk_rescue_row(row):
         return False
-    return bool(candidate_ids or select_rescue)
+    if select_all_union_candidates and row.get("candidate_status", "") not in {
+        "anchor_union_candidate",
+        "union_candidate",
+    }:
+        return False
+    return bool(candidate_ids or select_rescue or select_all_union_candidates)
 
 
 def recommendation_filters(path: Path | None, *, require: bool) -> dict[str, list[str]]:
@@ -290,6 +310,7 @@ def write_summary(
     selected_candidates: list[dict[str, str]],
     assembly_records: list[tuple[str, str]],
     output_records: list[tuple[str, str]],
+    annotated_records: list[dict[str, str]],
     duplicate_rows: int,
     missing_candidate_rows: int,
     empty_sequence_rows: int,
@@ -300,6 +321,12 @@ def write_summary(
         "selected_record_rows": str(len(selected_rows)),
         "selected_candidate_rows": str(len(selected_candidates)),
         "selected_unique_candidate_sequences": str(len(selected_sequence_keys)),
+        "materialize_status_counts": count_text(
+            row.get("materialize_status", "") for row in annotated_records
+        ),
+        "materialize_reason_counts": count_text(
+            row.get("materialize_reason", "") for row in annotated_records
+        ),
         "input_assembly_records": str(len(assembly_records)),
         "input_assembly_bases": str(sum(len(sequence) for _, sequence in assembly_records)),
         "appended_records": str(len(appended_rows)),
@@ -384,6 +411,11 @@ def materialized_record_name(prefix: str, row: dict[str, str]) -> str:
         ]
         if part
     )
+
+
+def count_text(values) -> str:
+    counts = Counter(value for value in values if value)
+    return ";".join(f"{key}:{counts[key]}" for key in sorted(counts))
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
