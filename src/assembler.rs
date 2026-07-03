@@ -821,6 +821,14 @@ pub struct AssembleArgs {
     #[arg(long, default_value_t = 0)]
     pub component_prune_short_single_max_bases: usize,
 
+    /// Prune final component records at or below this length when they contain only weak bridge support. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_prune_short_low_bridge_max_bases: usize,
+
+    /// Prune short low-bridge records whose total bridge support is at most this value. Zero disables.
+    #[arg(long, default_value_t = 0)]
+    pub component_prune_short_low_bridge_max_bridge_support_sum: u32,
+
     /// Prune single-part component records shorter than this fraction of the longest same-component record. Zero disables.
     #[arg(long, default_value_t = 0.0)]
     pub component_prune_weak_single_max_len_fraction: f64,
@@ -1963,6 +1971,9 @@ struct ComponentPathStats {
     short_single_filtered_paths: usize,
     short_single_max_edges: usize,
     short_single_max_bases: usize,
+    short_low_bridge_filtered_paths: usize,
+    short_low_bridge_max_bases: usize,
+    short_low_bridge_max_bridge_support_sum: u32,
     weak_single_filtered_paths: usize,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
@@ -2341,6 +2352,8 @@ struct ComponentPathWriteConfig<'a> {
     read_terminal_applied_path: Option<&'a Path>,
     short_single_max_edges: usize,
     short_single_max_bases: usize,
+    short_low_bridge_max_bases: usize,
+    short_low_bridge_max_bridge_support_sum: u32,
     weak_single_max_len_fraction: f64,
     weak_single_min_adj_pair_fraction: f64,
     delete_patch_min_bridge_cov_ratio: f64,
@@ -3256,6 +3269,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                     read_terminal_applied_path: args.component_read_terminal_applied.as_deref(),
                     short_single_max_edges: args.component_prune_short_single_max_edges,
                     short_single_max_bases: args.component_prune_short_single_max_bases,
+                    short_low_bridge_max_bases: args.component_prune_short_low_bridge_max_bases,
+                    short_low_bridge_max_bridge_support_sum: args
+                        .component_prune_short_low_bridge_max_bridge_support_sum,
                     weak_single_max_len_fraction: args.component_prune_weak_single_max_len_fraction,
                     weak_single_min_adj_pair_fraction: args
                         .component_prune_weak_single_min_adj_pair_fraction,
@@ -3481,11 +3497,17 @@ fn apply_component_preset(args: &mut AssembleArgs) {
         ComponentPreset::DegradedRecall => {
             args.k = 25;
             args.min_count = 2;
-            args.min_len = 126;
+            args.min_len = 125;
             apply_large_component_base_preset(args, 4);
             args.component_source_sink_selected_tail_replay = true;
             if args.component_source_sink_selected_tail_replay_min_bridge_sum == 0 {
                 args.component_source_sink_selected_tail_replay_min_bridge_sum = 2;
+            }
+            if args.component_prune_short_low_bridge_max_bases == 0 {
+                args.component_prune_short_low_bridge_max_bases = 125;
+            }
+            if args.component_prune_short_low_bridge_max_bridge_support_sum == 0 {
+                args.component_prune_short_low_bridge_max_bridge_support_sum = 2;
             }
             args.component_source_sink_selected_tail_post_stitch = true;
             args.component_source_sink_selected_similar_promote = true;
@@ -7187,6 +7209,21 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_short_single_max_bases\t{}",
             paths.short_single_max_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_short_low_bridge_filtered_paths\t{}",
+            paths.short_low_bridge_filtered_paths
+        )?;
+        writeln!(
+            writer,
+            "component_path_short_low_bridge_max_bases\t{}",
+            paths.short_low_bridge_max_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_short_low_bridge_max_bridge_support_sum\t{}",
+            paths.short_low_bridge_max_bridge_support_sum
         )?;
         writeln!(
             writer,
@@ -17379,6 +17416,27 @@ fn filter_short_single_path_sequence_records(
     (records, removed)
 }
 
+fn filter_short_low_bridge_path_sequence_records(
+    records: Vec<PathSequenceRecord>,
+    max_bases: usize,
+    max_bridge_support_sum: u32,
+) -> (Vec<PathSequenceRecord>, usize) {
+    if max_bases == 0 || max_bridge_support_sum == 0 {
+        return (records, 0);
+    }
+    let original_len = records.len();
+    let records = records
+        .into_iter()
+        .filter(|record| {
+            !(record.seq.len() <= max_bases
+                && record.bridge_edges > 0
+                && record.bridge_support_sum <= max_bridge_support_sum)
+        })
+        .collect::<Vec<_>>();
+    let removed = original_len.saturating_sub(records.len());
+    (records, removed)
+}
+
 fn filter_weak_single_path_sequence_records(
     records: Vec<PathSequenceRecord>,
     pair_links: &HashMap<(usize, usize), u32>,
@@ -18339,7 +18397,9 @@ fn read_terminal_has_exact_subsequence_match(read: &[u8], seq: &[u8], min_bases:
 fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty()
         && needle.len() <= haystack.len()
-        && haystack.windows(needle.len()).any(|window| window == needle)
+        && haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
 }
 
 fn read_terminal_source_sequence_before_extension(
@@ -29590,6 +29650,7 @@ fn write_component_paths(
     };
     let mut near_duplicate_filtered_paths = 0_usize;
     let mut short_single_filtered_paths = 0_usize;
+    let mut short_low_bridge_filtered_paths = 0_usize;
     let mut weak_single_filtered_paths = 0_usize;
     let mut weak_delete_patch_filtered_paths = 0_usize;
     let mut weak_graph_delete_filtered_paths = 0_usize;
@@ -30265,9 +30326,7 @@ fn write_component_paths(
             records = records
                 .into_iter()
                 .enumerate()
-                .filter_map(|(idx, record)| {
-                    (!bridge_sum_filtered_records[idx]).then_some(record)
-                })
+                .filter_map(|(idx, record)| (!bridge_sum_filtered_records[idx]).then_some(record))
                 .collect();
             fit_records = component_fit_records(&records, unitigs);
         }
@@ -30306,6 +30365,18 @@ fn write_component_paths(
         source_sink_selected_tail_post_stitch_stats = stitch_stats;
         source_sink_selected_tail_post_stitch_containment_stats = containment_stats;
         write_timings.source_sink_selected_tail_post_stitch_ms = elapsed_ms(step_start);
+    }
+    if config.short_low_bridge_max_bases > 0 && config.short_low_bridge_max_bridge_support_sum > 0 {
+        let (filtered, removed) = filter_short_low_bridge_path_sequence_records(
+            records,
+            config.short_low_bridge_max_bases,
+            config.short_low_bridge_max_bridge_support_sum,
+        );
+        records = filtered;
+        short_low_bridge_filtered_paths = removed;
+        if removed > 0 {
+            fit_records = component_fit_records(&records, unitigs);
+        }
     }
     let step_start = Instant::now();
     if let Some(writer) = &mut writer {
@@ -30575,6 +30646,9 @@ fn write_component_paths(
         short_single_filtered_paths,
         short_single_max_edges: config.short_single_max_edges,
         short_single_max_bases: config.short_single_max_bases,
+        short_low_bridge_filtered_paths,
+        short_low_bridge_max_bases: config.short_low_bridge_max_bases,
+        short_low_bridge_max_bridge_support_sum: config.short_low_bridge_max_bridge_support_sum,
         weak_single_filtered_paths,
         weak_single_max_len_fraction: config.weak_single_max_len_fraction,
         weak_single_min_adj_pair_fraction: config.weak_single_min_adj_pair_fraction,
@@ -39842,7 +39916,7 @@ mod tests {
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
-        assert_eq!(args.min_len, 126);
+        assert_eq!(args.min_len, 125);
         assert!(args.component_source_sink_selected_tail_replay);
         assert!(args.component_source_sink_selected_tail_post_stitch);
         assert!(args.component_source_sink_selected_similar_promote);
@@ -39865,6 +39939,11 @@ mod tests {
         assert_eq!(
             args.component_source_sink_selected_tail_replay_max_tail_bases,
             60
+        );
+        assert_eq!(args.component_prune_short_low_bridge_max_bases, 125);
+        assert_eq!(
+            args.component_prune_short_low_bridge_max_bridge_support_sum,
+            2
         );
         assert_eq!(args.component_prefix_graft_max_patches, 8);
         assert_eq!(args.component_suffix_graft_max_patches, 8);
@@ -42074,6 +42153,45 @@ mod tests {
     }
 
     #[test]
+    fn filter_short_low_bridge_records_keeps_boundary_singletons() {
+        let mut weak_bridge = test_path_sequence_record(0, &[b'A'; 125], "weak_bridge");
+        weak_bridge.unitig_path = vec![0, 1];
+        weak_bridge.unitigs = 2;
+        weak_bridge.bridge_edges = 1;
+        weak_bridge.min_bridge_support = 2;
+        weak_bridge.bridge_support_sum = 2;
+
+        let singleton = test_path_sequence_record(1, &[b'C'; 125], "singleton");
+
+        let mut long_bridge = test_path_sequence_record(2, &[b'G'; 126], "long");
+        long_bridge.unitig_path = vec![2, 3];
+        long_bridge.unitigs = 2;
+        long_bridge.bridge_edges = 1;
+        long_bridge.min_bridge_support = 2;
+        long_bridge.bridge_support_sum = 2;
+
+        let mut supported_bridge = test_path_sequence_record(3, &[b'T'; 125], "supported");
+        supported_bridge.unitig_path = vec![3, 4];
+        supported_bridge.unitigs = 2;
+        supported_bridge.bridge_edges = 1;
+        supported_bridge.min_bridge_support = 3;
+        supported_bridge.bridge_support_sum = 3;
+
+        let (filtered, removed) = filter_short_low_bridge_path_sequence_records(
+            vec![weak_bridge, singleton, long_bridge, supported_bridge],
+            125,
+            2,
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(filtered.len(), 3);
+        assert!(!filtered.iter().any(|record| record.path == "weak_bridge"));
+        assert!(filtered.iter().any(|record| record.path == "singleton"));
+        assert!(filtered.iter().any(|record| record.path == "long"));
+        assert!(filtered.iter().any(|record| record.path == "supported"));
+    }
+
+    #[test]
     fn source_sink_restore_sequence_extends_terminal_contained_records() {
         let mut suffix = test_path_sequence_record(0, b"AAAACCCC", "suffix");
         suffix.unitig_path = vec![1, 2, 3];
@@ -42354,8 +42472,7 @@ mod tests {
     #[test]
     fn source_sink_selected_tail_replay_filters_low_bridge_density_candidate() {
         let mut records = vec![test_path_sequence_record(0, b"AAAACCCC", "target")];
-        let mut candidate =
-            test_source_sink_selected_tail_sequence(0, 1, b"AAAACCCCGGGG", 2, 2);
+        let mut candidate = test_source_sink_selected_tail_sequence(0, 1, b"AAAACCCCGGGG", 2, 2);
         candidate.path.unitigs = vec![0, 1];
         candidate.mean_cov = 6.0;
         let candidates = vec![candidate];
@@ -44261,6 +44378,8 @@ mod tests {
             component_prune_exact_delete_soft_normal_only: false,
             component_prune_short_single_max_edges: 4,
             component_prune_short_single_max_bases: 0,
+            component_prune_short_low_bridge_max_bases: 0,
+            component_prune_short_low_bridge_max_bridge_support_sum: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -44566,6 +44685,8 @@ mod tests {
             component_prune_exact_delete_soft_normal_only: false,
             component_prune_short_single_max_edges: 4,
             component_prune_short_single_max_bases: 0,
+            component_prune_short_low_bridge_max_bases: 0,
+            component_prune_short_low_bridge_max_bridge_support_sum: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,
@@ -44885,6 +45006,8 @@ mod tests {
             component_prune_exact_delete_soft_normal_only: false,
             component_prune_short_single_max_edges: 4,
             component_prune_short_single_max_bases: 0,
+            component_prune_short_low_bridge_max_bases: 0,
+            component_prune_short_low_bridge_max_bridge_support_sum: 0,
             component_prune_weak_single_max_len_fraction: 0.0,
             component_prune_weak_single_min_adj_pair_fraction: 0.0,
             component_prune_delete_patch_min_bridge_cov_ratio: 0.0,

@@ -1440,6 +1440,12 @@ def main() -> int:
     )
     parser.add_argument("--mintx-component-prune-short-single-max-edges", type=int, default=4)
     parser.add_argument("--mintx-component-prune-short-single-max-bases", type=int, default=0)
+    parser.add_argument("--mintx-component-prune-short-low-bridge-max-bases", type=int, default=0)
+    parser.add_argument(
+        "--mintx-component-prune-short-low-bridge-max-bridge-support-sum",
+        type=int,
+        default=0,
+    )
     parser.add_argument("--mintx-component-prune-weak-single-max-len-fraction", type=float, default=0.0)
     parser.add_argument(
         "--mintx-component-prune-weak-single-min-adj-pair-fraction",
@@ -2310,6 +2316,10 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                 str(args.mintx_component_prune_short_single_max_edges),
                 "--component-prune-short-single-max-bases",
                 str(args.mintx_component_prune_short_single_max_bases),
+                "--component-prune-short-low-bridge-max-bases",
+                str(args.mintx_component_prune_short_low_bridge_max_bases),
+                "--component-prune-short-low-bridge-max-bridge-support-sum",
+                str(args.mintx_component_prune_short_low_bridge_max_bridge_support_sum),
                 "--component-prune-weak-single-max-len-fraction",
                 str(args.mintx_component_prune_weak_single_max_len_fraction),
                 "--component-prune-weak-single-min-adj-pair-fraction",

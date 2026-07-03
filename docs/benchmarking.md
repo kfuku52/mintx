@@ -2472,3 +2472,68 @@ and the old uncontained gate remains clean. The useful next target is to
 turn the now-safe bridge2 tail patches into post-stitch or mate-supported
 multi-record joins, because simply extending terminal tails still mostly
 raises coverage rather than producing full transcript records.
+
+## Cycle 61 Performance Snapshot
+
+Cycle 61 moves the partial-to-full conversion work to the output boundary.
+Lowering the degraded-recall component `min_len` from `126` to `125` exposes
+additional already-supported partial intervals, but the direct probe also
+emitted one short truth-kmer-supported uncontained bridged record. The accepted
+implementation keeps `min_len=125` and adds a final short-low-bridge guard:
+records of at most `125` bp with at least one bridge edge and
+`bridge_support_sum <= 2` are filtered before FASTA/confidence output. This
+keeps the safe 125 bp singleton partials while dropping the observed unsafe
+125 bp bridged boundary record.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen125-shortbridge-guard-cycle61/`. The
+machine-readable table is
+`work/degraded-recall-minlen125-shortbridge-guard-cycle61/cycle61_performance_summary.tsv`.
+Cycle 51 is the 10-cycle comparison point.
+
+| metric | Cycle 51 baseline | Cycle 60 previous | Cycle 61 current | delta Cycle 61 vs Cycle 60 | delta Cycle 61 vs Cycle 51 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.312222222222222 | 0.554444444444444 | 0.564444444444444 | +0.01 | +0.252222222222222 |
+| interval-covered transcripts | 282 | 500 | 509 | +9 | +227 |
+| interval-covered 25 recall | 0.143333333333333 | 0.243333333333333 | 0.244444444444444 | +0.00111111111111098 | +0.101111111111111 |
+| interval-covered 50 recall | 0.0288888888888889 | 0.0511111111111111 | 0.0522222222222222 | +0.0011111111111111 | +0.0233333333333333 |
+| interval-covered 75 recall | 0.00333333333333333 | 0.00666666666666667 | 0.00666666666666667 | 0 | +0.00333333333333334 |
+| mean transcript coverage | 0.0854098089723334 | 0.146192678669473 | 0.14797409946886 | +0.00178142079938701 | +0.0625642904965266 |
+| k-mer recall | 0.0451159990759675 | 0.0773183030120955 | 0.0784255488149739 | +0.00110724580287841 | +0.0333095497390064 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| selected-tail min bridge sum | n/a | 2 | 2 | 0 | n/a |
+| selected-tail bridge-density rejected candidates | n/a | 4 | 4 | 0 | n/a |
+| selected-tail bridge-density filtered records | n/a | 1 | 1 | 0 | n/a |
+| short low-bridge filtered paths | n/a | n/a | 1 | n/a | n/a |
+| short low-bridge max bases | n/a | n/a | 125 | n/a | n/a |
+| short low-bridge max bridge-support sum | n/a | n/a | 2 | n/a | n/a |
+| selected-tail restored records | 17 | 20 | 20 | 0 | +3 |
+| selected-tail restored bases | 188 | 237 | 237 | 0 | +49 |
+| read-terminal prefix added bases | 0 | 272 | 276 | +4 | +276 |
+| read-terminal suffix added bases | 63 | 180 | 182 | +2 | +119 |
+| read-terminal extended paths | 10 | 74 | 77 | +3 | +67 |
+| assembly records | 122 | 360 | 370 | +10 | +248 |
+| assembly bases | 43653 | 77663 | 78876 | +1213 | +35223 |
+| mean wall time, seconds | 0.229 | 0.211333333333333 | 0.177333333333333 | -0.034 | -0.051666666666667 |
+| max peak RSS, bytes | 25956352 | 25792512 | 35061760 | +9269248 | +9105408 |
+
+Rejected Cycle 61 probes:
+
+| probe | outcome |
+|---|---|
+| selected-tail post-stitch overlap `12` or `8` | Safe, but no metric movement versus Cycle 60. |
+| selected-tail post-stitch overlap `4` | Rejected: introduced one novel-kmer uncontained record in seed 2 and reduced k-mer precision to `0.999761`. |
+| `min_len=125` without the short-low-bridge guard | Rejected: partial interval recall rose to `0.564444444444`, but seed 1 emitted one 125 bp truth-kmer-supported uncontained bridged record. |
+
+Cycle 61 is a partial-recall improvement, not yet a full-recall breakthrough.
+The useful signal is that nine more transcripts become interval-covered and
+mean transcript coverage rises without losing precision or uncontained safety.
+The next cycle should use those newly retained 125 bp boundary partials as
+explicit bridge/extend/stitch candidates, but the final selector must keep the
+short-low-bridge guard in place so low-support boundary joins do not masquerade
+as safe transcript completions.
