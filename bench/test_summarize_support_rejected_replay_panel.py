@@ -48,6 +48,7 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                         added_bases="60",
                         kmer_improved="5",
                         terminal_gap_delta="-60",
+                        surface_profile="open_terminal_max5",
                     ),
                     summary_row(
                         species="arabidopsis",
@@ -59,6 +60,7 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                         added_bases="34",
                         kmer_improved="3",
                         terminal_gap_delta="-34",
+                        surface_profile="open_terminal_max5",
                     ),
                     {
                         **summary_row(
@@ -154,6 +156,12 @@ class SummarizeSupportRejectedReplayPanelTest(unittest.TestCase):
                 "--mintx-component-read-terminal-support-rejected-replay-side prefix,suffix",
                 row["compare_arg"],
             )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-replay-surface-profile "
+                "open_terminal_max5",
+                row["compare_arg"],
+            )
+            self.assertIn("profile_open_terminal_max5", row["compare_variant"])
             self.assertIn(str(summary), row["summary_filter_group_paths"])
             self.assertEqual(
                 row["summary_filter_group_next_stage"],
@@ -435,6 +443,7 @@ def summary_row(
     kmer_improved: str,
     terminal_gap_delta: str,
     uncontained_contigs: str = "0",
+    surface_profile: str = "",
 ) -> dict[str, str]:
     command = (
         "python bench/replay_read_terminal_support_rejected.py records.tsv "
@@ -443,6 +452,8 @@ def summary_row(
         "--status support_rejected,novelty_rejected "
         "--novelty-status local_pass,source_rejected --side prefix,suffix"
     )
+    if surface_profile:
+        command += f" --surface-profile {surface_profile}"
     return {
         "tool": "mintx",
         "species": species,

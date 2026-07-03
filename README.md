@@ -405,6 +405,10 @@ TSV without rerunning the aggregate stage. The rank-1 rows also expose
 `next_strict_delta_filter_args`, `next_replay_strict_delta_out`, and
 `next_replay_panel_args`, so the replay-as-assembly strict-delta follow-up can
 be copied directly from the recommendation TSV.
+Replay `--surface-profile` settings such as `open_terminal_max5` are preserved
+in the emitted compare arg and reflected in the generated `compare_variant`
+label, so the safe short-tail support-rejected surface can be promoted through
+rank-1 recommendation and variant-plan follow-up without losing its profile.
 For the post-read-terminal prefix-graft branch, both panel runners can now
 write the replay plan directly with `--post-prefix-graft-variant-plan-out PATH`
 using the default relation-guarded contained read-terminal base

@@ -4834,6 +4834,55 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 103 Performance Snapshot
+
+Cycle 103 carries the Cycle 102 `open_terminal_max5` named profile into the
+recommendation and variant-plan handoff used by follow-up compare runs.
+`bench/summarize_support_rejected_replay_panel.py` now forwards replay
+`--surface-profile` settings into the emitted compare arg and includes the
+profile in the generated `compare_variant` label, so the safe short-tail replay
+cannot be confused with the broader open-terminal surface.
+
+Using the Cycle 101/102 matched three-seed evidence, the rank-1 recommendation
+now emits a reusable variant-plan row for the compare arg
+`--mintx-component-read-terminal-support-rejected-replay-surface-profile open_terminal_max5`.
+This is still a handoff cycle rather than a new headline recall gain: full
+transcript recall, full/contained recall, partial recall, mean coverage, and
+k-mer recall remain flat. The actionable gain is that the safe partial tail set
+is now machine-promotable into the next mutating compare variant.
+
+Cycle 103 open-terminal max5 recommendation audit:
+`work/readterm-open-terminal-max5-recommendation-cycle103/`. The
+machine-readable table is
+`work/readterm-open-terminal-max5-recommendation-cycle103/cycle103_performance_summary.tsv`.
+Cycle 93 is the 10-cycle baseline and Cycle 102 is the previous cycle.
+
+| metric | Cycle 93 baseline | Cycle 102 previous | Cycle 103 current | delta Cycle 103 vs Cycle 102 | delta Cycle 103 vs Cycle 93 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| max5 selected rows | n/a | 16 | 16 | 0 | n/a |
+| max5 added bases | n/a | 45 | 45 | 0 | n/a |
+| max5 changed transcripts | n/a | 61 | 61 | 0 | n/a |
+| max5 interval-improved transcripts | n/a | 32 | 32 | 0 | n/a |
+| max5 interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| max5 terminal-gap improved transcripts | n/a | 24 | 24 | 0 | n/a |
+| max5 terminal-gap worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| max5 mean coverage delta mean | n/a | 0.0000542133082958 | 0.0000542133082958 | 0 | n/a |
+| max5 k-mer recall delta mean | n/a | 0.0000512086959194 | 0.0000512086959194 | 0 | n/a |
+| max5 uncontained contig delta max | n/a | 0 | 0 | 0 | n/a |
+| rank-1 recommendation emitted | n/a | not evaluated | true | n/a | n/a |
+| variant plan emitted | n/a | not evaluated | true | n/a | n/a |
+| variant label includes profile | n/a | not evaluated | true | n/a | n/a |
+| compare arg includes surface profile | n/a | true | true | unchanged | n/a |
+
 ## Cycle 102 Performance Snapshot
 
 Cycle 102 promotes the safe short-tail replay band from Cycle 101 into a named

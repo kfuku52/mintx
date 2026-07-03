@@ -55,6 +55,9 @@ REPLAY_VALUE_COMPARE_ARGS = {
     "--max-trimmed-extension-bases": (
         "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases"
     ),
+    "--surface-profile": (
+        "--mintx-component-read-terminal-support-rejected-replay-surface-profile"
+    ),
     "--min-selected-sides-per-record": (
         "--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record"
     ),
@@ -135,6 +138,7 @@ COMPARE_LABEL_FILTER_ARGS = {
     "--mintx-component-read-terminal-support-rejected-replay-status",
     "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
     "--mintx-component-read-terminal-support-rejected-replay-side",
+    "--mintx-component-read-terminal-support-rejected-replay-surface-profile",
 }
 
 PER_RUN_FIELDS = [
@@ -1147,6 +1151,10 @@ def split_command(command: str) -> list[str]:
 
 def support_rejected_variant_label(group: str, compare_arg: str) -> str:
     statuses, novelty_statuses, sides = compare_filters_from_arg(compare_arg)
+    surface_profiles = compare_values_from_arg(
+        compare_arg,
+        "--mintx-component-read-terminal-support-rejected-replay-surface-profile",
+    )
     parts = ["rtsr"]
     if group and group != "all":
         parts.append(safe_label(group))
@@ -1156,6 +1164,8 @@ def support_rejected_variant_label(group: str, compare_arg: str) -> str:
         parts.append("nv_" + safe_label("_".join(novelty_statuses)))
     if sides:
         parts.append("side_" + safe_label("_".join(sides)))
+    if surface_profiles:
+        parts.append("profile_" + safe_label("_".join(surface_profiles)))
     config_label = compare_config_label(compare_arg)
     if config_label:
         parts.append(config_label)
@@ -1174,6 +1184,7 @@ def compare_config_label(compare_arg: str) -> str:
                 "--mintx-component-read-terminal-support-rejected-replay-status",
                 "--mintx-component-read-terminal-support-rejected-replay-novelty-status",
                 "--mintx-component-read-terminal-support-rejected-replay-side",
+                "--mintx-component-read-terminal-support-rejected-replay-surface-profile",
             }:
                 index += 2
             else:
@@ -1215,6 +1226,22 @@ def compare_filters_from_arg(compare_arg: str) -> tuple[list[str], list[str], li
         ),
         unique(mapping["--mintx-component-read-terminal-support-rejected-replay-side"]),
     )
+
+
+def compare_values_from_arg(compare_arg: str, arg_name: str) -> list[str]:
+    try:
+        tokens = shlex.split(compare_arg)
+    except ValueError:
+        tokens = compare_arg.split()
+    values: list[str] = []
+    index = 0
+    while index < len(tokens):
+        if tokens[index] == arg_name and index + 1 < len(tokens):
+            values.append(tokens[index + 1])
+            index += 2
+            continue
+        index += 1
+    return unique(values)
 
 
 def group_key(

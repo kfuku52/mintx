@@ -6,6 +6,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 103 wires the Cycle 102 `open_terminal_max5` named profile into the
+  support-rejected replay recommendation handoff. The panel aggregator now
+  forwards replay `--surface-profile` settings into emitted compare args and
+  includes the profile in the generated `compare_variant` label, so the
+  short-tail profile survives rank-1 recommendation, variant-plan generation,
+  and strict-delta follow-up commands. Replaying the matched three-seed evidence
+  under `work/readterm-open-terminal-max5-recommendation-cycle103/` emits a
+  rank-1 variant plan for
+  `--mintx-component-read-terminal-support-rejected-replay-surface-profile open_terminal_max5`:
+  `16` selected rows, `45` added bases, `61` changed
+  transcripts, `32` interval-improved transcripts, `0` interval-worsened
+  transcripts, `24` terminal-gap improvements, no precision loss, and no
+  uncontained-contig increase. Headline full/contained recall is still
+  unchanged; the next mutating cycle should run this variant plan as a normal
+  compare variant and then add pair/bridge evidence to unlock longer
+  open-terminal tails beyond the five-base ceiling;
 - Cycle 102 promotes the Cycle 101 short-tail replay band from an ad hoc
   `open_terminal` plus `--max-trimmed-extension-bases 5` command into the named
   `open_terminal_max5` surface profile. The profile sets the same
