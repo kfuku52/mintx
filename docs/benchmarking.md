@@ -4834,6 +4834,69 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 105 Performance Snapshot
+
+Cycle 105 adds a promotion guard for the primary-shorter partial-to-full replay
+surface. `bench/summarize_read_terminal_primary_shorter_guard.py` groups
+repeated `LABEL=DIR` replay runs, carries selected row/base activity, bridge
+support minima, primary-shorter row counts, precision/uncontained safety, and
+per-transcript improvement/regression counters into a rank-1 guard table. This
+keeps the Cycle 104 `open_terminal_bridge12_max30` focused replay separate from
+the looser `bridge>=4,max30` probe before either path is sent into a normal
+compare-variant run.
+
+On the Cycle 104 three-seed replay outputs, the guard recommends
+`bridge12_profile` and emits a compare arg for
+`--mintx-component-read-terminal-support-rejected-replay-surface-profile
+open_terminal_bridge12_max30`. The recommended profile keeps the same `2`
+primary-shorter rows / `10` bp signal with `source_bridge_support_sum_min=12`,
+`2` interval improvements, `7` k-mer improvements, `2` terminal-gap
+improvements, and zero interval/k-mer/terminal-gap regressions. The looser
+`bridge4` group remains rejected: it selects `4` rows / `27` bp, but its
+selected bridge support falls to `5`, it has `5` interval-worsened transcripts,
+`3` terminal-gap regressions, `interval_50_delta=-3`, and
+`completion_uncovered_bases_delta=2519`.
+
+Cycle 105 primary-shorter guard audit:
+`work/readterm-primary-shorter-guard-cycle105/`. The machine-readable table is
+`work/readterm-primary-shorter-guard-cycle105/cycle105_performance_summary.tsv`.
+Cycle 95 is the 10-cycle baseline and Cycle 104 is the previous cycle.
+
+| metric | Cycle 95 baseline | Cycle 104 previous | Cycle 105 current | delta Cycle 105 vs Cycle 104 | delta Cycle 105 vs Cycle 95 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| guard recommended variant | n/a | not evaluated | bridge12_profile | n/a | n/a |
+| guard recommendation status | n/a | not evaluated | recommended | n/a | n/a |
+| guard selected rows | n/a | not evaluated | 2 | n/a | n/a |
+| guard added bases | n/a | not evaluated | 10 | n/a | n/a |
+| guard primary-shorter rows | n/a | not evaluated | 2 | n/a | n/a |
+| guard trimmed-minus-added bases | n/a | not evaluated | 31 | n/a | n/a |
+| guard source bridge support min | n/a | not evaluated | 12 | n/a | n/a |
+| guard changed transcripts | n/a | not evaluated | 7 | n/a | n/a |
+| guard interval-improved transcripts | n/a | not evaluated | 2 | n/a | n/a |
+| guard interval-worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| guard k-mer improved transcripts | n/a | not evaluated | 7 | n/a | n/a |
+| guard k-mer worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| guard terminal-gap improved transcripts | n/a | not evaluated | 2 | n/a | n/a |
+| guard terminal-gap worsened transcripts | n/a | not evaluated | 0 | n/a | n/a |
+| guard full interval delta | n/a | not evaluated | 0 | n/a | n/a |
+| guard interval-50 delta | n/a | not evaluated | 0 | n/a | n/a |
+| guard uncovered-bases delta | n/a | not evaluated | -10 | n/a | n/a |
+| rejected variant | n/a | not evaluated | bridge4 | n/a | n/a |
+| rejected selected rows | n/a | not evaluated | 4 | n/a | n/a |
+| rejected added bases | n/a | not evaluated | 27 | n/a | n/a |
+| rejected source bridge support min | n/a | not evaluated | 5 | n/a | n/a |
+| rejected interval-worsened transcripts | n/a | not evaluated | 5 | n/a | n/a |
+| rejected terminal-gap worsened transcripts | n/a | not evaluated | 3 | n/a | n/a |
+| rejected interval-50 delta | n/a | not evaluated | -3 | n/a | n/a |
+| rejected uncovered-bases delta | n/a | not evaluated | 2519 | n/a | n/a |
+
 ## Cycle 104 Performance Snapshot
 
 Cycle 104 starts widening the safe open-terminal surface beyond the Cycle 101

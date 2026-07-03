@@ -6,6 +6,24 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 105 turns the Cycle 104 primary-shorter replay evidence into an
+  explicit promotion guard. `bench/summarize_read_terminal_primary_shorter_guard.py`
+  groups repeated `LABEL=DIR` runs and emits guard, rank-1, and variant-plan
+  TSVs with selected rows/bases, primary-shorter counts, bridge-support minima,
+  precision/uncontained safety, and interval/k-mer/terminal-gap regression
+  counters. On the Cycle 104 three-seed replay outputs,
+  `bridge12_profile` is the rank-1 recommendation (`2` selected
+  primary-shorter rows / `10` bp, `source_bridge_support_sum_min=12`, `2`
+  interval improvements, `7` k-mer improvements, `2` terminal-gap improvements,
+  and zero interval, k-mer, terminal-gap, full-interval, or interval-50
+  regressions), while the looser `bridge4` probe is rejected
+  (`source_bridge_support_sum_min=5`, `5` interval-worsened transcripts,
+  `3` terminal-gap regressions, `interval_50_delta=-3`, and
+  `completion_uncovered_bases_delta=2519`). Headline full/contained recall is
+  still unchanged; the next mutating cycle should run the emitted
+  `open_terminal_bridge12_max30` compare variant, then use the rejected rows to
+  design the next bridge/stitch extension guard rather than lowering the bridge
+  threshold globally;
 - Cycle 104 starts widening the Cycle 101/103 short-tail open-terminal path.
   `bench/replay_read_terminal_support_rejected.py` now has
   `--allow-primary-shorter-sequence-added-bases` for bridge-gated primary rows
