@@ -6,6 +6,22 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 115 adds a mate-pair window probe for the safe chained gaps that Cycle
+  114 could not support with same-read bridge sequence. `bench/probe_partial_internal_pair_windows.py`
+  indexes paired-read k-mers, scans configurable left-suffix and right-prefix
+  offset windows for each partial-internal bridge target, and separates
+  exact-boundary support from window-only mate support. On the seed3
+  materialized AT2G16970 target set, an a8..16 / 75 bp window probe with
+  `min_pair_support=5` finds `5/5` pair-window candidates, including `2` safe
+  rows. The two safe rows are `AT2G16970.5 MinTx_cp70 -> MinTx_cp83`
+  (`410` bp gap, pair support `15`, window-only) and
+  `AT2G16970.3 MinTx_cp4 -> MinTx_cp82` (`59` bp gap, pair support `10`,
+  window-only). The stricter a12..16 probe finds `3` candidates but `0` safe
+  rows, so this is useful handoff evidence rather than a materialization-ready
+  bridge. The next cycle should try a graph-fill/local-walk sequence validator
+  for those a8 safe pair-window targets, requiring either longer-anchor support
+  after fill or a no-regression per-transcript delta guard before any FASTA
+  mutation;
 - Cycle 114 adds the AT2G16970 materialized-bridge delta guard that Cycle 113
   needed before any broader mutation. `bench/guard_partial_internal_bridge_deltas.py`
   compares baseline and materialized per-transcript tables over the applied

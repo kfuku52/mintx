@@ -350,6 +350,13 @@ requires a same-read `left suffix anchor + bridge + right prefix anchor`
 sequence for FASTA candidate emission, counts paired-anchor support separately
 when the bridge sequence is not directly observed, and writes candidate,
 summary, and bridged-candidate FASTA sidecars.
+Use `bench/probe_partial_internal_pair_windows.py` when same-read bridge
+sequence is absent but a safe target may still have mate-pair support near the
+two boundary records. It indexes paired-read k-mers, scans configurable
+left-suffix and right-prefix offset windows, and reports exact-boundary versus
+window-only pair support without emitting a FASTA candidate. Treat these rows
+as graph-fill or local-walk handoff evidence, not as materialization-ready
+bridges by themselves.
 Use `bench/select_partial_internal_bridge_candidates.py` to collapse those
 probe rows by record pair and bridge sequence before materialization. The
 selector keeps only guarded groups such as `bridge_bases == gap_bases`,

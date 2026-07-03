@@ -4834,6 +4834,53 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 115 Performance Snapshot
+
+Cycle 115 adds a pair-window probe for the safe chained internal gaps that
+Cycle 114 could not promote with same-read bridge sequence. `bench/probe_partial_internal_pair_windows.py`
+indexes paired-read k-mers, then scans configurable suffix/prefix offset
+windows around each target's left and right boundary records. It reports
+exact-boundary pair support separately from window-only support and does not
+emit FASTA candidates. The intended use is to hand safe targets to a later
+graph-fill/local-walk sequence validator without pretending that mate support
+alone is a materializable bridge.
+
+On the seed3 materialized AT2G16970 target set, the a8..16 / 75 bp window
+probe with `min_pair_support=5` finds `5/5` pair-window candidates and `2`
+safe-role candidates. The safe rows are `AT2G16970.5 MinTx_cp70 -> MinTx_cp83`
+with a `410` bp gap and pair support `15`, and `AT2G16970.3 MinTx_cp4 ->
+MinTx_cp82` with a `59` bp gap and pair support `10`; both are window-only,
+with exact-boundary pair support `0`. A stricter a12..16 probe finds `3`
+candidates but `0` safe-role candidates, which keeps the interpretation
+honest: this cycle widens the target evidence for partial-to-full conversion,
+but does not yet justify materialization or change headline recall.
+
+Cycle 115 pair-window audit:
+`work/readterm-partial-internal-pair-window-cycle115/`. The machine-readable
+cycle table is
+`work/readterm-partial-internal-pair-window-cycle115/cycle115_performance_summary.tsv`.
+Cycle 105 is the 10-cycle baseline and Cycle 114 is the previous cycle.
+
+| metric | Cycle 105 baseline | Cycle 114 previous | Cycle 115 current | delta Cycle 115 vs Cycle 114 | delta Cycle 115 vs Cycle 105 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| a8 pair-window target rows | n/a | not evaluated | 5 | n/a | n/a |
+| a8 pair-window candidates | n/a | not evaluated | 5 | n/a | n/a |
+| a8 safe pair-window candidates | n/a | not evaluated | 2 | n/a | n/a |
+| a8 window-only supported rows | n/a | not evaluated | 2 | n/a | n/a |
+| a8 top safe pair-window target | n/a | not evaluated | AT2G16970.5 MinTx_cp70->MinTx_cp83 support 15 gap 410 | n/a | n/a |
+| a8 second safe pair-window target | n/a | not evaluated | AT2G16970.3 MinTx_cp4->MinTx_cp82 support 10 gap 59 | n/a | n/a |
+| a12 pair-window candidates | n/a | not evaluated | 3 | n/a | n/a |
+| a12 safe pair-window candidates | n/a | not evaluated | 0 | n/a | n/a |
+
 ## Cycle 114 Performance Snapshot
 
 Cycle 114 adds a transcript-scoped delta guard around the Cycle 113
