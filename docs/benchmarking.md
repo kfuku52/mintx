@@ -262,6 +262,11 @@ component paths still use the normal filters.
 stricter diagnostic restore pass. It can prove that terminal trimming removed
 candidate-only source-sink bases, but it must pass strict no-regression gates on
 partial interval recovery and mean transcript coverage before promotion.
+`--mintx-component-source-sink-rescue-restore-min-solid-tail-kmers` forwards the
+matching native guard and requires at least that many solid k-mers wholly inside
+the restored tail, so short weak-terminal tails supported only by boundary
+crossing k-mers can be counted as solid-guard rejections instead of silently
+lowering partial interval recovery.
 Boundary-source calibration can be run in the same compare invocation with
 `--mintx-component-read-terminal-support-rejected-replay-min-boundary-container-records`,
 `--mintx-component-read-terminal-support-rejected-replay-min-selected-sides-per-record`,

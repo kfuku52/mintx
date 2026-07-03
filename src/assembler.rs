@@ -476,6 +476,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_source_sink_rescue_restore_sequence: bool,
 
+    /// Minimum solid k-mers wholly inside a source-to-sink rescued terminal tail before restoring it. Zero disables this guard.
+    #[arg(long, default_value_t = 0)]
+    pub component_source_sink_rescue_restore_min_solid_tail_kmers: usize,
+
     /// Split residual extras at seed-novel weak edges below this support. Zero disables.
     #[arg(long, default_value_t = 5)]
     pub component_min_novel_edge_support: u32,
@@ -2057,8 +2061,11 @@ struct ComponentPathStats {
     source_sink_rescue_keep_terminal_overhang: bool,
     source_sink_rescue_terminal_overhang_protected_records: usize,
     source_sink_rescue_restore_sequence: bool,
+    source_sink_rescue_restore_min_solid_tail_kmers: usize,
     source_sink_rescue_restored_records: usize,
     source_sink_rescue_restored_bases: usize,
+    source_sink_rescue_restore_solid_guard_rejected_records: usize,
+    source_sink_rescue_restore_solid_guard_rejected_bases: usize,
     min_novel_edge_support: u32,
     min_extra_edges: usize,
     trim_weak_end_bases: usize,
@@ -2173,6 +2180,7 @@ struct ComponentPathWriteConfig<'a> {
     contained_trim_bases: usize,
     source_sink_rescue_keep_terminal_overhang: bool,
     source_sink_rescue_restore_sequence: bool,
+    source_sink_rescue_restore_min_solid_tail_kmers: usize,
     near_duplicate_max_diffs: usize,
     approx_overlap_compact_min_overlap: usize,
     approx_overlap_compact_max_overlap: usize,
@@ -3025,6 +3033,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                         .component_source_sink_rescue_keep_terminal_overhang,
                     source_sink_rescue_restore_sequence: args
                         .component_source_sink_rescue_restore_sequence,
+                    source_sink_rescue_restore_min_solid_tail_kmers: args
+                        .component_source_sink_rescue_restore_min_solid_tail_kmers,
                     near_duplicate_max_diffs: args.component_near_duplicate_max_diffs,
                     approx_overlap_compact_min_overlap: args
                         .component_approx_overlap_compact_min_overlap,
@@ -7696,6 +7706,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         )?;
         writeln!(
             writer,
+            "component_path_source_sink_rescue_restore_min_solid_tail_kmers\t{}",
+            paths.source_sink_rescue_restore_min_solid_tail_kmers
+        )?;
+        writeln!(
+            writer,
             "component_path_source_sink_rescue_restored_records\t{}",
             paths.source_sink_rescue_restored_records
         )?;
@@ -7703,6 +7718,16 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
             writer,
             "component_path_source_sink_rescue_restored_bases\t{}",
             paths.source_sink_rescue_restored_bases
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_restore_solid_guard_rejected_records\t{}",
+            paths.source_sink_rescue_restore_solid_guard_rejected_records
+        )?;
+        writeln!(
+            writer,
+            "component_path_source_sink_rescue_restore_solid_guard_rejected_bases\t{}",
+            paths.source_sink_rescue_restore_solid_guard_rejected_bases
         )?;
         writeln!(
             writer,
@@ -27947,12 +27972,22 @@ fn source_sink_pair_rescued_sequence_by_path(
     sequences
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct SourceSinkRestoreSequenceStats {
+    restored_records: usize,
+    restored_bases: usize,
+    solid_guard_rejected_records: usize,
+    solid_guard_rejected_bases: usize,
+}
+
 fn restore_source_sink_pair_rescued_sequences(
     records: &mut [PathSequenceRecord],
     rescued_sequences: &HashMap<Vec<usize>, Vec<u8>>,
-) -> (usize, usize) {
-    let mut restored_records = 0_usize;
-    let mut restored_bases = 0_usize;
+    solid: &SolidKmers,
+    k: usize,
+    min_solid_tail_kmers: usize,
+) -> SourceSinkRestoreSequenceStats {
+    let mut stats = SourceSinkRestoreSequenceStats::default();
     for record in records {
         let Some(sequence) = rescued_sequences.get(&record.unitig_path) else {
             continue;
@@ -27960,16 +27995,57 @@ fn restore_source_sink_pair_rescued_sequences(
         if sequence.len() <= record.seq.len() {
             continue;
         }
-        let terminal_contained =
-            sequence.starts_with(&record.seq) || sequence.ends_with(&record.seq);
-        if !terminal_contained {
+        let Some((extension, _prefix)) =
+            source_sink_restore_terminal_extension(&record.seq, sequence)
+        else {
             continue;
+        };
+        let added_bases = sequence.len() - record.seq.len();
+        if min_solid_tail_kmers > 0 {
+            let solid_tail_kmers = source_sink_restore_solid_tail_kmers(extension, solid, k);
+            if solid_tail_kmers < min_solid_tail_kmers {
+                stats.solid_guard_rejected_records += 1;
+                stats.solid_guard_rejected_bases += added_bases;
+                continue;
+            }
         }
-        restored_bases += sequence.len() - record.seq.len();
+        stats.restored_bases += added_bases;
         record.seq = sequence.clone();
-        restored_records += 1;
+        stats.restored_records += 1;
     }
-    (restored_records, restored_bases)
+    stats
+}
+
+fn source_sink_restore_terminal_extension<'a>(
+    record_seq: &[u8],
+    candidate_seq: &'a [u8],
+) -> Option<(&'a [u8], bool)> {
+    if candidate_seq.starts_with(record_seq) {
+        Some((&candidate_seq[record_seq.len()..], false))
+    } else if candidate_seq.ends_with(record_seq) {
+        Some((
+            &candidate_seq[..candidate_seq.len() - record_seq.len()],
+            true,
+        ))
+    } else {
+        None
+    }
+}
+
+fn source_sink_restore_solid_tail_kmers(extension: &[u8], solid: &SolidKmers, k: usize) -> usize {
+    if k == 0 || extension.len() < k {
+        return 0;
+    }
+    let mut tail_kmers = HashSet::new();
+    for window in extension.windows(k) {
+        if let Some(kmer) = canonical_kmer_code(window) {
+            tail_kmers.insert(kmer);
+        }
+    }
+    tail_kmers
+        .iter()
+        .filter(|&&kmer| solid.contains(kmer))
+        .count()
 }
 
 fn mark_source_sink_terminal_overhang_protected_records(
@@ -28050,6 +28126,8 @@ fn write_component_paths(
         };
     let mut source_sink_rescue_restored_records = 0_usize;
     let mut source_sink_rescue_restored_bases = 0_usize;
+    let mut source_sink_rescue_restore_solid_guard_rejected_records = 0_usize;
+    let mut source_sink_rescue_restore_solid_guard_rejected_bases = 0_usize;
     let source_sink_rescue_terminal_overhang_protected_records =
         if config.source_sink_rescue_keep_terminal_overhang {
             mark_source_sink_terminal_overhang_protected_records(
@@ -28724,14 +28802,23 @@ fn write_component_paths(
         terminal_trimmed_bases = trim_stats.trimmed_bases;
     }
     if config.source_sink_rescue_restore_sequence {
-        let (restored_records, restored_bases) = restore_source_sink_pair_rescued_sequences(
+        let restore_stats = restore_source_sink_pair_rescued_sequences(
             &mut records,
             &source_sink_restorable_sequences,
+            solid,
+            k,
+            config.source_sink_rescue_restore_min_solid_tail_kmers,
         );
         source_sink_rescue_restored_records =
-            source_sink_rescue_restored_records.saturating_add(restored_records);
+            source_sink_rescue_restored_records.saturating_add(restore_stats.restored_records);
         source_sink_rescue_restored_bases =
-            source_sink_rescue_restored_bases.saturating_add(restored_bases);
+            source_sink_rescue_restored_bases.saturating_add(restore_stats.restored_bases);
+        source_sink_rescue_restore_solid_guard_rejected_records =
+            source_sink_rescue_restore_solid_guard_rejected_records
+                .saturating_add(restore_stats.solid_guard_rejected_records);
+        source_sink_rescue_restore_solid_guard_rejected_bases =
+            source_sink_rescue_restore_solid_guard_rejected_bases
+                .saturating_add(restore_stats.solid_guard_rejected_bases);
     }
     if config.read_terminal_extend
         || config.read_terminal_candidates_path.is_some()
@@ -29232,8 +29319,12 @@ fn write_component_paths(
         source_sink_rescue_keep_terminal_overhang: config.source_sink_rescue_keep_terminal_overhang,
         source_sink_rescue_terminal_overhang_protected_records,
         source_sink_rescue_restore_sequence: config.source_sink_rescue_restore_sequence,
+        source_sink_rescue_restore_min_solid_tail_kmers: config
+            .source_sink_rescue_restore_min_solid_tail_kmers,
         source_sink_rescue_restored_records,
         source_sink_rescue_restored_bases,
+        source_sink_rescue_restore_solid_guard_rejected_records,
+        source_sink_rescue_restore_solid_guard_rejected_bases,
         min_novel_edge_support: inference.min_novel_edge_support,
         min_extra_edges: inference.min_extra_edges,
         trim_weak_end_bases: inference.trim_weak_end_bases,
@@ -40271,15 +40362,77 @@ mod tests {
             (vec![4, 5, 6], b"TTTTCCCCGGGG".to_vec()),
             (vec![7, 8, 9], b"AAAATTTTCCCCGGGG".to_vec()),
         ]);
+        let solid = SolidKmers::from_unsorted(Vec::new());
 
-        let (restored_records, restored_bases) =
-            restore_source_sink_pair_rescued_sequences(&mut records, &rescued_sequences);
+        let stats = restore_source_sink_pair_rescued_sequences(
+            &mut records,
+            &rescued_sequences,
+            &solid,
+            4,
+            0,
+        );
 
-        assert_eq!(restored_records, 2);
-        assert_eq!(restored_bases, 8);
+        assert_eq!(stats.restored_records, 2);
+        assert_eq!(stats.restored_bases, 8);
+        assert_eq!(stats.solid_guard_rejected_records, 0);
         assert_eq!(records[0].seq, b"AAAACCCCGGGG");
         assert_eq!(records[1].seq, b"TTTTCCCCGGGG");
         assert_eq!(records[2].seq, b"TTTTCCCC");
+    }
+
+    #[test]
+    fn source_sink_restore_sequence_can_require_solid_tail_kmers() {
+        let mut record = test_path_sequence_record(0, b"AAAACCCC", "suffix");
+        record.unitig_path = vec![1, 2, 3];
+        let rescued_sequences = HashMap::from([(vec![1, 2, 3], b"AAAACCCCGGGG".to_vec())]);
+        let solid = SolidKmers::from_unsorted(Vec::new());
+        let mut records = vec![record.clone()];
+
+        let rejected = restore_source_sink_pair_rescued_sequences(
+            &mut records,
+            &rescued_sequences,
+            &solid,
+            4,
+            1,
+        );
+
+        assert_eq!(rejected.restored_records, 0);
+        assert_eq!(rejected.solid_guard_rejected_records, 1);
+        assert_eq!(rejected.solid_guard_rejected_bases, 4);
+        assert_eq!(records[0].seq, b"AAAACCCC");
+
+        let short_rescue = HashMap::from([(vec![1, 2, 3], b"AAAACCCCGG".to_vec())]);
+        let mut crossing = HashSet::new();
+        collect_suffix_extension_kmers(b"AAAACCCC", b"GG", 4, &mut crossing);
+        let solid = SolidKmers::from_unsorted(
+            crossing
+                .into_iter()
+                .map(|kmer| (kmer, 4))
+                .collect::<Vec<_>>(),
+        );
+        let mut records = vec![record.clone()];
+        let short_rejected =
+            restore_source_sink_pair_rescued_sequences(&mut records, &short_rescue, &solid, 4, 1);
+
+        assert_eq!(short_rejected.restored_records, 0);
+        assert_eq!(short_rejected.solid_guard_rejected_records, 1);
+        assert_eq!(short_rejected.solid_guard_rejected_bases, 2);
+        assert_eq!(records[0].seq, b"AAAACCCC");
+
+        let solid = SolidKmers::from_unsorted(vec![(canonical_kmer_code(b"GGGG").unwrap(), 4)]);
+        let mut records = vec![record];
+        let restored = restore_source_sink_pair_rescued_sequences(
+            &mut records,
+            &rescued_sequences,
+            &solid,
+            4,
+            1,
+        );
+
+        assert_eq!(restored.restored_records, 1);
+        assert_eq!(restored.restored_bases, 4);
+        assert_eq!(restored.solid_guard_rejected_records, 0);
+        assert_eq!(records[0].seq, b"AAAACCCCGGGG");
     }
 
     #[test]
@@ -42079,6 +42232,7 @@ mod tests {
             component_source_sink_rescue_min_bridge_support: 0,
             component_source_sink_rescue_keep_terminal_overhang: false,
             component_source_sink_rescue_restore_sequence: false,
+            component_source_sink_rescue_restore_min_solid_tail_kmers: 0,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42372,6 +42526,7 @@ mod tests {
             component_source_sink_rescue_min_bridge_support: 0,
             component_source_sink_rescue_keep_terminal_overhang: false,
             component_source_sink_rescue_restore_sequence: false,
+            component_source_sink_rescue_restore_min_solid_tail_kmers: 0,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42679,6 +42834,7 @@ mod tests {
             component_source_sink_rescue_min_bridge_support: 0,
             component_source_sink_rescue_keep_terminal_overhang: false,
             component_source_sink_rescue_restore_sequence: false,
+            component_source_sink_rescue_restore_min_solid_tail_kmers: 0,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,

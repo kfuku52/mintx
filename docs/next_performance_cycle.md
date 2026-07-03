@@ -1407,6 +1407,29 @@ to add a truth-free acceptance guard, likely requiring nondecreasing
 read-/k-mer-supported partial interval coverage rather than restoring every
 weak-terminal source-sink tail.
 
+Cycle 41 is recorded under `work/source-sink-restore-solid-guard-cycle/`.
+Native MinTx and `bench/compare.py` now expose
+`--component-source-sink-rescue-restore-min-solid-tail-kmers` /
+`--mintx-component-source-sink-rescue-restore-min-solid-tail-kmers`, requiring
+solid k-mers wholly inside a restored source-sink terminal tail before
+`--component-source-sink-rescue-restore-sequence` can replace the final record
+with the full candidate sequence. On the same three-seed Arabidopsis degraded
+focus panel, the unguarded Cycle 40-style `srcsink_pair90_restoreseq` behavior
+is reproduced and still rejected (`restored_records=1`, `restored_bases=15`,
+mean transcript coverage `0.044019497 -> 0.043684618`, interval-covered
+transcripts `164 -> 163`). With the Cycle 41 guard at threshold `1`,
+`srcsink_pair90_restoreseq_solid1` rejects the unsafe seed 1 restore
+(`solid_guard_rejected_records=1`, `solid_guard_rejected_bases=15`), restores
+zero records, and remains identical to `srcsink_pair90_keepoverhang` on assembly
+bases, mean transcript coverage, k-mer recall, precision, interval-covered
+transcripts, and uncontained contigs. The strict delta file contains only `ok`
+and expected `same` statuses. This should not be promoted as a recall gain; it
+is a truth-free safety guard for future restore attempts. The next mutating
+target should search for positive restored tails with tail-internal k-mer
+support, or combine this guard with read/pair support so already recovered
+partials can be bridged, extended, or stitched without repeating the Cycle 40
+coverage regression.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

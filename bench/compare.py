@@ -556,6 +556,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-source-sink-rescue-restore-min-solid-tail-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum solid k-mers wholly inside a source-to-sink rescued "
+            "terminal tail before restoring it"
+        ),
+    )
+    parser.add_argument(
         "--mintx-primary-output-mode",
         choices=["unitigs", "component-paths"],
         default="unitigs",
@@ -1868,6 +1877,8 @@ def build_tools(args: argparse.Namespace, outdir: Path, threads: int):
                     if args.mintx_component_source_sink_rescue_restore_sequence
                     else []
                 ),
+                "--component-source-sink-rescue-restore-min-solid-tail-kmers",
+                str(args.mintx_component_source_sink_rescue_restore_min_solid_tail_kmers),
                 "--component-min-novel-edge-support",
                 str(args.mintx_component_min_novel_edge_support),
                 "--component-min-extra-edges",
