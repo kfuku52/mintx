@@ -1320,6 +1320,15 @@ def main() -> int:
         help="maximum source/target anchor searched for stitch read support",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-min-junction-supported-max-anchor",
+        type=int,
+        default=0,
+        help=(
+            "minimum largest anchor length with nonzero support for the "
+            "support-rejected stitch junction"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-candidates",
         nargs="?",
         const="auto",
@@ -5145,6 +5154,14 @@ def run_read_terminal_support_rejected_stitch(
                 args,
                 "mintx_component_read_terminal_support_rejected_stitch_max_junction_anchor",
                 60,
+            )
+        ),
+        "--min-junction-supported-max-anchor",
+        str(
+            getattr(
+                args,
+                "mintx_component_read_terminal_support_rejected_stitch_min_junction_supported_max_anchor",
+                0,
             )
         ),
     ]

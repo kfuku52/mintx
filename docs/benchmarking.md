@@ -3035,3 +3035,70 @@ are the next work surface: use them to compare selected versus rejected
 short-overlap candidates, then add either multi-read consensus, pair-placement
 support, or local partial-container evidence before lowering the overlap
 threshold further or promoting more target-only bases.
+
+## Cycle 70 Performance Snapshot
+
+Cycle 70 adds a junction-support profile guard to the short-overlap stitch
+selector. `bench/stitch_support_rejected_replay.py` now records the full
+supported-anchor profile for each candidate (`junction_support_profile`,
+supported anchor count, min supported anchor, and max supported anchor) and
+exposes `--min-junction-supported-max-anchor`. `bench/compare.py` and both panel
+runners forward the guard as
+`--mintx-component-read-terminal-support-rejected-stitch-min-junction-supported-max-anchor`.
+
+The motivating probe was the Cycle 69 candidate TSV. Dropping the anchor floor
+from `10` to `6` or `4` does find many more short-overlap rows, but those
+short-anchor-only rows immediately introduce novel-kmer uncontained contigs. The
+new Cycle 70 setting deliberately widens discovery while retaining the safe
+selection boundary: `min_overlap_bases=2`, `min_junction_anchor=4`, and
+`min_junction_supported_max_anchor=10`. This reports `92` overlap/read-supported
+candidate rows, rejects `84` because their support never reaches a `10` bp
+anchor, and still selects only the two Cycle 69 stitches. Precision remains
+`1.0`, uncontained and novel-kmer uncontained contigs remain `0`, and the
+headline recall metrics are flat versus Cycle 69.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-stitch2-anchorprofile-cycle70/`. The
+machine-readable table is
+`work/degraded-recall-supportrejected-stitch2-anchorprofile-cycle70/cycle70_performance_summary.tsv`.
+Cycle 60 is the comparison point and Cycle 69 is the previous cycle.
+
+| metric | Cycle 60 baseline | Cycle 69 previous | Cycle 70 current | delta Cycle 70 vs Cycle 69 | delta Cycle 70 vs Cycle 60 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.554444444444444 | 0.637777777777778 | 0.637777777777778 | 0 | +0.0833333333333336 |
+| interval-covered transcripts | 500 | 575 | 575 | 0 | +75 |
+| interval-covered 25 recall | 0.243333333333333 | 0.255555555555556 | 0.255555555555556 | 0 | +0.0122222222222227 |
+| interval-covered 50 recall | 0.0511111111111111 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.00555555555555558 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.146192678669473 | 0.159992708082545 | 0.159992708082545 | 0 | +0.0138000294130719 |
+| k-mer recall | 0.0773183030120955 | 0.0863867940739021 | 0.0863867940739021 | 0 | +0.00906849106180661 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 360 | 449 | 449 | 0 | +89 |
+| assembly bases | 77663 | 87973 | 87973 | 0 | +10310 |
+| support-rejected replay selected rows | n/a | 8 | 8 | 0 | n/a |
+| support-rejected replay added bases | n/a | 44 | 44 | 0 | n/a |
+| support-rejected stitch rows | n/a | 2 | 2 | 0 | n/a |
+| support-rejected stitch added bases | n/a | 239 | 239 | 0 | n/a |
+| support-rejected stitch min overlap | n/a | 4 | 2 | -2 | n/a |
+| stitch min junction anchor | n/a | 10 | 4 | -6 | n/a |
+| stitch min supported max anchor | n/a | n/a | 10 | n/a | n/a |
+| stitch rejected supported max anchor | n/a | n/a | 84 | n/a | n/a |
+| stitch candidate report rows | n/a | 10 | 92 | +82 | n/a |
+| stitch candidate report selected rows | n/a | 2 | 2 | 0 | n/a |
+| stitch candidate report short-anchor rejected rows | n/a | n/a | 84 | n/a | n/a |
+| report min_len | 126 | 116 | 116 | 0 | -10 |
+| mean wall time, seconds | 0.211333333333333 | 0.210333333333333 | 0.201 | -0.009333333333333 | -0.0103333333333333 |
+| max peak RSS, bytes | 25792512 | 37015552 | 35987456 | -1028096 | +10194944 |
+
+This is a selector-stabilization cycle rather than a recall-gain cycle. The
+important result is negative but useful: short anchors create many false-positive
+bridges, and requiring the same read evidence to extend to at least a `10` bp
+anchor removes them without sacrificing the two known safe stitches. The next
+cycle should keep this profile guard and look for a new positive signal among
+the `84` rejected rows: pair placement, same-component partial-container
+relations, or multiple independent long-anchor reads.

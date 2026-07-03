@@ -1633,6 +1633,25 @@ consensus or pair placement. Do not lower below `4` bp overlap unless the new
 signal rejects the current unsupported rows and preserves zero novel-uncontained
 contigs.
 
+Cycle 70 is recorded under
+`work/degraded-recall-supportrejected-stitch2-anchorprofile-cycle70/`. The
+support-rejected stitch selector now records a junction support profile for each
+candidate and can require a minimum largest supported anchor via
+`--mintx-component-read-terminal-support-rejected-stitch-min-junction-supported-max-anchor`.
+This lets the probe search down to `2` bp exact overlaps and `4` bp bridge
+anchors without accepting short-anchor-only artifacts. On the three-seed panel,
+`min_overlap_bases=2`, `min_junction_anchor=4`, and
+`min_junction_supported_max_anchor=10` reports `92` candidate rows, rejects `84`
+for failing the supported-max-anchor guard, keeps the same two Cycle 69 stitches
+and `239` added bases, and preserves k-mer precision `1.0` with zero
+uncontained and zero novel-kmer uncontained contigs. Full/full-contained,
+partial interval recall, mean transcript coverage, and k-mer recall are flat
+versus Cycle 69. The next cycle should treat the `84` rejected profile rows as a
+worklist and add one orthogonal positive signal, not just a looser anchor:
+pair-placement support, same-component partial-container relation, or multiple
+independent long-anchor reads. A promoted row must preserve zero novel-kmer
+uncontained contigs and improve k-mer or interval coverage.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.
