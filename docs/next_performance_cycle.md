@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 134 adds terminal-gap closure accounting and uses it to replay a safer
+  bidirectional terminal sweep. `bench/probe_partial_terminal_extensions.py`
+  now writes `gap_after_extension_bases` and `gap_closed_fraction`, plus top-row
+  summary fields, so partial-to-full cycles can report how much terminal gap was
+  actually closed before full recall moves. On the Cycle133 seed3 replay,
+  lowering the terminal anchor to `25` with `max_overlap=160` finds `13`
+  AT2G16970 terminal candidates (`5` right, `8` left). Strict read-kmer
+  materialization applies two grouped rows: a `47` bp right extension of
+  `partial_terminal_extension_2` shared by AT2G16970.4/8/6, and a `44` bp left
+  extension of `partial_terminal_bridge_stitch_1` shared by all `8` AT2G16970
+  isoforms. Both applied rows have `0` novel extension-context 25-mers and
+  support fraction `1.0`. Full/full-contained recall remain `0`, partial
+  interval recall remains `0.6533333333333333`, and interval-75 recall remains
+  `0.02666666666666667`, but mean transcript coverage rises to
+  `0.17322791993914205` and k-mer recall rises to `0.08856373263598469` with
+  precision `1.0`, uncontained contigs `0`, and path-chimeric records `0`.
+  AT2G16970 interval coverage, k-mer coverage, and largest gap improve for
+  `8 / 8` isoforms with no regressions. The strict post-terminal internal
+  bridge pass still selects only already-present cp83 rows. A relaxed cp82
+  diagnostic with `7` novel bridge 25-mers added one uncontained/path-chimeric
+  record and no recall gain, so the next cycle should not loosen bridge novelty
+  directly; instead, it should require non-existing bridge outputs to pass both
+  read-kmer safety and an applied-record delta gate that proves interval/k-mer
+  gain without uncontained/path-chimeric growth, or find a terminal-left/right
+  stitch that reduces the remaining 194-264 bp gaps before attempting cp82;
 - Cycle 133 turns shared terminal-extension evidence into one materialized
   isoform-grouped row instead of several duplicate/no-op rows.
   `bench/materialize_partial_terminal_extensions.py` now groups candidates by

@@ -27,6 +27,8 @@ CANDIDATE_FIELDS = [
     "anchor_bases",
     "overlap_bases",
     "extension_bases",
+    "gap_after_extension_bases",
+    "gap_closed_fraction",
     "extension_sequence",
     "read_support",
     "exact_read_support",
@@ -61,6 +63,8 @@ SUMMARY_FIELDS = [
     "top_terminal_side",
     "top_terminal_record",
     "top_extension_bases",
+    "top_gap_after_extension_bases",
+    "top_gap_closed_fraction",
     "top_read_support",
     "top_overlap_bases",
     "max_gap_bases",
@@ -383,6 +387,8 @@ def candidate_row(
 ) -> dict[str, str]:
     record_len = len(record.seq) if record else 0
     extended_len = record_len + support.extension_bases if status == "candidate" else 0
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    gap_after_extension = max(gap_bases - support.extension_bases, 0)
     return {
         "candidate_id": f"target_row_{row_index}",
         "label": row.get("label", args.label or ""),
@@ -398,6 +404,12 @@ def candidate_row(
         "anchor_bases": str(support.overlap_bases),
         "overlap_bases": str(support.overlap_bases),
         "extension_bases": str(support.extension_bases),
+        "gap_after_extension_bases": str(
+            gap_after_extension if status == "candidate" else 0
+        ),
+        "gap_closed_fraction": gap_closed_fraction(
+            gap_bases, support.extension_bases, status
+        ),
         "extension_sequence": support.extension_sequence,
         "read_support": str(support.read_support),
         "exact_read_support": str(support.exact_read_support),
@@ -436,6 +448,12 @@ def priority_score(
         - gap / 100.0
     )
     return f"{score:.6f}"
+
+
+def gap_closed_fraction(gap_bases: int, extension_bases: int, status: str) -> str:
+    if status != "candidate" or gap_bases <= 0:
+        return "0"
+    return f"{min(extension_bases, gap_bases) / gap_bases:.12g}"
 
 
 def candidate_sort_key(row: dict[str, str]) -> tuple[float, int, int, str, str, str]:
@@ -484,6 +502,12 @@ def summary_row(
         "top_terminal_side": top.get("terminal_side", ""),
         "top_terminal_record": top.get("terminal_record", ""),
         "top_extension_bases": top.get("extension_bases", "0" if candidates else ""),
+        "top_gap_after_extension_bases": top.get(
+            "gap_after_extension_bases", "0" if candidates else ""
+        ),
+        "top_gap_closed_fraction": top.get(
+            "gap_closed_fraction", "0" if candidates else ""
+        ),
         "top_read_support": top.get("read_support", "0" if candidates else ""),
         "top_overlap_bases": top.get("overlap_bases", "0" if candidates else ""),
         "max_gap_bases": str(

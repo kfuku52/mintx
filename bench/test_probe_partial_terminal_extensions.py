@@ -69,6 +69,8 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["status"], "candidate")
             self.assertEqual(rows[0]["terminal_side"], "right")
             self.assertEqual(rows[0]["extension_sequence"], "GGGG")
+            self.assertEqual(rows[0]["gap_after_extension_bases"], "0")
+            self.assertEqual(rows[0]["gap_closed_fraction"], "1")
             self.assertEqual(rows[0]["read_support"], "2")
             self.assertEqual(rows[0]["exact_read_support"], "1")
             self.assertEqual(rows[0]["extended_len"], "12")
@@ -77,6 +79,8 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "1")
             self.assertEqual(summary_row["selected_safe_rows"], "1")
             self.assertEqual(summary_row["right_candidate_rows"], "1")
+            self.assertEqual(summary_row["top_gap_after_extension_bases"], "0")
+            self.assertEqual(summary_row["top_gap_closed_fraction"], "1")
             self.assertEqual(summary_row["top_transcript"], "tx1")
 
             fasta_rows = read_fasta(fasta)
@@ -128,6 +132,8 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["status"], "candidate")
             self.assertEqual(rows[0]["terminal_side"], "left")
             self.assertEqual(rows[0]["extension_sequence"], "AAAA")
+            self.assertEqual(rows[0]["gap_after_extension_bases"], "0")
+            self.assertEqual(rows[0]["gap_closed_fraction"], "1")
             self.assertEqual(rows[0]["read_support"], "1")
 
             summary_row = read_tsv(summary)[0]
