@@ -1470,6 +1470,26 @@ step measurable. The next mutating target should use read-terminal or pair-span
 support to handle these short terminal tails, because solid-tail restore cannot
 accept them at the current k.
 
+Cycle 44 is recorded under `work/source-sink-short-tail-handoff-cycle/`.
+`bench/compare.py` now writes
+`mintx.source_sink_terminal_tail_handoff.tsv` next to the source-sink component
+relation TSV. It contains every terminal restore opportunity's candidate index,
+status, target component record, tail side, tail bases, tail k-mer windows,
+tail sequence, candidate sequence, and `handoff_class`
+(`short_tail_read_pair` or `solid_tail_restore_candidate`). The same run-level
+summary records the handoff path plus total, short-tail, and solid-tail
+candidate counts. On the same three-seed Arabidopsis degraded focus panel, both
+`srcsink_pair90_keepoverhang` and `srcsink_pair90_restoreseq_default` write
+seven handoff rows totaling `80` bases; all seven are `short_tail_read_pair`,
+with zero solid-tail restore candidates and zero tail k-mer windows. The seed 1
+`pair_rescued` row is now directly handed off as a suffix tail on `MinTx_cp4`
+with sequence `GTCCATTGACAGGTA` (`15` bp). Assembly/eval metrics remain
+unchanged from Cycle 43 (`mean transcript coverage=0.044019497`, k-mer recall
+`0.018506823`, interval-covered transcripts `164`, uncontained contigs `0`),
+and the strict default delta remains `ok`/`same`. The next cycle can now consume
+the handoff TSV to probe read-terminal or pair-span support for exactly these
+short tails instead of rediscovering them from relation rows.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

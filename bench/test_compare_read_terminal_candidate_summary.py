@@ -205,15 +205,37 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 },
             ]
             relation_out = root / "relations.tsv"
+            handoff_out = root / "terminal_tail_handoff.tsv"
 
             result = compare.source_sink_candidate_component_relation_metrics(
                 rows,
                 component_fasta,
                 relation_out,
+                handoff_out,
                 k=3,
             )
 
             self.assertEqual(result["source_sink_candidate_records_component_relation_k"], "3")
+            self.assertEqual(
+                result["source_sink_candidate_records_terminal_tail_handoff"],
+                str(handoff_out),
+            )
+            self.assertEqual(
+                result["source_sink_candidate_records_terminal_tail_handoff_records"],
+                "3",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_terminal_tail_handoff_short_tail_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "source_sink_candidate_records_terminal_tail_handoff_solid_tail_candidate_records"
+                ],
+                "2",
+            )
             self.assertEqual(
                 result["source_sink_candidate_records_terminal_restore_component_records"],
                 "3",
@@ -257,14 +279,31 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(by_idx["0"]["terminal_restore_bases"], "2")
             self.assertEqual(by_idx["0"]["terminal_restore_tail_kmer_windows"], "0")
             self.assertEqual(by_idx["0"]["terminal_restore_k_possible"], "false")
+            self.assertEqual(by_idx["0"]["terminal_restore_sequence"], "GG")
             self.assertEqual(by_idx["1"]["terminal_restore_side"], "suffix")
             self.assertEqual(by_idx["1"]["terminal_restore_bases"], "3")
             self.assertEqual(by_idx["1"]["terminal_restore_tail_kmer_windows"], "1")
             self.assertEqual(by_idx["1"]["terminal_restore_k_possible"], "true")
+            self.assertEqual(by_idx["1"]["terminal_restore_sequence"], "TTT")
             self.assertEqual(by_idx["2"]["terminal_restore_side"], "prefix")
             self.assertEqual(by_idx["2"]["terminal_restore_bases"], "3")
             self.assertEqual(by_idx["2"]["terminal_restore_tail_kmer_windows"], "1")
             self.assertEqual(by_idx["2"]["terminal_restore_k_possible"], "true")
+            self.assertEqual(by_idx["2"]["terminal_restore_sequence"], "CCC")
+
+            handoff_rows = list(
+                csv.DictReader(handoff_out.open(), delimiter="\t")
+            )
+            handoff_by_idx = {row["candidate_idx"]: row for row in handoff_rows}
+            self.assertEqual(handoff_by_idx["0"]["handoff_class"], "short_tail_read_pair")
+            self.assertEqual(handoff_by_idx["0"]["tail_sequence"], "GG")
+            self.assertEqual(
+                handoff_by_idx["1"]["handoff_class"],
+                "solid_tail_restore_candidate",
+            )
+            self.assertEqual(handoff_by_idx["1"]["tail_sequence"], "TTT")
+            self.assertEqual(handoff_by_idx["2"]["tail_side"], "prefix")
+            self.assertEqual(handoff_by_idx["2"]["tail_sequence"], "CCC")
 
     def test_run_support_rejected_replay_forwards_variant_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

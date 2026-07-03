@@ -251,6 +251,11 @@ The relation sidecar also reports `terminal_restore_side`,
 `terminal_restore_k_possible`, plus status-level summary counters, so panels can
 separate source-sink candidates that could pass a tail-internal k-mer restore
 guard from short terminal tails that need read/pair bridge evidence.
+Compare additionally writes `mintx.source_sink_terminal_tail_handoff.tsv` with
+the tail sequence, candidate sequence, target component record, and
+`handoff_class` (`short_tail_read_pair` or `solid_tail_restore_candidate`) so the
+next replay can consume the short-tail backlog without reparsing the full
+relation TSV.
 Together, the `source_sink_candidate_*` and `source_sink_candidate_records_*`
 columns make it clear whether the current graph-side source-to-sink gates
 emitted replayable candidates, whether an opt-in rescue survived into
