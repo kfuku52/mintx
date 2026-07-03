@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 95 adds a truth-free materialization safety gate to the Cycle 94
+  mate-union rescue materializer. `bench/materialize_read_terminal_mate_union_rescue.py`
+  now accepts `--min-materialize-candidate-contains-extra-component-records`
+  and `--min-materialize-candidate-contains-extra-anchor-score`, applying
+  these gates after exact duplicate detection and before appending a
+  non-duplicate rescue candidate to the replay FASTA. Replaying the Cycle 93
+  rank-1 `component_one_ended_terminal_scan`/`anchor_union_candidate` group
+  under `work/readterm-mate-union-rescue-gate-cycle95/` again selects `3`
+  rescue rows; `2` are exact duplicates and the remaining non-duplicate row is
+  rejected by `candidate_contains_extra_component_records_below_min`.
+  Appended rescue records drop from Cycle 94's `1` to `0`, focused
+  uncontained contigs return from `14` to the baseline `13`, and focused full
+  recall, full/contained recall, partial interval recall, mean transcript
+  coverage, and k-mer recall remain unchanged. Headline aggregate metrics are
+  also flat. This cycle blocks the known unsafe materialized append, but it
+  also shows that this worklist has no immediately usable non-duplicate
+  partial-to-full gain. The next cycle should search for rescue rows that
+  satisfy this materialized-safety floor, or add paired-read span/consolidation
+  evidence that can safely distinguish a real bridge from a novel uncontained
+  branch before materialization;
 - Cycle 94 materializes the Cycle 93 one-ended branch-risk rescue worklist as
   an explicit replay FASTA instead of assuming that a row-level recommendation
   is mutation-ready. The new

@@ -24,6 +24,7 @@ SUMMARY_FIELDS = [
     "skipped_exact_duplicate_candidates",
     "skipped_missing_candidate_rows",
     "skipped_empty_sequence_candidates",
+    "skipped_materialize_gate_candidates",
     "replay_records",
     "replay_bases",
     "selected_candidate_truth_supported",
@@ -99,6 +100,22 @@ def main() -> int:
         help="append candidates even when their sequence already exists in assembly",
     )
     parser.add_argument(
+        "--min-materialize-candidate-contains-extra-component-records",
+        type=float,
+        help=(
+            "minimum candidate_contains_extra_component_records before a "
+            "non-duplicate rescue candidate may be appended"
+        ),
+    )
+    parser.add_argument(
+        "--min-materialize-candidate-contains-extra-anchor-score",
+        type=float,
+        help=(
+            "minimum candidate_contains_extra_anchor_score before a "
+            "non-duplicate rescue candidate may be appended"
+        ),
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -144,6 +161,7 @@ def main() -> int:
     missing_candidate_rows = 0
     empty_sequence_rows = 0
     duplicate_rows = 0
+    materialize_gate_rows = 0
     selected_sequence_keys: set[str] = set()
 
     for row in selected:
@@ -175,6 +193,19 @@ def main() -> int:
             materialized["materialize_reason"] = "exact_duplicate"
             annotated_records.append(materialized)
             continue
+        gate_reason = materialize_gate_reason(
+            row,
+            min_extra_component_records=(
+                args.min_materialize_candidate_contains_extra_component_records
+            ),
+            min_extra_anchor_score=args.min_materialize_candidate_contains_extra_anchor_score,
+        )
+        if gate_reason:
+            materialize_gate_rows += 1
+            materialized["materialize_status"] = "skipped"
+            materialized["materialize_reason"] = gate_reason
+            annotated_records.append(materialized)
+            continue
         seen_sequences.add(sequence)
         record_name = materialized_record_name(args.record_prefix, row)
         materialized["materialize_status"] = "appended"
@@ -195,6 +226,7 @@ def main() -> int:
         duplicate_rows,
         missing_candidate_rows,
         empty_sequence_rows,
+        materialize_gate_rows,
         selected_sequence_keys,
     )
     if args.selected_records_out:
@@ -261,6 +293,7 @@ def write_summary(
     duplicate_rows: int,
     missing_candidate_rows: int,
     empty_sequence_rows: int,
+    materialize_gate_rows: int,
     selected_sequence_keys: set[str],
 ) -> None:
     row = {
@@ -274,6 +307,7 @@ def write_summary(
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_missing_candidate_rows": str(missing_candidate_rows),
         "skipped_empty_sequence_candidates": str(empty_sequence_rows),
+        "skipped_materialize_gate_candidates": str(materialize_gate_rows),
         "replay_records": str(len(output_records)),
         "replay_bases": str(sum(len(sequence) for _, sequence in output_records)),
     }
@@ -315,6 +349,27 @@ def prefix_counts(prefix: str, rows: list[dict[str, str]]) -> dict[str, str]:
 
 def sum_number(rows: list[dict[str, str]], field: str) -> int:
     return sum(int(number(row.get(field, ""))) for row in rows)
+
+
+def materialize_gate_reason(
+    row: dict[str, str],
+    *,
+    min_extra_component_records: float | None,
+    min_extra_anchor_score: float | None,
+) -> str:
+    if (
+        min_extra_component_records is not None
+        and number(row.get("candidate_contains_extra_component_records", ""))
+        < min_extra_component_records
+    ):
+        return "candidate_contains_extra_component_records_below_min"
+    if (
+        min_extra_anchor_score is not None
+        and number(row.get("candidate_contains_extra_anchor_score", ""))
+        < min_extra_anchor_score
+    ):
+        return "candidate_contains_extra_anchor_score_below_min"
+    return ""
 
 
 def materialized_record_name(prefix: str, row: dict[str, str]) -> str:

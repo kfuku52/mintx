@@ -32,24 +32,29 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                 "path_relation\tpath_one_ended_branch_risk\t"
                 "path_one_ended_divergence_units\tcoverage_delta\t"
                 "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
-                "candidate_bases\n"
+                "candidate_bases\tcandidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
                 "safe_dup\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\tshared_prefix\t1\t4\t0.1\t"
-                "improved\ttruth_supported\ttruth_contained\t8\n"
+                "improved\ttruth_supported\ttruth_contained\t8\t0\t0\n"
                 "safe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
-                "unchanged\ttruth_uncontained\tuncontained\t10\n"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t1\t50\n"
+                "unsafe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
+                "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t0\t0\n"
                 "other_group\tsequence_after_max_shared\tanchor\t"
                 "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
-                "unchanged\ttruth_uncontained\tuncontained\t10\n"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t1\t50\n"
                 "too_divergent\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\tshared_suffix\t1\t6\t0.2\t"
-                "unchanged\ttruth_uncontained\tuncontained\t10\n"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t1\t50\n"
             )
             candidates.write_text(
                 "candidate_id\tcandidate_sequence\tcandidate_status\n"
                 "safe_dup\tAAAACCCC\tanchor_union_candidate\n"
                 "safe_new\tGGGGTTTTAA\tanchor_union_candidate\n"
+                "unsafe_new\tTTTTAAAACC\tanchor_union_candidate\n"
                 "other_group\tCCCCGGGGAA\tanchor_union_candidate\n"
                 "too_divergent\tTTTTGGGGAA\tanchor_union_candidate\n"
             )
@@ -73,6 +78,8 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                     "--recommendation",
                     str(recommendation),
                     "--select-one-ended-branch-risk-rescue",
+                    "--min-materialize-candidate-contains-extra-component-records",
+                    "1",
                     "--out",
                     str(out),
                     "--summary-out",
@@ -86,15 +93,16 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             )
 
             summary_row = read_tsv(summary)[0]
-            self.assertEqual(summary_row["selected_record_rows"], "2")
-            self.assertEqual(summary_row["selected_candidate_rows"], "2")
+            self.assertEqual(summary_row["selected_record_rows"], "3")
+            self.assertEqual(summary_row["selected_candidate_rows"], "3")
             self.assertEqual(summary_row["appended_records"], "1")
             self.assertEqual(summary_row["appended_bases"], "10")
             self.assertEqual(summary_row["skipped_exact_duplicate_candidates"], "1")
+            self.assertEqual(summary_row["skipped_materialize_gate_candidates"], "1")
             self.assertEqual(summary_row["selected_candidate_truth_supported"], "1")
-            self.assertEqual(summary_row["selected_candidate_truth_uncontained"], "1")
+            self.assertEqual(summary_row["selected_candidate_truth_uncontained"], "2")
             self.assertEqual(summary_row["selected_truth_class_improved"], "1")
-            self.assertEqual(summary_row["selected_coverage_improved"], "2")
+            self.assertEqual(summary_row["selected_coverage_improved"], "3")
             self.assertEqual(summary_row["appended_candidate_truth_supported"], "0")
             self.assertEqual(summary_row["appended_candidate_truth_uncontained"], "1")
             self.assertEqual(summary_row["appended_divergence_units_max"], "2.000000")
@@ -102,16 +110,21 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             selected = {row["candidate_id"]: row for row in read_tsv(selected_records)}
             self.assertEqual(selected["safe_dup"]["materialize_reason"], "exact_duplicate")
             self.assertEqual(selected["safe_new"]["materialize_status"], "appended")
+            self.assertEqual(
+                selected["unsafe_new"]["materialize_reason"],
+                "candidate_contains_extra_component_records_below_min",
+            )
             self.assertNotIn("other_group", selected)
             self.assertNotIn("too_divergent", selected)
 
             selected_candidate_ids = {
                 row["candidate_id"] for row in read_tsv(selected_candidates)
             }
-            self.assertEqual(selected_candidate_ids, {"safe_dup", "safe_new"})
+            self.assertEqual(selected_candidate_ids, {"safe_dup", "safe_new", "unsafe_new"})
             fasta = out.read_text()
             self.assertIn(">existing", fasta)
             self.assertIn(">mateunion_rescue|safe_new|", fasta)
+            self.assertNotIn("unsafe_new", fasta)
             self.assertNotIn("other_group", fasta)
 
 

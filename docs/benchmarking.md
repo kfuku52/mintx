@@ -4597,3 +4597,59 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 14 | +1 |
 | assembly records | 51 | 52 | +1 |
+
+## Cycle 95 Performance Snapshot
+
+Cycle 95 adds a materialization safety floor to the Cycle 94 rescue replay.
+`bench/materialize_read_terminal_mate_union_rescue.py` now accepts
+`--min-materialize-candidate-contains-extra-component-records` and
+`--min-materialize-candidate-contains-extra-anchor-score`. These gates run
+after exact duplicate detection but before a non-duplicate rescue candidate is
+appended, so a candidate must show truth-free evidence of consolidating an
+extra existing component partial before it can change the replay FASTA.
+
+On the same Arabidopsis component smoke, the Cycle 93 rank-1 group still
+selects `3` rescue rows. Two are exact duplicates, and the only non-duplicate
+row is now blocked by
+`candidate_contains_extra_component_records_below_min` because it contains no
+extra component record and has no extra-anchor score. The Cycle 94 focused
+uncontained regression is therefore removed: replay uncontained contigs return
+from `14` to the baseline `13`, with zero appended rescue records. This is a
+safety win, not a recall win; it says the current branch-risk rescue worklist
+does not yet contain a materializable non-duplicate partial-to-full bridge.
+
+Cycle 95 materialization-gated diagnostic:
+`work/readterm-mate-union-rescue-gate-cycle95/`. The machine-readable table is
+`work/readterm-mate-union-rescue-gate-cycle95/cycle95_performance_summary.tsv`.
+Cycle 85 is the 10-cycle baseline and Cycle 94 is the previous cycle.
+
+| metric | Cycle 85 baseline | Cycle 94 previous | Cycle 95 current | delta Cycle 95 vs Cycle 94 | delta Cycle 95 vs Cycle 85 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| rescue rows selected for materialization | n/a | 3 | 3 | 0 | n/a |
+| exact-duplicate rescue candidates skipped | n/a | 2 | 2 | 0 | n/a |
+| materialization-gate rescue candidates skipped | n/a | not evaluated | 1 | n/a | n/a |
+| rescue candidates appended | n/a | 1 | 0 | -1 | n/a |
+| rescue appended bases | n/a | 822 | 0 | -822 | n/a |
+| appended truth-supported rescue rows | n/a | 0 | 0 | 0 | n/a |
+| appended truth-uncontained rescue rows | n/a | 1 | 0 | -1 | n/a |
+
+Focused Arabidopsis component replay:
+
+| metric | focused baseline | Cycle 94 rescue replay | Cycle 95 gated replay | delta Cycle 95 vs Cycle 94 |
+|---|---:|---:|---:|---:|
+| full transcript recall | 0.36 | 0.36 | 0.36 | 0 |
+| full/contained recall | 0.36 | 0.36 | 0.36 | 0 |
+| partial interval recall | 0.38 | 0.38 | 0.38 | 0 |
+| mean transcript coverage | 0.6075083347347516 | 0.6075083347347516 | 0.6075083347347516 | 0 |
+| k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0.8001958310580526 | 0 |
+| uncontained contigs | 13 | 14 | 13 | -1 |
+| assembly records | 51 | 52 | 51 | -1 |
