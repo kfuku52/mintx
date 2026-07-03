@@ -2054,3 +2054,69 @@ extension beyond `6` bp creates novel-kmer uncontained contigs. The next cycle
 should stop relying on shorter standalone output as the main lever and instead
 convert the newly exposed 130-149 bp fragments into explicit multi-record
 stitch or bridge candidates.
+
+## Cycle 54 Performance Snapshot
+
+Cycle 54 probes the bridge/stitch direction first: lower junction-stitch
+overlap, post-read-terminal prefix graft, component prefix/suffix graft, and
+wider selected-similar promotion were tested on the same Arabidopsis degraded
+three-seed panel. Those bridge levers were either no-op or unsafe in this
+panel. The adopted change is therefore a very narrow safety-boundary advance:
+`degraded-recall` moves from `min_len=130` to `min_len=129` while keeping the
+Cycle 53 `6` bp prefix cap and `16` bp suffix cap. Full and full/contained
+recall remain unchanged; partial-inclusive recall and k-mer recall increase
+slightly with all uncontained counters still zero.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen129-prefix6-cycle54/`. The machine-readable table
+is `work/degraded-recall-minlen129-prefix6-cycle54/cycle54_performance_summary.tsv`.
+
+| metric | Cycle 44 short-tail handoff | Cycle 53 minlen130 prefix6 | Cycle 54 minlen129 prefix6 | delta Cycle 54 vs Cycle 53 | delta Cycle 54 vs Cycle 44 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.182222222222 | 0.537777777778 | 0.542222222222 | +0.004444444444 | +0.360000000000 |
+| interval-covered transcripts | 164 | 485 | 489 | +4 | +325 |
+| interval-covered 25 recall | 0.075555555556 | 0.235555555556 | 0.238888888889 | +0.003333333333 | +0.163333333333 |
+| interval-covered 50 recall | 0.008888888889 | 0.046666666667 | 0.047777777778 | +0.001111111111 | +0.038888888889 |
+| interval-covered 75 recall | 0.001111111111 | 0.004444444444 | 0.004444444444 | 0 | +0.003333333333 |
+| mean transcript coverage | 0.044019496706 | 0.140042011556 | 0.142150171530 | +0.002108159974 | +0.098130674824 |
+| k-mer recall | 0.018506822705 | 0.073757591689 | 0.074905804449 | +0.001148212760 | +0.056398981744 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 50 | 329 | 339 | +10 | +289 |
+| assembly bases | 17941 | 74001 | 75250 | +1249 | +57309 |
+| read-terminal prefix added bases | 0 | 112 | 117 | +5 | +117 |
+| read-terminal suffix added bases | 77 | 180 | 180 | 0 | +103 |
+| read-terminal extended paths | 8 | 53 | 54 | +1 | +46 |
+| junction-stitch edges | 1 | 1 | 1 | 0 | 0 |
+| component prefix-graft paths | 0 | 0 | 0 | 0 | 0 |
+| component suffix-graft paths | 0 | 0 | 0 | 0 | 0 |
+| selected-tail restored records | 0 | 22 | 22 | 0 | +22 |
+| selected-tail restored bases | 0 | 255 | 255 | 0 | +255 |
+| selected-similar promote records | 0 | 6 | 6 | 0 | +6 |
+| selected-similar promote added bases | 0 | 117 | 117 | 0 | +117 |
+| post-stitch edges | 0 | 0 | 0 | 0 | 0 |
+| mean wall time, seconds | 0.160666666667 | 0.201000000000 | 0.198333333333 | -0.002666666667 | +0.037666666667 |
+| max peak RSS, bytes | 22347776 | 29618176 | 27414528 | -2203648 | +5066752 |
+
+Cycle 54 rejected/no-op probes:
+
+| probe | status | full/contained recall | partial interval recall | k-mer recall | k-mer precision | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 54 junction stitch overlap 12 | no-op | 0.001111111111 | 0.537777777778 | 0.073757591689 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 54 junction stitch overlap 8 | no-op | 0.001111111111 | 0.537777777778 | 0.073757591689 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 54 post-read-terminal prefix graft | no-op | 0.001111111111 | 0.537777777778 | 0.073757591689 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 54 component graft anchor40/added20 | rejected | 0.001111111111 | 0.537777777778 | 0.073943080966 | 1.000000000000 | 1 | 0 | 1 |
+| Cycle 54 selected-similar cap 500/720/1000 | no-op | 0.001111111111 | 0.537777777778 | 0.073757591689 | 1.000000000000 | 0 | 0 | 0 |
+| Cycle 54 minlen128 prefix6 | rejected | 0.001111111111 | 0.545555555556 | 0.075778628221 | 1.000000000000 | 1 | 0 | 1 |
+
+The important negative result is that the obvious bridge levers did not yet
+convert partials to full records. The adopted `min_len=129` boundary is safe
+but incremental. The next useful implementation target is a guarded
+truth-kmer-supported-uncontained avoidance signal for the minlen128 failure:
+the unsafe record was not a 128 bp fragment but a 370 bp same-gene isoform-mix
+record, so the guard needs to reason about local isoform path consistency, not
+just short-record length.
