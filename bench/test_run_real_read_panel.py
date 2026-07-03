@@ -156,6 +156,7 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--mintx-component-read-terminal-support-rejected-stitch",
                     "auto",
                     "--mintx-component-read-terminal-support-rejected-stitch-source-extension-copy-sources",
+                    "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
                     "--mintx-component-read-terminal-mate-union-summary",
                     "auto",
                     "--mintx-component-read-terminal-mate-union-min-overlap",
@@ -359,6 +360,10 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-support-rejected-stitch-source-extension-copy-sources",
+                commands[2]["command"],
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
                 commands[2]["command"],
             )
             self.assertIn(

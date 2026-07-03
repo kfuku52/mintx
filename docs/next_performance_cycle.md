@@ -6,6 +6,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 85 turns the Cycle 84 short-overlap failure into a truth-free stitch
+  safety guard. The unsafe `min_overlap=4` source-copy stitch probe had selected
+  four extra short-overlap joins, but every extra join was individually unsafe:
+  together they produced `4` uncontained contigs plus `8` target interval and
+  `7` target terminal-gap regressions. `bench/stitch_support_rejected_replay.py`
+  now accepts `--require-overlap-covers-source-extension`, which applies only
+  when `--source-extension-copy-sources` resolves a selected row to an emitted
+  `source_extension_copy_*` record. It requires the exact target overlap to
+  cover the copied terminal extension length, so a neighbor must confirm the
+  newly copied extension rather than merely sharing a very short suffix.
+  `bench/compare.py` and both panel runners forward the guard. On
+  `work/degraded-recall-overlap-cover-cycle85/`, the broadened
+  `min_overlap=4` read+pair-supported probe rejects `7` source-extension
+  overlap reports, keeps the same `2` safe source-copy stitches / `245` added
+  bases as Cycle 84, and preserves k-mer precision `1`, uncontained contigs
+  `0`, novel-kmer uncontained contigs `0`, truth-supported uncontained contigs
+  `0`, and zero target interval/terminal-gap worsening. Headline full,
+  full/contained, partial, mean coverage, and k-mer recall are flat versus Cycle
+  84. This is not a performance gain, but it is a necessary selector step:
+  short-overlap expansion can now be explored without reopening the known unsafe
+  source-copy joins. The next mutating step should use this guard as the
+  default floor while adding a graph/read-pair anchored bridge score that can
+  admit genuinely new short-overlap joins only when they consolidate existing
+  partial records;
 - Cycle 84 turns the Cycle 83 source-preserving extension copies into actual
   stitch sources. `bench/stitch_support_rejected_replay.py` now accepts
   `--source-extension-copy-sources`: when a selected replay row emitted a

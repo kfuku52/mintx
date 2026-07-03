@@ -30,6 +30,7 @@ SUMMARY_FIELDS = [
     "min_junction_supported_max_anchor",
     "min_junction_pair_supported_max_anchor",
     "source_extension_copy_sources",
+    "require_overlap_covers_source_extension",
     "source_extension_copy_source_rows",
     "source_extension_copy_source_candidate_rows",
     "source_extension_copy_source_stitched_rows",
@@ -63,6 +64,7 @@ SUMMARY_FIELDS = [
     "rejected_junction_pair_support",
     "rejected_junction_pair_supported_max_anchor",
     "rejected_source_extension_copy_source",
+    "rejected_source_extension_overlap",
     "rejected_conflict",
 ]
 
@@ -305,6 +307,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--require-overlap-covers-source-extension",
+        action="store_true",
+        help=(
+            "for source-extension-copy sources, require the exact target overlap "
+            "to cover the copied terminal extension bases"
+        ),
+    )
+    parser.add_argument(
         "--drop-targets",
         action="store_true",
         help="drop target records fully contained by the stitched source record",
@@ -375,6 +385,28 @@ def candidates_from_selected_row(
             continue
         added_bases = len(target.seq) - overlap
         if added_bases <= 0:
+            continue
+        if (
+            args.require_overlap_covers_source_extension
+            and source_kind == "source_extension_copy"
+            and overlap < parse_int(row.get("added_bases", "0"))
+        ):
+            rejected["source_extension_overlap"] += 1
+            reports.append(
+                candidate_report_row(
+                    row,
+                    records,
+                    source_idx,
+                    target_idx,
+                    source_kind,
+                    overlap,
+                    added_bases,
+                    empty_junction_support(),
+                    empty_junction_support(),
+                    context,
+                    "rejected_source_extension_overlap",
+                )
+            )
             continue
         if args.max_added_bases > 0 and added_bases > args.max_added_bases:
             rejected["added_bases"] += 1
@@ -1042,6 +1074,9 @@ def write_summary(
         ),
         "source_extension_copy_sources": (
             "true" if args.source_extension_copy_sources else "false"
+        ),
+        "require_overlap_covers_source_extension": (
+            "true" if args.require_overlap_covers_source_extension else "false"
         ),
         "source_extension_copy_source_rows": str(
             sum(

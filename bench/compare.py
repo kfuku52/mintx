@@ -1472,6 +1472,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
+        action="store_true",
+        help=(
+            "for source-extension-copy stitch sources, require the target overlap "
+            "to cover the copied terminal extension"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="drop stitched target records from the support-rejected stitch FASTA",
@@ -5446,6 +5454,12 @@ def run_read_terminal_support_rejected_stitch(
         False,
     ):
         cmd.append("--source-extension-copy-sources")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_stitch_require_overlap_covers_source_extension",
+        False,
+    ):
+        cmd.append("--require-overlap-covers-source-extension")
     if getattr(
         args,
         "mintx_component_read_terminal_support_rejected_stitch_drop_targets",

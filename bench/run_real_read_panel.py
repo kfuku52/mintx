@@ -703,6 +703,11 @@ def main() -> int:
         help="Forward support-rejected stitch source-extension-copy source mode.",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension",
+        action="store_true",
+        help="Forward support-rejected source-extension overlap-cover guard.",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-stitch-drop-targets",
         action="store_true",
         help="Forward support-rejected stitch target-record dropping.",
@@ -3620,6 +3625,12 @@ def build_compare_cmd(
         ):
             cmd.append(
                 "--mintx-component-read-terminal-support-rejected-stitch-source-extension-copy-sources"
+            )
+        if (
+            args.mintx_component_read_terminal_support_rejected_stitch_require_overlap_covers_source_extension
+        ):
+            cmd.append(
+                "--mintx-component-read-terminal-support-rejected-stitch-require-overlap-covers-source-extension"
             )
     if args.mintx_component_read_terminal_support_rejected_stitch_as_assembly:
         cmd.append(

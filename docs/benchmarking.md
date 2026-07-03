@@ -4008,3 +4008,60 @@ Cycle 74 is the 10-cycle baseline and Cycle 83 is the previous cycle.
 | stitch target interval-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
 | stitch target terminal-gap-worsened transcripts | n/a | n/a | 0 | n/a | n/a |
 | stitch target uncovered-bases delta | n/a | n/a | 0 | n/a | n/a |
+
+## Cycle 85 Performance Snapshot
+
+Cycle 85 turns the rejected Cycle 84 loose short-overlap probe into a
+truth-free safety guard for source-extension-copy stitches. The new
+`bench/stitch_support_rejected_replay.py
+--require-overlap-covers-source-extension` option applies only when
+`--source-extension-copy-sources` resolves a selected replay row to an emitted
+`source_extension_copy_*` record. It requires the exact target overlap to cover
+the copied terminal extension length, so a stitch cannot be admitted just
+because the original partial and a neighbor share a very short suffix. The
+guard is forwarded by `bench/compare.py`, `bench/run_real_panel.py`, and
+`bench/run_real_read_panel.py`.
+
+The accepted Cycle 85 probe deliberately broadens the source-copy stitch search
+to `min_overlap=4`, then lets the new guard reject the known unsafe cases. It
+keeps the same two safe source-copy stitches and 245 added bases as Cycle 84,
+while rejecting seven source-extension-overlap candidate report rows. Headline
+full transcript recall, full/contained recall, partial interval recall, mean
+transcript coverage, and k-mer recall are flat versus Cycle 84. This cycle is
+therefore a selector/safety improvement rather than a measured recall gain:
+the short-overlap search can now be widened without reopening the four unsafe
+joins that produced uncontained contigs and target regressions.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-overlap-cover-cycle85/`. The machine-readable table is
+`work/degraded-recall-overlap-cover-cycle85/cycle85_performance_summary.tsv`.
+Cycle 75 is the 10-cycle baseline and Cycle 84 is the previous cycle.
+
+| metric | Cycle 75 baseline | Cycle 84 previous | Cycle 85 current | delta Cycle 85 vs Cycle 84 | delta Cycle 85 vs Cycle 75 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| interval-covered transcripts | 575 | 575 | 575 | 0 | 0 |
+| interval-covered 25 recall | 0.255555555555556 | 0.256666666666667 | 0.256666666666667 | 0 | +0.001111111111111 |
+| interval-covered 50 recall | 0.0566666666666667 | 0.0577777777777778 | 0.0577777777777778 | 0 | +0.001111111111111 |
+| interval-covered 75 recall | 0.00777777777777778 | 0.00777777777777778 | 0.00777777777777778 | 0 | 0 |
+| mean transcript coverage | 0.159992708082545 | 0.160279639499264 | 0.160279639499264 | 0 | +0.000286931416719 |
+| k-mer recall | 0.0863867940739021 | 0.0865836630604365 | 0.0865836630604365 | 0 | +0.000196868986534 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 449 | 460 | 460 | 0 | +11 |
+| assembly bases | 87973 | 91185 | 91185 | 0 | +3212 |
+| source-copy selected rows | n/a | 8 | 8 | 0 | n/a |
+| copy-source stitch candidate rows | n/a | 2 | 2 | 0 | n/a |
+| copy-source stitched rows | n/a | 2 | 2 | 0 | n/a |
+| copy-source stitch added bases | n/a | 245 | 245 | 0 | n/a |
+| source-extension-overlap rejected report rows | n/a | n/a | 7 | n/a | n/a |
+| unsafe min_overlap=4 selected short-overlap rows rejected by guard | n/a | n/a | 4 | n/a | n/a |
+| unsafe min_overlap=4 uncontained contigs avoided | n/a | n/a | 4 | n/a | n/a |
+| unsafe min_overlap=4 target interval worsenings avoided | n/a | n/a | 8 | n/a | n/a |
+| unsafe min_overlap=4 target terminal-gap worsenings avoided | n/a | n/a | 7 | n/a | n/a |
+| stitch target interval-worsened transcripts | n/a | 0 | 0 | 0 | n/a |
+| stitch target terminal-gap-worsened transcripts | n/a | 0 | 0 | 0 | n/a |

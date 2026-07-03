@@ -140,6 +140,69 @@ class StitchSupportRejectedReplayTest(unittest.TestCase):
                 summary_row["source_extension_copy_source_added_bases"], "4"
             )
 
+    def test_source_extension_copy_overlap_must_cover_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(
+                ">source len=8 path=a\n"
+                "AAAACCCC\n"
+                ">short_target len=8 path=b\n"
+                "GGTTTTTT\n"
+                ">covered_target len=8 path=c\n"
+                "CCCCGGGG\n"
+                ">source_extension_copy_rt1 len=12 source_record_idx=0 relation=suffix_added\n"
+                "AAAACCCCGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "candidate_id\trecord_idx\trecord_path\tside\tsequence_mode\t"
+                "added_bases\n"
+                "rt1\t0\tMinTx_u1\tsuffix\tcopy_source_extension\t4\n"
+            )
+            out = root / "stitched.fa"
+            summary = root / "summary.tsv"
+            candidates_out = root / "candidates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(fasta),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--candidates-out",
+                    str(candidates_out),
+                    "--min-overlap-bases",
+                    "2",
+                    "--source-extension-copy-sources",
+                    "--require-overlap-covers-source-extension",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[3][1], "AAAACCCCGGGG")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["require_overlap_covers_source_extension"], "true"
+            )
+            self.assertEqual(summary_row["candidate_rows"], "0")
+            self.assertEqual(summary_row["stitched_rows"], "0")
+            self.assertEqual(summary_row["rejected_source_extension_overlap"], "1")
+
+            candidate_rows = read_tsv(candidates_out)
+            self.assertEqual(candidate_rows[0]["target_record_idx"], "1")
+            self.assertEqual(
+                candidate_rows[0]["status"], "rejected_source_extension_overlap"
+            )
+
     def test_min_overlap_rejects_short_overlap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
