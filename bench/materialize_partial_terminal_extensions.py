@@ -16,6 +16,7 @@ from pathlib import Path
 APPLIED_FIELDS = [
     "applied_id",
     "status",
+    "source_status",
     "candidate_id",
     "label",
     "gene_id",
@@ -47,6 +48,7 @@ SUMMARY_FIELDS = [
     "input_bases",
     "candidate_rows",
     "applied_rows",
+    "applied_walk_rows",
     "output_records",
     "output_bases",
     "added_records",
@@ -58,6 +60,7 @@ SUMMARY_FIELDS = [
     "filtered_support_rows",
     "filtered_support_margin_rows",
     "filtered_distant_support_margin_rows",
+    "filtered_path_edge_rows",
     "filtered_overlap_rows",
     "filtered_gap_closed_rows",
     "missing_record_rows",
@@ -76,6 +79,7 @@ SUMMARY_FIELDS = [
     "top_extension_bases",
     "top_read_support",
     "require_safe",
+    "allow_walk_candidates",
     "allow_read_kmer_safe",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
@@ -84,6 +88,7 @@ SUMMARY_FIELDS = [
     "min_candidate_read_support",
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
+    "min_candidate_path_edge_count",
     "min_candidate_overlap_bases",
     "min_candidate_gap_closed_fraction",
     "suppress_extended_terminal_records",
@@ -140,6 +145,11 @@ def main() -> int:
         help="allow non-safe-role candidates when extension-boundary k-mers pass read-kmer safety",
     )
     parser.add_argument(
+        "--allow-walk-candidates",
+        action="store_true",
+        help="also materialize terminal walk_candidate rows from probe_partial_terminal_walk_extensions.py",
+    )
+    parser.add_argument(
         "--read-kmer-safety-k",
         type=int,
         default=0,
@@ -170,6 +180,12 @@ def main() -> int:
             "require read_support minus distant_conflicting_read_count to be at least "
             "this value before grouping"
         ),
+    )
+    parser.add_argument(
+        "--min-candidate-path-edge-count",
+        type=int,
+        default=0,
+        help="require walk candidates to have at least this path_min_edge_count",
     )
     parser.add_argument(
         "--min-candidate-overlap-bases",
@@ -211,6 +227,8 @@ def main() -> int:
         parser.error("--min-candidate-support-margin must be non-negative")
     if args.min_candidate_distant_support_margin < 0:
         parser.error("--min-candidate-distant-support-margin must be non-negative")
+    if args.min_candidate_path_edge_count < 0:
+        parser.error("--min-candidate-path-edge-count must be non-negative")
     if args.min_candidate_overlap_bases < 0:
         parser.error("--min-candidate-overlap-bases must be non-negative")
     if args.min_candidate_gap_closed_fraction < 0:
@@ -228,7 +246,7 @@ def main() -> int:
     candidates = [
         row
         for row in read_tsv(args.terminal_extensions)
-        if row.get("status") == "candidate"
+        if candidate_status_allowed(row, args.allow_walk_candidates)
         and (not args.label or row.get("label", "") == args.label)
         and (args.side == "both" or row.get("terminal_side", "") == args.side)
     ]
@@ -275,7 +293,7 @@ def materialize(
             and safety.passes
             and not has_role(row, "safe")
         )
-        if parse_int(row.get("read_support", "0")) < args.min_candidate_read_support:
+        if candidate_read_support(row) < args.min_candidate_read_support:
             applied_rows.append(
                 report_row(row, "", "filtered_support", "min_candidate_read_support", safety)
             )
@@ -296,12 +314,17 @@ def materialize(
                 )
             )
             continue
+        if candidate_path_edge_count(row) < args.min_candidate_path_edge_count:
+            applied_rows.append(
+                report_row(row, "", "filtered_path_edge", "min_candidate_path_edge_count", safety)
+            )
+            continue
         if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
             applied_rows.append(
                 report_row(row, "", "filtered_overlap", "min_candidate_overlap_bases", safety)
             )
             continue
-        if parse_float(row.get("gap_closed_fraction", "0")) < args.min_candidate_gap_closed_fraction:
+        if candidate_gap_closed_fraction(row) < args.min_candidate_gap_closed_fraction:
             applied_rows.append(
                 report_row(row, "", "filtered_gap_closed", "min_candidate_gap_closed_fraction", safety)
             )
@@ -369,10 +392,12 @@ def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
     primary["candidate_id"] = unique_join(row.get("candidate_id", "") for row in rows)
     primary["transcript"] = unique_join(row.get("transcript", "") for row in rows)
     primary["guard_roles"] = role_join(row.get("guard_roles", "") for row in rows)
-    for field in ("read_support", "overlap_bases", "extension_bases"):
+    primary["read_support"] = max_int_string(candidate_read_support(row) for row in rows)
+    for field in ("overlap_bases", "extension_bases"):
         primary[field] = max_int_string(row.get(field, "") for row in rows)
     primary["conflicting_read_count"] = max_int_string(row.get("conflicting_read_count", "") for row in rows)
     primary["support_margin"] = max_int_string(candidate_support_margin(row) for row in rows)
+    primary["path_min_edge_count"] = max_int_string(candidate_path_edge_count(row) for row in rows)
     primary["near_conflicting_read_count"] = max_int_string(
         row.get("near_conflicting_read_count", "") for row in rows
     )
@@ -438,6 +463,7 @@ def report_row(
     return {
         "applied_id": output_name,
         "status": status,
+        "source_status": row.get("status", ""),
         "candidate_id": row.get("candidate_id", ""),
         "label": row.get("label", ""),
         "gene_id": row.get("gene_id", ""),
@@ -448,7 +474,7 @@ def report_row(
         "terminal_side": row.get("terminal_side", ""),
         "extension_sequence": row.get("extension_sequence", ""),
         "extension_bases": row.get("extension_bases", ""),
-        "read_support": row.get("read_support", ""),
+        "read_support": str(candidate_read_support(row)),
         "conflicting_read_count": row.get("conflicting_read_count", ""),
         "support_margin": row.get("support_margin", str(candidate_support_margin(row))),
         "near_conflicting_read_count": row.get("near_conflicting_read_count", "0"),
@@ -486,6 +512,9 @@ def summary_row(
         "input_bases": str(sum(len(record.seq) for record in input_records)),
         "candidate_rows": str(len(candidates)),
         "applied_rows": str(counts.get("applied", 0)),
+        "applied_walk_rows": str(
+            sum(row.get("source_status", "") == "walk_candidate" for row in applied)
+        ),
         "output_records": str(len(output_records)),
         "output_bases": str(sum(len(record.seq) for record in output_records)),
         "added_records": str(len(output_records) - len(input_records)),
@@ -502,6 +531,7 @@ def summary_row(
         "filtered_distant_support_margin_rows": str(
             counts.get("filtered_distant_support_margin", 0)
         ),
+        "filtered_path_edge_rows": str(counts.get("filtered_path_edge", 0)),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
@@ -527,6 +557,7 @@ def summary_row(
         "top_extension_bases": top.get("extension_bases", ""),
         "top_read_support": top.get("read_support", ""),
         "require_safe": "true" if args.require_safe else "false",
+        "allow_walk_candidates": "true" if args.allow_walk_candidates else "false",
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
@@ -537,6 +568,7 @@ def summary_row(
         "min_candidate_distant_support_margin": str(
             args.min_candidate_distant_support_margin
         ),
+        "min_candidate_path_edge_count": str(args.min_candidate_path_edge_count),
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
         "suppress_extended_terminal_records": (
@@ -595,8 +627,24 @@ def max_int_string(values: Iterable[object]) -> str:
     return str(max(parsed, default=0))
 
 
+def candidate_status_allowed(row: dict[str, str], allow_walk_candidates: bool) -> bool:
+    return row.get("status") == "candidate" or (
+        allow_walk_candidates and row.get("status") == "walk_candidate"
+    )
+
+
+def candidate_read_support(row: dict[str, str]) -> int:
+    if row.get("read_support", "") != "":
+        return parse_int(row.get("read_support", "0"))
+    return candidate_path_edge_count(row)
+
+
+def candidate_path_edge_count(row: dict[str, str]) -> int:
+    return parse_int(row.get("path_min_edge_count", "0"))
+
+
 def candidate_support_margin(row: dict[str, str]) -> int:
-    return parse_int(row.get("read_support", "0")) - parse_int(row.get("conflicting_read_count", "0"))
+    return candidate_read_support(row) - parse_int(row.get("conflicting_read_count", "0"))
 
 
 def distant_conflicting_read_count(row: dict[str, str]) -> int:
@@ -608,7 +656,16 @@ def distant_conflicting_read_count(row: dict[str, str]) -> int:
 def candidate_distant_support_margin(row: dict[str, str]) -> int:
     if row.get("distant_support_margin", "") != "":
         return parse_int(row.get("distant_support_margin", "0"))
-    return parse_int(row.get("read_support", "0")) - distant_conflicting_read_count(row)
+    return candidate_read_support(row) - distant_conflicting_read_count(row)
+
+
+def candidate_gap_closed_fraction(row: dict[str, str]) -> float:
+    if row.get("gap_closed_fraction", "") != "":
+        return parse_float(row.get("gap_closed_fraction", "0"))
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    if gap_bases <= 0:
+        return 0.0
+    return min(1.0, parse_int(row.get("extension_bases", "0")) / gap_bases)
 
 
 def parse_int(value: object) -> int:

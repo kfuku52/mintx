@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 153 moves the partial-to-full work from single-read terminal extension
+  into local terminal-walk materialization for the tiny AT4G10925 right gap.
+  `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--allow-walk-candidates`, records the applied row's `source_status`, derives
+  walk support from `path_min_edge_count`, and derives missing
+  `gap_closed_fraction` from `extension_bases / gap_bases`. The Cycle152
+  compact replay produced `12` k=21 walk candidates; with read-kmer safety
+  requiring `0` novel 25-mers, path edge count `>= 1`, and gap-closed fraction
+  `>= 1.0`, the accepted replay applies one AT4G10925 right extension (`GG`),
+  suppresses `partial_terminal_extension_72`, and emits
+  `partial_terminal_extension_76`. AT4G10925.1/2/3/4 right gaps shrink
+  `2 -> 0` bases, output stays at `236` records, and net bases rise
+  `55517 -> 55519`. Full and full-contained recall remain `0`, partial recall
+  remains `0.6533333333333333`, interval-75 recall remains
+  `0.04666666666666667`, precision/uncontained/path-chimeric remain
+  `1.0`/`0`/`0`, while mean coverage improves
+  `0.18736447741544413 -> 0.18738610736041048` and k-mer recall improves
+  `0.09821827877331275 -> 0.09822510659943534`. The all-transcript guard
+  passes versus Cycle152 with `4 / 300` interval improvements,
+  `4 / 300` k-mer improvements, and no regressions. Post-refresh target probing
+  now has `20` terminal targets and `0` right-walk candidates; the remaining
+  walk candidates are low-gap-closed left extensions. The next cycle should not
+  broaden those weak left walks. Instead, use mate-chain or boundary-join/local
+  branch evidence for AT3G63400's remaining `10` bp right gap and the ambiguous
+  AT1G30814 `MinTx_cp23` neighborhood;
 - Cycle 152 continues the terminal-chain conversion on AT3G63400 while keeping
   replacement provenance unambiguous. `bench/materialize_partial_terminal_extensions.py`
   now starts new `partial_terminal_extension_*` names after the highest existing
