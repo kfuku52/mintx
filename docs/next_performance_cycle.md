@@ -1430,6 +1430,26 @@ support, or combine this guard with read/pair support so already recovered
 partials can be bridged, extended, or stitched without repeating the Cycle 40
 coverage regression.
 
+Cycle 42 is recorded under `work/source-sink-restore-default-guard-cycle/`.
+The source-sink restore guard from Cycle 41 is now the default for
+`--component-source-sink-rescue-restore-sequence`: native MinTx and
+`bench/compare.py` use `restore-min-solid-tail-kmers=1` unless callers
+explicitly pass `0` for unguarded calibration. On the same three-seed
+Arabidopsis degraded focus panel, `srcsink_pair90_restoreseq_default` rejects
+the seed 1 unsafe 15 bp tail (`solid_guard_rejected_records=1`,
+`solid_guard_rejected_bases=15`), restores zero records, and is identical to
+`srcsink_pair90_keepoverhang` across assembly bases, mean transcript coverage
+`0.044019497`, k-mer recall `0.018506823`, precision `1.0`, interval-covered
+transcripts `164`, and uncontained contigs `0`. The explicit unguarded replay
+`srcsink_pair90_restoreseq_unguarded` still restores one 15 bp tail, nudges
+k-mer recall up to `0.018510237`, but drops mean transcript coverage to
+`0.043684618` and interval-covered transcripts to `163`, reproducing the Cycle
+40 failure mode. This promotes the truth-free guard from "available" to
+"default for the restore opt-in" without changing ordinary default assembly
+output. The next cycle should look for restore/bridge candidates that pass this
+tail-internal k-mer default and add read/pair evidence so the existing partial
+fragments can be extended or stitched with a real positive recall delta.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

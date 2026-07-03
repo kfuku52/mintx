@@ -477,7 +477,7 @@ pub struct AssembleArgs {
     pub component_source_sink_rescue_restore_sequence: bool,
 
     /// Minimum solid k-mers wholly inside a source-to-sink rescued terminal tail before restoring it. Zero disables this guard.
-    #[arg(long, default_value_t = 0)]
+    #[arg(long, default_value_t = 1)]
     pub component_source_sink_rescue_restore_min_solid_tail_kmers: usize,
 
     /// Split residual extras at seed-novel weak edges below this support. Zero disables.
@@ -42232,7 +42232,7 @@ mod tests {
             component_source_sink_rescue_min_bridge_support: 0,
             component_source_sink_rescue_keep_terminal_overhang: false,
             component_source_sink_rescue_restore_sequence: false,
-            component_source_sink_rescue_restore_min_solid_tail_kmers: 0,
+            component_source_sink_rescue_restore_min_solid_tail_kmers: 1,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42526,7 +42526,7 @@ mod tests {
             component_source_sink_rescue_min_bridge_support: 0,
             component_source_sink_rescue_keep_terminal_overhang: false,
             component_source_sink_rescue_restore_sequence: false,
-            component_source_sink_rescue_restore_min_solid_tail_kmers: 0,
+            component_source_sink_rescue_restore_min_solid_tail_kmers: 1,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,
@@ -42834,7 +42834,7 @@ mod tests {
             component_source_sink_rescue_min_bridge_support: 0,
             component_source_sink_rescue_keep_terminal_overhang: false,
             component_source_sink_rescue_restore_sequence: false,
-            component_source_sink_rescue_restore_min_solid_tail_kmers: 0,
+            component_source_sink_rescue_restore_min_solid_tail_kmers: 1,
             component_min_novel_edge_support: 5,
             component_min_extra_edges: 5,
             component_trim_weak_end_bases: 32,

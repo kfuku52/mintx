@@ -558,10 +558,10 @@ def main() -> int:
     parser.add_argument(
         "--mintx-component-source-sink-rescue-restore-min-solid-tail-kmers",
         type=int,
-        default=0,
+        default=1,
         help=(
             "minimum solid k-mers wholly inside a source-to-sink rescued "
-            "terminal tail before restoring it"
+            "terminal tail before restoring it; set 0 for unguarded restore"
         ),
     )
     parser.add_argument(
