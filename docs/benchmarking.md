@@ -4834,6 +4834,66 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 128 Performance Snapshot
+
+Cycle 128 moves the partial-to-full bridge path past the `+/+`-only internal
+gap assumption. `bench/probe_partial_internal_pair_windows.py` now probes left
+and right records in transcript orientation, `bench/validate_partial_internal_local_walks.py`
+propagates those orientations into local-walk validation and can optionally
+select bounded gap-shrink stitches, and `bench/materialize_partial_internal_bridges.py`
+emits materialized bridge records in transcript order by reverse-complementing
+`-` oriented sides when needed. The relaxed stitch selector is opt-in via
+`--allow-gap-shrink-stitches --max-gap-shrink-bases`; default exact-gap behavior
+is unchanged.
+
+On the Cycle127 seed3 replay, regenerating AT2G16970 bridge targets finds `7`
+internal gaps. Orientation-aware pair-window probing makes all `7` eligible and
+finds `7` pair-window candidates, including `4` safe rows; these were previously
+blocked by orientation conflicts around `partial_terminal_mate_single_3`. Strict
+local-walk validation finds no exact-gap-ready rows, but it does find three
+unique safe walks that are each `16` bp shorter than the truth-derived gap. With
+the bounded gap-shrink mode enabled, the selector emits `3` rows and the
+materializer applies the first non-regression-review, safe-only candidate:
+`partial_terminal_mate_single_3` in `-` orientation to `MinTx_cp83` in `+`
+orientation, a `273` bp bridge across a `289` bp target gap with pair support
+`15`.
+
+The resulting replay adds one `481` bp internal bridge record. Full/full-contained
+recall is still `0`, so this is not yet a full-transcript conversion. It is,
+however, a guarded partial-to-longer-partial gain: seed3 k-mer recall rises from
+`0.08838620915679761` to `0.08841352046128793`, mean transcript coverage rises
+from `0.1702960351969788` to `0.1703179650215402`, k-mer precision remains
+`1.0`, and uncontained contigs remain `0`. The AT2G16970 guard passes with
+`0` interval/k-mer/status/full-loss regressions. The broader AT2G16970 delta has
+`1/8` interval-improved rows, `3/8` k-mer-improved rows, and `0` worsened rows:
+AT2G16970.1 joins `656-1238;1248-1513` into `656-1513`, while AT2G16970.2 and
+AT2G16970.5 gain k-mer coverage through the shared cp83 junction.
+
+Cycle 128 partial-to-full gap-shrink audit:
+`work/readterm-partial-to-full-cycle128/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle128/cycle128_performance_summary.tsv`.
+Cycle 118 is the 10-cycle baseline and Cycle 127 is the previous cycle.
+
+| metric | Cycle 118 baseline | Cycle 127 previous | Cycle 128 current | delta Cycle 128 vs Cycle 127 | delta Cycle 128 vs Cycle 118 |
+|---|---:|---:|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0.0 | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0.6533333333333333 | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.013333333333333334 | 0.02666666666666667 | 0.02666666666666667 | 0 | 0.013333333333333334 |
+| seed3 replay mean transcript coverage | 0.1670539044185212 | 0.1702960351969788 | 0.1703179650215402 | +0.00002192982456139525 | +0.003264060603019009 |
+| seed3 replay k-mer recall | 0.08778536045801058 | 0.08838620915679761 | 0.08841352046128793 | +0.00002731130449032393 | +0.0006281600032773532 |
+| seed3 replay k-mer precision | 1.0 | 1.0 | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| seed3 replay assembly records | 161 | 165 | 166 | +1 | +5 |
+| seed3 replay assembly bases | 32609 | 34370 | 34851 | +481 | +2242 |
+| orientation-aware bridge targets eligible | not evaluated | not evaluated | 7 / 7 | n/a | n/a |
+| safe pair-window candidates | not evaluated | not evaluated | 4 | n/a | n/a |
+| gap-shrink local-walk selected rows | not evaluated | not evaluated | 3 | n/a | n/a |
+| applied gap-shrink stitch rows | not evaluated | not evaluated | 1 | n/a | n/a |
+| AT2G16970 guard | n/a | pass | pass | pass | n/a |
+| AT2G16970 interval-improved rows | n/a | 0 / 8 | 1 / 8 | +1 | n/a |
+| AT2G16970 k-mer-improved rows | n/a | 0 / 8 | 3 / 8 | +3 | n/a |
+
 ## Cycle 127 Performance Snapshot
 
 Cycle 127 turns the Cycle126 terminal-retention safety finding into an explicit

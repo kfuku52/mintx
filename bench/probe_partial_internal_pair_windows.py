@@ -160,12 +160,14 @@ def probe_target_row(
     right = records.get(row.get("right_record", ""))
     if left is None or right is None:
         return window_row(row, row_index, "missing_record", empty_support(), left, right)
-    if row.get("left_orientation", "+") != "+" or row.get("right_orientation", "+") != "+":
+    left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
+    right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
+    if left_seq is None or right_seq is None:
         return window_row(row, row_index, "unsupported_orientation", empty_support(), left, right)
 
     support = best_window_support(
-        left.seq,
-        right.seq,
+        left_seq,
+        right_seq,
         pair_index,
         args.min_anchor,
         args.max_anchor,
@@ -292,6 +294,15 @@ def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
         return [seq]
     rc = reverse_complement(seq)
     return [seq] if rc == seq else [seq, rc]
+
+
+def orient_sequence(seq: str, orientation: str) -> str | None:
+    orientation = orientation or "+"
+    if orientation == "+":
+        return seq.upper()
+    if orientation == "-":
+        return reverse_complement(seq.upper())
+    return None
 
 
 def window_row(

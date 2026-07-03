@@ -136,6 +136,131 @@ class ValidatePartialInternalLocalWalksTest(unittest.TestCase):
             self.assertEqual(read_tsv(selected), [])
             self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
 
+    def test_extracts_reverse_oriented_left_bridge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=10 path=a\n"
+                "AAGGGGTTTT\n"
+                ">right len=10 path=b\n"
+                "TTAAAAGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tleft_orientation\tright_orientation\t"
+                "gap_bases\tpair_support\tanchor_bases\tleft_anchor_offset\t"
+                "right_anchor_offset\n"
+                "w1\tseedA\tgene1\ttx1\tsafe;calibration\tpair_window_candidate\t"
+                "left\tright\t-\t+\t3\t5\t4\t2\t2\n"
+            )
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text("@r1/1\nCCCCTTGGGTTAAAA\n+\n###############\n")
+            right_reads.write_text("@r1/2\nTACGTACGTACGTAC\n+\n###############\n")
+            out = root / "validations.tsv"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--walk-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "validated_local_walk")
+            self.assertEqual(row["left_seed"], "CCCC")
+            self.assertEqual(row["bridge_sequence"], "GGG")
+            self.assertEqual(row["left_orientation"], "-")
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["left_orientation"], "-")
+            self.assertEqual(selected_row["right_orientation"], "+")
+            self.assertEqual(selected_row["bridge_sequence"], "GGG")
+
+    def test_selects_gap_shrink_stitch_only_when_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=10 path=a\n"
+                "AAAACCCCTT\n"
+                ">right len=10 path=b\n"
+                "TTAAAAGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tgap_bases\tpair_support\tanchor_bases\t"
+                "left_anchor_offset\tright_anchor_offset\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tpair_window_candidate\t"
+                "left\tright\t4\t5\t4\t2\t2\n"
+            )
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text("@r1/1\nCCCCTTGGGTTAAAA\n+\n###############\n")
+            right_reads.write_text("@r1/2\nTACGTACGTACGTAC\n+\n###############\n")
+            out = root / "validations.tsv"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--walk-k",
+                    "4",
+                    "--allow-gap-shrink-stitches",
+                    "--max-gap-shrink-bases",
+                    "2",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "walk_length_mismatch")
+            self.assertEqual(row["gap_shrink_bases"], "1")
+            self.assertEqual(row["materialization_ready"], "true")
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["bridge_sequence"], "GGG")
+            self.assertIn("allow_gap_shrink_stitches<=2bp", selected_row["selection_reason"])
+            self.assertEqual(read_tsv(summary)[0]["gap_shrink_ready_rows"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

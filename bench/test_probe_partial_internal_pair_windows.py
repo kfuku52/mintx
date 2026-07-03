@@ -150,6 +150,73 @@ class ProbePartialInternalPairWindowsTest(unittest.TestCase):
             self.assertEqual(summary_row["safe_pair_window_candidate_rows"], "1")
             self.assertEqual(summary_row["window_only_pair_supported_rows"], "1")
 
+    def test_probes_reverse_oriented_left_record_in_transcript_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=8 path=a\n"
+                "GGGGTTTT\n"
+                ">right len=8 path=b\n"
+                "GGGGTTTT\n"
+            )
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tgap_rank\tgap_bases\t"
+                "left_record\tright_record\tleft_orientation\tright_orientation\t"
+                "bridge_action\tinterval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe\t1\t100\tleft\tright\t-\t+\t"
+                "bridge_internal_gap_orientation_conflict\t0.7\t0.8\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@r1/1\nTTTCCCCAAA\n+\n##########\n")
+            right.write_text("@r1/2\nAAAGGGGTTT\n+\n##########\n")
+            out = root / "windows.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--bridge-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--min-anchor",
+                    "4",
+                    "--max-anchor",
+                    "4",
+                    "--max-left-offset",
+                    "2",
+                    "--max-right-offset",
+                    "2",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "pair_window_candidate")
+            self.assertEqual(row["left_orientation"], "-")
+            self.assertEqual(row["right_orientation"], "+")
+            self.assertEqual(row["left_anchor_offset"], "0")
+            self.assertEqual(row["right_anchor_offset"], "0")
+            self.assertEqual(row["pair_support"], "1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["unsupported_orientation_rows"], "0")
+            self.assertEqual(summary_row["pair_window_candidate_rows"], "1")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

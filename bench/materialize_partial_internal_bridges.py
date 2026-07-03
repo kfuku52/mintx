@@ -18,6 +18,8 @@ APPLIED_FIELDS = [
     "gene_id",
     "left_record",
     "right_record",
+    "left_orientation",
+    "right_orientation",
     "bridge_sequence",
     "bridge_bases",
     "gap_bases",
@@ -44,6 +46,7 @@ SUMMARY_FIELDS = [
     "added_records",
     "added_bases",
     "missing_record_rows",
+    "unsupported_orientation_rows",
     "conflict_rows",
     "selected_safe_rows",
     "selected_regression_review_rows",
@@ -110,6 +113,11 @@ def materialize(
         if left not in by_name or right not in by_name:
             reports.append(report_row(row, "", "missing_record", "missing_record"))
             continue
+        left_seq = orient_sequence(by_name[left].seq, row.get("left_orientation", "+"))
+        right_seq = orient_sequence(by_name[right].seq, row.get("right_orientation", "+"))
+        if left_seq is None or right_seq is None:
+            reports.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
+            continue
         if left in used_records or right in used_records:
             reports.append(report_row(row, "", "conflict", "record_reused"))
             continue
@@ -126,7 +134,9 @@ def materialize(
         out.append(record)
         for row in selected_by_left.get(record.name, []):
             right = by_name[row["right_record"]]
-            seq = record.seq + row.get("bridge_sequence", "") + right.seq
+            left_seq = orient_sequence(record.seq, row.get("left_orientation", "+")) or ""
+            right_seq = orient_sequence(right.seq, row.get("right_orientation", "+")) or ""
+            seq = left_seq + row.get("bridge_sequence", "") + right_seq
             out.append(FastaRecord(materialized_header(row, len(seq)), seq))
     return out, reports
 
@@ -154,6 +164,8 @@ def report_row(
         "gene_id": row.get("gene_id", ""),
         "left_record": row.get("left_record", ""),
         "right_record": row.get("right_record", ""),
+        "left_orientation": row.get("left_orientation", "+") or "+",
+        "right_orientation": row.get("right_orientation", "+") or "+",
         "bridge_sequence": row.get("bridge_sequence", ""),
         "bridge_bases": row.get("bridge_bases", ""),
         "gap_bases": row.get("gap_bases", ""),
@@ -179,7 +191,9 @@ def materialized_header(row: dict[str, str], seq_len: int) -> str:
         f" label={row.get('label', '')}"
         f" gene_id={row.get('gene_id', '')}"
         f" left={row.get('left_record', '')}"
+        f" left_orientation={row.get('left_orientation', '+') or '+'}"
         f" right={row.get('right_record', '')}"
+        f" right_orientation={row.get('right_orientation', '+') or '+'}"
         f" bridge_bases={row.get('bridge_bases', '')}"
         f" read_support={row.get('read_support', '')}"
         f" pair_support={row.get('pair_support', '')}"
@@ -210,6 +224,7 @@ def summary_row(
             - sum(len(record.seq) for record in input_records)
         ),
         "missing_record_rows": str(counts.get("missing_record", 0)),
+        "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "conflict_rows": str(counts.get("conflict", 0)),
         "selected_safe_rows": str(sum(parse_int(row.get("safe_rows", "0")) > 0 for row in selected_rows)),
         "selected_regression_review_rows": str(
@@ -264,6 +279,19 @@ def write_fasta(path: Path, records: list[FastaRecord]) -> None:
             handle.write(f">{record.header}\n")
             for idx in range(0, len(record.seq), 80):
                 handle.write(record.seq[idx : idx + 80] + "\n")
+
+
+def orient_sequence(seq: str, orientation: str) -> str | None:
+    orientation = orientation or "+"
+    if orientation == "+":
+        return seq.upper()
+    if orientation == "-":
+        return reverse_complement(seq.upper())
+    return None
+
+
+def reverse_complement(seq: str) -> str:
+    return seq.translate(str.maketrans("ACGTN", "TGCAN"))[::-1]
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

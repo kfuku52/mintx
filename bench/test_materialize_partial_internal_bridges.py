@@ -166,6 +166,56 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertIn("partial_internal_bridge_2", record_names)
             self.assertEqual(read_tsv(applied)[0]["output_record_name"], "partial_internal_bridge_2")
 
+    def test_materializes_reverse_oriented_left_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=10 path=a\n"
+                "AAGGGGTTTT\n"
+                ">right len=10 path=b\n"
+                "TTAAAAGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "left_orientation\tright_orientation\tbridge_sequence\tbridge_bases\t"
+                "gap_bases\tanchor_bases\tread_support\tpair_support\tcandidate_rows\t"
+                "safe_rows\tregression_review_rows\tcalibration_rows\ttranscripts\t"
+                "bridged_len\n"
+                "sel1\tseedA\tgene1\tleft\tright\t-\t+\tGGG\t3\t3\t4\t2\t5\t1\t"
+                "1\t0\t1\ttx1\t23\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(out)
+            self.assertEqual(records[1][1], "AAAACCCCTTGGGTTAAAAGGGG")
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["left_orientation"], "-")
+            self.assertEqual(applied_row["right_orientation"], "+")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

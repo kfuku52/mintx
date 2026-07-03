@@ -20,6 +20,8 @@ VALIDATION_FIELDS = [
     "guard_roles",
     "left_record",
     "right_record",
+    "left_orientation",
+    "right_orientation",
     "gap_bases",
     "pair_support",
     "pair_window_anchor_bases",
@@ -37,6 +39,7 @@ VALIDATION_FIELDS = [
     "states_visited",
     "bridge_sequence",
     "bridge_bases",
+    "gap_shrink_bases",
     "bridge_matches_gap",
     "materialization_ready",
     "selection_reason",
@@ -51,10 +54,12 @@ SUMMARY_FIELDS = [
     "safe_validated_rows",
     "exact_gap_validated_rows",
     "materialization_ready_rows",
+    "gap_shrink_ready_rows",
     "no_walk_rows",
     "ambiguous_rows",
     "length_mismatch_rows",
     "seed_too_short_rows",
+    "unsupported_orientation_rows",
     "state_limit_rows",
     "selected_rows",
     "top_gene",
@@ -68,6 +73,8 @@ SUMMARY_FIELDS = [
     "min_pair_support",
     "min_path_edge_count",
     "ready_min_path_edge_count",
+    "allow_gap_shrink_stitches",
+    "max_gap_shrink_bases",
     "max_extra_extension_bases",
     "max_states",
     "validations_out",
@@ -81,6 +88,8 @@ SELECTED_FIELDS = [
     "gene_id",
     "left_record",
     "right_record",
+    "left_orientation",
+    "right_orientation",
     "bridge_sequence",
     "bridge_bases",
     "gap_bases",
@@ -133,6 +142,12 @@ def main() -> int:
     parser.add_argument("--min-pair-support", type=int, default=1)
     parser.add_argument("--min-path-edge-count", type=int, default=1)
     parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
+    parser.add_argument(
+        "--allow-gap-shrink-stitches",
+        action="store_true",
+        help="select unique safe local walks that bridge a shorter path than the truth-derived gap",
+    )
+    parser.add_argument("--max-gap-shrink-bases", type=int, default=0)
     parser.add_argument("--max-extra-extension-bases", type=int, default=50)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
@@ -187,16 +202,20 @@ def validate_row(
     right = records.get(row.get("right_record", ""))
     if left is None or right is None:
         return validation_row(row, row_index, "missing_record", args, "", "", None)
+    left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
+    right_seq = orient_sequence(right.seq, row.get("right_orientation", "+"))
+    if left_seq is None or right_seq is None:
+        return validation_row(row, row_index, "unsupported_orientation", args, "", "", None)
 
     walk_k = args.walk_k
     left_offset = parse_int(row.get("left_anchor_offset", "0"))
     right_offset = parse_int(row.get("right_anchor_offset", "0"))
     gap_bases = parse_int(row.get("gap_bases", "0"))
-    if len(left.seq) < left_offset + walk_k or len(right.seq) < right_offset + walk_k:
+    if len(left_seq) < left_offset + walk_k or len(right_seq) < right_offset + walk_k:
         return validation_row(row, row_index, "seed_too_short", args, "", "", None)
 
-    left_seed = left.seq[len(left.seq) - left_offset - walk_k : len(left.seq) - left_offset]
-    right_seed = right.seq[right_offset : right_offset + walk_k]
+    left_seed = left_seq[len(left_seq) - left_offset - walk_k : len(left_seq) - left_offset]
+    right_seed = right_seq[right_offset : right_offset + walk_k]
     expected_extension = left_offset + gap_bases + right_offset + walk_k
     max_extension = expected_extension + args.max_extra_extension_bases
     walk = find_local_walk(
@@ -335,13 +354,25 @@ def validation_row(
         else ""
     )
     bridge_matches_gap = len(bridge) == gap_bases
-    ready = (
+    gap_shrink = gap_bases - len(bridge)
+    exact_ready = (
         status == "validated_local_walk"
         and bridge_matches_gap
         and has_role(source, "safe")
         and walk is not None
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
+    shrink_ready = (
+        args.allow_gap_shrink_stitches
+        and status == "walk_length_mismatch"
+        and walk is not None
+        and walk.extension_bases < expected_extension
+        and 0 < gap_shrink <= args.max_gap_shrink_bases
+        and len(bridge) > 0
+        and has_role(source, "safe")
+        and walk.min_edge_count >= args.ready_min_path_edge_count
+    )
+    ready = exact_ready or shrink_ready
     return {
         "validation_id": f"input_row_{row_index}",
         "status": status,
@@ -351,6 +382,8 @@ def validation_row(
         "guard_roles": source.get("guard_roles", ""),
         "left_record": source.get("left_record", ""),
         "right_record": source.get("right_record", ""),
+        "left_orientation": source.get("left_orientation", "+") or "+",
+        "right_orientation": source.get("right_orientation", "+") or "+",
         "gap_bases": source.get("gap_bases", ""),
         "pair_support": source.get("pair_support", ""),
         "pair_window_anchor_bases": source.get("anchor_bases", ""),
@@ -368,6 +401,7 @@ def validation_row(
         "states_visited": str(walk.states_visited if walk else 0),
         "bridge_sequence": bridge,
         "bridge_bases": str(len(bridge)),
+        "gap_shrink_bases": str(gap_shrink),
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
         "materialization_ready": "true" if ready else "false",
         "selection_reason": selection_reason(args),
@@ -411,6 +445,8 @@ def selected_rows(
                 "gene_id": row.get("gene_id", ""),
                 "left_record": row.get("left_record", ""),
                 "right_record": row.get("right_record", ""),
+                "left_orientation": row.get("left_orientation", "+") or "+",
+                "right_orientation": row.get("right_orientation", "+") or "+",
                 "bridge_sequence": row.get("bridge_sequence", ""),
                 "bridge_bases": row.get("bridge_bases", ""),
                 "gap_bases": row.get("gap_bases", ""),
@@ -432,13 +468,16 @@ def selected_rows(
 
 
 def selection_reason(args: argparse.Namespace) -> str:
-    return (
+    reason = (
         f"walk_k={args.walk_k};"
         f"min_pair_support>={args.min_pair_support};"
         f"min_path_edge_count>={args.min_path_edge_count};"
         f"ready_min_path_edge_count>={args.ready_min_path_edge_count};"
-        "unique_exact_gap_local_walk;safe_rows>=1"
+        "unique_local_walk"
     )
+    if args.allow_gap_shrink_stitches:
+        reason += f";allow_gap_shrink_stitches<={args.max_gap_shrink_bases}bp"
+    return reason + ";safe_rows>=1"
 
 
 def validation_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, str]:
@@ -451,8 +490,10 @@ def validation_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, str]:
     )
 
 
-def selected_sort_key(row: dict[str, str]) -> tuple[int, int, int, str]:
+def selected_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, int, str]:
     return (
+        0 if row.get("bridge_matches_gap") == "true" else 1,
+        1 if has_role(row, "regression_review") else 0,
         -parse_int(row.get("pair_support", "0")),
         -parse_int(row.get("path_min_edge_count", "0")),
         parse_int(row.get("gap_bases", "0")),
@@ -489,10 +530,18 @@ def summary_row(
         "materialization_ready_rows": str(
             sum(row.get("materialization_ready") == "true" for row in validations)
         ),
+        "gap_shrink_ready_rows": str(
+            sum(
+                row.get("materialization_ready") == "true"
+                and parse_int(row.get("gap_shrink_bases", "0")) > 0
+                for row in validations
+            )
+        ),
         "no_walk_rows": str(counts.get("no_local_walk", 0)),
         "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
         "length_mismatch_rows": str(counts.get("walk_length_mismatch", 0)),
         "seed_too_short_rows": str(counts.get("seed_too_short", 0)),
+        "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "state_limit_rows": str(counts.get("state_limit", 0)),
         "selected_rows": str(len(selected)),
         "top_gene": top.get("gene_id", ""),
@@ -506,6 +555,8 @@ def summary_row(
         "min_pair_support": str(args.min_pair_support),
         "min_path_edge_count": str(args.min_path_edge_count),
         "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
+        "allow_gap_shrink_stitches": "true" if args.allow_gap_shrink_stitches else "false",
+        "max_gap_shrink_bases": str(args.max_gap_shrink_bases),
         "max_extra_extension_bases": str(args.max_extra_extension_bases),
         "max_states": str(args.max_states),
         "validations_out": str(args.out),
@@ -603,6 +654,15 @@ def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:
 
 def reverse_complement(seq: str) -> str:
     return seq.translate(str.maketrans("ACGTN", "TGCAN"))[::-1]
+
+
+def orient_sequence(seq: str, orientation: str) -> str | None:
+    orientation = orientation or "+"
+    if orientation == "+":
+        return seq.upper()
+    if orientation == "-":
+        return reverse_complement(seq.upper())
+    return None
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

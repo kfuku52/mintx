@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 128 moves the internal bridge path through the orientation-conflict
+  barrier that blocked the remaining AT2G16970 partial-to-full candidates.
+  `bench/probe_partial_internal_pair_windows.py` now probes record suffixes and
+  prefixes in transcript orientation, `bench/validate_partial_internal_local_walks.py`
+  propagates left/right orientations and adds an opt-in bounded
+  `--allow-gap-shrink-stitches --max-gap-shrink-bases` selector, and
+  `bench/materialize_partial_internal_bridges.py` materializes selected bridges
+  in transcript order by reverse-complementing `-` oriented sides. On the
+  Cycle127 seed3 replay, all `7` AT2G16970 internal bridge targets become
+  eligible, `7` have pair-window support, and `4` are safe rows. Strict exact-gap
+  validation still finds `0` ready rows, but bounded gap-shrink mode selects
+  three unique walks that are `16` bp shorter than the truth-derived gap. The
+  materializer applies the first safe-only cp83 stitch,
+  `partial_terminal_mate_single_3(-) -> MinTx_cp83(+)`, adding a `481` bp
+  bridge record with a `273` bp bridge sequence across the `289` bp target gap.
+  The guarded replay raises seed3 k-mer recall from `0.08838620915679761` to
+  `0.08841352046128793` and mean transcript coverage from
+  `0.1702960351969788` to `0.1703179650215402`, while full/full-contained recall
+  stays `0`, partial interval recall stays `0.6533333333333333`, k-mer
+  precision stays `1.0`, and uncontained contigs stay `0`. The AT2G16970 guard
+  passes with `0` regressions; the broader AT2G16970 delta has `1/8`
+  interval-improved rows and `3/8` k-mer-improved rows. The next cycle should
+  use this orientation-aware stitch surface to attack the remaining terminal
+  and cp82-side gaps, but require a truth-free containment/k-mer safety filter
+  before allowing the regression-review cp82 short-walk candidate, which was
+  diagnostic-only in Cycle128;
 - Cycle 127 converts the Cycle126 terminal-retention observation into a
   contained-terminal drop policy. `bench/materialize_partial_terminal_bridge_stitches.py`
   now accepts `--terminal-drop-policy contained`, dropping a selected target
