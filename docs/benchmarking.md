@@ -4834,6 +4834,67 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 111 Performance Snapshot
+
+Cycle 111 starts probing the Cycle 110 internal bridge targets against matched
+reads rather than truth coordinates. `bench/probe_partial_internal_bridges.py`
+loads a bridge-target TSV, the replay component FASTA, and oriented reads. It
+emits a bridged candidate FASTA record only when one read contains the left
+record suffix anchor, the inferred bridge sequence, and the right record prefix
+anchor in order. Paired-anchor support is counted separately because it does not
+define the missing sequence.
+
+An initial diagnostic with the later `readext-suffixguard-seeds23` read panel
+found no long-anchor support because that panel did not contain the Cycle 104
+AT2G16970 target transcripts. Rerunning against the matched Cycle 104-era
+Arabidopsis degraded seed2/seed3 reads under
+`work/source-sink-terminal-tail-replay-selected-cycle/panel/sim/` gives one
+conservative same-read bridge candidate across the `10` Cycle 110 target gaps:
+seed3 `AT2G16970.1` calibration-only `MinTx_cp5 -> MinTx_cp83`, bridge
+`GTCCATTGAC`, read support `1`, supported anchors `12-16`. The top safe
+`AT2G16970.2/3` `MinTx_cp125 -> MinTx_cp4` 4 bp gap is still unsupported at the
+conservative anchor floor. Short-anchor diagnostics do produce many candidates,
+but they are low-specificity and are not promoted.
+
+Adding the one seed3 bridged candidate to the seed3 replay FASTA is safe but not
+yet a full-recovery event: seed3 mean transcript coverage rises from
+`0.1665502787547368` to `0.1665722085792982`, k-mer recall rises from
+`0.08736203523841062` to `0.087437141325759`, full and full/contained recall
+stay `0`, and uncontained contigs stay `0`. The aggregate headline table is
+therefore unchanged; the next cycle should add specificity checks plus a
+pair-anchored local graph walk for the exact cp125->cp4 safe gap.
+
+Cycle 111 bridge-probe audit:
+`work/readterm-partial-internal-bridge-probe-cycle111/`. The machine-readable
+cycle table is
+`work/readterm-partial-internal-bridge-probe-cycle111/cycle111_performance_summary.tsv`.
+Cycle 101 is the 10-cycle baseline and Cycle 110 is the previous cycle.
+
+| metric | Cycle 101 baseline | Cycle 110 previous | Cycle 111 current | delta Cycle 111 vs Cycle 110 | delta Cycle 111 vs Cycle 101 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.637777777777778 | 0.637777777777778 | 0.637777777777778 | 0 | 0 |
+| mean transcript coverage | 0.160279639499264 | 0.160279639499264 | 0.160279639499264 | 0 | 0 |
+| k-mer recall | 0.0865836630604365 | 0.0865836630604365 | 0.0865836630604365 | 0 | 0 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 460 | 460 | 460 | 0 | 0 |
+| assembly bases | 91185 | 91185 | 91185 | 0 | 0 |
+| target transcript rows scanned | n/a | 18 | 18 | 0 | n/a |
+| internal bridge gaps | n/a | 10 | 10 | 0 | n/a |
+| probe target gaps | n/a | not evaluated | 10 | n/a | n/a |
+| read-spanning bridge candidates | n/a | not evaluated | 1 | n/a | n/a |
+| safe read-spanning candidates | n/a | not evaluated | 0 | n/a | n/a |
+| regression-review read-spanning candidates | n/a | not evaluated | 0 | n/a | n/a |
+| calibration read-spanning candidates | n/a | not evaluated | 1 | n/a | n/a |
+| top probe transcript | n/a | AT2G16970.2 | AT2G16970.1 | n/a | n/a |
+| top probe records | n/a | MinTx_cp125->MinTx_cp4 | MinTx_cp5->MinTx_cp83 | n/a | n/a |
+| top probe bridge sequence | n/a | not evaluated | GTCCATTGAC | n/a | n/a |
+| seed3 candidate mean coverage delta | n/a | not evaluated | 2.19298245613953e-05 | n/a | n/a |
+| seed3 candidate k-mer recall delta | n/a | not evaluated | 7.51060873483839e-05 | n/a | n/a |
+| seed3 candidate full/contained delta | n/a | not evaluated | 0 | n/a | n/a |
+
 ## Cycle 110 Performance Snapshot
 
 Cycle 110 starts the partial-to-full bridge/stitch implementation work from the

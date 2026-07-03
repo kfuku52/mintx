@@ -6,6 +6,25 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 111 moves the AT2G16970 bridge plan from target listing into a
+  truth-free read-spanning internal bridge probe. `bench/probe_partial_internal_bridges.py`
+  consumes the Cycle 110 bridge-target rows, the replay component FASTA, and
+  matched oriented reads, then emits a bridged FASTA record only when a same
+  read contains `left suffix anchor + bridge sequence + right prefix anchor`.
+  Paired-anchor support is counted separately because it does not determine the
+  missing bridge sequence. After correcting an initial mismatched-read
+  diagnostic, the matched Cycle 104-era seed2/seed3 reads produce one
+  conservative candidate across the `10` AT2G16970 target gaps: seed3
+  `AT2G16970.1` calibration-only `MinTx_cp5 -> MinTx_cp83`, bridge
+  `GTCCATTGAC`, read support `1`, supported anchors `12-16`. Adding that
+  candidate to the seed3 replay raises seed3 mean transcript coverage by
+  `2.19298245613953e-05` and k-mer recall by `7.51060873483839e-05` with no
+  uncontained increase, but full and full/contained recall stay unchanged. The
+  top safe `AT2G16970.2/3` `MinTx_cp125 -> MinTx_cp4` 4 bp gap remains
+  unsupported at the conservative anchor floor; shorter anchor diagnostics are
+  noisy and should not be promoted. The next mutating cycle should add
+  specificity checks and a pair-anchored local-walk/graph-fill probe for that
+  exact cp125->cp4 gap rather than lowering the anchor globally;
 - Cycle 110 turns the Cycle 109 AT2G16970 experiment worklist into concrete
   internal bridge-gap targets. A direct exact-overlap stitch probe on the
   Cycle 104 `seed2_profile` replay selected rows produced `0` stitch
