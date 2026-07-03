@@ -26,6 +26,8 @@ SUMMARY_FIELDS = [
     "added_bases",
     "min_trimmed_extension_bases",
     "max_trimmed_extension_bases",
+    "min_source_mean_cov",
+    "max_component_introduced_novel_kmers",
     "pre_side_filter_selected_rows",
     "selection_min_sides_per_record",
     "selection_side_filtered_rows",
@@ -42,6 +44,8 @@ SUMMARY_FIELDS = [
     "rejected_extension_bases",
     "rejected_support",
     "rejected_source_bridge_support",
+    "rejected_source_mean_cov",
+    "rejected_component_novel_kmers",
     "rejected_record_idx",
     "rejected_sequence_relation",
 ]
@@ -160,6 +164,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-source-mean-cov",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum source_mean_cov required for a replay row; zero keeps "
+            "rows without source coverage evidence"
+        ),
+    )
+    parser.add_argument(
+        "--max-component-introduced-novel-kmers",
+        type=int,
+        default=0,
+        help=(
+            "maximum component_introduced_novel_kmers allowed for a replay "
+            "row; zero disables this ceiling"
+        ),
+    )
+    parser.add_argument(
         "--allow-non-boundary-source",
         action="store_true",
         help="do not require boundary_container_source=true",
@@ -222,6 +244,8 @@ def main() -> int:
         rejected,
         args.min_trimmed_extension_bases,
         args.max_trimmed_extension_bases,
+        args.min_source_mean_cov,
+        args.max_component_introduced_novel_kmers,
         args.min_selected_sides_per_record,
     )
     return 0
@@ -310,6 +334,14 @@ def candidate_from_row(
         < args.min_source_bridge_support_sum
     ):
         return None, "source_bridge_support"
+    if parse_float(row.get("source_mean_cov", "0")) < args.min_source_mean_cov:
+        return None, "source_mean_cov"
+    if (
+        args.max_component_introduced_novel_kmers > 0
+        and parse_int(row.get("component_introduced_novel_kmers", "0"))
+        > args.max_component_introduced_novel_kmers
+    ):
+        return None, "component_novel_kmers"
     record_idx = parse_int(row.get("record_idx", "-1"))
     if record_idx < 0 or record_idx >= len(records):
         return None, "record_idx"
@@ -451,7 +483,10 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
         "candidate_max_same_component_shared_fraction",
         "candidate_contains_same_component_records",
         "candidate_contained_by_same_component_records",
+        "introduced_novel_kmers",
+        "component_introduced_novel_kmers",
         "source_bridge_support_sum",
+        "source_min_bridge_support",
         "source_mean_cov",
         "extension_sequence",
     ]
@@ -490,7 +525,12 @@ def write_selected(path: Path, selected: list[ReplayCandidate]) -> None:
                     "candidate_contained_by_same_component_records": row.get(
                         "candidate_contained_by_same_component_records", ""
                     ),
+                    "introduced_novel_kmers": row.get("introduced_novel_kmers", ""),
+                    "component_introduced_novel_kmers": row.get(
+                        "component_introduced_novel_kmers", ""
+                    ),
                     "source_bridge_support_sum": row.get("source_bridge_support_sum", ""),
+                    "source_min_bridge_support": row.get("source_min_bridge_support", ""),
                     "source_mean_cov": row.get("source_mean_cov", ""),
                     "extension_sequence": row.get("extension_sequence", ""),
                 }
@@ -801,6 +841,8 @@ def write_summary(
     rejected: Counter[str],
     min_trimmed_extension_bases: int,
     max_trimmed_extension_bases: int,
+    min_source_mean_cov: float,
+    max_component_introduced_novel_kmers: int,
     min_sides_per_record: int,
 ) -> None:
     prefix_patches = [candidate for candidate in selected if candidate.side == "prefix"]
@@ -823,6 +865,10 @@ def write_summary(
         "added_bases": str(sum(candidate.added_bases for candidate in selected)),
         "min_trimmed_extension_bases": str(min_trimmed_extension_bases),
         "max_trimmed_extension_bases": str(max_trimmed_extension_bases),
+        "min_source_mean_cov": format_number(min_source_mean_cov),
+        "max_component_introduced_novel_kmers": str(
+            max_component_introduced_novel_kmers
+        ),
         "pre_side_filter_selected_rows": str(len(selected_before_side_filter)),
         "selection_min_sides_per_record": str(min_sides_per_record),
         "selection_side_filtered_rows": str(

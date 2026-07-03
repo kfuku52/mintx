@@ -2774,3 +2774,69 @@ cycle should make the discovery stage explicit: build a truth-free terminal
 adjacency/extension selector that can retain the k-mer gains seen in the open
 support-rejected replay while dropping the novel-kmer uncontained rows before
 they enter the assembly.
+
+## Cycle 66 Performance Snapshot
+
+Cycle 66 attacks that support-rejected terminal boundary directly. The new
+calibration selector adds truth-free `source_mean_cov` and
+`component_introduced_novel_kmers` gates to
+`bench/replay_read_terminal_support_rejected.py`, forwards them through
+`bench/compare.py` and both panel runners, and records the selected-row source
+coverage, bridge, and novel-k-mer evidence in the replay sidecar. The promoted
+probe is deliberately narrow: suffix-only support-rejected replay with
+`source_mean_cov>=4.5`, `max_trimmed_extension_bases=10`, and
+`max_component_introduced_novel_kmers=10`.
+
+The selector grid shows why the ceiling is tight. On the same three seed
+Arabidopsis degraded panel, `source_mean_cov>=4.5` plus the `10` bp/k-mer
+ceiling keeps k-mer precision at `1.0` with zero uncontained contigs. Widening
+the same selector to `15` or `20` bp introduces a seed-level novel-kmer
+uncontained contig, so those wider settings remain rejected. The accepted
+Cycle 66 compare applies `8` suffix replay rows totaling `44` bases, improves
+k-mer coverage for `45` transcripts and interval coverage for `39`, and
+worsens no interval coverage records. Full/full-contained recall and the
+partial interval counts remain flat, so this is a safe terminal-extension
+selector step rather than the full conversion breakthrough.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-supportrejected-cov45b10-cycle66/`. The machine-readable
+table is
+`work/degraded-recall-supportrejected-cov45b10-cycle66/cycle66_performance_summary.tsv`.
+Cycle 56 is the 10-cycle comparison point and Cycle 65 is the previous cycle.
+
+| metric | Cycle 56 baseline | Cycle 65 previous | Cycle 66 current | delta Cycle 66 vs Cycle 65 | delta Cycle 66 vs Cycle 56 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| full/contained recall | 0.00111111111111111 | 0.00111111111111111 | 0.00111111111111111 | 0 | 0 |
+| partial interval recall | 0.553333333333333 | 0.637777777777778 | 0.637777777777778 | 0 | +0.0844444444444447 |
+| interval-covered transcripts | 499 | 575 | 575 | 0 | +76 |
+| interval-covered 25 recall | 0.24 | 0.255555555555556 | 0.255555555555556 | 0 | +0.015555555555556 |
+| interval-covered 50 recall | 0.0511111111111111 | 0.0566666666666667 | 0.0566666666666667 | 0 | +0.00555555555555558 |
+| interval-covered 75 recall | 0.00666666666666667 | 0.00777777777777778 | 0.00777777777777778 | 0 | +0.00111111111111111 |
+| mean transcript coverage | 0.145507803943254 | 0.159887634075608 | 0.159992708082545 | +0.000105074006937017 | +0.0144849041392911 |
+| k-mer recall | 0.076390856630445 | 0.0862980323343086 | 0.0863481030592075 | +5.00707248988902e-05 | +0.00995724642876246 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 355 | 449 | 449 | 0 | +94 |
+| assembly bases | 76728 | 87690 | 87734 | +44 | +11006 |
+| support-rejected replay selected rows | n/a | n/a | 8 | n/a | n/a |
+| support-rejected replay added bases | n/a | n/a | 44 | n/a | n/a |
+| replay k-mer improved transcripts | n/a | n/a | 45 | n/a | n/a |
+| replay interval improved transcripts | n/a | n/a | 39 | n/a | n/a |
+| replay interval worsened transcripts | n/a | n/a | 0 | n/a | n/a |
+| support-rejected min source mean cov | n/a | n/a | 4.5 | n/a | n/a |
+| support-rejected max extension bases | n/a | n/a | 10 | n/a | n/a |
+| support-rejected max component novel k-mers | n/a | n/a | 10 | n/a | n/a |
+| report min_len | 126 | 116 | 116 | 0 | -10 |
+| mean wall time, seconds | 0.171333333333333 | 0.173666666666667 | 0.200666666666667 | +0.027 | +0.0293333333333337 |
+| max peak RSS, bytes | 29650944 | 40710144 | 38092800 | -2617344 | +8441856 |
+
+The next partial-to-full cycle should stop treating these suffix additions as
+standalone terminal padding. The promising records now need a replacement-aware
+bridge/stitch pass: pair the accepted support-rejected suffix with neighboring
+partial records, require source coverage plus a short novel-kmer ceiling, and
+promote only when the patched sequence either increases interval coverage
+without novel uncontained evidence or becomes contained by a same-component
+partial island.

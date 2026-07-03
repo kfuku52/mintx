@@ -232,6 +232,69 @@ class ReplayReadTerminalSupportRejectedTest(unittest.TestCase):
             self.assertEqual(applied_row["source_bridge_support_sum"], "4")
             self.assertEqual(applied_row["sequence_after"], "AAACCCTTT")
 
+    def test_source_cov_and_component_novel_kmer_gates_filter_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "component.fa"
+            fasta.write_text(">rec1 len=6 path=a\nAAACCC\n")
+            records = root / "records.tsv"
+            records.write_text(
+                "candidate_id\trecord_idx\tside\tcompatible_support\t"
+                "trimmed_extension_bases\tnovelty_status\tstatus\t"
+                "candidate_sequence\tboundary_container_source\t"
+                "boundary_container_records\tboundary_container_exact_records\t"
+                "boundary_container_same_component_records\t"
+                "source_mean_cov\tcomponent_introduced_novel_kmers\t"
+                "source_min_bridge_support\textension_sequence\toverlap\n"
+                "rt_lowcov\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCGGG\ttrue\t1\t1\t1\t3.2\t3\t0\tGGG\t35\n"
+                "rt_highnovel\t0\tsuffix\t1\t4\tlocal_pass\tsupport_rejected\t"
+                "AAACCCTTTT\ttrue\t1\t1\t1\t5.5\t9\t0\tTTTT\t36\n"
+                "rt_keep\t0\tsuffix\t1\t3\tlocal_pass\tsupport_rejected\t"
+                "AAACCCAAA\ttrue\t1\t1\t1\t5.7\t4\t1\tAAA\t34\n"
+            )
+            out = root / "patched.fa"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    str(records),
+                    "--component-fasta",
+                    str(fasta),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--min-source-mean-cov",
+                    "4.0",
+                    "--max-component-introduced-novel-kmers",
+                    "5",
+                ],
+                check=True,
+            )
+
+            parsed = read_fasta(out)
+            self.assertEqual(parsed[0][1], "AAACCCAAA")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["eligible_rows"], "1")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["min_source_mean_cov"], "4")
+            self.assertEqual(summary_row["max_component_introduced_novel_kmers"], "5")
+            self.assertEqual(summary_row["rejected_source_mean_cov"], "1")
+            self.assertEqual(summary_row["rejected_component_novel_kmers"], "1")
+
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "rt_keep")
+            self.assertEqual(selected_row["source_mean_cov"], "5.7")
+            self.assertEqual(selected_row["component_introduced_novel_kmers"], "4")
+            self.assertEqual(selected_row["source_min_bridge_support"], "1")
+
     def test_max_trimmed_extension_bases_filters_long_singletons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

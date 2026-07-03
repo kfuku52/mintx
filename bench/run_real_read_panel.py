@@ -511,6 +511,21 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-source-mean-cov",
+        type=float,
+        default=None,
+        help="Forward a replay candidate minimum source_mean_cov filter.",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-max-component-introduced-novel-kmers",
+        type=int,
+        default=None,
+        help=(
+            "Forward a replay candidate maximum "
+            "component_introduced_novel_kmers filter."
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-native-replay",
         action="store_true",
         help="Forward native MinTx support-rejected read-terminal replay.",
@@ -3207,6 +3222,28 @@ def build_compare_cmd(
                 "--mintx-component-read-terminal-support-rejected-replay-max-trimmed-extension-bases",
                 str(
                     args.mintx_component_read_terminal_support_rejected_replay_max_trimmed_extension_bases
+                ),
+            ]
+        )
+    if (
+        args.mintx_component_read_terminal_support_rejected_replay_min_source_mean_cov
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-min-source-mean-cov",
+                f"{args.mintx_component_read_terminal_support_rejected_replay_min_source_mean_cov:.12g}",
+            ]
+        )
+    if (
+        args.mintx_component_read_terminal_support_rejected_replay_max_component_introduced_novel_kmers
+        is not None
+    ):
+        cmd.extend(
+            [
+                "--mintx-component-read-terminal-support-rejected-replay-max-component-introduced-novel-kmers",
+                str(
+                    args.mintx_component_read_terminal_support_rejected_replay_max_component_introduced_novel_kmers
                 ),
             ]
         )

@@ -476,6 +476,8 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_support_rejected_replay_min_boundary_container_records=0,
                 mintx_component_read_terminal_support_rejected_replay_min_selected_sides_per_record=2,
                 mintx_component_read_terminal_support_rejected_replay_min_source_bridge_support_sum=1,
+                mintx_component_read_terminal_support_rejected_replay_min_source_mean_cov=0.0,
+                mintx_component_read_terminal_support_rejected_replay_max_component_introduced_novel_kmers=0,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_boundary_source=True,
                 mintx_component_read_terminal_support_rejected_replay_allow_non_exact_boundary=False,
                 mintx_component_read_terminal_support_rejected_replay_allow_cross_component_boundary=False,
@@ -516,6 +518,14 @@ class CompareReadTerminalCandidateSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 "--min-source-bridge-support-sum 1",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
+                "--min-source-mean-cov 0",
+                result["read_terminal_support_rejected_replay_command"],
+            )
+            self.assertIn(
+                "--max-component-introduced-novel-kmers 0",
                 result["read_terminal_support_rejected_replay_command"],
             )
             self.assertIn(

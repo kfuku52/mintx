@@ -1560,6 +1560,24 @@ tail replay. The next mutating/native cycle should graduate the selected-similar
 tail guard first, while adding a stronger truth-free guard for pair-rescued
 tails before replaying them.
 
+Cycle 66 is recorded under
+`work/degraded-recall-supportrejected-cov45b10-cycle66/`. The current
+partial-to-full front is support-rejected read-terminal suffix replay, not
+boundary-join relaxation: open replay can improve k-mer coverage but introduces
+novel-kmer uncontained contigs, while prefix-only replay selects no rows. The
+new Cycle 66 selector exposes a safe narrow lane by requiring
+`source_mean_cov>=4.5`, `max_trimmed_extension_bases=10`, and
+`max_component_introduced_novel_kmers=10`; it applies `8` suffix rows / `44`
+bases across the three Arabidopsis degraded seeds, improves k-mer coverage for
+`45` transcripts and interval coverage for `39`, worsens no interval coverage,
+and keeps k-mer precision `1.0` with zero uncontained contigs. Full and
+full/contained recall remain flat, so the next mutating cycle should make this
+replacement-aware: use the accepted suffix rows as bridge/stitch seeds, join
+them to nearby same-component partial islands or exact terminal overlaps, and
+promote only when the combined sequence preserves the Cycle 66 source-coverage
+and short-novel-kmer gates while increasing transcript interval coverage
+without novel-uncontained evidence.
+
 ## Engineering Constraints
 
 - Keep raw unitig FASTA as a debug output.

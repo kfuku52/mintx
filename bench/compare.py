@@ -1213,6 +1213,23 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-min-source-mean-cov",
+        type=float,
+        default=None,
+        help=(
+            "forward --min-source-mean-cov to the support-rejected replayer"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-support-rejected-replay-max-component-introduced-novel-kmers",
+        type=int,
+        default=None,
+        help=(
+            "forward --max-component-introduced-novel-kmers to the "
+            "support-rejected replayer"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-support-rejected-replay-allow-non-boundary-source",
         action="store_true",
         help="forward --allow-non-boundary-source to the support-rejected replayer",
@@ -4816,6 +4833,30 @@ def run_read_terminal_support_rejected_replay(
             [
                 "--min-source-bridge-support-sum",
                 str(min_source_bridge_support_sum),
+            ]
+        )
+    min_source_mean_cov = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_min_source_mean_cov",
+        None,
+    )
+    if min_source_mean_cov is not None:
+        cmd.extend(
+            [
+                "--min-source-mean-cov",
+                f"{min_source_mean_cov:.12g}",
+            ]
+        )
+    max_component_introduced_novel_kmers = getattr(
+        args,
+        "mintx_component_read_terminal_support_rejected_replay_max_component_introduced_novel_kmers",
+        None,
+    )
+    if max_component_introduced_novel_kmers is not None:
+        cmd.extend(
+            [
+                "--max-component-introduced-novel-kmers",
+                str(max_component_introduced_novel_kmers),
             ]
         )
     if getattr(
