@@ -3466,7 +3466,7 @@ fn apply_component_preset(args: &mut AssembleArgs) {
         ComponentPreset::DegradedRecall => {
             args.k = 25;
             args.min_count = 2;
-            args.min_len = 150;
+            args.min_len = 130;
             apply_large_component_base_preset(args, 4);
             args.component_source_sink_selected_tail_replay = true;
             args.component_source_sink_selected_tail_post_stitch = true;
@@ -3846,7 +3846,7 @@ fn read_terminal_extend_preset_values(
                 suffix_min_source_mean_cov: 0.0,
                 singleton_require_source_local: false,
                 max_iters: 20,
-                max_add_per_side: 3,
+                max_add_per_side: 6,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -31782,7 +31782,7 @@ mod tests {
                 singleton_require_source_local: false,
 
                 max_iters: 20,
-                max_add_per_side: 3,
+                max_add_per_side: 6,
                 suffix_max_add_per_side: 16,
                 prefix_max_same_component_shared_fraction: None,
                 suffix_max_same_component_shared_fraction: 0.90,
@@ -39468,7 +39468,7 @@ mod tests {
         apply_component_preset(&mut args);
 
         assert_eq!(args.min_count, 2);
-        assert_eq!(args.min_len, 150);
+        assert_eq!(args.min_len, 130);
         assert!(args.component_source_sink_selected_tail_replay);
         assert!(args.component_source_sink_selected_tail_post_stitch);
         assert!(args.component_source_sink_selected_similar_promote);

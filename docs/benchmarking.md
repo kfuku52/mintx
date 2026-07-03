@@ -1994,3 +1994,63 @@ The next cycle should use these shorter emitted fragments and tiny safe prefix
 extensions as bridge anchors for multi-record stitch/extend logic; simply
 lowering `min_len` further is attractive on recall but currently fails the
 uncontained gate.
+
+## Cycle 53 Performance Snapshot
+
+Cycle 53 pushes the same partial-to-full frontier by finding a cleaner safety
+boundary for short emitted fragments and tiny read-terminal prefix extension.
+The `degraded-recall` preset now uses `min_len=130`, and the degraded
+read-terminal preset raises the prefix extension cap from `3` bp to `6` bp
+while keeping the suffix cap at `16` bp. This is still not a solved full-recall
+cycle: full and full/contained recall remain unchanged from Cycle 52. The gain
+is in partial-inclusive recall and transcript coverage, with all uncontained
+counters still zero.
+
+Arabidopsis degraded three-seed focused panel:
+`work/degraded-recall-minlen130-prefix6-cycle53/`. The machine-readable table
+is `work/degraded-recall-minlen130-prefix6-cycle53/cycle53_performance_summary.tsv`.
+
+| metric | Cycle 43 terminal-tail diagnostics | Cycle 52 minlen150 prefix3 | Cycle 53 minlen130 prefix6 | delta Cycle 53 vs Cycle 52 | delta Cycle 53 vs Cycle 43 |
+|---|---:|---:|---:|---:|---:|
+| full transcript recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| full/contained recall | 0 | 0.001111111111 | 0.001111111111 | 0 | +0.001111111111 |
+| partial interval recall | 0.182222222222 | 0.453333333333 | 0.537777777778 | +0.084444444444 | +0.355555555556 |
+| interval-covered transcripts | 164 | 409 | 485 | +76 | +321 |
+| interval-covered 25 recall | 0.075555555556 | 0.176666666667 | 0.235555555556 | +0.058888888889 | +0.160000000000 |
+| interval-covered 50 recall | 0.008888888889 | 0.033333333333 | 0.046666666667 | +0.013333333333 | +0.037777777778 |
+| interval-covered 75 recall | 0.001111111111 | 0.003333333333 | 0.004444444444 | +0.001111111111 | +0.003333333333 |
+| mean transcript coverage | 0.044019496706 | 0.113084872693 | 0.140042011556 | +0.026957138863 | +0.096022514850 |
+| k-mer recall | 0.018506822705 | 0.060161113937 | 0.073757591689 | +0.013596477752 | +0.055250768984 |
+| k-mer precision | 1 | 1 | 1 | 0 | 0 |
+| uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| novel-kmer uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| truth-kmer-supported uncontained contigs | 0 | 0 | 0 | 0 | 0 |
+| assembly records | 50 | 218 | 329 | +111 | +279 |
+| assembly bases | 17941 | 59384 | 74001 | +14617 | +56060 |
+| read-terminal prefix added bases | 0 | 22 | 112 | +90 | +112 |
+| read-terminal suffix added bases | 77 | 132 | 180 | +48 | +103 |
+| read-terminal extended paths | 8 | 26 | 53 | +27 | +45 |
+| selected-tail restored records | 0 | 20 | 22 | +2 | +22 |
+| selected-tail restored bases | 0 | 219 | 255 | +36 | +255 |
+| selected-similar promote records | 0 | 6 | 6 | 0 | +6 |
+| selected-similar promote added bases | 0 | 117 | 117 | 0 | +117 |
+| post-stitch edges | 0 | 0 | 0 | 0 | 0 |
+| mean wall time, seconds | 0.160000000000 | 0.191333333333 | 0.201000000000 | +0.009666666667 | +0.041000000000 |
+| max peak RSS, bytes | 22765568 | 29241344 | 29618176 | +376832 | +6852608 |
+
+Rejected Cycle 53 boundary probes:
+
+| probe | full/contained recall | partial interval recall | mean transcript coverage | k-mer recall | k-mer precision | uncontained contigs | novel-kmer uncontained | truth-kmer-supported uncontained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cycle 53 minlen128 prefix6 rejected | 0.001111111111 | 0.545555555556 | 0.143908946661 | 0.075778628221 | 1.000000000000 | 1 | 0 | 1 |
+| Cycle 53 minlen125 prefix6 rejected | 0.001111111111 | 0.564444444444 | 0.148450368053 | 0.078575760990 | 1.000000000000 | 2 | 0 | 2 |
+| Cycle 53 minlen150 prefix10 rejected | 0.001111111111 | 0.451111111111 | 0.113060792291 | 0.060378466402 | 0.999772162217 | 2 | 2 | 0 |
+| Cycle 53 minlen150 prefix16 rejected | 0.001111111111 | 0.447777777778 | 0.111725777359 | 0.060692546404 | 0.999231062395 | 5 | 5 | 0 |
+
+The safe boundary for this panel is therefore `min_len=130` plus a `6` bp
+prefix cap. Lowering the length threshold further improves partial metrics but
+starts emitting truth-kmer-supported uncontained records; widening prefix
+extension beyond `6` bp creates novel-kmer uncontained contigs. The next cycle
+should stop relying on shorter standalone output as the main lever and instead
+convert the newly exposed 130-149 bp fragments into explicit multi-record
+stitch or bridge candidates.
