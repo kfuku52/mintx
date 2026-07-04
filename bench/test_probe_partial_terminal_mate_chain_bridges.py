@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -120,6 +121,86 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertIn("len=4", records[0].header)
         self.assertIn("trim_left_bases=2", records[0].header)
         self.assertIn("trim_right_bases=4", records[0].header)
+
+    def test_read_kmer_trim_finds_first_supported_left_kmer(self) -> None:
+        sequence = "ACACACACGTTTGGCA"
+        counts = Counter(
+            {
+                BRIDGES.canonical_kmer("ACACGTTT"): 2,
+                BRIDGES.canonical_kmer("GTTTGGCA"): 3,
+            }
+        )
+
+        left, right = BRIDGES.read_kmer_trim_bases(
+            sequence,
+            8,
+            3,
+            "left",
+            counts,
+        )
+
+        self.assertEqual(left, 8)
+        self.assertEqual(right, 0)
+
+    def test_read_kmer_trim_respects_right_only_without_supported_kmer(self) -> None:
+        sequence = "ACACACACGTTTGGCA"
+
+        left, right = BRIDGES.read_kmer_trim_bases(
+            sequence,
+            8,
+            3,
+            "right",
+            Counter(),
+        )
+
+        self.assertEqual(left, 0)
+        self.assertEqual(right, len(sequence))
+
+    def test_select_materialization_rows_records_read_kmer_trim(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=3,
+            selected_read_kmer_trim_ends="left",
+            require_selected_read_kmer_trim=False,
+        )
+        row = {
+            "materialization_ready": "true",
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_component_record": "terminalA",
+            "target_component_record": "mateA",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "8",
+            "path_min_edge_count": "1",
+            "source_orientation": "+",
+            "target_orientation": "+",
+            "source_record": "terminalA",
+            "target_record": "mateA",
+            "bridge_sequence": "ACACACACGTTTGGCA",
+        }
+        counts = Counter({BRIDGES.canonical_kmer("GTTTGGCA"): 3})
+
+        selected = BRIDGES.select_materialization_rows([row], args, set(), counts)
+
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["selected_trim_left_bases"], "8")
+        self.assertEqual(selected[0]["selected_read_kmer_trim_left_bases"], "8")
+        self.assertEqual(selected[0]["materialized_bases"], "8")
+
+        args.require_selected_read_kmer_trim = True
+        untrimmed_counts = Counter({BRIDGES.canonical_kmer("ACACACAC"): 3})
+        self.assertEqual(
+            BRIDGES.select_materialization_rows([row.copy()], args, set(), untrimmed_counts),
+            [],
+        )
 
     def test_side_aware_left_terminal_bridge_outputs_forward_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

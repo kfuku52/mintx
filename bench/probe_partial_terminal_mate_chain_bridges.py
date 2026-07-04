@@ -54,6 +54,8 @@ BRIDGE_FIELDS = [
     "terminal_boundary_extension_bases",
     "selected_trim_left_bases",
     "selected_trim_right_bases",
+    "selected_read_kmer_trim_left_bases",
+    "selected_read_kmer_trim_right_bases",
     "materialized_bases",
     "materialization_ready",
     "selected",
@@ -77,7 +79,9 @@ SUMMARY_FIELDS = [
     "selected_overlap_filtered_rows",
     "selected_gap_filtered_rows",
     "selected_terminal_boundary_filtered_rows",
+    "selected_read_kmer_trim_required_filtered_rows",
     "selected_trim_filtered_rows",
+    "selected_read_kmer_trimmed_rows",
     "no_local_walk_rows",
     "ambiguous_rows",
     "state_limit_rows",
@@ -91,6 +95,7 @@ SUMMARY_FIELDS = [
     "require_selected_terminal_bridge",
     "require_selected_terminal_source",
     "require_selected_terminal_boundary_extension",
+    "require_selected_read_kmer_trim",
     "terminal_orientations",
     "terminal_record_filters",
     "min_selected_overlap_equivalent_bases",
@@ -98,6 +103,9 @@ SUMMARY_FIELDS = [
     "max_extension_bases",
     "selected_trim_left_bases",
     "selected_trim_right_bases",
+    "selected_read_kmer_trim_k",
+    "selected_read_kmer_trim_min_count",
+    "selected_read_kmer_trim_ends",
     "terminal_pair_windows",
     "component_fasta",
     "mate_chains",
@@ -192,6 +200,32 @@ def main() -> int:
         default=0,
         help="trim this many bases from the right end of selected bridge materializations",
     )
+    parser.add_argument(
+        "--selected-read-kmer-trim-k",
+        type=int,
+        default=25,
+        help="k-mer size for optional read-support end trimming of selected bridges",
+    )
+    parser.add_argument(
+        "--selected-read-kmer-trim-min-count",
+        type=int,
+        default=0,
+        help=(
+            "when positive, trim selected bridge ends until the first/last "
+            "canonical read k-mer has at least this count"
+        ),
+    )
+    parser.add_argument(
+        "--selected-read-kmer-trim-ends",
+        choices=["left", "right", "both"],
+        default="both",
+        help="which selected bridge ends can be trimmed by read-kmer support",
+    )
+    parser.add_argument(
+        "--require-selected-read-kmer-trim",
+        action="store_true",
+        help="only select rows where optional read-kmer trimming removes at least one base",
+    )
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
     parser.add_argument(
@@ -258,6 +292,10 @@ def main() -> int:
         parser.error("--selected-trim-left-bases must be non-negative")
     if args.selected_trim_right_bases < 0:
         parser.error("--selected-trim-right-bases must be non-negative")
+    if args.selected_read_kmer_trim_k <= 0:
+        parser.error("--selected-read-kmer-trim-k must be positive")
+    if args.selected_read_kmer_trim_min_count < 0:
+        parser.error("--selected-read-kmer-trim-min-count must be non-negative")
     if args.max_paths <= 0:
         parser.error("--max-paths must be positive")
 
@@ -269,6 +307,7 @@ def main() -> int:
     mate_segments = build_mate_segments(mate_rows, mate_fasta, component_records, args)
     reads = read_fastx(args.left) + read_fastx(args.right)
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
+    read_trim_counts = selected_read_kmer_trim_counts(reads, args)
 
     rows = probe_pairs(terminal_segments + mate_segments, graph, args)
     rows.sort(key=row_sort_key)
@@ -279,6 +318,7 @@ def main() -> int:
         rows,
         args,
         {record.name for record in component_records},
+        read_trim_counts,
     )
     materialized = materialized_records(selected)
     drops = dropped_component_records(selected, args.drop_terminal_records)
@@ -303,6 +343,7 @@ def main() -> int:
                 selected,
                 drops,
                 replay_records if args.replay_out else [],
+                read_trim_counts,
                 args,
             )
         ],
@@ -550,6 +591,8 @@ def result_row(
         "terminal_boundary_extension_bases": boundary["terminal_boundary_extension_bases"],
         "selected_trim_left_bases": "0",
         "selected_trim_right_bases": "0",
+        "selected_read_kmer_trim_left_bases": "0",
+        "selected_read_kmer_trim_right_bases": "0",
         "materialized_bases": "",
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
@@ -644,6 +687,7 @@ def select_materialization_rows(
     rows: list[dict[str, str]],
     args: argparse.Namespace,
     existing_record_names: set[str] | None = None,
+    read_trim_counts: Counter[str] | None = None,
 ) -> list[dict[str, str]]:
     selected: list[dict[str, str]] = []
     used_records: set[str] = set()
@@ -654,7 +698,7 @@ def select_materialization_rows(
             row
             for row in rows
             if row.get("materialization_ready") == "true"
-            and selected_row_allowed(row, args)
+            and selected_row_allowed(row, args, read_trim_counts)
         ],
         key=selection_sort_key,
     ):
@@ -663,9 +707,12 @@ def select_materialization_rows(
         if source in used_records or target in used_records:
             continue
         row["selected"] = "true"
-        row["selected_trim_left_bases"] = str(args.selected_trim_left_bases)
-        row["selected_trim_right_bases"] = str(args.selected_trim_right_bases)
-        row["materialized_bases"] = str(len(trimmed_bridge_sequence(row, args)))
+        trim = selected_trim_bases(row, args, read_trim_counts)
+        row["selected_trim_left_bases"] = str(trim["left"])
+        row["selected_trim_right_bases"] = str(trim["right"])
+        row["selected_read_kmer_trim_left_bases"] = str(trim["read_left"])
+        row["selected_read_kmer_trim_right_bases"] = str(trim["read_right"])
+        row["materialized_bases"] = str(len(trim_sequence_by_bases(row, trim)))
         output_name, next_name_index = next_materialized_record_name(
             used_output_names,
             next_name_index,
@@ -687,7 +734,11 @@ def next_materialized_record_name(used_names: set[str], start_index: int) -> tup
             return candidate, index
 
 
-def selected_row_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+def selected_row_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
     if args.require_selected_terminal_bridge and not terminal_bridge_row(row):
         return False
     if args.require_selected_terminal_source and row.get("source_kind", "") != "terminal":
@@ -708,7 +759,13 @@ def selected_row_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
         and parse_int(row.get("terminal_boundary_extension_bases", "0")) <= 0
     ):
         return False
-    if len(trimmed_bridge_sequence(row, args)) <= 0:
+    trim = selected_trim_bases(row, args, read_trim_counts)
+    if (
+        getattr(args, "require_selected_read_kmer_trim", False)
+        and trim["read_left"] + trim["read_right"] <= 0
+    ):
+        return False
+    if len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0:
         return False
     return True
 
@@ -750,12 +807,66 @@ def selected_bridge_sequence(row: dict[str, str]) -> str:
     return trim_sequence(row.get("bridge_sequence", ""), left, right)
 
 
-def trimmed_bridge_sequence(row: dict[str, str], args: argparse.Namespace) -> str:
-    return trim_sequence(
+def trimmed_bridge_sequence(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> str:
+    return trim_sequence_by_bases(row, selected_trim_bases(row, args, read_trim_counts))
+
+
+def trim_sequence_by_bases(row: dict[str, str], trim: dict[str, int]) -> str:
+    return trim_sequence(row.get("bridge_sequence", ""), trim["left"], trim["right"])
+
+
+def selected_trim_bases(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> dict[str, int]:
+    read_left, read_right = read_kmer_trim_bases(
         row.get("bridge_sequence", ""),
-        args.selected_trim_left_bases,
-        args.selected_trim_right_bases,
+        getattr(args, "selected_read_kmer_trim_k", 25),
+        getattr(args, "selected_read_kmer_trim_min_count", 0),
+        getattr(args, "selected_read_kmer_trim_ends", "both"),
+        read_trim_counts,
     )
+    left = max(getattr(args, "selected_trim_left_bases", 0), read_left)
+    right = max(getattr(args, "selected_trim_right_bases", 0), read_right)
+    return {
+        "left": left,
+        "right": right,
+        "read_left": read_left,
+        "read_right": read_right,
+    }
+
+
+def read_kmer_trim_bases(
+    sequence: str,
+    k: int,
+    min_count: int,
+    ends: str,
+    counts: Counter[str] | None,
+) -> tuple[int, int]:
+    if min_count <= 0 or counts is None or k <= 0 or len(sequence) < k:
+        return 0, 0
+    good_offsets = [
+        offset
+        for offset in range(0, len(sequence) - k + 1)
+        if counts.get(canonical_kmer(sequence[offset : offset + k].upper()), 0)
+        >= min_count
+    ]
+    if not good_offsets:
+        if ends == "right":
+            return 0, len(sequence)
+        return len(sequence), 0
+    left = min(good_offsets) if ends in {"left", "both"} else 0
+    right = (
+        len(sequence) - (max(good_offsets) + k)
+        if ends in {"right", "both"}
+        else 0
+    )
+    return left, max(0, right)
 
 
 def trim_sequence(sequence: str, left: int, right: int) -> str:
@@ -763,6 +874,27 @@ def trim_sequence(sequence: str, left: int, right: int) -> str:
     if left < 0 or right < 0 or left >= end:
         return ""
     return sequence[left:end]
+
+
+def selected_read_kmer_trim_counts(
+    reads: list[str],
+    args: argparse.Namespace,
+) -> Counter[str] | None:
+    min_count = getattr(args, "selected_read_kmer_trim_min_count", 0)
+    if min_count <= 0:
+        return None
+    k = getattr(args, "selected_read_kmer_trim_k", 25)
+    counts: Counter[str] = Counter()
+    for read in reads:
+        read = read.upper()
+        for offset in range(0, len(read) - k + 1):
+            counts[canonical_kmer(read[offset : offset + k])] += 1
+    return counts
+
+
+def canonical_kmer(kmer: str) -> str:
+    rc = reverse_complement(kmer)
+    return kmer if kmer <= rc else rc
 
 
 def dropped_component_records(rows: list[dict[str, str]], drop_terminal_records: bool) -> set[str]:
@@ -791,11 +923,14 @@ def summary_row(
     selected: list[dict[str, str]],
     drops: set[str],
     replay_records: list[FastaRecord],
+    read_trim_counts: Counter[str] | None,
     args: argparse.Namespace,
 ) -> dict[str, str]:
     counts = Counter(row.get("status", "") for row in rows)
     ready_rows = [row for row in rows if row.get("materialization_ready") == "true"]
-    selection_pass_rows = [row for row in ready_rows if selected_row_allowed(row, args)]
+    selection_pass_rows = [
+        row for row in ready_rows if selected_row_allowed(row, args, read_trim_counts)
+    ]
     return {
         "label": args.label or join_ordered(row.get("label", "") for row in terminal_rows),
         "input_terminal_rows": str(len(terminal_rows)),
@@ -855,6 +990,22 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_read_kmer_trim_required_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and args.require_selected_read_kmer_trim
+                and sum(
+                    selected_trim_bases(row, args, read_trim_counts)[key]
+                    for key in ("read_left", "read_right")
+                )
+                <= 0
+                for row in ready_rows
+            )
+        ),
         "selected_trim_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -862,8 +1013,16 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args)
-                and len(trimmed_bridge_sequence(row, args)) <= 0
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0
                 for row in ready_rows
+            )
+        ),
+        "selected_read_kmer_trimmed_rows": str(
+            sum(
+                parse_int(row.get("selected_read_kmer_trim_left_bases", "0")) > 0
+                or parse_int(row.get("selected_read_kmer_trim_right_bases", "0")) > 0
+                for row in selected
             )
         ),
         "no_local_walk_rows": str(counts.get("no_local_walk", 0)),
@@ -885,6 +1044,9 @@ def summary_row(
         "require_selected_terminal_boundary_extension": (
             "true" if args.require_selected_terminal_boundary_extension else "false"
         ),
+        "require_selected_read_kmer_trim": (
+            "true" if args.require_selected_read_kmer_trim else "false"
+        ),
         "terminal_orientations": args.terminal_orientations,
         "terminal_record_filters": ";".join(args.terminal_record),
         "min_selected_overlap_equivalent_bases": str(
@@ -897,6 +1059,9 @@ def summary_row(
         "max_extension_bases": str(args.max_extension_bases),
         "selected_trim_left_bases": str(args.selected_trim_left_bases),
         "selected_trim_right_bases": str(args.selected_trim_right_bases),
+        "selected_read_kmer_trim_k": str(args.selected_read_kmer_trim_k),
+        "selected_read_kmer_trim_min_count": str(args.selected_read_kmer_trim_min_count),
+        "selected_read_kmer_trim_ends": args.selected_read_kmer_trim_ends,
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
         "mate_chains": str(args.mate_chains),
@@ -935,6 +1100,17 @@ def terminal_boundary_selection_allowed(row: dict[str, str], args: argparse.Name
         not args.require_selected_terminal_boundary_extension
         or parse_int(row.get("terminal_boundary_extension_bases", "0")) > 0
     )
+
+
+def read_kmer_trim_required_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> bool:
+    if not getattr(args, "require_selected_read_kmer_trim", False):
+        return True
+    trim = selected_trim_bases(row, args, read_trim_counts)
+    return trim["read_left"] + trim["read_right"] > 0
 
 
 def terminal_bridge_row(row: dict[str, str]) -> bool:
@@ -997,9 +1173,22 @@ def selection_reason(args: argparse.Namespace) -> str:
             f";trim_left_bases={args.selected_trim_left_bases}"
             f";trim_right_bases={args.selected_trim_right_bases}"
         )
+    read_trim = ""
+    if args.selected_read_kmer_trim_min_count > 0:
+        read_trim = (
+            f";read_kmer_trim_k={args.selected_read_kmer_trim_k}"
+            f";read_kmer_trim_min_count={args.selected_read_kmer_trim_min_count}"
+            f";read_kmer_trim_ends={args.selected_read_kmer_trim_ends}"
+        )
+    require_read_trim = (
+        ";read_kmer_trim_required"
+        if args.require_selected_read_kmer_trim
+        else ""
+    )
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
-        f"path_min_edge_count>={args.ready_min_path_edge_count}{safe}{boundary}{trim};"
+        f"path_min_edge_count>={args.ready_min_path_edge_count}"
+        f"{safe}{boundary}{trim}{read_trim}{require_read_trim};"
         "non_overlapping_source_records"
     )
 

@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 167 turns the Cycle166 truth-guided trim into a truth-free selected
+  read-kmer end-trim selector for terminal mate-chain bridges.
+  `bench/probe_partial_terminal_mate_chain_bridges.py` now supports
+  `--selected-read-kmer-trim-k`, `--selected-read-kmer-trim-min-count`,
+  `--selected-read-kmer-trim-ends`, and
+  `--require-selected-read-kmer-trim`, and records the selected read-kmer trim
+  in selected TSV rows and FASTA headers. The accepted replay starts from the
+  Cycle166 trimmed assembly, requires right-boundary movement plus read-kmer
+  right trim count `5`, and selects two trimmed bridges: AT1G30814.2
+  `partial_terminal_extension_74 -> partial_terminal_mate_single_7`
+  (`92` bp boundary extension, `45` bp right trim, `511` bp materialized) and
+  AT3G63400.4 `partial_terminal_extension_86 ->
+  partial_terminal_mate_single_8` (`133` bp boundary extension, `60` bp right
+  trim, `245` bp materialized). A follow-on read-kmer-safe postwalk then
+  materializes `partial_terminal_extension_87` from
+  `partial_terminal_mate_bridge_6`, adding `80` bp to AT3G63400.4 with `0`
+  novel 25-mers and support fraction `1.0`. Full recall,
+  truth-contained recall, and full/contained recall remain explicitly `0`;
+  this is still partial-to-longer-partial recovery rather than full conversion.
+  The measurable movement versus Cycle166 is mean transcript coverage
+  `0.19184282353654203 -> 0.19217995873265864`, with interval-75 recall
+  unchanged at `0.056666666666666664`, k-mer recall unchanged at
+  `0.09905468747332881`, and precision/uncontained/path-chimeric preserved at
+  `1.0`/`0`/`0`. Per-transcript interval coverage improves for AT1G30814.2 by
+  `0.02957835116425425` and AT3G63400.4 by `0.07156220767072029`. The guard
+  passes versus Cycle166 with `2 / 300` interval improvements and no interval,
+  k-mer, status, or full-recall regressions, and versus Cycle157 with
+  `11 / 300` interval and `12 / 300` k-mer improvements. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle167/cycle167_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle167/cycle167_performance_details.tsv`.
+  Post-refresh still has `19` terminal targets; AT4G10925.3 left gap `169`
+  remains the top backlog, and the next immediate postwalk candidate is
+  AT3G63400.4 right `80` bp from `partial_terminal_extension_87` with path
+  edge count `3`;
 - Cycle 166 moves the partial-to-full bridge path from safe no-op mate bridges
   to a boundary-moving, trimmed materialization. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now reports terminal-boundary placement for each emitted bridge

@@ -4834,6 +4834,90 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 167 Performance Snapshot
+
+Cycle 167 converts the Cycle166 truth-guided trim into a truth-free selected
+read-kmer end-trim selector for terminal mate-chain bridges. The bridge probe
+now accepts `--selected-read-kmer-trim-k`,
+`--selected-read-kmer-trim-min-count`, `--selected-read-kmer-trim-ends`, and
+`--require-selected-read-kmer-trim`. When enabled, it counts canonical k-mers in
+the input reads, trims selected bridge ends until the retained end has enough
+read support, records the read-kmer trim in both selected TSV rows and FASTA
+headers, and can reject candidate rows that would not require any read-kmer
+trim at all.
+
+The accepted Cycle167 replay starts from the Cycle166 trimmed assembly and
+requires right-boundary movement plus a selected read-kmer right trim at count
+`5`. This admits two right-side bridges and filters one otherwise passing
+no-trim row: AT1G30814.2 from `partial_terminal_extension_74` to
+`partial_terminal_mate_single_7` extends the right boundary by `92` bp, trims
+`45` unsupported right-end bases, and materializes `511` bp; AT3G63400.4 from
+`partial_terminal_extension_86` to `partial_terminal_mate_single_8` extends the
+right boundary by `133` bp, trims `60` unsupported right-end bases, and
+materializes `245` bp. A follow-on terminal-walk pass then consumes the new
+AT3G63400 bridge with read-kmer safety (`0` novel 25-mers, support fraction
+`1.0`) and adds the `80` bp `partial_terminal_extension_87`, reducing the
+AT3G63400.4 right gap from Cycle166 `349` bp to `196` bp.
+
+Full transcript recall, truth-contained recall, and full-or-contained recall
+remain explicitly `0`; Cycle167 is still partial-to-longer-partial movement,
+not a full transcript conversion. The gain is that already recovered partials
+become longer under a truth-free gate: mean transcript coverage improves
+`0.19184282353654203 -> 0.19217995873265864` versus Cycle166, while
+precision/uncontained/path-chimeric remain `1.0`/`0`/`0`. AT1G30814.2 interval
+coverage improves by `0.02957835116425425`; AT3G63400.4 improves by
+`0.07156220767072029` after the bridge plus postwalk extension. The all
+transcript guard passes versus Cycle166 with `2 / 300` interval improvements,
+`0` interval regressions, `0` k-mer regressions, and `0` full-recall losses.
+Versus the explicit Cycle157 10-cycle baseline, Cycle167 has `11 / 300`
+interval improvements and `12 / 300` k-mer improvements with no regressions.
+
+Cycle 167 partial-to-full read-kmer trim audit:
+`work/readterm-partial-to-full-cycle167/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle167/cycle167_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle167/cycle167_performance_details.tsv`.
+Cycle 157 is the explicit 10-cycle baseline and Cycle 166 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 157 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1891214503545126 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56716 | 1413.2633333333333 |
+| 166 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19184282353654203 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.7966666666666666 | 239 | 57761 | 1410.8433333333332 |
+| 167 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19217995873265864 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58597 | 1410.8433333333332 |
+
+| metric | Cycle 167 current | delta Cycle 167 vs Cycle 166 | delta Cycle 167 vs Cycle 157 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.19217995873265864 | +0.00033713519611661 | +0.00305850837814604 |
+| seed3 replay k-mer recall | 0.09905468747332881 | 0 | +0.00049501739388705 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.8033333333333333 | +0.0066666666666667 | +0.01 |
+| seed3 replay assembly records | 241 | +2 | +3 |
+| seed3 replay assembly bases | 58597 | +836 | +1881 |
+| seed3 replay mean largest gap bases | 1410.8433333333332 | 0 | -2.42 |
+| accepted read-kmer-trim bridges | 2 | n/a | n/a |
+| accepted bridge genes/transcripts | AT1G30814;AT3G63400 / AT1G30814.2;AT3G63400.4 | n/a | n/a |
+| accepted bridge right trims / materialized bases | 45;60 / 511;245 | n/a | n/a |
+| postwalk applied extension | AT3G63400.4 / partial_terminal_extension_87 / 80 bp | n/a | n/a |
+| guard status vs Cycle166 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle166 | 2 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle166 | 0 / 0 | n/a | n/a |
+| guard status vs Cycle157 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle157 | 11 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle157 | 12 / 0 | n/a | n/a |
+| post-refresh terminal targets | 19 | n/a | n/a |
+| post-refresh terminal-walk candidates | 1 | n/a | n/a |
+| next top terminal backlog | AT4G10925.3 left gap 169 | n/a | n/a |
+| next postwalk candidate | AT3G63400.4 right 80 bp from partial_terminal_extension_87, path edge 3 | n/a | n/a |
+
 ## Cycle 166 Performance Snapshot
 
 Cycle 166 moves the partial-to-full bridge path from "safe but no-gain" terminal
