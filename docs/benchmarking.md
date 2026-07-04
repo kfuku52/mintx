@@ -289,6 +289,19 @@ branch copies but a single low-novel bridge still looks read-supported. In the
 Cycle241 degraded Arabidopsis replay, AT1G30814 passed endpoint and read-kmer
 relaxed checks with one component-novel k-mer, but that novel k-mer had zero
 distinct read-pair support and was rejected by this gate.
+If unanchored component-novel pair support is still too permissive, require the
+novel sequence to be source-anchored. The bridge probe also reports
+`selected_component_novel_source_pair_supported_kmers` and
+`selected_component_novel_source_pair_supported_fraction`; set
+`--min-selected-component-novel-source-pair-support`, then gate with
+`--min-selected-component-novel-source-pair-supported-kmers` and/or
+`--min-selected-component-novel-source-pair-supported-fraction`. A k-mer only
+counts when one mate supports the source walk seed and the other mate supports
+that component-novel k-mer, so this is the stricter bridge/scaffold proof to
+use before raising the max component-novel ceiling. In the Cycle242 replay,
+AT4G03450 had `102/117` unanchored pair-supported novel k-mers, but `0/117`
+source-anchored supported novel k-mers, and was rejected without losing any
+covered transcript.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

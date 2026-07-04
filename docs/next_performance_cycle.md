@@ -6,6 +6,60 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 242 adds source-anchored component-novel pair support to the terminal
+  mate-chain bridge probe. Cycle241 showed that ordinary component-novel pair
+  support can still be too broad: AT4G03450 has many novel k-mers seen by read
+  pairs somewhere in the library, but those reads are not repeatedly anchored
+  back to the terminal source boundary. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now reports `selected_component_novel_source_pair_supported_kmers` and
+  `selected_component_novel_source_pair_supported_fraction`, and exposes
+  `--min-selected-component-novel-source-pair-support`,
+  `--min-selected-component-novel-source-pair-supported-kmers`, and
+  `--min-selected-component-novel-source-pair-supported-fraction`.
+  A k-mer only counts when one mate supports the source walk seed and the other
+  mate supports that selected component-novel k-mer. This is closer to the
+  paired scaffolding logic used by transcriptome assemblers than unanchored
+  read-pair abundance: the new sequence must be linked back to the partial
+  transcript that is being extended.
+
+  The official Cycle242 replay starts from the Cycle241 replay and keeps the
+  Cycle241 endpoint/read-kmer checks. It deliberately relaxes the unanchored
+  component-novel supported fraction from `1.0` to `0.5`, then requires source
+  anchored component-novel support `>=2`, at least one supported novel k-mer,
+  and source-supported fraction `1.0`. It selects no mate-chain bridge rows.
+  The diagnostic split is now sharper: AT4G03450 has
+  `selected_component_novel_kmers=117`,
+  `selected_component_novel_pair_supported_kmers=102`, and unanchored supported
+  fraction `0.871794871795`, but
+  `selected_component_novel_source_pair_supported_kmers=0`, so it is rejected
+  by the new source-anchored gate instead of only by a very strict unanchored
+  fraction. AT1G30814 remains rejected by the ordinary component-novel pair
+  gate (`0/1` supported). The summary records `1` source-anchored gate
+  rejection, `1` unanchored component-novel pair rejection, and `3`
+  source-target seed-pair rejections.
+
+  The all-transcript delta guard passes with `0` interval/k-mer/status/full
+  losses and `0` gains. As with Cycle241, this is not a recall-gain cycle:
+  Cycle242 preserves Cycle241's full, contained, partial, interval, and k-mer
+  metrics exactly. The improvement is that the next constructive fullization
+  attempt can allow more high-novel terminal bridge sequence while still
+  requiring repeated source-anchored fragment evidence, instead of relying on
+  unanchored library-wide k-mer support.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle232 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.21259127000494468 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9433333333333334 | 283 | 76224 | 1399.3566666666666 |
+  | Cycle241 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle242 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle242/cycle242_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle242/cycle242_performance_details.tsv`.
+  The next fullization cycle should use this gate to run a more constructive
+  high-novel bridge or two-sided stitch replay, where the new sequence is
+  accepted only when enough component-novel k-mers are source-anchored by
+  distinct pairs.
 - Cycle 241 adds selected component-novel pair-support evidence to the
   terminal mate-chain bridge probe. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now counts component-novel k-mers in the selected bridge sequence that are
