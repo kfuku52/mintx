@@ -6,6 +6,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 216 adds a low-overlap-specific absolute pair-supported k-mer guard to
+  `bench/materialize_terminal_read_overlap_extensions.py`, complementing the
+  Cycle215 fraction guard. This borrows the same conservative
+  overlap-layout/read-threading idea used throughout the bridge surface: short
+  overlaps can be explored, but only when the novel tail has enough independent
+  pair-level evidence, not just one supported k-mer. The accepted replay starts
+  from Cycle211's micro-overlap replay and uses both-side passes
+  `20;18;15;12;10;8;7` with the Cycle214 chained mate-source guard, the Cycle215
+  low-overlap fraction guard (`<=8` bp requires fraction `0.6`), and the new
+  low-overlap count guard (`<=8` bp requires `30` pair-supported
+  component-novel k-mers). It selects `23` replacements (`1456` extension
+  bases), drops `23` source records, and rejects the weakest previously
+  selectable 8 bp row because it has only `12` pair-supported novel k-mers. The
+  guarded replay keeps k-mer precision `1.0`, uncontained records `0`, and
+  path-chimeric records `0`, while raising interval-25 recall from Cycle215
+  `0.3233333333333333` to `0.32666666666666666` (`97 -> 98` transcripts),
+  interval-50 recall from `0.09333333333333334` to `0.09666666666666666`
+  (`28 -> 29` transcripts), mean transcript coverage from
+  `0.1989766879398654` to `0.20088139505361616`, k-mer recall from
+  `0.10534652924528624` to `0.10616928229305712`, and mean largest gap from
+  `1407.6033333333332` to `1407.19`. Strict full, truth-contained,
+  full-or-contained, partial, and interval-75 recall remain unchanged. The
+  per-transcript delta audit versus Cycle215 reports `12` changed transcripts,
+  `10` interval-improved transcripts, `1` interval-worsened transcript, `10`
+  k-mer-improved transcripts, `2` k-mer-worsened transcripts, `1` new
+  interval-25 conversion, and `1` new interval-50 conversion. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle216/cycle216_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle216/cycle216_performance_details.tsv`.
+  The next cycle should use the new interval-50 endpoint as a stitch/bridge
+  target and add a mate-union or terminal-to-terminal proof before relaxing
+  below `7` bp; more standalone terminal growth is unlikely to create strict
+  full recall by itself;
 - Cycle 215 adds a low-overlap-specific pair-support fraction guard to
   `bench/materialize_terminal_read_overlap_extensions.py`, so very short
   read-overlap passes can require a stronger independently pair-supported

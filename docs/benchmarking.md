@@ -163,6 +163,13 @@ pass-specific instead of globally tightening the whole ladder.
 previously safe `10` bp and longer candidates. Promote such a replay only when
 the stricter low-overlap guard removes the precision/uncontained regression and
 the cycle evaluation still shows no interval or k-mer coverage regressions.
+For `7` bp and similarly short passes, also consider an absolute low-overlap
+pair-support floor via
+`--low-overlap-min-selected-component-novel-pair-supported-kmers`. This is a
+stronger guard than fraction alone for tiny overlaps: a candidate can pass only
+when enough component-novel k-mers are independently observed by multiple read
+pairs, while weaker short-overlap rows remain diagnostic even if their
+supported fraction looks high.
 For chained lower-overlap passes, also require evidence that the extension
 chain remains anchored to the source context. A record materialized earlier in
 the same run should only be extended again when either the new read's mate, or
