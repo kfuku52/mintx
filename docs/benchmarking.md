@@ -4834,6 +4834,98 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 162 Performance Snapshot
+
+Cycle 162 adds a terminal-gap overrun guard to the materializer before applying
+the next AT4G10925.5 right-terminal extension. `bench/materialize_partial_terminal_extensions.py`
+now accepts `--max-candidate-gap-overrun-bases`, reports
+`filtered_gap_overrun_rows` and `max_candidate_gap_overrun_bases`, and writes
+`gap_bases` plus `gap_overrun_bases` to the applied TSV. This lets late-chain
+terminal extensions require that an extension stays within the reported
+terminal gap, which becomes important once the remaining gap is smaller than
+the local-walk max extension cap.
+
+The accepted Cycle162 replay starts from Cycle161 and applies the next
+AT4G10925.5 right-side dominant-branch walk from
+`partial_terminal_extension_83`: an `80` bp walk against a `116` bp right gap,
+with `gap_overrun_bases=0`, `branch_points=1`, `branch_min_count_ratio=5`,
+`branch_max_second_count=1`, path edge/read support `4`, stop reason
+`dominant_branch_max_extension`, `0` novel read-observed 25-mers, and read-kmer
+support fraction `1.0`. Materialization requires the explicit stop reason,
+chain continuation, read-kmer safety, minimum path support `4`, branch ratio
+`>= 5`, second-best branch count `<= 1`, gap-closed fraction `>= 0.1`, and
+gap overrun `<= 0`. It suppresses `partial_terminal_extension_83` and emits
+`partial_terminal_extension_84`. A paired rejection replay with branch ratio
+floor `6` filters the same candidate as `filtered_branch`; the new overrun
+guard is covered by a unit test and records `0` filtered rows on this accepted
+real replay.
+
+This is still not full transcript recovery. Full recall and full/contained
+recall remain `0`, partial recall remains `0.6533333333333333`,
+interval-25/75 recall remain `0.31` and `0.04666666666666667`, and k-mer recall
+remains `0.09855967007944176` versus Cycle161. The measurable gain is mean
+transcript coverage `0.1899950512281135 -> 0.1902134514465137`, with precision,
+uncontained-contig, and path-chimeric counts preserved at `1.0`/`0`/`0`. The
+all-transcript guard passes versus Cycle161 with `1 / 300` interval improvement
+and no interval, k-mer, status, or full-recall regressions. Versus the explicit
+Cycle152 10-cycle baseline, Cycle162 has `8 / 300` interval improvements,
+`9 / 300` k-mer improvements, `5 / 300` largest-gap improvements, and no
+regressions.
+
+Post-Cycle162 target refresh still has `20` terminal targets. AT4G10925.5's
+right gap is now only `36` bases on `partial_terminal_extension_84`; the next
+right probe is `ambiguous_walk` rather than a clean candidate, with one
+accepted dominant branch already traversed before the next branch stop. The
+next cycle should inspect that short remaining gap with a tighter gap-bounded
+walk or mate/tiny-gap strategy rather than applying another broad `80` bp
+walk.
+
+Cycle 162 gap-overrun guard audit:
+`work/readterm-partial-to-full-cycle162/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle162/cycle162_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle162/cycle162_performance_details.tsv`.
+Cycle 152 is the explicit 10-cycle baseline and Cycle 161 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 152 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04666666666666667 | 0.18736447741544413 | 0.09821827877331275 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55517 | 1414.6566666666668 |
+| 161 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1899950512281135 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57036 | 1412.8466666666666 |
+| 162 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1902134514465137 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57116 | 1412.8466666666666 |
+
+| metric | Cycle 162 current | delta Cycle 162 vs Cycle 161 | delta Cycle 162 vs Cycle 152 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | +0.00333333333333335 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1902134514465137 | +0.000218400218400194 | +0.00284897403106957 |
+| seed3 replay k-mer recall | 0.09855967007944176 | 0 | +0.000341391306129007 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | +0.00666666666666671 |
+| seed3 replay assembly records | 238 | 0 | +2 |
+| seed3 replay assembly bases | 57116 | +80 | +1599 |
+| seed3 replay mean largest gap bases | 1412.8466666666666 | 0 | -1.81000000000017 |
+| accepted materialized walk rows | 1 | n/a | n/a |
+| accepted terminal gap bases | 116 | n/a | n/a |
+| accepted gap overrun bases | 0 | n/a | n/a |
+| max candidate gap overrun bases | 0 | n/a | n/a |
+| gap-overrun filtered rows | 0 | n/a | n/a |
+| branch-ratio reject-demo filtered rows | 1 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle161 | 1 / 300 | +1 | n/a |
+| all-transcript interval worsened rows vs Cycle161 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle161 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle152 | 8 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle152 | 9 / 300 | n/a | n/a |
+| post-refresh terminal targets | 20 | n/a | n/a |
+| post-refresh walk candidates | 3 | n/a | n/a |
+| post-refresh dominant-branch walk candidates | 0 | n/a | n/a |
+| post-refresh ambiguous rows | 4 | n/a | n/a |
+
 ## Cycle 161 Performance Snapshot
 
 Cycle 161 keeps the AT4G10925.5 right-terminal chain moving while improving

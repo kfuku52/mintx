@@ -31,6 +31,8 @@ APPLIED_FIELDS = [
     "branch_max_second_count",
     "extension_sequence",
     "extension_bases",
+    "gap_bases",
+    "gap_overrun_bases",
     "read_support",
     "conflicting_read_count",
     "support_margin",
@@ -70,6 +72,7 @@ SUMMARY_FIELDS = [
     "filtered_branch_rows",
     "filtered_overlap_rows",
     "filtered_gap_closed_rows",
+    "filtered_gap_overrun_rows",
     "filtered_equivalent_transcripts_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
@@ -104,6 +107,7 @@ SUMMARY_FIELDS = [
     "max_candidate_branch_second_count",
     "min_candidate_overlap_bases",
     "min_candidate_gap_closed_fraction",
+    "max_candidate_gap_overrun_bases",
     "min_equivalent_candidate_transcripts",
     "suppress_extended_terminal_records",
     "out",
@@ -261,6 +265,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--max-candidate-gap-overrun-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, reject candidate rows whose extension exceeds the "
+            "reported terminal gap by more than this many bases"
+        ),
+    )
+    parser.add_argument(
         "--min-equivalent-candidate-transcripts",
         type=int,
         default=0,
@@ -306,6 +319,8 @@ def main() -> int:
         parser.error("--min-candidate-overlap-bases must be non-negative")
     if args.min_candidate_gap_closed_fraction < 0:
         parser.error("--min-candidate-gap-closed-fraction must be non-negative")
+    if args.max_candidate_gap_overrun_bases < -1:
+        parser.error("--max-candidate-gap-overrun-bases must be at least -1")
     if args.min_equivalent_candidate_transcripts < 0:
         parser.error("--min-equivalent-candidate-transcripts must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
@@ -427,6 +442,14 @@ def materialize(
                 report_row(row, "", "filtered_gap_closed", "min_candidate_gap_closed_fraction", safety)
             )
             continue
+        if (
+            args.max_candidate_gap_overrun_bases >= 0
+            and candidate_gap_overrun_bases(row) > args.max_candidate_gap_overrun_bases
+        ):
+            applied_rows.append(
+                report_row(row, "", "filtered_gap_overrun", "max_candidate_gap_overrun_bases", safety)
+            )
+            continue
         if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
             applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required", safety))
             continue
@@ -502,8 +525,9 @@ def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
     primary["transcript"] = unique_join(row.get("transcript", "") for row in rows)
     primary["guard_roles"] = role_join(row.get("guard_roles", "") for row in rows)
     primary["read_support"] = max_int_string(candidate_read_support(row) for row in rows)
-    for field in ("overlap_bases", "extension_bases"):
+    for field in ("overlap_bases", "extension_bases", "gap_bases"):
         primary[field] = max_int_string(row.get(field, "") for row in rows)
+    primary["gap_overrun_bases"] = max_int_string(candidate_gap_overrun_bases(row) for row in rows)
     primary["conflicting_read_count"] = max_int_string(row.get("conflicting_read_count", "") for row in rows)
     primary["support_margin"] = max_int_string(candidate_support_margin(row) for row in rows)
     primary["path_min_edge_count"] = max_int_string(candidate_path_edge_count(row) for row in rows)
@@ -594,6 +618,8 @@ def report_row(
         "branch_max_second_count": row.get("branch_max_second_count", ""),
         "extension_sequence": row.get("extension_sequence", ""),
         "extension_bases": row.get("extension_bases", ""),
+        "gap_bases": row.get("gap_bases", ""),
+        "gap_overrun_bases": str(candidate_gap_overrun_bases(row)),
         "read_support": str(candidate_read_support(row)),
         "conflicting_read_count": row.get("conflicting_read_count", ""),
         "support_margin": row.get("support_margin", str(candidate_support_margin(row))),
@@ -659,6 +685,7 @@ def summary_row(
         "filtered_branch_rows": str(counts.get("filtered_branch", 0)),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
+        "filtered_gap_overrun_rows": str(counts.get("filtered_gap_overrun", 0)),
         "filtered_equivalent_transcripts_rows": str(
             counts.get("filtered_equivalent_transcripts", 0)
         ),
@@ -706,6 +733,7 @@ def summary_row(
         "max_candidate_branch_second_count": str(args.max_candidate_branch_second_count),
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
+        "max_candidate_gap_overrun_bases": str(args.max_candidate_gap_overrun_bases),
         "min_equivalent_candidate_transcripts": str(
             args.min_equivalent_candidate_transcripts
         ),
@@ -899,6 +927,13 @@ def candidate_gap_closed_fraction(row: dict[str, str]) -> float:
     if gap_bases <= 0:
         return 0.0
     return min(1.0, parse_int(row.get("extension_bases", "0")) / gap_bases)
+
+
+def candidate_gap_overrun_bases(row: dict[str, str]) -> int:
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    if gap_bases <= 0:
+        return 0
+    return max(0, parse_int(row.get("extension_bases", "0")) - gap_bases)
 
 
 def parse_int(value: object) -> int:

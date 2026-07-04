@@ -447,6 +447,58 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_rows"], "1")
             self.assertEqual(summary_row["min_candidate_gap_closed_fraction"], "0.1")
 
+    def test_max_candidate_gap_overrun_filters_extension_past_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\toverlap_bases\n"
+                "over\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t1\t3\t4\n"
+                "inside\tseedA\tgene1\ttx2\tsafe\tcandidate\t"
+                "rec1\t+\tright\tTT\t2\t2\t3\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--max-candidate-gap-overrun-bases",
+                    "0",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["filtered_gap_overrun", "applied"])
+            self.assertEqual(rows[0]["candidate_id"], "over")
+            self.assertEqual(rows[0]["gap_overrun_bases"], "1")
+            self.assertEqual(rows[0]["reject_reason"], "max_candidate_gap_overrun_bases")
+            self.assertEqual(rows[1]["candidate_id"], "inside")
+            self.assertEqual(rows[1]["gap_overrun_bases"], "0")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_gap_overrun_rows"], "1")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["max_candidate_gap_overrun_bases"], "0")
+
     def test_can_suppress_terminal_record_contained_by_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
