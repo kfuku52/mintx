@@ -97,7 +97,15 @@ overlap side of that rescue by requiring reads to span each weak island with
 flanking context. The `pair_gap_path_low_run_local_path_*` columns test the
 graph side of the same rescue by enumerating local walks between each weak
 island's flanks and requiring the candidate island sequence to be the unique
-path before any future low-support rescue is considered.
+path before any future low-support rescue is considered. The
+`pair_gap_path_low_run_pair_thread_*` columns test the paired-end scaffold side
+of the rescue: whether separate mates from the same fragment anchor the left
+and right sides of each weak island strongly enough to thread the otherwise
+low-support local path. When local-path and pair-thread checks both pass but
+edge-level support remains low, the diagnostic status becomes
+`pair_gap_unique_threaded_undercovered_seed_bridge_candidate`; this is still
+not materialization-ready unless the guarded replay shows no precision or path
+chimerism regression.
 
 ## Suggested Smoke Benchmark
 
@@ -4881,6 +4889,67 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 196 Performance Snapshot
+
+Cycle 196 adds low-edge-island pair-thread evidence to
+`bench/probe_terminal_source_pair_seed_bridges.py`. This checks the paired-end
+scaffold analogue of the Cycle194/195 evidence stack: for each weak island, do
+separate mates from the same read pair anchor the left and right sides of the
+island strongly enough to thread the locally unique path? The probe also adds a
+more specific diagnostic status,
+`pair_gap_unique_threaded_undercovered_seed_bridge_candidate`, for candidates
+whose local low-support islands pass both local-path and pair-thread checks
+while still failing edge-level support.
+
+On the focused AT1G30814.2 source branch, the written-orientation replay does
+not pass this new pair-thread check. `terminal_source_pair_candidate_1` remains
+`pair_gap_unique_undercovered_seed_bridge_candidate`: the gap is still `52` bp,
+the low-edge islands are still `84-88` and `108-114`, local-path proof still
+passes, direct island spanning remains `1` pair per island, and local
+pair-thread support is `0` pairs for both islands against the required `2`.
+The useful conclusion is narrower than Cycle195: the missing support is not
+only a second direct-spanning read, but also absent from local paired-end
+threading. Cycle196 therefore accepts no new sequence and keeps the assembly
+Cycle195-flat.
+
+Cycle 196 low-run pair-thread surface:
+`work/readterm-partial-to-full-cycle196/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle196/cycle196_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle196/cycle196_performance_details.tsv`.
+Cycle 186 is the 10-cycle baseline and Cycle 195 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 186 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 195 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 196 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 196 current | delta Cycle 196 vs Cycle 195 | delta Cycle 196 vs Cycle 186 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC unique-threaded-undercovered rows | 0 | n/a | n/a |
+| no-RC unique-undercovered pair-gap rows | 1 | n/a | n/a |
+| top pair gap low-run count | 2 | n/a | n/a |
+| low-run local-path pass | true | n/a | n/a |
+| low-run spanning min pair count | 1 | n/a | n/a |
+| low-run spanning required pair count | 2 | n/a | n/a |
+| low-run spanning pass | false | n/a | n/a |
+| low-run pair-thread min pair count | 0 | n/a | n/a |
+| low-run pair-thread required pair count | 2 | n/a | n/a |
+| low-run pair-thread pass | false | n/a | n/a |
+| accepted guard status vs Cycle195 | pass | n/a | n/a |
+| accepted guard status vs Cycle186 | pass | n/a | n/a |
 
 ## Cycle 195 Performance Snapshot
 

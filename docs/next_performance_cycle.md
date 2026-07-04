@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 196 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
+  low-edge-island pair-thread evidence. This is the paired-end scaffold side of
+  the Cycle194/195 evidence stack: after direct spanning and local-path proof,
+  the probe now asks whether separate mates from the same fragment anchor the
+  left and right sides of each weak island strongly enough to thread the local
+  path. A candidate whose low-support islands pass both local-path and
+  pair-thread checks is separated into
+  `pair_gap_unique_threaded_undercovered_seed_bridge_candidate`, still
+  diagnostic unless a guarded replay proves no precision/path-chimeric
+  regression. On AT1G30814.2, the reverse-complement scan still remains
+  ambiguous (`4` noncarrier paths, `1` `ambiguous_noncarrier_walk`), while the
+  written-orientation replay keeps `terminal_source_pair_candidate_1` as
+  `pair_gap_unique_undercovered_seed_bridge_candidate`: the gap remains `52`
+  bp, the two low-edge runs remain `84-88` (`5` edges) and `108-114` (`7`
+  edges), and both still pass the local-path proof. The new local
+  pair-thread gate fails harder than the direct-spanning gate: direct island
+  spanning is still one pair per island, but local pair-thread support is `0`
+  pairs for both islands against the required `2`. Therefore Cycle196 accepts
+  no new materialized sequence. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle196/cycle196_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle196/cycle196_performance_details.tsv`:
+  Cycle186, Cycle195, and Cycle196 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should stop
+  expecting the existing bracketing mates to rescue these islands and instead
+  mine the single direct-spanning reads (`read2636`, `read2659`) plus their
+  mates for read-threaded extension, or search a different partial-to-full
+  target with local-path plus pair-thread support;
 - Cycle 195 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
   low-edge-island local path proof. This is the graph-side companion to the
   Cycle194 direct-spanning check: for each weak island on a globally unique but

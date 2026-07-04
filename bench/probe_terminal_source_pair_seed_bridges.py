@@ -120,6 +120,11 @@ BRIDGE_FIELDS = [
     "pair_gap_path_low_run_local_path_min_candidate_match_count",
     "pair_gap_path_low_run_local_path_pass",
     "pair_gap_path_low_run_local_path_evidence",
+    "pair_gap_path_low_run_pair_thread_min_flank_bases",
+    "pair_gap_path_low_run_pair_thread_min_pair_count",
+    "pair_gap_path_low_run_pair_thread_min_pair_count_required",
+    "pair_gap_path_low_run_pair_thread_pass",
+    "pair_gap_path_low_run_pair_thread_evidence",
     "pair_gap_path_edge_support_pass",
     "component_novel_kmers",
     "source_pair_selection_reason",
@@ -136,6 +141,7 @@ SUMMARY_FIELDS = [
     "read_pair_context_seed_bridge_candidate_rows",
     "pair_gap_supported_seed_bridge_candidate_rows",
     "pair_gap_unique_path_seed_bridge_candidate_rows",
+    "pair_gap_unique_threaded_undercovered_seed_bridge_candidate_rows",
     "pair_gap_unique_undercovered_seed_bridge_candidate_rows",
     "pair_gap_unique_low_support_seed_bridge_candidate_rows",
     "pair_gap_multipair_seed_bridge_candidate_rows",
@@ -182,6 +188,8 @@ SUMMARY_FIELDS = [
     "min_pair_gap_low_run_spanning_pairs",
     "min_pair_gap_low_run_spanning_flank_bases",
     "min_pair_gap_low_run_local_path_flank_bases",
+    "min_pair_gap_low_run_pair_thread_pairs",
+    "min_pair_gap_low_run_pair_thread_flank_bases",
     "max_pair_gap_path_extra_bases",
     "max_pair_gap_path_states",
     "max_pair_gap_path_paths",
@@ -309,6 +317,8 @@ def main() -> int:
     parser.add_argument("--min-pair-gap-low-run-spanning-pairs", type=int, default=2)
     parser.add_argument("--min-pair-gap-low-run-spanning-flank-bases", type=int, default=8)
     parser.add_argument("--min-pair-gap-low-run-local-path-flank-bases", type=int, default=8)
+    parser.add_argument("--min-pair-gap-low-run-pair-thread-pairs", type=int, default=2)
+    parser.add_argument("--min-pair-gap-low-run-pair-thread-flank-bases", type=int, default=8)
     parser.add_argument("--max-pair-gap-path-extra-bases", type=int, default=10)
     parser.add_argument("--max-pair-gap-path-states", type=int, default=50000)
     parser.add_argument("--max-pair-gap-path-paths", type=int, default=32)
@@ -411,6 +421,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-pair-gap-low-run-spanning-flank-bases must be non-negative")
     if args.min_pair_gap_low_run_local_path_flank_bases < 0:
         parser.error("--min-pair-gap-low-run-local-path-flank-bases must be non-negative")
+    if args.min_pair_gap_low_run_pair_thread_pairs < 0:
+        parser.error("--min-pair-gap-low-run-pair-thread-pairs must be non-negative")
+    if args.min_pair_gap_low_run_pair_thread_flank_bases < 0:
+        parser.error("--min-pair-gap-low-run-pair-thread-flank-bases must be non-negative")
     if args.max_pair_gap_path_extra_bases < 0:
         parser.error("--max-pair-gap-path-extra-bases must be non-negative")
     if args.max_pair_gap_path_states <= 0:
@@ -562,6 +576,22 @@ def probe_row(
             status = "pair_gap_unique_path_seed_bridge_candidate"
             selection_reason = (
                 "multiple read pairs and a unique read-graph path support the candidate gap"
+            )
+        elif (
+            ready
+            and read_context.get("pass", False)
+            and paired_context.get("pass", False)
+            and pair_gap.get("bridging_pair_pass", False)
+            and pair_gap.get("path_candidate_match", False)
+            and not pair_gap.get("path_edge_support_pass", False)
+            and pair_gap.get("path_low_run_local_path_pass", False)
+            and pair_gap.get("path_low_run_pair_thread_pass", False)
+            and junction
+            and not junction.get("pass", False)
+        ):
+            status = "pair_gap_unique_threaded_undercovered_seed_bridge_candidate"
+            selection_reason = (
+                "candidate low-support gap islands are locally unique and read-pair-threaded"
             )
         elif (
             ready
@@ -784,6 +814,15 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         "pair_gap_path_low_run_local_path_min_candidate_match_count": "0",
         "pair_gap_path_low_run_local_path_pass": "false",
         "pair_gap_path_low_run_local_path_evidence": "",
+        "pair_gap_path_low_run_pair_thread_min_flank_bases": str(
+            args.min_pair_gap_low_run_pair_thread_flank_bases
+        ),
+        "pair_gap_path_low_run_pair_thread_min_pair_count": "0",
+        "pair_gap_path_low_run_pair_thread_min_pair_count_required": str(
+            args.min_pair_gap_low_run_pair_thread_pairs
+        ),
+        "pair_gap_path_low_run_pair_thread_pass": "false",
+        "pair_gap_path_low_run_pair_thread_evidence": "",
         "pair_gap_path_edge_support_pass": "false",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
@@ -1260,6 +1299,11 @@ def pair_gap_support(
             "path_low_run_local_path_min_candidate_match_count": 0,
             "path_low_run_local_path_pass": True,
             "path_low_run_local_path_evidence": "overlap",
+            "path_low_run_pair_thread_min_flank_bases": args.min_pair_gap_low_run_pair_thread_flank_bases,
+            "path_low_run_pair_thread_min_pair_count": 0,
+            "path_low_run_pair_thread_min_pair_count_required": args.min_pair_gap_low_run_pair_thread_pairs,
+            "path_low_run_pair_thread_pass": args.min_pair_gap_low_run_pair_thread_pairs == 0,
+            "path_low_run_pair_thread_evidence": "overlap",
             "path_edge_support_pass": args.min_pair_gap_path_edge_pairs == 0,
             "pass": True,
         }
@@ -1338,6 +1382,17 @@ def pair_gap_support(
         "path_low_run_local_path_evidence": path_edge_support[
             "low_run_local_path_evidence"
         ],
+        "path_low_run_pair_thread_min_flank_bases": path_edge_support[
+            "low_run_pair_thread_min_flank_bases"
+        ],
+        "path_low_run_pair_thread_min_pair_count": path_edge_support[
+            "low_run_pair_thread_min_pair_count"
+        ],
+        "path_low_run_pair_thread_min_pair_count_required": args.min_pair_gap_low_run_pair_thread_pairs,
+        "path_low_run_pair_thread_pass": path_edge_support["low_run_pair_thread_pass"],
+        "path_low_run_pair_thread_evidence": path_edge_support[
+            "low_run_pair_thread_evidence"
+        ],
         "path_edge_support_pass": path_edge_support["pass"],
         "pass": pass_gap,
     }
@@ -1383,6 +1438,11 @@ def empty_pair_gap(status: str) -> dict[str, int | float | bool | str]:
         "path_low_run_local_path_min_candidate_match_count": 0,
         "path_low_run_local_path_pass": False,
         "path_low_run_local_path_evidence": "",
+        "path_low_run_pair_thread_min_flank_bases": "",
+        "path_low_run_pair_thread_min_pair_count": 0,
+        "path_low_run_pair_thread_min_pair_count_required": "",
+        "path_low_run_pair_thread_pass": False,
+        "path_low_run_pair_thread_evidence": "",
         "path_edge_support_pass": False,
         "pass": False,
     }
@@ -1470,6 +1530,21 @@ def format_pair_gap_evidence(evidence: dict[str, int | float | bool | str]) -> d
         ).lower(),
         "pair_gap_path_low_run_local_path_evidence": str(
             evidence.get("path_low_run_local_path_evidence", "")
+        ),
+        "pair_gap_path_low_run_pair_thread_min_flank_bases": str(
+            evidence.get("path_low_run_pair_thread_min_flank_bases", "")
+        ),
+        "pair_gap_path_low_run_pair_thread_min_pair_count": str(
+            evidence.get("path_low_run_pair_thread_min_pair_count", 0)
+        ),
+        "pair_gap_path_low_run_pair_thread_min_pair_count_required": str(
+            evidence.get("path_low_run_pair_thread_min_pair_count_required", "")
+        ),
+        "pair_gap_path_low_run_pair_thread_pass": str(
+            bool(evidence.get("path_low_run_pair_thread_pass", False))
+        ).lower(),
+        "pair_gap_path_low_run_pair_thread_evidence": str(
+            evidence.get("path_low_run_pair_thread_evidence", "")
         ),
         "pair_gap_path_edge_support_pass": str(
             bool(evidence.get("path_edge_support_pass", False))
@@ -1622,6 +1697,12 @@ def pair_gap_path_edge_support(
         graph,
         args,
     )
+    low_run_pair_thread = pair_gap_low_run_pair_thread_support(
+        candidate,
+        low_runs,
+        read_records,
+        args,
+    )
     return {
         "edge_count": len(edges),
         "min_edge_pair_count": min_pair_count,
@@ -1641,6 +1722,10 @@ def pair_gap_path_edge_support(
         ],
         "low_run_local_path_pass": low_run_local_path["pass"],
         "low_run_local_path_evidence": low_run_local_path["evidence"],
+        "low_run_pair_thread_min_flank_bases": args.min_pair_gap_low_run_pair_thread_flank_bases,
+        "low_run_pair_thread_min_pair_count": low_run_pair_thread["min_pair_count"],
+        "low_run_pair_thread_pass": low_run_pair_thread["pass"],
+        "low_run_pair_thread_evidence": low_run_pair_thread["evidence"],
         "pass": low_edge_count == 0,
     }
 
@@ -1663,6 +1748,10 @@ def empty_pair_gap_edge_support(status: str) -> dict[str, int | bool | str]:
         "low_run_local_path_min_candidate_match_count": 0,
         "low_run_local_path_pass": False,
         "low_run_local_path_evidence": status,
+        "low_run_pair_thread_min_flank_bases": "",
+        "low_run_pair_thread_min_pair_count": 0,
+        "low_run_pair_thread_pass": False,
+        "low_run_pair_thread_evidence": status,
         "pass": False,
     }
 
@@ -1864,6 +1953,124 @@ def pair_gap_low_run_local_path_support(
         "pass": all(pass_flags),
         "evidence": ";".join(evidence),
     }
+
+
+def pair_gap_low_run_pair_thread_support(
+    candidate: str,
+    runs: list[dict[str, int | str]],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, int | bool | str]:
+    if not runs:
+        return {
+            "min_pair_count": 0,
+            "pass": True,
+            "evidence": "",
+        }
+    placements = seeded_read_placements_by_pair(candidate, read_records, args)
+    flank = args.min_pair_gap_low_run_pair_thread_flank_bases
+    evidence: list[str] = []
+    pair_counts: list[int] = []
+    for run in runs:
+        island_start = int(run["start"])
+        island_end = int(run["end"]) + args.walk_k + 1
+        span_start = max(0, island_start - flank)
+        span_end = min(len(candidate), island_end + flank)
+        threaded: list[str] = []
+        for pair_name, pair_placements in sorted(placements.items()):
+            left = [
+                (name, placement)
+                for name, placement in pair_placements
+                if placement_covers(placement, span_start, island_start)
+            ]
+            right = [
+                (name, placement)
+                for name, placement in pair_placements
+                if placement_reaches(placement, span_end)
+            ]
+            pair_threads: list[tuple[str, ReadPlacement, str, ReadPlacement]] = []
+            for left_name, left_placement in left:
+                for right_name, right_placement in right:
+                    if left_name == right_name:
+                        continue
+                    pair_threads.append(
+                        (left_name, left_placement, right_name, right_placement)
+                    )
+            if not pair_threads:
+                continue
+            left_name, left_placement, right_name, right_placement = min(
+                pair_threads,
+                key=lambda item: (
+                    max(0, item[3].candidate_start - item[1].candidate_end),
+                    item[0],
+                    item[2],
+                ),
+            )
+            gap_between = max(0, right_placement.candidate_start - left_placement.candidate_end)
+            threaded.append(
+                ":".join(
+                    [
+                        pair_name,
+                        left_name,
+                        str(left_placement.candidate_start),
+                        str(left_placement.candidate_end),
+                        left_placement.orientation,
+                        right_name,
+                        str(right_placement.candidate_start),
+                        str(right_placement.candidate_end),
+                        right_placement.orientation,
+                        str(gap_between),
+                    ]
+                )
+            )
+        pair_counts.append(len(threaded))
+        if len(evidence) < args.max_pair_gap_path_low_edge_report:
+            evidence.append(
+                ":".join(
+                    [
+                        f"{run['start']}-{run['end']}",
+                        f"span={span_start}-{span_end}",
+                        f"pairs={len(threaded)}",
+                        ",".join(threaded),
+                    ]
+                )
+            )
+    min_pair_count = min(pair_counts, default=0)
+    return {
+        "min_pair_count": min_pair_count,
+        "pass": all(
+            count >= args.min_pair_gap_low_run_pair_thread_pairs for count in pair_counts
+        ),
+        "evidence": ";".join(evidence),
+    }
+
+
+def seeded_read_placements_by_pair(
+    candidate: str,
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, list[tuple[str, ReadPlacement]]]:
+    placements: dict[str, list[tuple[str, ReadPlacement]]] = {}
+    index = candidate_kmer_index(candidate, args.pair_gap_placement_k)
+    for record in read_records:
+        placement = best_seeded_read_placement(
+            candidate,
+            record.seq.upper(),
+            index,
+            args.pair_gap_placement_k,
+        )
+        if placement.match_bases < args.min_pair_gap_placement_match_bases:
+            continue
+        placements.setdefault(pair_base(record.name), []).append((record.name, placement))
+    return placements
+
+
+def placement_covers(placement: ReadPlacement, start: int, end: int) -> bool:
+    return placement.candidate_start <= start and placement.candidate_end >= end
+
+
+def placement_reaches(placement: ReadPlacement, point: int) -> bool:
+    return placement.candidate_start <= point and placement.candidate_end >= point
 
 
 def oriented_read_sequences(read: str, scan_revcomp: bool) -> list[str]:
@@ -2288,6 +2495,12 @@ def summary_row(
         "pair_gap_unique_path_seed_bridge_candidate_rows": str(
             count_status(out_rows, "pair_gap_unique_path_seed_bridge_candidate")
         ),
+        "pair_gap_unique_threaded_undercovered_seed_bridge_candidate_rows": str(
+            count_status(
+                out_rows,
+                "pair_gap_unique_threaded_undercovered_seed_bridge_candidate",
+            )
+        ),
         "pair_gap_unique_undercovered_seed_bridge_candidate_rows": str(
             count_status(out_rows, "pair_gap_unique_undercovered_seed_bridge_candidate")
         ),
@@ -2366,6 +2579,12 @@ def summary_row(
         "min_pair_gap_low_run_local_path_flank_bases": str(
             args.min_pair_gap_low_run_local_path_flank_bases
         ),
+        "min_pair_gap_low_run_pair_thread_pairs": str(
+            args.min_pair_gap_low_run_pair_thread_pairs
+        ),
+        "min_pair_gap_low_run_pair_thread_flank_bases": str(
+            args.min_pair_gap_low_run_pair_thread_flank_bases
+        ),
         "max_pair_gap_path_extra_bases": str(args.max_pair_gap_path_extra_bases),
         "max_pair_gap_path_states": str(args.max_pair_gap_path_states),
         "max_pair_gap_path_paths": str(args.max_pair_gap_path_paths),
@@ -2390,6 +2609,7 @@ def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
             "read_pair_context_seed_bridge_candidate",
             "pair_gap_supported_seed_bridge_candidate",
             "pair_gap_unique_path_seed_bridge_candidate",
+            "pair_gap_unique_threaded_undercovered_seed_bridge_candidate",
             "pair_gap_unique_undercovered_seed_bridge_candidate",
             "pair_gap_unique_low_support_seed_bridge_candidate",
             "pair_gap_multipair_seed_bridge_candidate",

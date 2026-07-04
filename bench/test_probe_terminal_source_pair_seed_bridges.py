@@ -304,7 +304,7 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             row = read_tsv(out)[0]
             self.assertEqual(
                 row["status"],
-                "pair_gap_unique_undercovered_seed_bridge_candidate",
+                "pair_gap_unique_threaded_undercovered_seed_bridge_candidate",
             )
             self.assertEqual(row["paired_context_order_pass"], "true")
             self.assertEqual(row["pair_gap_support_pass"], "false")
@@ -353,12 +353,33 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
                 "state_limit=false:unique_candidate_local_path",
                 row["pair_gap_path_low_run_local_path_evidence"],
             )
+            self.assertEqual(row["pair_gap_path_low_run_pair_thread_min_flank_bases"], "8")
+            self.assertEqual(row["pair_gap_path_low_run_pair_thread_min_pair_count"], "2")
+            self.assertEqual(
+                row["pair_gap_path_low_run_pair_thread_min_pair_count_required"],
+                "2",
+            )
+            self.assertEqual(row["pair_gap_path_low_run_pair_thread_pass"], "true")
+            self.assertIn(
+                "6-7:span=0-20:pairs=2",
+                row["pair_gap_path_low_run_pair_thread_evidence"],
+            )
+            self.assertIn(
+                "10-12:span=2-22:pairs=2",
+                row["pair_gap_path_low_run_pair_thread_evidence"],
+            )
             self.assertIn("r1:", row["pair_gap_bridging_pairs"])
             self.assertIn("r2:", row["pair_gap_bridging_pairs"])
             summary_row = read_tsv(summary)[0]
             self.assertEqual(
-                summary_row["pair_gap_unique_undercovered_seed_bridge_candidate_rows"],
+                summary_row[
+                    "pair_gap_unique_threaded_undercovered_seed_bridge_candidate_rows"
+                ],
                 "1",
+            )
+            self.assertEqual(
+                summary_row["pair_gap_unique_undercovered_seed_bridge_candidate_rows"],
+                "0",
             )
             self.assertEqual(
                 summary_row["pair_gap_unique_low_support_seed_bridge_candidate_rows"],
@@ -454,6 +475,8 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             self.assertEqual(row["pair_gap_path_low_run_spanning_evidence"], "")
             self.assertEqual(row["pair_gap_path_low_run_local_path_pass"], "true")
             self.assertEqual(row["pair_gap_path_low_run_local_path_evidence"], "")
+            self.assertEqual(row["pair_gap_path_low_run_pair_thread_pass"], "true")
+            self.assertEqual(row["pair_gap_path_low_run_pair_thread_evidence"], "")
             self.assertEqual(row["pair_gap_path_edge_support_pass"], "true")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(
