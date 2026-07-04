@@ -6,6 +6,43 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 215 adds a low-overlap-specific pair-support fraction guard to
+  `bench/materialize_terminal_read_overlap_extensions.py`, so very short
+  read-overlap passes can require a stronger independently pair-supported
+  fraction without tightening the safer `20;18;15;12;10` bp ladder. The
+  accepted replay starts again from Cycle211's micro-overlap replay and uses
+  both-side passes `20;18;15;12;10;8` with the Cycle214 chained mate-source
+  guard plus `--low-overlap-pair-support-max-overlap-bases 8` and
+  `--low-overlap-min-selected-component-novel-pair-supported-fraction 0.6`.
+  It selects `20` replacements (`1251` extension bases) and drops the `20`
+  source records. Evaluation keeps k-mer precision `1.0`, uncontained records
+  `0`, and path-chimeric records `0`, while raising interval-25 recall from
+  Cycle214 `0.32` to `0.3233333333333333` (`96 -> 97` transcripts), mean
+  transcript coverage from `0.19726125843545675` to `0.1989766879398654`,
+  k-mer recall from `0.10427797445710248` to `0.10534652924528624`, and mean
+  largest gap from `1408.5366666666666` to `1407.6033333333332`; strict full,
+  truth-contained, full-or-contained, partial, and interval-75 recall remain
+  unchanged. The per-transcript delta audit reports `23` changed transcripts,
+  `22` interval-improved transcripts, `23` k-mer-improved transcripts, `0`
+  worsened transcripts, and `1` new interval-25 conversion. The previously
+  unsafe Cycle214 8 bp candidate
+  `terminal_read_overlap_extension_candidate_255` is now rejected as
+  `component_novel_pair_support_fraction`: its pair-supported novel fraction is
+  `0.535714285714`, below the effective low-overlap threshold `0.6`, while the
+  retained 8 bp candidates start at `0.63829787234` or stronger. This cycle
+  also adds a diagnostic source-overlap rescue mode to
+  `bench/materialize_pair_gap_read_chain_stitches.py` for read-chain segments
+  whose original source record has been replaced in a later replay. On the
+  current AT1G30814 segment, replacement is rejected because it lowers
+  interval-75 recall and mean coverage; append mode is safe but redundant, so
+  the official Cycle215 replay is the low-overlap read-overlap guard. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle215/cycle215_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle215/cycle215_performance_details.tsv`.
+  The next cycle should use the new 8 bp-safe endpoints as bridge/stitch
+  anchors and look for interval-50/75 or full-containing conversions, not only
+  more terminal base accumulation;
 - Cycle 214 adds a chained mate-source anchor guard to
   `bench/materialize_terminal_read_overlap_extensions.py`, borrowing the
   conservative overlap-layout/string-graph idea that lower-overlap chains need

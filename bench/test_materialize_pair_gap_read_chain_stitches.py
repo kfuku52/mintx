@@ -148,6 +148,134 @@ class MaterializePairGapReadChainStitchesTest(unittest.TestCase):
             self.assertEqual(row["materialize_reason"], "short_suffix_prefix_overlap")
             self.assertEqual(read_tsv(root / "selected.tsv"), [])
 
+    def test_rescues_missing_source_with_all_best_suffix_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">sourceA\nAAAACCCCGGGG\n"
+                ">sourceB\nTTTTCCCCGGGG\n"
+                ">other\nACAC\n"
+            )
+            segments = root / "segments.tsv"
+            segments.write_text(
+                segment_header()
+                + "\t".join(
+                    [
+                        "seg1",
+                        "true",
+                        "true",
+                        "cand1",
+                        "cycleX",
+                        "gene1",
+                        "tx1",
+                        "missingSource",
+                        "CCCCGGGGTT",
+                        "2",
+                        "1",
+                    ]
+                )
+                + "\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--segments",
+                    str(segments),
+                    "--min-overlap-bases",
+                    "8",
+                    "--source-rescue-mode",
+                    "all-best",
+                    "--stitches-out",
+                    str(root / "stitches.tsv"),
+                    "--selected-out",
+                    str(root / "selected.tsv"),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                    "--out",
+                    str(root / "replay.fa"),
+                ],
+                check=True,
+            )
+
+            selected = read_tsv(root / "selected.tsv")
+            self.assertEqual(
+                [row["source_component_record"] for row in selected],
+                ["sourceA", "sourceB"],
+            )
+            self.assertEqual(
+                {row["source_resolution"] for row in selected},
+                {"overlap_rescue"},
+            )
+            self.assertEqual(
+                [row["stitch_sequence"] for row in selected],
+                ["AAAACCCCGGGGTT", "TTTTCCCCGGGGTT"],
+            )
+            summary_row = read_tsv(root / "summary.tsv")[0]
+            self.assertEqual(summary_row["selected_stitch_rows"], "2")
+            self.assertEqual(summary_row["source_rescue_mode"], "all-best")
+
+    def test_unique_best_source_rescue_rejects_ambiguous_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">sourceA\nAAAACCCCGGGG\n>sourceB\nTTTTCCCCGGGG\n")
+            segments = root / "segments.tsv"
+            segments.write_text(
+                segment_header()
+                + "\t".join(
+                    [
+                        "seg1",
+                        "true",
+                        "true",
+                        "cand1",
+                        "cycleX",
+                        "gene1",
+                        "tx1",
+                        "missingSource",
+                        "CCCCGGGGTT",
+                        "2",
+                        "1",
+                    ]
+                )
+                + "\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--segments",
+                    str(segments),
+                    "--min-overlap-bases",
+                    "8",
+                    "--source-rescue-mode",
+                    "unique-best",
+                    "--stitches-out",
+                    str(root / "stitches.tsv"),
+                    "--selected-out",
+                    str(root / "selected.tsv"),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                    "--out",
+                    str(root / "replay.fa"),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(root / "stitches.tsv")[0]
+            self.assertEqual(row["materialization_ready"], "false")
+            self.assertEqual(row["source_resolution"], "ambiguous_overlap_rescue")
+            self.assertEqual(row["materialize_reason"], "ambiguous_source_overlap_rescue")
+            self.assertIn("sourceA:overlap=8", row["source_overlap_rescue_candidates"])
+            self.assertEqual(read_tsv(root / "selected.tsv"), [])
+
 
 def segment_header() -> str:
     return (

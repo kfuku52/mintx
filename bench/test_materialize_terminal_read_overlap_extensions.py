@@ -292,6 +292,114 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "0")
             self.assertEqual(summary_row["max_component_novel_pair_supported_fraction"], "0.5")
 
+    def test_low_overlap_fraction_guard_tightens_only_short_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nAAAAC\n+\n#####\n"
+            )
+            right.write_text(
+                "@read1/2\nTTTTTTTT\n+\n########\n"
+                "@read2/2\nGGGGG\n+\n#####\n"
+            )
+
+            rejected_out = root / "rejected.tsv"
+            rejected_summary = root / "rejected.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--component-novel-pair-support-threshold",
+                    "2",
+                    "--min-selected-component-novel-pair-supported-kmers",
+                    "1",
+                    "--min-selected-component-novel-pair-supported-fraction",
+                    "0.0",
+                    "--low-overlap-pair-support-max-overlap-bases",
+                    "4",
+                    "--low-overlap-min-selected-component-novel-pair-supported-fraction",
+                    "0.75",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--min-read-kmer-support-fraction",
+                    "0.7",
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(rejected_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(rejected_out)[0]
+            self.assertEqual(row["materialization_ready"], "false")
+            self.assertEqual(row["materialize_reason"], "component_novel_pair_support_fraction")
+            self.assertEqual(row["component_novel_pair_supported_fraction"], "0.5")
+            self.assertEqual(row["effective_min_component_novel_pair_supported_fraction"], "0.75")
+            self.assertEqual(read_tsv(rejected_summary)[0]["selected_rows"], "0")
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--component-novel-pair-support-threshold",
+                    "2",
+                    "--min-selected-component-novel-pair-supported-kmers",
+                    "1",
+                    "--min-selected-component-novel-pair-supported-fraction",
+                    "0.0",
+                    "--low-overlap-pair-support-max-overlap-bases",
+                    "3",
+                    "--low-overlap-min-selected-component-novel-pair-supported-fraction",
+                    "0.75",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--min-read-kmer-support-fraction",
+                    "0.7",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(accepted_out)[0]
+            self.assertEqual(row["materialization_ready"], "true")
+            self.assertEqual(row["effective_min_component_novel_pair_supported_fraction"], "0")
+            self.assertEqual(read_tsv(accepted_summary)[0]["selected_rows"], "1")
+
     def test_materializes_chained_overlap_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

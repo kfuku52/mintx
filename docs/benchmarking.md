@@ -155,6 +155,14 @@ component-novel k-mers with independent pair support. The absolute-count guard
 prevents wholly single-fragment novelty, while the fraction guard prevents a
 long mostly-single-fragment tail from passing because of one isolated
 multi-pair k-mer.
+For the shortest terminal-overlap passes, keep that fraction guard
+pass-specific instead of globally tightening the whole ladder.
+`--low-overlap-pair-support-max-overlap-bases` and
+`--low-overlap-min-selected-component-novel-pair-supported-fraction` let an
+`8` bp pass require a stronger independently supported fraction while retaining
+previously safe `10` bp and longer candidates. Promote such a replay only when
+the stricter low-overlap guard removes the precision/uncontained regression and
+the cycle evaluation still shows no interval or k-mer coverage regressions.
 For chained lower-overlap passes, also require evidence that the extension
 chain remains anchored to the source context. A record materialized earlier in
 the same run should only be extended again when either the new read's mate, or
@@ -167,6 +175,14 @@ cycle replay. This is the MinTx low-RAM analogue of paired/scaffold-supported
 overlap-layout extension: pair-supported novel k-mers show the new tail is
 observed, while mate-source anchoring shows a chained tail has not slipped onto
 an unrelated transcript branch.
+Read-chain bridge fragments can outlive the source record names they were first
+calibrated against, because later cycles may replace or absorb those sources.
+`bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can
+re-resolve a missing source by suffix-prefix overlap against the current replay
+(`unique-best`, `all-best`, or `all`). Treat this as a diagnostic rescue unless
+replacement improves or preserves all cycle-level recall/coverage metrics; an
+append-only rescue that adds no k-mer or interval coverage is redundant and
+should not become the official replay.
 
 ## Suggested Smoke Benchmark
 
