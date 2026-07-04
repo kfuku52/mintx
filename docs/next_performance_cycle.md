@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 182 adds `bench/summarize_terminal_selected_extension_carriers.py`,
+  which cuts the selected terminal-extension segment directly from terminal
+  bridge rows and compares it against existing carrier branches before any
+  materializer duplicate filtering. On the focused AT1G30814.2 source branch
+  `partial_terminal_mate_bridge_5`, it sees `88` rows and `6` ready rows; all
+  `6 / 6` ready rows are `carrier_duplicate_selected_extension` with mean
+  carrier match fraction `1.0`, and there are `0` source-signature candidates,
+  `0` extension-support review rows, and `0` component-review rows. The accepted
+  assembly remains Cycle181/Cycle172-flat: full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0` uncontained/path-chimeric
+  records. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle182/cycle182_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle182/cycle182_performance_details.tsv`.
+  The next implementation should generate a new source-signature extension
+  surface before materialization, excluding selected extensions that are exact
+  carrier copies and asking the walk/mate-chain search for a non-carrier
+  continuation with fully supported terminal-extension k-mers;
 - Cycle 181 adds `bench/summarize_terminal_branch_worklist.py`, a truth-free
   branch worklist that joins terminal bridge candidates to the selected-terminal
   carrier proxy and full-bridge validation tables. For the focused

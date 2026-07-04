@@ -4834,6 +4834,64 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 182 Performance Snapshot
+
+Cycle 182 adds a direct selected-extension carrier-signature surface for the
+AT1G30814.2 branch bottleneck. The new
+`bench/summarize_terminal_selected_extension_carriers.py` reads terminal bridge
+candidates directly, cuts out the `selected_terminal_extension_bases` segment,
+and compares that selected extension against the already-emitted carrier
+branches listed in `selected_component_containing_records`. This catches
+carrier-copy rows even when materializer duplicate filtering prevents them from
+appearing in a branch replay proxy.
+
+On the focused AT1G30814.2 source branch `partial_terminal_mate_bridge_5`, the
+surface again has `88` rows and `6` ready rows, but all `6 / 6` ready rows are
+`carrier_duplicate_selected_extension`: the selected terminal extension matches
+the `partial_internal_bridge_10` carrier extension with fraction `1.0`. There
+are `0` source-signature candidates, `0` extension-support review rows, and `0`
+component-review rows. This is the key candidate-generation result: the current
+ready surface does not contain any AT1G30814.2-specific continuation before the
+unsafe full-bridge tail, so the next implementation must generate a new source-
+signature extension rather than replaying or trimming the existing ready rows.
+The accepted assembly remains Cycle181-flat.
+
+Cycle 182 selected-extension carrier surface:
+`work/readterm-partial-to-full-cycle182/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle182/cycle182_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle182/cycle182_performance_details.tsv`.
+Cycle 172 is the explicit 10-cycle baseline and Cycle 181 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 172 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 181 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 182 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 182 current | delta Cycle 182 vs Cycle 181 | delta Cycle 182 vs Cycle 172 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| AT1G30814.2 selected-extension surface rows | 88 | n/a | n/a |
+| AT1G30814.2 ready rows | 6 | n/a | n/a |
+| AT1G30814.2 carrier-duplicate selected extensions | 6 | n/a | n/a |
+| AT1G30814.2 source-signature candidates | 0 | n/a | n/a |
+| AT1G30814.2 mean carrier match fraction | 1.0 | n/a | n/a |
+| accepted guard status vs Cycle181 | pass | n/a | n/a |
+| accepted guard status vs Cycle172 | pass | n/a | n/a |
+
 ## Cycle 181 Performance Snapshot
 
 Cycle 181 converts the AT1G30814.2 branch-preserving follow-up into an explicit
