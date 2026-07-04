@@ -29,6 +29,8 @@ OUTPUT_FIELDS = [
     "selected",
     "materialize_reason",
     "label",
+    "pass_index",
+    "pass_min_overlap_bases",
     "source_record",
     "terminal_side",
     "read_pair",
@@ -64,6 +66,8 @@ SUMMARY_FIELDS = [
     "max_overlap_bases",
     "max_extension_bases_observed",
     "max_component_novel_kmers",
+    "passes",
+    "overlap_pass_bases",
     "side",
     "min_overlap_bases",
     "min_extension_bases",
@@ -89,6 +93,16 @@ def main() -> int:
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="left")
     parser.add_argument("--min-overlap-bases", type=int, default=40)
+    parser.add_argument(
+        "--overlap-pass-bases",
+        action="append",
+        type=int,
+        default=[],
+        help=(
+            "run sequential terminal-overlap passes with this overlap length; "
+            "may be repeated. Defaults to one pass using --min-overlap-bases."
+        ),
+    )
     parser.add_argument("--min-extension-bases", type=int, default=1)
     parser.add_argument("--max-extension-bases", type=int, default=80)
     parser.add_argument("--component-kmer-k", type=int, default=25)
@@ -104,41 +118,15 @@ def main() -> int:
 
     components = read_fasta(args.component_fasta)
     pairs = read_pairs(args.left, args.right)
-    component_kmers = all_component_kmers(components, args.component_kmer_k)
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
-    prefix_index, suffix_index = read_terminal_indexes(pairs, args.min_overlap_bases)
-    rows = extension_rows(
+    pass_bases = overlap_pass_bases(args)
+    rows, selected, replay_records = materialize_passes(
         components,
-        prefix_index,
-        suffix_index,
-        component_kmers,
+        pairs,
         read_support,
+        pass_bases,
         args,
     )
-    rows.sort(key=extension_sort_key)
-    for index, row in enumerate(rows, start=1):
-        row["extension_id"] = f"terminal_read_overlap_extension_candidate_{index}"
-
-    selected = selected_rows(rows, components)
-    used_names = {record.name for record in components}
-    for index, row in enumerate(selected, start=1):
-        name = next_materialized_name(used_names, index)
-        row["selected"] = "true"
-        row["materialized_record"] = name
-        row["selection_reason"] = (
-            f"source={row['source_record']};"
-            f"side={row['terminal_side']};"
-            f"read={row['read_name']};"
-            f"overlap_bases={row['overlap_bases']};"
-            f"extension_bases={row['extension_bases']};"
-            f"read_support_fraction={row['read_support_fraction']}"
-        )
-        used_names.add(name)
-
-    drops = {row["source_record"] for row in selected}
-    replay_records = [
-        record for record in components if record.name not in drops
-    ] + materialized_records(selected)
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
     if args.fasta_out:
@@ -147,7 +135,7 @@ def main() -> int:
         write_fasta_records(args.replay_out, replay_records)
     write_tsv(
         args.summary_out,
-        [summary_row(components, rows, selected, drops, replay_records, args)],
+        [summary_row(components, rows, selected, replay_records, pass_bases, args)],
         SUMMARY_FIELDS,
     )
     return 0
@@ -156,6 +144,9 @@ def main() -> int:
 def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.min_overlap_bases <= 0:
         parser.error("--min-overlap-bases must be positive")
+    for pass_bases in args.overlap_pass_bases:
+        if pass_bases <= 0:
+            parser.error("--overlap-pass-bases must be positive")
     if args.min_extension_bases <= 0:
         parser.error("--min-extension-bases must be positive")
     if args.max_extension_bases < args.min_extension_bases:
@@ -168,6 +159,74 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-read-kmer-support-fraction must be in [0, 1]")
     if args.max_selected_component_novel_kmers < 0:
         parser.error("--max-selected-component-novel-kmers must be non-negative")
+
+
+def overlap_pass_bases(args: argparse.Namespace) -> list[int]:
+    return args.overlap_pass_bases or [args.min_overlap_bases]
+
+
+def materialize_passes(
+    components: list[FastaRecord],
+    pairs,
+    read_support,
+    pass_bases: list[int],
+    args: argparse.Namespace,
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[FastaRecord]]:
+    active_components = list(components)
+    rows: list[dict[str, str]] = []
+    selected: list[dict[str, str]] = []
+    used_names = {record.name for record in active_components}
+    next_candidate_index = 1
+
+    for pass_index, min_overlap in enumerate(pass_bases, start=1):
+        pass_args = argparse.Namespace(**vars(args))
+        pass_args.min_overlap_bases = min_overlap
+        component_kmers = all_component_kmers(active_components, pass_args.component_kmer_k)
+        prefix_index, suffix_index = read_terminal_indexes(pairs, min_overlap)
+        pass_rows = extension_rows(
+            active_components,
+            prefix_index,
+            suffix_index,
+            component_kmers,
+            read_support,
+            pass_args,
+        )
+        pass_rows.sort(key=extension_sort_key)
+        for row in pass_rows:
+            row["pass_index"] = str(pass_index)
+            row["pass_min_overlap_bases"] = str(min_overlap)
+            row["extension_id"] = (
+                f"terminal_read_overlap_extension_candidate_{next_candidate_index}"
+            )
+            next_candidate_index += 1
+
+        pass_selected = selected_rows(pass_rows, active_components)
+        next_materialized_index = len(selected) + 1
+        for row in pass_selected:
+            name = next_materialized_name(used_names, next_materialized_index)
+            row["selected"] = "true"
+            row["materialized_record"] = name
+            row["selection_reason"] = (
+                f"pass={row['pass_index']};"
+                f"pass_min_overlap_bases={row['pass_min_overlap_bases']};"
+                f"source={row['source_record']};"
+                f"side={row['terminal_side']};"
+                f"read={row['read_name']};"
+                f"overlap_bases={row['overlap_bases']};"
+                f"extension_bases={row['extension_bases']};"
+                f"read_support_fraction={row['read_support_fraction']}"
+            )
+            used_names.add(name)
+            next_materialized_index += 1
+
+        drops = {row["source_record"] for row in pass_selected}
+        active_components = [
+            record for record in active_components if record.name not in drops
+        ] + materialized_records(pass_selected)
+        rows.extend(pass_rows)
+        selected.extend(pass_selected)
+
+    return rows, selected, active_components
 
 
 def read_terminal_indexes(pairs, min_overlap: int):
@@ -401,10 +460,11 @@ def summary_row(
     components: list[FastaRecord],
     rows: list[dict[str, str]],
     selected: list[dict[str, str]],
-    drops: set[str],
     replay_records: list[FastaRecord],
+    pass_bases: list[int],
     args: argparse.Namespace,
 ) -> dict[str, str]:
+    drops = {row["source_record"] for row in selected}
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -425,8 +485,10 @@ def summary_row(
         "max_component_novel_kmers": str(
             max((parse_int(row.get("component_novel_kmers", "0")) for row in rows), default=0)
         ),
+        "passes": str(len(pass_bases)),
+        "overlap_pass_bases": ";".join(str(value) for value in pass_bases),
         "side": args.side,
-        "min_overlap_bases": str(args.min_overlap_bases),
+        "min_overlap_bases": str(min(pass_bases) if pass_bases else args.min_overlap_bases),
         "min_extension_bases": str(args.min_extension_bases),
         "max_extension_bases": str(args.max_extension_bases),
         "component_kmer_k": str(args.component_kmer_k),

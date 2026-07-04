@@ -6,6 +6,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 208 extends `bench/materialize_terminal_read_overlap_extensions.py`
+  with sequential `--overlap-pass-bases` support, turning the prior single
+  read-overlap pass into a conservative string-graph-style terminal extension
+  ladder. Each pass recomputes component k-mers from the active replay, applies
+  the same bounded-novel/read-supported replacement gate, drops accepted
+  sources, and then exposes the newly materialized records to the next pass.
+  The guarded Cycle208 run starts from Cycle207's left-overlap replay and uses
+  left-only `35;30` bp passes. It selects `6` rows (`245` extension bases):
+  five `35` bp-overlap replacements plus one second-pass `30` bp-overlap
+  extension of `terminal_read_overlap_extension_1` by `read1347/1`. The replay
+  keeps precision `1.0`, uncontained records `0`, path-chimeric records `0`,
+  record count `242`, and path isoform inflation `0.8066666666666666`. Mean
+  transcript coverage improves from `0.19332888738232154` to
+  `0.193692993764652`, k-mer recall from `0.09967260573742229` to
+  `0.100246143131719`, interval-25 recall from `0.31` to
+  `0.31333333333333335`, and mean largest gap from `1410.1966666666667` to
+  `1409.9133333333334` versus Cycle207. Full recall, truth-contained recall,
+  full-or-contained recall, partial recall, and interval-75 recall remain
+  unchanged (`0.0`, `0.0`, `0.0`, `0.6533333333333333`, and
+  `0.056666666666666664`). The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle208/cycle208_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle208/cycle208_performance_details.tsv`.
+  The next fullification cycle should keep exploiting safe multi-pass left
+  terminal ladders only when they convert a larger gap class, and should add a
+  separate truth-free discriminator for the still-rejected right-side
+  `read2444`/`read1147` candidates before any right-terminal replay is allowed;
 - Cycle 207 adds `bench/materialize_terminal_read_overlap_extensions.py`, a
   general read-overlap terminal extension materializer. It indexes read
   prefixes/suffixes at the required overlap length, then replaces source records

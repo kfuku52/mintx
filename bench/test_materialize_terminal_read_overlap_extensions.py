@@ -126,6 +126,69 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(root / "extensions.tsv"), [])
             self.assertEqual(read_tsv(root / "summary.tsv")[0]["selected_rows"], "0")
 
+    def test_materializes_chained_overlap_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nAAAACCCCGGGG\n+\n############\n"
+                "@read3/1\nTTTAAAA\n+\n#######\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCCGGGG\n+\n############\n"
+                "@read2/2\nAAAACCCCGGGG\n+\n############\n"
+                "@read3/2\nTTTAAAA\n+\n#######\n"
+            )
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            replay = root / "replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(out) if row["selected"] == "true"]
+            self.assertEqual([row["pass_index"] for row in selected], ["1", "2"])
+            self.assertEqual([row["extension_bases"] for row in selected], ["4", "3"])
+            self.assertEqual(selected[-1]["source_record"], "terminal_read_overlap_extension_1")
+            self.assertEqual(read_fasta(replay)[0][1], "TTTAAAACCCCGGGG")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["passes"], "2")
+            self.assertEqual(summary_row["overlap_pass_bases"], "4;4")
+            self.assertEqual(summary_row["selected_rows"], "2")
+            self.assertEqual(summary_row["selected_extension_bases"], "7")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

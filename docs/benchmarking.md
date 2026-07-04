@@ -137,6 +137,12 @@ surfaces separate. A side that improves coverage while preserving precision and
 uncontained/path-chimeric guards can be materialized as a record replacement,
 but the opposite side should remain diagnostic until it has its own
 truth-free discriminator instead of inheriting the safe side's recommendation.
+When a side passes those guards, lower-overlap terminal extensions can be
+tested as sequential passes rather than as one broad relaxed sweep. Each pass
+must recompute component-novel k-mers from the active replay, materialize only
+fully read-supported bounded extensions, then expose accepted replacements to
+the next pass. This mirrors conservative overlap-layout extension while keeping
+the replay-level precision, uncontained, and path-chimeric gates authoritative.
 
 ## Suggested Smoke Benchmark
 
