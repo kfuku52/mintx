@@ -4834,6 +4834,64 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 181 Performance Snapshot
+
+Cycle 181 converts the AT1G30814.2 branch-preserving follow-up into an explicit
+truth-free worklist. The new `bench/summarize_terminal_branch_worklist.py`
+joins terminal bridge candidates with the selected-terminal carrier proxy and
+full-bridge validation tables, then assigns each candidate a next action such
+as `drop_unsupported_novel_tail`, `drop_existing_carrier_branch`,
+`replay_validated_branch`, or an audit action for missing proxy/validation
+coverage. This closes the bookkeeping gap around candidates that were not in
+the full-bridge validation replay because they duplicated an earlier branch.
+
+For the focused AT1G30814.2 source branch
+`partial_terminal_mate_bridge_5`, the worklist has `88` rows and `6` ready
+rows. None are replayable: `5 / 6` ready rows are rejected as unsupported novel
+tails by the full-bridge validation, and the remaining ready row,
+`terminal_mate_bridge_candidate_7`, is rejected as an existing-carrier branch
+by the selected-terminal proxy. There are `0` validated branches, `0`
+full-bridge-validation audit rows, and `0` missing-proxy audit rows. The current
+candidate surface is therefore exhausted for this source; the next recall work
+has to generate a new AT1G30814.2-preserving continuation rather than re-rank
+these six ready rows. The accepted assembly remains Cycle180-flat.
+
+Cycle 181 AT1G30814.2 branch worklist:
+`work/readterm-partial-to-full-cycle181/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle181/cycle181_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle181/cycle181_performance_details.tsv`.
+Cycle 171 is the explicit 10-cycle baseline and Cycle 180 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 171 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 180 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 181 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 181 current | delta Cycle 181 vs Cycle 180 | delta Cycle 181 vs Cycle 171 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| AT1G30814.2 worklist rows | 88 | n/a | n/a |
+| AT1G30814.2 ready rows | 6 | n/a | n/a |
+| AT1G30814.2 validated branch rows | 0 | n/a | n/a |
+| AT1G30814.2 unsupported novel-tail drops | 5 | n/a | n/a |
+| AT1G30814.2 existing-carrier drops | 1 | n/a | n/a |
+| accepted guard status vs Cycle180 | pass | n/a | n/a |
+| accepted guard status vs Cycle171 | pass | n/a | n/a |
+
 ## Cycle 180 Performance Snapshot
 
 Cycle 180 moves the Cycle179 branch-validation audit into the branch

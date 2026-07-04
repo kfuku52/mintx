@@ -6,6 +6,28 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 181 adds `bench/summarize_terminal_branch_worklist.py`, a truth-free
+  branch worklist that joins terminal bridge candidates to the selected-terminal
+  carrier proxy and full-bridge validation tables. For the focused
+  AT1G30814.2 source branch `partial_terminal_mate_bridge_5`, the worklist has
+  `88` rows and `6` ready rows. It finds `0` validated replay branches:
+  `5 / 6` ready rows are `drop_unsupported_novel_tail`, and the remaining row,
+  `terminal_mate_bridge_candidate_7`, is `drop_existing_carrier_branch` through
+  the selected-terminal proxy. There are `0` rows needing full-bridge validation
+  and `0` rows missing proxy coverage. The accepted assembly remains
+  Cycle180/Cycle171-flat: full recall `0.0`, full/contained recall `0.0`,
+  partial recall `0.6533333333333333`, mean transcript coverage
+  `0.1928668651461143`, k-mer recall `0.09923562486557717`, precision `1.0`,
+  and `0` uncontained/path-chimeric records. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle181/cycle181_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle181/cycle181_performance_details.tsv`.
+  The next implementation should shift from re-ranking the current six ready
+  rows to generating a new AT1G30814.2-preserving continuation surface, for
+  example by extending the source branch signature before the carrier-overlap
+  point or by searching read/mate chains that preserve the source-specific
+  suffix while introducing no unsupported novel-tail bases;
 - Cycle 180 promotes the Cycle179 branch-validation audit into the
   branch-preserving materializer. `bench/materialize_terminal_branch_preserving_bridges.py`
   now accepts `--validation` plus `--validation-accept-recommendation`, defaulting
