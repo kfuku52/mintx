@@ -4834,6 +4834,67 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 183 Performance Snapshot
+
+Cycle 183 moves the Cycle182 selected-extension carrier audit into
+`bench/probe_partial_terminal_mate_chain_bridges.py` itself. The probe now
+annotates every candidate with the best existing carrier extension match for
+the newly added terminal-extension segment and exposes
+`--reject-selected-terminal-extension-carrier-duplicate`, so carrier-copy
+terminal extensions can be rejected before component-contained materialization
+logic. This keeps the generation surface honest: a row that only copies an
+already emitted branch is no longer counted as a possible fullification row.
+
+On the Cycle174-compatible terminal-mate surface, the probe again sees `2524`
+candidate pairs and `231` ready rows. With the new gate enabled, selected rows
+remain `0`, but the six rows that previously appeared as
+`selected_component_contained_filtered_rows=6` now move to
+`selected_terminal_extension_carrier_duplicate_filtered_rows=6`, with
+`selected_component_contained_filtered_rows=0`. The focused AT1G30814.2 branch
+audit is unchanged biologically: `88` surface rows, `6` ready rows, and `6 / 6`
+ready rows have carrier-duplicate selected extensions matching the
+`partial_internal_bridge_10` carrier extension with mean match fraction `1.0`.
+This cycle therefore improves the generation gate and accounting, not recall.
+The accepted assembly remains Cycle182-flat.
+
+Cycle 183 carrier-duplicate probe gate:
+`work/readterm-partial-to-full-cycle183/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle183/cycle183_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle183/cycle183_performance_details.tsv`.
+Cycle 173 is the baseline row and Cycle 182 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 173 | baseline_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 182 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 183 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 183 current | delta Cycle 183 vs Cycle 182 | delta Cycle 183 vs Cycle 173 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| probe ready rows | 231 | n/a | n/a |
+| probe selected rows | 0 | n/a | n/a |
+| carrier-duplicate terminal-extension filtered rows | 6 | n/a | n/a |
+| component-contained filtered rows after carrier gate | 0 | n/a | n/a |
+| AT1G30814.2 selected-extension surface rows | 88 | n/a | n/a |
+| AT1G30814.2 ready rows | 6 | n/a | n/a |
+| AT1G30814.2 carrier-duplicate selected extensions | 6 | n/a | n/a |
+| AT1G30814.2 mean carrier match fraction | 1.0 | n/a | n/a |
+| accepted guard status vs Cycle182 | pass | n/a | n/a |
+| accepted guard status vs Cycle173 | pass | n/a | n/a |
+
 ## Cycle 182 Performance Snapshot
 
 Cycle 182 adds a direct selected-extension carrier-signature surface for the

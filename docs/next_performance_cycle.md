@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 183 promotes the selected terminal-extension carrier-copy audit into
+  `bench/probe_partial_terminal_mate_chain_bridges.py` with
+  `--reject-selected-terminal-extension-carrier-duplicate`. The probe annotates
+  each candidate's newly added terminal-extension segment against existing
+  carrier branches and rejects exact carrier copies before the broader
+  component-contained gate. On the Cycle174-compatible surface, this preserves
+  the same `2524` candidate pairs and `231` ready rows, keeps selected rows at
+  `0`, and moves the six previously component-contained drops into
+  `selected_terminal_extension_carrier_duplicate_filtered_rows=6` with
+  `selected_component_contained_filtered_rows=0`. The focused AT1G30814.2 audit
+  remains `88` surface rows, `6` ready rows, and `6 / 6` carrier-duplicate
+  selected extensions with mean carrier match fraction `1.0`. The accepted
+  assembly remains Cycle182/Cycle173-flat: full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0` uncontained/path-chimeric
+  records. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle183/cycle183_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle183/cycle183_performance_details.tsv`.
+  The next implementation should change the search itself: blacklist exact
+  carrier-copy terminal extensions during path expansion, then ask a
+  paired-read/path-extension surface for a non-carrier continuation that
+  preserves the source branch signature and has fully supported terminal
+  extension k-mers. This is the place to borrow mature assembler logic such as
+  read-pair anchored extension, branch-aware path decomposition, and
+  support-weighted bubble traversal, but with MinTx's strict carrier-copy and
+  unsupported-tail guards kept in front of materialization;
 - Cycle 182 adds `bench/summarize_terminal_selected_extension_carriers.py`,
   which cuts the selected terminal-extension segment directly from terminal
   bridge rows and compares it against existing carrier branches before any

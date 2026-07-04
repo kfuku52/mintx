@@ -382,6 +382,128 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(row["selected_terminal_extension_read_support_fraction"], "1")
         self.assertEqual(row["selected_terminal_extension_read_unsupported_kmers"], "0")
 
+    def test_terminal_extension_carrier_duplicate_filter_rejects_carrier_copy(self) -> None:
+        args = SimpleNamespace(
+            selected_component_kmer_k=4,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_unsupported_island_trim="none",
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            min_selected_terminal_extension_read_kmer_support_fraction=None,
+            max_selected_terminal_extension_read_unsupported_kmers=None,
+            reject_selected_terminal_extension_carrier_duplicate=True,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            max_selected_component_novel_kmers=None,
+        )
+        evidence = BRIDGES.build_component_selection_evidence(
+            [
+                BRIDGES.FastaRecord("terminalA", "AAAACCCC"),
+                BRIDGES.FastaRecord("carrierA", "AAAACCCCGGGG"),
+            ],
+            args,
+        )
+        row = {
+            "materialization_ready": "true",
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_component_record": "terminalA",
+            "target_component_record": "mateA",
+            "source_bases": "8",
+            "target_bases": "2",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_side": "right",
+            "terminal_record_offset": "0",
+            "terminal_boundary_extension_bases": "2",
+            "path_min_edge_count": "1",
+            "source_orientation": "+",
+            "target_orientation": "+",
+            "source_record": "terminalA",
+            "target_record": "mateA",
+            "bridge_sequence": "AAAACCCCGG",
+            "selected_read_support_fraction": "1",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "0",
+            "selected_read_longest_unsupported_base_span_bases": "0",
+            "selected_terminal_extension_read_support_fraction": "1",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
+        }
+
+        BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
+        BRIDGES.annotate_selected_terminal_extension_carrier_evidence(
+            [row],
+            args,
+            None,
+            evidence,
+        )
+
+        self.assertEqual(row["selected_component_contained"], "true")
+        self.assertEqual(BRIDGES.terminal_extension_sequence(row, args, None), "GG")
+        self.assertEqual(row["selected_terminal_extension_carrier_duplicate"], "true")
+        self.assertEqual(row["selected_terminal_extension_best_carrier_record"], "carrierA")
+        self.assertEqual(row["selected_terminal_extension_best_carrier_match_bases"], "2")
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.reject_selected_terminal_extension_carrier_duplicate = False
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+    def test_left_terminal_carrier_duplicate_uses_containing_offset(self) -> None:
+        args = SimpleNamespace(
+            selected_component_kmer_k=4,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_unsupported_island_trim="none",
+        )
+        evidence = BRIDGES.build_component_selection_evidence(
+            [
+                BRIDGES.FastaRecord("terminalA", "AAAACCCC"),
+                BRIDGES.FastaRecord("carrierA", "AAAACCCCTTGGAAAACCCC"),
+            ],
+            args,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "terminal",
+            "source_component_record": "mateA",
+            "target_component_record": "terminalA",
+            "source_bases": "2",
+            "target_bases": "8",
+            "terminal_boundary_side": "left",
+            "terminal_record_offset": "2",
+            "source_orientation": "+",
+            "target_orientation": "+",
+            "bridge_sequence": "GGAAAACCCC",
+        }
+
+        BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
+        BRIDGES.annotate_selected_terminal_extension_carrier_evidence(
+            [row],
+            args,
+            None,
+            evidence,
+        )
+
+        self.assertEqual(BRIDGES.terminal_extension_sequence(row, args, None), "GG")
+        self.assertEqual(row["selected_component_containing_records"], "carrierA:+:10")
+        self.assertEqual(row["selected_terminal_extension_best_carrier_source_offset"], "12")
+        self.assertEqual(row["selected_terminal_extension_carrier_duplicate"], "true")
+
     def test_unsupported_island_trim_keeps_right_terminal_extension_prefix(self) -> None:
         args = SimpleNamespace(
             selected_trim_left_bases=0,

@@ -79,6 +79,13 @@ BRIDGE_FIELDS = [
     "selected_terminal_extension_read_unsupported_base_spans",
     "selected_terminal_extension_read_supported_prefix_bases",
     "selected_terminal_extension_read_supported_suffix_bases",
+    "selected_terminal_extension_carrier_duplicate",
+    "selected_terminal_extension_best_carrier_record",
+    "selected_terminal_extension_best_carrier_orientation",
+    "selected_terminal_extension_best_carrier_source_offset",
+    "selected_terminal_extension_best_carrier_match_bases",
+    "selected_terminal_extension_best_carrier_match_fraction",
+    "selected_terminal_extension_best_carrier_available_bases",
     "selected_component_kmer_k",
     "selected_component_kmers",
     "selected_component_existing_kmers",
@@ -118,6 +125,7 @@ SUMMARY_FIELDS = [
     "selected_read_longest_unsupported_filtered_rows",
     "selected_terminal_extension_read_support_fraction_filtered_rows",
     "selected_terminal_extension_read_unsupported_filtered_rows",
+    "selected_terminal_extension_carrier_duplicate_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
     "selected_component_novel_filtered_rows",
@@ -156,6 +164,7 @@ SUMMARY_FIELDS = [
     "selected_read_unsupported_island_trim",
     "min_selected_terminal_extension_read_kmer_support_fraction",
     "max_selected_terminal_extension_read_unsupported_kmers",
+    "reject_selected_terminal_extension_carrier_duplicate",
     "selected_component_kmer_k",
     "reject_selected_component_contained",
     "require_selected_component_novel_kmers",
@@ -344,6 +353,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--reject-selected-terminal-extension-carrier-duplicate",
+        action="store_true",
+        help=(
+            "reject selected terminal extensions whose newly added terminal "
+            "sequence is already present in an existing containing component branch"
+        ),
+    )
+    parser.add_argument(
         "--selected-component-kmer-k",
         type=int,
         default=25,
@@ -525,6 +542,12 @@ def main() -> int:
     )
     component_evidence = build_component_selection_evidence(component_records, args)
     annotate_component_selection_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        component_evidence,
+    )
+    annotate_selected_terminal_extension_carrier_evidence(
         rows,
         args,
         read_trim_counts,
@@ -833,6 +856,13 @@ def result_row(
         "selected_terminal_extension_read_unsupported_base_spans": "",
         "selected_terminal_extension_read_supported_prefix_bases": "0",
         "selected_terminal_extension_read_supported_suffix_bases": "0",
+        "selected_terminal_extension_carrier_duplicate": "false",
+        "selected_terminal_extension_best_carrier_record": "",
+        "selected_terminal_extension_best_carrier_orientation": "",
+        "selected_terminal_extension_best_carrier_source_offset": "",
+        "selected_terminal_extension_best_carrier_match_bases": "0",
+        "selected_terminal_extension_best_carrier_match_fraction": "0",
+        "selected_terminal_extension_best_carrier_available_bases": "0",
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "selected_component_kmers": "0",
         "selected_component_existing_kmers": "0",
@@ -1081,6 +1111,11 @@ def selected_row_allowed(
             row.get("selected_terminal_extension_read_unsupported_kmers", "0")
         )
         > max_terminal_extension_unsupported
+    ):
+        return False
+    if (
+        getattr(args, "reject_selected_terminal_extension_carrier_duplicate", False)
+        and row.get("selected_terminal_extension_carrier_duplicate", "false") == "true"
     ):
         return False
     if (
@@ -1610,6 +1645,201 @@ def annotate_component_selection_evidence(
         row["selected_component_containing_records"] = ";".join(containing_hits)
 
 
+def annotate_selected_terminal_extension_carrier_evidence(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    evidence: ComponentSelectionEvidence,
+) -> None:
+    for row in rows:
+        extension = terminal_extension_sequence(row, args, read_trim_counts)
+        terminal_record = terminal_component_record(row)
+        terminal_seq = oriented_component_sequence(
+            terminal_record,
+            terminal_orientation(row),
+            evidence,
+        )
+        carriers = parse_containing_records(
+            row.get("selected_component_containing_records", "")
+        )
+        terminal_offset = terminal_offset_in_trimmed_bridge(row, args, read_trim_counts)
+        best = best_terminal_extension_carrier_match(
+            terminal_seq,
+            extension,
+            row.get("terminal_boundary_side", ""),
+            terminal_offset,
+            carriers,
+            evidence,
+        )
+        duplicate = bool(extension) and best["match_bases"] == len(extension)
+        row["selected_terminal_extension_carrier_duplicate"] = (
+            "true" if duplicate else "false"
+        )
+        row["selected_terminal_extension_best_carrier_record"] = best["record"]
+        row["selected_terminal_extension_best_carrier_orientation"] = best["orientation"]
+        row["selected_terminal_extension_best_carrier_source_offset"] = (
+            str(best["source_offset"]) if best["source_offset"] >= 0 else ""
+        )
+        row["selected_terminal_extension_best_carrier_match_bases"] = str(
+            best["match_bases"]
+        )
+        row["selected_terminal_extension_best_carrier_match_fraction"] = (
+            f"{(best['match_bases'] / len(extension)):.12g}" if extension else "0"
+        )
+        row["selected_terminal_extension_best_carrier_available_bases"] = str(
+            best["available_bases"]
+        )
+
+
+def terminal_component_record(row: dict[str, str]) -> str:
+    if row.get("source_kind", "") == "terminal":
+        return row.get("source_component_record", "")
+    if row.get("target_kind", "") == "terminal":
+        return row.get("target_component_record", "")
+    return ""
+
+
+def terminal_orientation(row: dict[str, str]) -> str:
+    if row.get("source_kind", "") == "terminal":
+        return row.get("source_orientation", "+")
+    if row.get("target_kind", "") == "terminal":
+        return row.get("target_orientation", "+")
+    return "+"
+
+
+def oriented_component_sequence(
+    record: str,
+    orientation: str,
+    evidence: ComponentSelectionEvidence,
+) -> str:
+    for candidate_record, candidate_orientation, sequence in evidence.sequences:
+        if candidate_record == record and candidate_orientation == orientation:
+            return sequence
+    return ""
+
+
+def terminal_offset_in_trimmed_bridge(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> int:
+    bounds = terminal_extension_bounds_for_trim(
+        row,
+        selected_trim_bases(row, args, read_trim_counts),
+    )
+    if bounds is None:
+        return -1
+    _trimmed, extension_start, extension_end = bounds
+    terminal_bases = terminal_record_bases(row)
+    if terminal_bases <= 0:
+        return -1
+    if row.get("terminal_boundary_side", "") == "right":
+        return extension_start - terminal_bases
+    if row.get("terminal_boundary_side", "") == "left":
+        return extension_end
+    return -1
+
+
+def best_terminal_extension_carrier_match(
+    terminal_seq: str,
+    extension: str,
+    terminal_side: str,
+    terminal_offset_in_bridge: int,
+    carriers: list[tuple[str, str, int]],
+    evidence: ComponentSelectionEvidence,
+) -> dict[str, int | str]:
+    best: dict[str, int | str] = {
+        "record": "",
+        "orientation": "",
+        "source_offset": -1,
+        "match_bases": 0,
+        "available_bases": 0,
+    }
+    if not terminal_seq or not extension:
+        return best
+    for record, orientation, source_offset_hint in carriers:
+        carrier_seq = oriented_component_sequence(record, orientation, evidence)
+        if not carrier_seq:
+            continue
+        source_offset = -1
+        if source_offset_hint >= 0 and terminal_offset_in_bridge >= 0:
+            hinted_offset = source_offset_hint + terminal_offset_in_bridge
+            if carrier_seq[hinted_offset : hinted_offset + len(terminal_seq)] == terminal_seq:
+                source_offset = hinted_offset
+        if source_offset < 0:
+            source_offset = carrier_seq.find(terminal_seq)
+        if source_offset < 0:
+            continue
+        carrier_ext = carrier_extension(
+            carrier_seq,
+            source_offset,
+            len(terminal_seq),
+            terminal_side,
+        )
+        match_bases = matching_extension_bases(extension, carrier_ext, terminal_side)
+        if match_bases > int(best["match_bases"]):
+            best = {
+                "record": record,
+                "orientation": orientation,
+                "source_offset": source_offset,
+                "match_bases": match_bases,
+                "available_bases": len(carrier_ext),
+            }
+    return best
+
+
+def carrier_extension(
+    carrier_seq: str,
+    source_offset: int,
+    source_bases: int,
+    terminal_side: str,
+) -> str:
+    if terminal_side == "right":
+        return carrier_seq[source_offset + source_bases :]
+    if terminal_side == "left":
+        return carrier_seq[:source_offset]
+    return ""
+
+
+def matching_extension_bases(
+    extension: str,
+    carrier_extension_seq: str,
+    terminal_side: str,
+) -> int:
+    if terminal_side == "right":
+        count = 0
+        for left, right in zip(extension, carrier_extension_seq):
+            if left != right:
+                break
+            count += 1
+        return count
+    if terminal_side == "left":
+        count = 0
+        for left, right in zip(reversed(extension), reversed(carrier_extension_seq)):
+            if left != right:
+                break
+            count += 1
+        return count
+    return 0
+
+
+def parse_containing_records(raw: str) -> list[tuple[str, str, int]]:
+    records = []
+    for part in raw.split(";"):
+        if not part:
+            continue
+        try:
+            record, orientation, offset_raw = part.rsplit(":", 2)
+        except ValueError:
+            continue
+        try:
+            source_offset = int(float(offset_raw))
+        except ValueError:
+            source_offset = -1
+        records.append((record, orientation, source_offset))
+    return records
+
+
 def component_containing_hits(
     sequence: str,
     evidence: ComponentSelectionEvidence,
@@ -1897,6 +2127,31 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_terminal_extension_carrier_duplicate_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and terminal_extension_read_unsupported_selection_allowed(row, args)
+                and getattr(
+                    args,
+                    "reject_selected_terminal_extension_carrier_duplicate",
+                    False,
+                )
+                and row.get("selected_terminal_extension_carrier_duplicate", "false")
+                == "true"
+                for row in ready_rows
+            )
+        ),
         "selected_component_contained_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -1912,6 +2167,7 @@ def summary_row(
                 and read_kmer_longest_unsupported_selection_allowed(row, args)
                 and terminal_extension_read_support_fraction_selection_allowed(row, args)
                 and terminal_extension_read_unsupported_selection_allowed(row, args)
+                and terminal_extension_carrier_duplicate_selection_allowed(row, args)
                 and args.reject_selected_component_contained
                 and row.get("selected_component_contained", "false") == "true"
                 for row in ready_rows
@@ -1932,6 +2188,7 @@ def summary_row(
                 and read_kmer_longest_unsupported_selection_allowed(row, args)
                 and terminal_extension_read_support_fraction_selection_allowed(row, args)
                 and terminal_extension_read_unsupported_selection_allowed(row, args)
+                and terminal_extension_carrier_duplicate_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and args.require_selected_component_novel_kmers
                 and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
@@ -1953,6 +2210,7 @@ def summary_row(
                 and read_kmer_longest_unsupported_selection_allowed(row, args)
                 and terminal_extension_read_support_fraction_selection_allowed(row, args)
                 and terminal_extension_read_unsupported_selection_allowed(row, args)
+                and terminal_extension_carrier_duplicate_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and component_novel_required_selection_allowed(row, args)
                 and args.max_selected_component_novel_kmers is not None
@@ -2049,6 +2307,11 @@ def summary_row(
             ""
             if args.max_selected_terminal_extension_read_unsupported_kmers is None
             else str(args.max_selected_terminal_extension_read_unsupported_kmers)
+        ),
+        "reject_selected_terminal_extension_carrier_duplicate": (
+            "true"
+            if args.reject_selected_terminal_extension_carrier_duplicate
+            else "false"
         ),
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "reject_selected_component_contained": (
@@ -2211,6 +2474,16 @@ def terminal_extension_read_unsupported_selection_allowed(
     )
 
 
+def terminal_extension_carrier_duplicate_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        not getattr(args, "reject_selected_terminal_extension_carrier_duplicate", False)
+        or row.get("selected_terminal_extension_carrier_duplicate", "false") != "true"
+    )
+
+
 def component_contained_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
     return (
         not getattr(args, "reject_selected_component_contained", False)
@@ -2352,6 +2625,8 @@ def selection_reason(args: argparse.Namespace) -> str:
             ";terminal_extension_read_unsupported_kmers<="
             f"{max_extension_unsupported}"
         )
+    if getattr(args, "reject_selected_terminal_extension_carrier_duplicate", False):
+        read_support_filters += ";reject_terminal_extension_carrier_duplicate"
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
