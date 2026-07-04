@@ -89,7 +89,10 @@ single-fragment or low-abundance path-order mistakes.
 support to that diagnosis: at least one k-mer edge on the unique candidate path
 is supported by fewer independent read pairs than required. This is a stronger
 truth-free rejection reason for apparent partial-to-full bridges that otherwise
-look attractive by k-mer support and paired-end bracketing.
+look attractive by k-mer support and paired-end bracketing. The
+`pair_gap_path_low_run_*` columns group adjacent weak edges into local islands,
+which are the preferred targets for the next alternate-path or direct-overlap
+rescue.
 
 ## Suggested Smoke Benchmark
 
@@ -4873,6 +4876,63 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 193 Performance Snapshot
+
+Cycle 193 adds low-edge run diagnostics to
+`bench/probe_terminal_source_pair_seed_bridges.py`. Cycle192 could tell that a
+unique candidate gap path was undercovered; Cycle193 groups adjacent
+undercovered k-mer edges into local islands. This turns the next fullification
+step from a broad `52` bp gap problem into a pair of concrete local rescue
+targets.
+
+On the focused AT1G30814.2 source branch, the written-orientation replay keeps
+`terminal_source_pair_candidate_1` as
+`pair_gap_unique_undercovered_seed_bridge_candidate`. The gap remains `52` bp,
+all gap-overlapping k-mers are read-supported (`76 / 76`), direct
+gap-spanning read count remains `0`, two independent read pairs bracket the
+interval, and the candidate gap path remains unique. The new run diagnostics
+show that `12 / 68` gap-path edges are undercovered, but they form only `2`
+low-edge runs: `84-88` (`5` edges, min pair support `1`, `read2636`) and
+`108-114` (`7` edges, min pair support `1`, `read2659`). Diagnostic
+materialization again adds `1` uncontained and `1` path-chimeric record while
+leaving full/contained recall and mean transcript coverage unchanged. The
+accepted assembly remains Cycle192-flat.
+
+Cycle 193 low-edge run surface:
+`work/readterm-partial-to-full-cycle193/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle193/cycle193_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle193/cycle193_performance_details.tsv`.
+Cycle 183 is the 10-cycle baseline and Cycle 192 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 183 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 192 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 193 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 193 current | delta Cycle 193 vs Cycle 192 | delta Cycle 193 vs Cycle 183 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC unique-undercovered pair-gap rows | 1 | n/a | n/a |
+| top pair gap bases | 52 | n/a | n/a |
+| top pair gap path edge count | 68 | n/a | n/a |
+| top pair gap low-edge count | 12 | n/a | n/a |
+| top pair gap low-run count | 2 | n/a | n/a |
+| top pair gap max low-run edges | 7 | n/a | n/a |
+| diagnostic k-mer recall | 0.09938925095333523 | 0.000153626087758055 | n/a |
+| diagnostic uncontained contigs | 1 | 1 | n/a |
+| diagnostic path-chimeric records | 1 | 1 | n/a |
+| accepted guard status vs Cycle192 | pass | n/a | n/a |
+| accepted guard status vs Cycle183 | pass | n/a | n/a |
 
 ## Cycle 192 Performance Snapshot
 

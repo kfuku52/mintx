@@ -107,6 +107,9 @@ BRIDGE_FIELDS = [
     "pair_gap_path_min_edge_pair_count_required",
     "pair_gap_path_low_edge_count",
     "pair_gap_path_low_edges",
+    "pair_gap_path_low_run_count",
+    "pair_gap_path_max_low_run_edges",
+    "pair_gap_path_low_runs",
     "pair_gap_path_edge_support_pass",
     "component_novel_kmers",
     "source_pair_selection_reason",
@@ -740,6 +743,9 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         ),
         "pair_gap_path_low_edge_count": "0",
         "pair_gap_path_low_edges": "",
+        "pair_gap_path_low_run_count": "0",
+        "pair_gap_path_max_low_run_edges": "0",
+        "pair_gap_path_low_runs": "",
         "pair_gap_path_edge_support_pass": "false",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
@@ -1202,6 +1208,9 @@ def pair_gap_support(
             "path_min_edge_pair_count_required": args.min_pair_gap_path_edge_pairs,
             "path_low_edge_count": 0,
             "path_low_edges": "overlap",
+            "path_low_run_count": 0,
+            "path_max_low_run_edges": 0,
+            "path_low_runs": "overlap",
             "path_edge_support_pass": args.min_pair_gap_path_edge_pairs == 0,
             "pass": True,
         }
@@ -1254,6 +1263,9 @@ def pair_gap_support(
         "path_min_edge_pair_count_required": args.min_pair_gap_path_edge_pairs,
         "path_low_edge_count": path_edge_support["low_edge_count"],
         "path_low_edges": path_edge_support["low_edges"],
+        "path_low_run_count": path_edge_support["low_run_count"],
+        "path_max_low_run_edges": path_edge_support["max_low_run_edges"],
+        "path_low_runs": path_edge_support["low_runs"],
         "path_edge_support_pass": path_edge_support["pass"],
         "pass": pass_gap,
     }
@@ -1286,6 +1298,9 @@ def empty_pair_gap(status: str) -> dict[str, int | float | bool | str]:
         "path_min_edge_pair_count_required": "",
         "path_low_edge_count": 0,
         "path_low_edges": "",
+        "path_low_run_count": 0,
+        "path_max_low_run_edges": 0,
+        "path_low_runs": "",
         "path_edge_support_pass": False,
         "pass": False,
     }
@@ -1339,6 +1354,11 @@ def format_pair_gap_evidence(evidence: dict[str, int | float | bool | str]) -> d
         ),
         "pair_gap_path_low_edge_count": str(evidence.get("path_low_edge_count", 0)),
         "pair_gap_path_low_edges": str(evidence.get("path_low_edges", "")),
+        "pair_gap_path_low_run_count": str(evidence.get("path_low_run_count", 0)),
+        "pair_gap_path_max_low_run_edges": str(
+            evidence.get("path_max_low_run_edges", 0)
+        ),
+        "pair_gap_path_low_runs": str(evidence.get("path_low_runs", "")),
         "pair_gap_path_edge_support_pass": str(
             bool(evidence.get("path_edge_support_pass", False))
         ).lower(),
@@ -1442,11 +1462,23 @@ def pair_gap_path_edge_support(
         (len({pair_base(name) for name in support[(left, right)]}) for _offset, left, right in edges),
         default=0,
     )
+    edge_infos: list[dict[str, int | str | list[str]]] = []
     low_edges: list[str] = []
     for offset, left, right in edges:
         names = sorted(support[(left, right)])
         pair_names = sorted({pair_base(name) for name in names})
-        if len(pair_names) >= args.min_pair_gap_path_edge_pairs:
+        pair_count = len(pair_names)
+        edge_infos.append(
+            {
+                "offset": offset,
+                "left": left,
+                "right": right,
+                "read_count": len(names),
+                "pair_count": pair_count,
+                "pairs": pair_names,
+            }
+        )
+        if pair_count >= args.min_pair_gap_path_edge_pairs:
             continue
         if len(low_edges) < args.max_pair_gap_path_low_edge_report:
             low_edges.append(
@@ -1462,16 +1494,17 @@ def pair_gap_path_edge_support(
             )
 
     low_edge_count = sum(
-        1
-        for _offset, left, right in edges
-        if len({pair_base(name) for name in support[(left, right)]})
-        < args.min_pair_gap_path_edge_pairs
+        1 for edge in edge_infos if int(edge["pair_count"]) < args.min_pair_gap_path_edge_pairs
     )
+    low_runs = pair_gap_low_edge_runs(edge_infos, args)
     return {
         "edge_count": len(edges),
         "min_edge_pair_count": min_pair_count,
         "low_edge_count": low_edge_count,
         "low_edges": ";".join(low_edges),
+        "low_run_count": len(low_runs),
+        "max_low_run_edges": max((int(run["edge_count"]) for run in low_runs), default=0),
+        "low_runs": format_pair_gap_low_edge_runs(low_runs, args),
         "pass": low_edge_count == 0,
     }
 
@@ -1482,8 +1515,67 @@ def empty_pair_gap_edge_support(status: str) -> dict[str, int | bool | str]:
         "min_edge_pair_count": 0,
         "low_edge_count": 0,
         "low_edges": status,
+        "low_run_count": 0,
+        "max_low_run_edges": 0,
+        "low_runs": status,
         "pass": False,
     }
+
+
+def pair_gap_low_edge_runs(
+    edge_infos: list[dict[str, int | str | list[str]]],
+    args: argparse.Namespace,
+) -> list[dict[str, int | str]]:
+    runs: list[dict[str, int | str]] = []
+    active: list[dict[str, int | str | list[str]]] = []
+    for edge in edge_infos:
+        if int(edge["pair_count"]) < args.min_pair_gap_path_edge_pairs:
+            active.append(edge)
+            continue
+        if active:
+            runs.append(summarize_low_edge_run(active))
+            active = []
+    if active:
+        runs.append(summarize_low_edge_run(active))
+    return runs
+
+
+def summarize_low_edge_run(
+    edges: list[dict[str, int | str | list[str]]],
+) -> dict[str, int | str]:
+    pair_names = sorted(
+        {
+            pair
+            for edge in edges
+            for pair in edge["pairs"]
+        }
+    )
+    return {
+        "start": int(edges[0]["offset"]),
+        "end": int(edges[-1]["offset"]),
+        "edge_count": len(edges),
+        "min_pair_count": min(int(edge["pair_count"]) for edge in edges),
+        "pairs": ",".join(pair_names),
+    }
+
+
+def format_pair_gap_low_edge_runs(
+    runs: list[dict[str, int | str]],
+    args: argparse.Namespace,
+) -> str:
+    out: list[str] = []
+    for run in runs[: args.max_pair_gap_path_low_edge_report]:
+        out.append(
+            ":".join(
+                [
+                    f"{run['start']}-{run['end']}",
+                    f"edges={run['edge_count']}",
+                    f"min_pairs={run['min_pair_count']}",
+                    str(run["pairs"]),
+                ]
+            )
+        )
+    return ";".join(out)
 
 
 def oriented_read_sequences(read: str, scan_revcomp: bool) -> list[str]:
