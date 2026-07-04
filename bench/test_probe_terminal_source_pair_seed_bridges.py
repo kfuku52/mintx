@@ -341,6 +341,18 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
                 "6-7:span=0-20:len=20:reads=0:pairs=0",
                 row["pair_gap_path_low_run_spanning_evidence"],
             )
+            self.assertEqual(row["pair_gap_path_low_run_local_path_flank_bases"], "8")
+            self.assertEqual(row["pair_gap_path_low_run_local_path_max_path_count"], "1")
+            self.assertEqual(
+                row["pair_gap_path_low_run_local_path_min_candidate_match_count"],
+                "1",
+            )
+            self.assertEqual(row["pair_gap_path_low_run_local_path_pass"], "true")
+            self.assertIn(
+                "6-7:span=0-20:paths=1:candidate_matches=1:min_edge=1:"
+                "state_limit=false:unique_candidate_local_path",
+                row["pair_gap_path_low_run_local_path_evidence"],
+            )
             self.assertIn("r1:", row["pair_gap_bridging_pairs"])
             self.assertIn("r2:", row["pair_gap_bridging_pairs"])
             summary_row = read_tsv(summary)[0]
@@ -440,6 +452,8 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             self.assertEqual(row["pair_gap_path_low_runs"], "")
             self.assertEqual(row["pair_gap_path_low_run_spanning_pass"], "true")
             self.assertEqual(row["pair_gap_path_low_run_spanning_evidence"], "")
+            self.assertEqual(row["pair_gap_path_low_run_local_path_pass"], "true")
+            self.assertEqual(row["pair_gap_path_low_run_local_path_evidence"], "")
             self.assertEqual(row["pair_gap_path_edge_support_pass"], "true")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(

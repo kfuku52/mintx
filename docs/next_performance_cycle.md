@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 195 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
+  low-edge-island local path proof. This is the graph-side companion to the
+  Cycle194 direct-spanning check: for each weak island on a globally unique but
+  undercovered pair-gap path, the probe enumerates walks between the island
+  flanks and asks whether the candidate island sequence is the unique local
+  path. On AT1G30814.2, the reverse-complement scan still remains ambiguous
+  (`4` noncarrier paths, `1` `ambiguous_noncarrier_walk`), while the
+  written-orientation replay keeps `terminal_source_pair_candidate_1` as
+  `pair_gap_unique_undercovered_seed_bridge_candidate`: the gap remains `52`
+  bp, all gap-overlapping k-mers are read-supported (`76 / 76`, fraction
+  `1.0`), direct full-gap spanning reads remain `0`, and `2` independent read
+  pairs bracket the interval. The two low-edge runs remain `84-88` (`5` edges)
+  and `108-114` (`7` edges), and both now pass the local-path proof:
+  `paths=1`, `candidate_matches=1`, `min_edge=1`, and no state-limit hit for
+  each island. The direct-spanning gate still fails, because each island has
+  only one spanning pair with an `8` bp flank (`read2636` for `84-88`,
+  `read2659` for `108-114`) while the requirement remains `2`. Therefore
+  Cycle195 accepts no new materialized sequence. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle195/cycle195_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle195/cycle195_performance_details.tsv`:
+  Cycle185, Cycle194, and Cycle195 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should use the
+  now-proven local uniqueness to search for a second independent
+  island-spanning fragment, fragment-pair consensus, or read-threaded stitch
+  across each weak island before any guarded materialization;
 - Cycle 194 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
   direct low-edge-island spanning evidence. Cycle193 split the AT1G30814.2
   weak gap path into two local islands (`84-88` and `108-114`); Cycle194 now

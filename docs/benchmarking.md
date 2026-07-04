@@ -94,7 +94,10 @@ look attractive by k-mer support and paired-end bracketing. The
 which are the preferred targets for the next alternate-path or direct-overlap
 rescue. The `pair_gap_path_low_run_spanning_*` columns then test the direct
 overlap side of that rescue by requiring reads to span each weak island with
-flanking context.
+flanking context. The `pair_gap_path_low_run_local_path_*` columns test the
+graph side of the same rescue by enumerating local walks between each weak
+island's flanks and requiring the candidate island sequence to be the unique
+path before any future low-support rescue is considered.
 
 ## Suggested Smoke Benchmark
 
@@ -4878,6 +4881,65 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 195 Performance Snapshot
+
+Cycle 195 adds low-edge-island local path proof to
+`bench/probe_terminal_source_pair_seed_bridges.py`. This borrows the
+bubble/local-path disambiguation pattern used by graph transcript assemblers:
+after a placed-pair gap path is globally unique but has weak edges, inspect
+each weak island between its flanks and ask whether the candidate island itself
+is the unique local walk. This separates "the graph path is ambiguous" from
+"the graph path is unique but still needs independent fragment support."
+
+On the focused AT1G30814.2 source branch, the written-orientation replay still
+keeps `terminal_source_pair_candidate_1` as
+`pair_gap_unique_undercovered_seed_bridge_candidate`. The two low-edge islands
+remain `84-88` and `108-114`; both now pass the new local-path proof with
+`paths=1`, `candidate_matches=1`, `min_edge=1`, and no state-limit hit. The
+direct-spanning gate remains the blocker: each island has only `1` spanning
+pair with an `8` bp flank, below the required `2`. Therefore Cycle195 accepts
+no new sequence, but it narrows the next fullification step to obtaining a
+second independent island-spanning fragment/consensus signal rather than
+searching for an alternate local graph path. The accepted assembly remains
+Cycle194-flat.
+
+Cycle 195 low-run local-path surface:
+`work/readterm-partial-to-full-cycle195/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle195/cycle195_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle195/cycle195_performance_details.tsv`.
+Cycle 185 is the 10-cycle baseline and Cycle 194 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 185 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 194 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 195 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 195 current | delta Cycle 195 vs Cycle 194 | delta Cycle 195 vs Cycle 185 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC unique-undercovered pair-gap rows | 1 | n/a | n/a |
+| top pair gap low-run count | 2 | n/a | n/a |
+| top pair gap max low-run edges | 7 | n/a | n/a |
+| low-run local-path max path count | 1 | n/a | n/a |
+| low-run local-path min candidate matches | 1 | n/a | n/a |
+| low-run local-path pass | true | n/a | n/a |
+| low-run spanning min pair count | 1 | n/a | n/a |
+| low-run spanning required pair count | 2 | n/a | n/a |
+| low-run spanning pass | false | n/a | n/a |
+| accepted guard status vs Cycle194 | pass | n/a | n/a |
+| accepted guard status vs Cycle185 | pass | n/a | n/a |
 
 ## Cycle 194 Performance Snapshot
 
