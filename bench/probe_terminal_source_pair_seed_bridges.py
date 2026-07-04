@@ -68,6 +68,19 @@ BRIDGE_FIELDS = [
     "read_context_junction_read_supported_kmers",
     "read_context_junction_read_support_fraction",
     "read_context_sequence",
+    "paired_context_mate_name",
+    "paired_context_same_pair",
+    "paired_context_mate_orientation",
+    "paired_context_read_match_bases",
+    "paired_context_mate_match_bases",
+    "paired_context_read_start",
+    "paired_context_read_end",
+    "paired_context_mate_start",
+    "paired_context_mate_end",
+    "paired_context_gap_bases",
+    "paired_context_insert_span_bases",
+    "paired_context_order_status",
+    "paired_context_order_pass",
     "component_novel_kmers",
     "source_pair_selection_reason",
     "selection_reason",
@@ -80,6 +93,7 @@ SUMMARY_FIELDS = [
     "attempted_rows",
     "seed_bridge_candidate_rows",
     "read_context_seed_bridge_candidate_rows",
+    "read_pair_context_seed_bridge_candidate_rows",
     "ambiguous_noncarrier_walk_rows",
     "junction_unsupported_seed_bridge_rows",
     "carrier_duplicate_walk_rows",
@@ -106,6 +120,9 @@ SUMMARY_FIELDS = [
     "junction_k",
     "min_junction_read_kmer_support_fraction",
     "min_read_context_right_bases",
+    "min_pair_context_match_bases",
+    "min_pair_mate_match_bases",
+    "max_pair_gap_bases",
     "mate_seed_mode",
     "source_pairs",
     "component_fasta",
@@ -163,6 +180,16 @@ class ReadContextEvidence:
     passed: bool
 
 
+@dataclass(frozen=True)
+class ReadPlacement:
+    orientation: str
+    read_start: int
+    read_end: int
+    candidate_start: int
+    candidate_end: int
+    match_bases: int
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-pairs", required=True, type=Path)
@@ -204,6 +231,9 @@ def main() -> int:
         default=9,
         help="minimum bridge-matching bases after the boundary in a read-context candidate",
     )
+    parser.add_argument("--min-pair-context-match-bases", type=int, default=25)
+    parser.add_argument("--min-pair-mate-match-bases", type=int, default=25)
+    parser.add_argument("--max-pair-gap-bases", type=int, default=500)
     parser.add_argument(
         "--no-scan-revcomp",
         action="store_true",
@@ -271,6 +301,12 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-junction-read-kmer-support-fraction must be in [0, 1]")
     if args.min_read_context_right_bases < 0:
         parser.error("--min-read-context-right-bases must be non-negative")
+    if args.min_pair_context_match_bases < 0:
+        parser.error("--min-pair-context-match-bases must be non-negative")
+    if args.min_pair_mate_match_bases < 0:
+        parser.error("--min-pair-mate-match-bases must be non-negative")
+    if args.max_pair_gap_bases < 0:
+        parser.error("--max-pair-gap-bases must be non-negative")
 
 
 def filtered_candidate_rows(
@@ -374,12 +410,28 @@ def probe_row(
     read_context = (
         read_context_junction_support(best, read_kmers, read_records, args) if best else {}
     )
+    paired_context = (
+        paired_context_order_support(row, read_context, read_records, args)
+        if read_context
+        else {}
+    )
     if best is not None:
         ready_extensions = unique_maximal_candidate_extensions(ready, args.walk_k)
         if len(ready_extensions) > args.max_ready_noncarrier_paths:
             status = "ambiguous_noncarrier_walk"
             selection_reason = (
                 "multiple noncarrier read-graph walks reach mate seeds; keep as probe-only"
+            )
+        elif (
+            ready
+            and read_context.get("pass", False)
+            and paired_context.get("pass", False)
+            and junction
+            and not junction.get("pass", False)
+        ):
+            status = "read_pair_context_seed_bridge_candidate"
+            selection_reason = (
+                "same read pair supports the alternate boundary-left context and mate seed order"
             )
         elif ready and read_context.get("pass", False) and junction and not junction.get("pass", False):
             status = "read_context_seed_bridge_candidate"
@@ -436,6 +488,7 @@ def probe_row(
         )
         out.update(format_junction_evidence(junction))
         out.update(format_read_context_evidence(read_context))
+        out.update(format_paired_context_evidence(paired_context))
     return out
 
 
@@ -490,6 +543,19 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         "read_context_junction_read_supported_kmers": "0",
         "read_context_junction_read_support_fraction": "0",
         "read_context_sequence": "",
+        "paired_context_mate_name": "",
+        "paired_context_same_pair": "false",
+        "paired_context_mate_orientation": "",
+        "paired_context_read_match_bases": "0",
+        "paired_context_mate_match_bases": "0",
+        "paired_context_read_start": "",
+        "paired_context_read_end": "",
+        "paired_context_mate_start": "",
+        "paired_context_mate_end": "",
+        "paired_context_gap_bases": "",
+        "paired_context_insert_span_bases": "",
+        "paired_context_order_status": "",
+        "paired_context_order_pass": "false",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
         "selection_reason": "",
@@ -797,6 +863,187 @@ def format_read_context_evidence(
     }
 
 
+def paired_context_order_support(
+    row: dict[str, str],
+    read_context: dict[str, int | float | bool | str],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, int | bool | str]:
+    candidate = str(read_context.get("sequence", ""))
+    context_read_name = str(read_context.get("read_name", ""))
+    context_orientation = str(read_context.get("orientation", ""))
+    if not candidate or not context_read_name:
+        return empty_paired_context("no_read_context")
+
+    context_record = first_read_record(read_records, context_read_name)
+    if context_record is None:
+        return empty_paired_context("missing_context_read")
+    context_sequence = (
+        reverse_complement(context_record.seq.upper())
+        if context_orientation == "-"
+        else context_record.seq.upper()
+    )
+    context_placement = best_read_placement(
+        candidate,
+        [(context_orientation or "+", context_sequence)],
+    )
+    if context_placement.match_bases < args.min_pair_context_match_bases:
+        out = empty_paired_context("context_not_placed")
+        out["read_match_bases"] = context_placement.match_bases
+        return out
+
+    mate_record = paired_mate_record(row, context_read_name, read_records)
+    if mate_record is None:
+        return empty_paired_context("missing_mate")
+    mate_placement = best_read_placement(
+        candidate,
+        [
+            ("+", mate_record.seq.upper()),
+            ("-", reverse_complement(mate_record.seq.upper())),
+        ],
+    )
+    same_pair = pair_base(context_read_name) == pair_base(mate_record.name)
+    if mate_placement.match_bases < args.min_pair_mate_match_bases:
+        return {
+            **empty_paired_context("mate_not_placed"),
+            "mate_name": mate_record.name,
+            "same_pair": same_pair,
+            "read_match_bases": context_placement.match_bases,
+            "mate_match_bases": mate_placement.match_bases,
+            "mate_orientation": mate_placement.orientation,
+        }
+
+    gap = max(0, mate_placement.candidate_start - context_placement.candidate_end)
+    insert_start = min(context_placement.candidate_start, mate_placement.candidate_start)
+    insert_end = max(context_placement.candidate_end, mate_placement.candidate_end)
+    order_ok = context_placement.candidate_start <= mate_placement.candidate_start
+    gap_ok = gap <= args.max_pair_gap_bases
+    status = "ordered" if order_ok and gap_ok else "mate_before_context"
+    if order_ok and not gap_ok:
+        status = "gap_too_long"
+    passed = same_pair and order_ok and gap_ok
+    return {
+        "mate_name": mate_record.name,
+        "same_pair": same_pair,
+        "mate_orientation": mate_placement.orientation,
+        "read_match_bases": context_placement.match_bases,
+        "mate_match_bases": mate_placement.match_bases,
+        "read_start": context_placement.candidate_start,
+        "read_end": context_placement.candidate_end,
+        "mate_start": mate_placement.candidate_start,
+        "mate_end": mate_placement.candidate_end,
+        "gap_bases": gap,
+        "insert_span_bases": insert_end - insert_start,
+        "order_status": status,
+        "pass": passed,
+    }
+
+
+def empty_paired_context(status: str) -> dict[str, int | bool | str]:
+    return {
+        "mate_name": "",
+        "same_pair": False,
+        "mate_orientation": "",
+        "read_match_bases": 0,
+        "mate_match_bases": 0,
+        "read_start": "",
+        "read_end": "",
+        "mate_start": "",
+        "mate_end": "",
+        "gap_bases": "",
+        "insert_span_bases": "",
+        "order_status": status,
+        "pass": False,
+    }
+
+
+def format_paired_context_evidence(evidence: dict[str, int | bool | str]) -> dict[str, str]:
+    return {
+        "paired_context_mate_name": str(evidence.get("mate_name", "")),
+        "paired_context_same_pair": str(bool(evidence.get("same_pair", False))).lower(),
+        "paired_context_mate_orientation": str(evidence.get("mate_orientation", "")),
+        "paired_context_read_match_bases": str(evidence.get("read_match_bases", 0)),
+        "paired_context_mate_match_bases": str(evidence.get("mate_match_bases", 0)),
+        "paired_context_read_start": str(evidence.get("read_start", "")),
+        "paired_context_read_end": str(evidence.get("read_end", "")),
+        "paired_context_mate_start": str(evidence.get("mate_start", "")),
+        "paired_context_mate_end": str(evidence.get("mate_end", "")),
+        "paired_context_gap_bases": str(evidence.get("gap_bases", "")),
+        "paired_context_insert_span_bases": str(evidence.get("insert_span_bases", "")),
+        "paired_context_order_status": str(evidence.get("order_status", "")),
+        "paired_context_order_pass": str(bool(evidence.get("pass", False))).lower(),
+    }
+
+
+def first_read_record(read_records: list[ReadRecord], name: str) -> ReadRecord | None:
+    for record in read_records:
+        if record.name == name:
+            return record
+    return None
+
+
+def paired_mate_record(
+    row: dict[str, str],
+    context_read_name: str,
+    read_records: list[ReadRecord],
+) -> ReadRecord | None:
+    context_base = pair_base(context_read_name)
+    mate_names = split_values(row.get("mate_read_names", ""))
+    for name in mate_names:
+        for record in read_records:
+            if record.name == name and pair_base(record.name) == context_base:
+                return record
+    for record in read_records:
+        if record.name != context_read_name and pair_base(record.name) == context_base:
+            return record
+    for name in mate_names:
+        record = first_read_record(read_records, name)
+        if record is not None:
+            return record
+    return None
+
+
+def pair_base(name: str) -> str:
+    if name.endswith("/1") or name.endswith("/2"):
+        return name[:-2]
+    return name
+
+
+def best_read_placement(
+    candidate: str,
+    oriented_reads: list[tuple[str, str]],
+) -> ReadPlacement:
+    best = ReadPlacement("", 0, 0, 0, 0, 0)
+    for orientation, read in oriented_reads:
+        placement = best_oriented_read_placement(candidate, read, orientation)
+        if placement.match_bases > best.match_bases:
+            best = placement
+    return best
+
+
+def best_oriented_read_placement(candidate: str, read: str, orientation: str) -> ReadPlacement:
+    best = ReadPlacement(orientation, 0, 0, 0, 0, 0)
+    for read_start in range(len(read)):
+        for candidate_start in range(len(candidate)):
+            match = 0
+            while (
+                read_start + match < len(read)
+                and candidate_start + match < len(candidate)
+                and read[read_start + match] == candidate[candidate_start + match]
+            ):
+                match += 1
+            if match > best.match_bases:
+                best = ReadPlacement(
+                    orientation=orientation,
+                    read_start=read_start,
+                    read_end=read_start + match,
+                    candidate_start=candidate_start,
+                    candidate_end=candidate_start + match,
+                    match_bases=match,
+                )
+    return best
+
+
 def matching_prefix_bases(left: str, right: str) -> int:
     count = 0
     for left_base, right_base in zip(left, right):
@@ -953,6 +1200,9 @@ def summary_row(
         "read_context_seed_bridge_candidate_rows": str(
             count_status(out_rows, "read_context_seed_bridge_candidate")
         ),
+        "read_pair_context_seed_bridge_candidate_rows": str(
+            count_status(out_rows, "read_pair_context_seed_bridge_candidate")
+        ),
         "ambiguous_noncarrier_walk_rows": str(count_status(out_rows, "ambiguous_noncarrier_walk")),
         "junction_unsupported_seed_bridge_rows": str(
             count_status(out_rows, "junction_unsupported_seed_bridge")
@@ -991,6 +1241,9 @@ def summary_row(
             args.min_junction_read_kmer_support_fraction
         ),
         "min_read_context_right_bases": str(args.min_read_context_right_bases),
+        "min_pair_context_match_bases": str(args.min_pair_context_match_bases),
+        "min_pair_mate_match_bases": str(args.min_pair_mate_match_bases),
+        "max_pair_gap_bases": str(args.max_pair_gap_bases),
         "mate_seed_mode": args.mate_seed_mode,
         "source_pairs": str(args.source_pairs),
         "component_fasta": str(args.component_fasta),
@@ -1009,6 +1262,7 @@ def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
         in {
             "seed_bridge_candidate",
             "read_context_seed_bridge_candidate",
+            "read_pair_context_seed_bridge_candidate",
             "ambiguous_noncarrier_walk",
         }
     ]

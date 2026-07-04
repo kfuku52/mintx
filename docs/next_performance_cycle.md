@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 188 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
+  paired-context order evidence for read-context seed bridges. The probe now
+  places the best boundary-context read and its mate on the candidate sequence,
+  records whether they are the same fragment, whether the mate lands in the
+  expected orientation/order, and the candidate gap between the two read
+  placements. On AT1G30814.2, the reverse-complement scan still remains
+  ambiguous (`4` noncarrier paths, `1` `ambiguous_noncarrier_walk`), but the
+  written-orientation replay moves `terminal_source_pair_candidate_1` from
+  Cycle187's `read_context_seed_bridge_candidate` to
+  `read_pair_context_seed_bridge_candidate`: `2` noncarrier paths, best
+  extension `162` bp, best context read `read1896/1`, mate `read1896/2`,
+  context match `65` bp, mate match `75` bp, ordered pair status, `52` bp
+  candidate gap, and `192` bp insert span. `terminal_source_pair_candidate_2`
+  remains `no_seed_bridge`. A diagnostic materialization is still rejected:
+  k-mer recall rises by only `0.000153626087758`, precision stays `1.0`, but
+  uncontained and path-chimeric records both increase by `1`, while
+  full/contained recall and mean transcript coverage stay unchanged. Therefore
+  Cycle188 accepts no new materialized sequence. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle188/cycle188_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle188/cycle188_performance_details.tsv`:
+  Cycle178, Cycle187, and Cycle188 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should require
+  multi-pair or read-overlap support across the `52` bp pair gap and add an
+  isoform-local branch-order check before any read-pair-context candidate can
+  be materialized;
 - Cycle 187 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
   read-context rescue surface for pair-seed bridges whose already-emitted
   terminal prefix fails the junction k-mer support gate. The probe now scans

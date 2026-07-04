@@ -64,6 +64,12 @@ boundary-left context passes, treat `read_context_seed_bridge_candidate` as a
 path-ordering surface, not as materialization-ready output. The next gate must
 show paired-end consistency and isoform-local branch order before appending the
 context-plus-bridge sequence to an assembly FASTA.
+`read_pair_context_seed_bridge_candidate` adds the paired-end consistency half
+of that requirement, but it is still a diagnostic status when the sequence
+between read placements is only a graph walk. Promotion needs either
+multi-pair/read-overlap support across the pair gap or a separate
+isoform-local branch-order check, plus the usual no-uncontained/no-chimeric
+guarded replay.
 
 ## Suggested Smoke Benchmark
 

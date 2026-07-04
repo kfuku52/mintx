@@ -103,8 +103,8 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             )
             left = root / "left.fq"
             right = root / "right.fq"
-            left.write_text("@r1\nTTTTCCCCGGATATATATA\n+\n###################\n")
-            right.write_text("@r1\nTATATATA\n+\n########\n")
+            left.write_text("@r1/1\nTTTTCCCCGGATATATATA\n+\n###################\n")
+            right.write_text("@r1/2\nTATATATA\n+\n########\n")
             out = root / "bridges.tsv"
             summary = root / "summary.tsv"
 
@@ -126,6 +126,10 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
                     "4",
                     "--junction-k",
                     "8",
+                    "--min-pair-context-match-bases",
+                    "4",
+                    "--min-pair-mate-match-bases",
+                    "4",
                     "--max-extension-bases",
                     "40",
                     "--no-scan-revcomp",
@@ -138,15 +142,18 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             )
 
             row = read_tsv(out)[0]
-            self.assertEqual(row["status"], "read_context_seed_bridge_candidate")
+            self.assertEqual(row["status"], "read_pair_context_seed_bridge_candidate")
             self.assertEqual(row["junction_read_support_pass"], "false")
             self.assertEqual(row["read_context_support_pass"], "true")
-            self.assertEqual(row["read_context_best_read"], "r1")
+            self.assertEqual(row["paired_context_order_pass"], "true")
+            self.assertEqual(row["paired_context_mate_name"], "r1/2")
+            self.assertEqual(row["paired_context_mate_orientation"], "+")
+            self.assertEqual(row["read_context_best_read"], "r1/1")
             self.assertEqual(row["read_context_best_left_bases"], "4")
             self.assertEqual(row["read_context_best_right_bridge_bases"], "11")
             self.assertIn("TTTTCCCCGG", row["read_context_sequence"])
             summary_row = read_tsv(summary)[0]
-            self.assertEqual(summary_row["read_context_seed_bridge_candidate_rows"], "1")
+            self.assertEqual(summary_row["read_pair_context_seed_bridge_candidate_rows"], "1")
 
     def test_rejects_seed_walk_without_read_context_rescue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,8 +170,8 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             )
             left = root / "left.fq"
             right = root / "right.fq"
-            left.write_text("@r1\nCCCCGGATATATATA\n+\n###############\n")
-            right.write_text("@r1\nTATATATA\n+\n########\n")
+            left.write_text("@r1/1\nCCCCGGATATATATA\n+\n###############\n")
+            right.write_text("@r1/2\nTATATATA\n+\n########\n")
             out = root / "bridges.tsv"
             summary = root / "summary.tsv"
 
@@ -186,6 +193,10 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
                     "4",
                     "--junction-k",
                     "8",
+                    "--min-pair-context-match-bases",
+                    "4",
+                    "--min-pair-mate-match-bases",
+                    "4",
                     "--max-extension-bases",
                     "40",
                     "--no-scan-revcomp",
