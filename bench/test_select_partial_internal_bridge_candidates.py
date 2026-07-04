@@ -115,6 +115,105 @@ class SelectPartialInternalBridgeCandidatesTest(unittest.TestCase):
             self.assertEqual(read_tsv(out), [])
             self.assertEqual(read_tsv(summary)[0]["selected_groups"], "0")
 
+    def test_short_gap_consistent_rescue_can_bypass_safe_and_pair_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tanchor_bases\tgap_bases\tbridge_bases\t"
+                "bridge_sequence\tread_support\tpair_support\n"
+                "c1\tseedA\tgene1\ttx1\t\tcandidate\tleft\tright\t"
+                "8\t4\t4\tTTAA\t2\t0\n"
+            )
+            out = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--candidates",
+                    str(candidates),
+                    "--component-fasta",
+                    str(component),
+                    "--min-pair-support",
+                    "1",
+                    "--max-gap-consistent-short-bridge-bases",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["selection_mode"], "gap_consistent_short_rescue")
+            self.assertIn("short_exact_gap_rescue", rows[0]["selection_reason"])
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_groups"], "1")
+            self.assertEqual(summary_row["selected_safe_groups"], "0")
+            self.assertEqual(summary_row["gap_consistent_short_groups"], "1")
+            self.assertEqual(summary_row["selected_gap_consistent_short_groups"], "1")
+            self.assertEqual(summary_row["max_gap_consistent_short_bridge_bases"], "4")
+
+    def test_short_gap_consistent_rescue_rejects_over_cap_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tanchor_bases\tgap_bases\tbridge_bases\t"
+                "bridge_sequence\tread_support\tpair_support\n"
+                "c1\tseedA\tgene1\ttx1\t\tcandidate\tleft\tright\t"
+                "8\t6\t6\tTTAACC\t2\t0\n"
+            )
+            out = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--candidates",
+                    str(candidates),
+                    "--component-fasta",
+                    str(component),
+                    "--min-pair-support",
+                    "1",
+                    "--max-gap-consistent-short-bridge-bases",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(out), [])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["gap_consistent_short_groups"], "0")
+            self.assertEqual(summary_row["selected_gap_consistent_short_groups"], "0")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

@@ -6,6 +6,53 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 233 adds an opt-in short exact-gap internal bridge rescue to
+  `bench/select_partial_internal_bridge_candidates.py`. The selector now emits
+  a `selection_mode` for each selected group and supports
+  `--max-gap-consistent-short-bridge-bases` plus
+  `--min-gap-consistent-short-pair-support`. When enabled, candidate groups
+  whose same-read bridge length exactly matches every grouped transcript gap
+  and whose best bridge is no longer than the cap can bypass the default
+  safe-row and pair-support gates. This keeps the normal guarded mode unchanged
+  while making the Trinity/rnaSPAdes-style local read-spanning gap-fill case
+  explicit and auditable.
+
+  Starting from the Cycle232 replay, `bench/summarize_partial_bridge_targets.py`
+  produced `96` internal gap targets. `bench/probe_partial_internal_bridges.py`
+  found `43` same-read bridge candidates across `13` grouped bridge surfaces.
+  The accepted Cycle233 selection uses min anchor `12`, read support `2`,
+  default pair support `1`, default safe rows `1`, exact bridge/gap agreement,
+  and `--max-gap-consistent-short-bridge-bases 15`; all `5` selected groups are
+  promoted by `selection_mode=gap_consistent_short_rescue`. The replay
+  materializes `5` records, all passing final junction read-kmer safety at
+  `k=15` with `0` novel junction context k-mers. The applied genes are
+  AT3G55380, AT1G16360, AT2G43120, AT1G71390, and AT5G61960.
+
+  The all-transcript delta guard passes with `17` interval-improved
+  transcripts, `22` k-mer-improved transcripts, `0` interval/k-mer/status/full
+  losses, and a maximum interval-coverage gain of
+  `0.0115651503469545`. Full, contained, full-or-contained, partial,
+  interval-25, and interval-75 recall remain unchanged from Cycle232.
+  Interval-50 recall improves from `0.12666666666666668` to `0.13`, mean
+  transcript coverage rises from `0.21259127000494468` to
+  `0.21273847900114978`, and k-mer recall rises from `0.11462213103281112` to
+  `0.1151376319050659`, with k-mer precision `1.0`, uncontained records `0`,
+  and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle223 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.35 | 0.10666666666666667 | 0.056666666666666664 | 0.20664066221221322 | 0.11033767014089219 | 1.0 | 0 | 0.0 | 0.8966666666666666 | 269 | 70977 | 1402.5366666666666 |
+  | Cycle232 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.21259127000494468 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9433333333333334 | 283 | 76224 | 1399.3566666666666 |
+  | Cycle233 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21273847900114978 | 0.1151376319050659 | 1.0 | 0 | 0.0 | 0.96 | 288 | 79179 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle233/cycle233_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle233/cycle233_performance_details.tsv`.
+  The next cycle should push from these short exact-gap joins into longer
+  terminal/internal completion: the high-coverage terminal-extend bucket still
+  holds `25` left-side and `1` right-side transcripts, and the
+  extend-then-stitch bucket still holds `13` high-coverage mixed-side partials.
 - Cycle 232 adds small-overrun terminal-gap trimming to the partial terminal
   extension materializer. `bench/materialize_partial_terminal_extensions.py`
   now accepts `--max-candidate-trim-overrun-bases`; when a candidate extension

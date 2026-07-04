@@ -421,6 +421,31 @@ and k-mer recall remain unchanged from Cycle231; mean transcript coverage rises
 slightly to `0.21259127000494468`, with k-mer precision `1.0`, `0`
 uncontained, and `0` path-chimeric records. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle232/cycle232_performance_summary.tsv`.
+Cycle233 adds an opt-in short exact-gap rescue mode to
+`bench/select_partial_internal_bridge_candidates.py`. The selector now reports
+`selection_mode` and accepts `--max-gap-consistent-short-bridge-bases` plus
+`--min-gap-consistent-short-pair-support`: when enabled, same-read internal
+bridge groups whose bridge length exactly matches every grouped transcript gap
+and whose bridge is no longer than the configured cap can bypass the default
+safe-row and pair-support gates. The normal guarded mode remains unchanged.
+On the Cycle232 replay, `bench/summarize_partial_bridge_targets.py` produced
+`96` internal gap targets and `bench/probe_partial_internal_bridges.py` found
+`43` same-read bridge candidates in `13` groups. The accepted Cycle233
+selection keeps min anchor `12`, read support `2`, the default safe/pair gates,
+exact bridge/gap agreement, and `--max-gap-consistent-short-bridge-bases 15`.
+It selects `5` groups, all by `gap_consistent_short_rescue`, and
+`bench/materialize_partial_internal_bridges.py` materializes `5` records with
+final junction read-kmer safety at `k=15`, `0` novel junction context k-mers,
+and `0` materializer rejects. The all-transcript delta guard passes with `17`
+interval-improved transcripts, `22` k-mer-improved transcripts, `0`
+interval/k-mer/status/full-loss regressions, and maximum interval gain
+`0.0115651503469545`. Full, contained, full+contained, partial,
+interval-25, and interval-75 recall remain unchanged from Cycle232; interval-50
+recall improves from `0.12666666666666668` to `0.13`, mean transcript coverage
+rises to `0.21273847900114978`, and k-mer recall rises to
+`0.1151376319050659`, with k-mer precision `1.0`, `0` uncontained, and `0`
+path-chimeric records. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle233/cycle233_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

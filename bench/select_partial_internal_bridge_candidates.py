@@ -30,6 +30,7 @@ SELECTED_FIELDS = [
     "guard_roles",
     "source_candidate_ids",
     "bridged_len",
+    "selection_mode",
     "selection_reason",
 ]
 
@@ -48,6 +49,10 @@ SUMMARY_FIELDS = [
     "min_safe_rows",
     "min_candidate_rows",
     "require_bridge_equals_gap",
+    "max_gap_consistent_short_bridge_bases",
+    "min_gap_consistent_short_pair_support",
+    "gap_consistent_short_groups",
+    "selected_gap_consistent_short_groups",
     "top_gene",
     "top_left_record",
     "top_right_record",
@@ -86,15 +91,36 @@ def main() -> int:
         action=argparse.BooleanOptionalAction,
         default=True,
     )
+    parser.add_argument(
+        "--max-gap-consistent-short-bridge-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, allow short same-read bridges that exactly "
+            "match every grouped transcript gap to bypass the safe-row and "
+            "default pair-support gates"
+        ),
+    )
+    parser.add_argument(
+        "--min-gap-consistent-short-pair-support",
+        type=int,
+        default=0,
+        help="minimum pair_support for the short exact-gap rescue branch",
+    )
     args = parser.parse_args()
+
+    if args.max_gap_consistent_short_bridge_bases < -1:
+        parser.error("--max-gap-consistent-short-bridge-bases must be at least -1")
+    if args.min_gap_consistent_short_pair_support < 0:
+        parser.error("--min-gap-consistent-short-pair-support must be non-negative")
 
     rows = [row for row in read_tsv(args.candidates) if row.get("status") == "candidate"]
     records = read_fasta_by_name(args.component_fasta)
     groups = grouped_rows(rows)
     selected = [
-        selected_row(group, records, args)
+        selected_row(group, records, args, mode)
         for group in groups.values()
-        if group_passes(group, args)
+        if (mode := selection_mode(group, args))
     ]
     selected.sort(key=selected_sort_key)
     for idx, row in enumerate(selected, start=1):
@@ -121,6 +147,18 @@ def grouped_rows(rows: list[dict[str, str]]) -> dict[tuple[str, str, str, str, s
 
 
 def group_passes(group: list[dict[str, str]], args: argparse.Namespace) -> bool:
+    return bool(selection_mode(group, args))
+
+
+def selection_mode(group: list[dict[str, str]], args: argparse.Namespace) -> str:
+    if standard_group_passes(group, args):
+        return "standard"
+    if gap_consistent_short_rescue_passes(group, args):
+        return "gap_consistent_short_rescue"
+    return ""
+
+
+def standard_group_passes(group: list[dict[str, str]], args: argparse.Namespace) -> bool:
     row = best_group_row(group)
     if parse_int(row.get("anchor_bases", "0")) < args.min_anchor:
         return False
@@ -140,10 +178,31 @@ def group_passes(group: list[dict[str, str]], args: argparse.Namespace) -> bool:
     return True
 
 
+def gap_consistent_short_rescue_passes(
+    group: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> bool:
+    if args.max_gap_consistent_short_bridge_bases < 0:
+        return False
+    row = best_group_row(group)
+    if parse_int(row.get("anchor_bases", "0")) < args.min_anchor:
+        return False
+    if parse_int(row.get("read_support", "0")) < args.min_read_support:
+        return False
+    if parse_int(row.get("pair_support", "0")) < args.min_gap_consistent_short_pair_support:
+        return False
+    if len(group) < args.min_candidate_rows:
+        return False
+    if not group_is_gap_consistent(group):
+        return False
+    return parse_int(row.get("bridge_bases", "0")) <= args.max_gap_consistent_short_bridge_bases
+
+
 def selected_row(
     group: list[dict[str, str]],
     records: dict[str, FastaRecord],
     args: argparse.Namespace,
+    mode: str,
 ) -> dict[str, str]:
     row = best_group_row(group)
     left = records.get(row.get("left_record", ""))
@@ -181,18 +240,33 @@ def selected_row(
             item.get("candidate_id", "") for item in group
         ),
         "bridged_len": str(bridged_len),
-        "selection_reason": selection_reason(args),
+        "selection_mode": mode,
+        "selection_reason": selection_reason(args, mode),
     }
 
 
-def selection_reason(args: argparse.Namespace) -> str:
+def selection_reason(args: argparse.Namespace, mode: str) -> str:
     parts = [
         f"anchor>={args.min_anchor}",
         f"read_support>={args.min_read_support}",
-        f"pair_support>={args.min_pair_support}",
-        f"safe_rows>={args.min_safe_rows}",
         f"candidate_rows>={args.min_candidate_rows}",
     ]
+    if mode == "gap_consistent_short_rescue":
+        parts.extend(
+            [
+                f"pair_support>={args.min_gap_consistent_short_pair_support}",
+                "bridge_bases=gap_bases",
+                f"bridge_bases<={args.max_gap_consistent_short_bridge_bases}",
+                "short_exact_gap_rescue",
+            ]
+        )
+        return ";".join(parts)
+    parts.extend(
+        [
+            f"pair_support>={args.min_pair_support}",
+            f"safe_rows>={args.min_safe_rows}",
+        ]
+    )
     if args.require_bridge_equals_gap:
         parts.append("bridge_bases=gap_bases")
     return ";".join(parts)
@@ -231,6 +305,11 @@ def summary_row(
 ) -> dict[str, str]:
     top = selected[0] if selected else {}
     group_values = list(groups.values())
+    gap_consistent_short_groups = [
+        group
+        for group in group_values
+        if gap_consistent_short_shape(group, args.max_gap_consistent_short_bridge_bases)
+    ]
     return {
         "candidate_rows": str(len(rows)),
         "candidate_groups": str(len(group_values)),
@@ -269,6 +348,19 @@ def summary_row(
         "min_safe_rows": str(args.min_safe_rows),
         "min_candidate_rows": str(args.min_candidate_rows),
         "require_bridge_equals_gap": "true" if args.require_bridge_equals_gap else "false",
+        "max_gap_consistent_short_bridge_bases": str(
+            args.max_gap_consistent_short_bridge_bases
+        ),
+        "min_gap_consistent_short_pair_support": str(
+            args.min_gap_consistent_short_pair_support
+        ),
+        "gap_consistent_short_groups": str(len(gap_consistent_short_groups)),
+        "selected_gap_consistent_short_groups": str(
+            sum(
+                row.get("selection_mode", "") == "gap_consistent_short_rescue"
+                for row in selected
+            )
+        ),
         "top_gene": top.get("gene_id", ""),
         "top_left_record": top.get("left_record", ""),
         "top_right_record": top.get("right_record", ""),
@@ -278,6 +370,22 @@ def summary_row(
         "selected_out": str(args.out),
         "fasta_out": str(args.fasta_out or ""),
     }
+
+
+def group_is_gap_consistent(group: list[dict[str, str]]) -> bool:
+    return all(
+        parse_int(item.get("bridge_bases", "0")) == parse_int(item.get("gap_bases", "-1"))
+        for item in group
+    )
+
+
+def gap_consistent_short_shape(
+    group: list[dict[str, str]],
+    max_bridge_bases: int,
+) -> bool:
+    if max_bridge_bases < 0 or not group_is_gap_consistent(group):
+        return False
+    return parse_int(best_group_row(group).get("bridge_bases", "0")) <= max_bridge_bases
 
 
 def count_role(group: list[dict[str, str]], role: str) -> int:
