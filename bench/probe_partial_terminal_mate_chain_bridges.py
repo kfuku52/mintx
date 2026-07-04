@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,7 +17,7 @@ from probe_partial_terminal_walk_extensions import (
     reverse_complement,
     write_tsv,
 )
-from validate_partial_internal_local_walks import find_local_walk
+from validate_partial_internal_local_walks import WalkPath, find_local_walk
 
 
 BRIDGE_FIELDS = [
@@ -46,6 +46,10 @@ BRIDGE_FIELDS = [
     "paths_found",
     "path_min_edge_count",
     "states_visited",
+    "carrier_avoidance_status",
+    "carrier_avoidance_raw_paths_found",
+    "carrier_avoidance_rejected_paths",
+    "carrier_avoidance_accepted_paths",
     "bridged_bases",
     "bridge_sequence",
     "terminal_boundary_side",
@@ -135,6 +139,11 @@ SUMMARY_FIELDS = [
     "ambiguous_rows",
     "state_limit_rows",
     "seed_too_short_rows",
+    "carrier_avoidance_candidate_rows",
+    "carrier_avoidance_no_accepted_path_rows",
+    "carrier_avoidance_accepted_path_rows",
+    "carrier_avoidance_ambiguous_rows",
+    "carrier_avoidance_rejected_paths",
     "dropped_component_records",
     "replay_records",
     "replay_bases",
@@ -164,6 +173,9 @@ SUMMARY_FIELDS = [
     "selected_read_unsupported_island_trim",
     "min_selected_terminal_extension_read_kmer_support_fraction",
     "max_selected_terminal_extension_read_unsupported_kmers",
+    "avoid_selected_terminal_extension_carrier_duplicate",
+    "carrier_avoidance_max_paths",
+    "carrier_avoidance_max_node_visits",
     "reject_selected_terminal_extension_carrier_duplicate",
     "selected_component_kmer_k",
     "reject_selected_component_contained",
@@ -361,6 +373,29 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--avoid-selected-terminal-extension-carrier-duplicate",
+        action="store_true",
+        help=(
+            "when the first local walk copies an existing carrier branch, enumerate "
+            "alternate local walks and keep a unique non-carrier selected path"
+        ),
+    )
+    parser.add_argument(
+        "--carrier-avoidance-max-paths",
+        type=int,
+        default=24,
+        help="maximum local-walk paths to enumerate while searching past carrier copies",
+    )
+    parser.add_argument(
+        "--carrier-avoidance-max-node-visits",
+        type=int,
+        default=4,
+        help=(
+            "maximum alternate path prefixes retained per graph node during "
+            "carrier-copy avoidance traversal"
+        ),
+    )
+    parser.add_argument(
         "--selected-component-kmer-k",
         type=int,
         default=25,
@@ -500,6 +535,10 @@ def main() -> int:
         parser.error("--max-selected-component-novel-kmers must be non-negative")
     if args.max_paths <= 0:
         parser.error("--max-paths must be positive")
+    if args.carrier_avoidance_max_paths <= 0:
+        parser.error("--carrier-avoidance-max-paths must be positive")
+    if args.carrier_avoidance_max_node_visits <= 0:
+        parser.error("--carrier-avoidance-max-node-visits must be positive")
 
     component_records = read_fasta(args.component_fasta)
     terminal_rows = filtered_terminal_rows(read_tsv(args.terminal_pair_windows), args)
@@ -511,46 +550,24 @@ def main() -> int:
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
     read_trim_counts = selected_read_kmer_trim_counts(reads, args)
     read_support_counts = selected_read_kmer_support_counts(reads, args)
+    component_evidence = build_component_selection_evidence(component_records, args)
 
-    rows = probe_pairs(terminal_segments + mate_segments, graph, args)
+    rows = probe_pairs(
+        terminal_segments + mate_segments,
+        graph,
+        args,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+    )
     rows.sort(key=row_sort_key)
     for index, row in enumerate(rows, start=1):
         row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
-    annotate_read_kmer_support_evidence(
+    annotate_bridge_selection_evidence(
         rows,
         args,
         read_trim_counts,
         read_support_counts,
-    )
-    annotate_read_unsupported_island_trim(
-        rows,
-        args,
-        read_trim_counts,
-        read_support_counts,
-    )
-    annotate_read_kmer_support_evidence(
-        rows,
-        args,
-        read_trim_counts,
-        read_support_counts,
-    )
-    annotate_terminal_extension_read_kmer_support_evidence(
-        rows,
-        args,
-        read_trim_counts,
-        read_support_counts,
-    )
-    component_evidence = build_component_selection_evidence(component_records, args)
-    annotate_component_selection_evidence(
-        rows,
-        args,
-        read_trim_counts,
-        component_evidence,
-    )
-    annotate_selected_terminal_extension_carrier_evidence(
-        rows,
-        args,
-        read_trim_counts,
         component_evidence,
     )
 
@@ -690,6 +707,9 @@ def probe_pairs(
     segments: list[Segment],
     graph: dict[str, dict[str, int]],
     args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+    read_support_counts: Counter[str] | None = None,
+    component_evidence: ComponentSelectionEvidence | None = None,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     oriented = oriented_segments(segments, args)
@@ -697,7 +717,17 @@ def probe_pairs(
         for target in oriented:
             if not eligible_pair(source, target):
                 continue
-            rows.append(probe_pair(source, target, graph, args))
+            rows.append(
+                probe_pair(
+                    source,
+                    target,
+                    graph,
+                    args,
+                    read_trim_counts,
+                    read_support_counts,
+                    component_evidence,
+                )
+            )
     return rows
 
 
@@ -746,6 +776,9 @@ def probe_pair(
     target: OrientedSegment,
     graph: dict[str, dict[str, int]],
     args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+    read_support_counts: Counter[str] | None = None,
+    component_evidence: ComponentSelectionEvidence | None = None,
 ) -> dict[str, str]:
     if len(source.seq) < args.walk_k or len(target.seq) < args.walk_k:
         return result_row(source, target, "seed_too_short", "", "", None, args)
@@ -764,7 +797,7 @@ def probe_pair(
     if walk.state_limit_hit:
         return result_row(source, target, "state_limit", source_seed, target_seed, walk, args)
     if walk.paths_found > 1:
-        return result_row(
+        row = result_row(
             source,
             target,
             "ambiguous_local_walk",
@@ -773,8 +806,32 @@ def probe_pair(
             walk,
             args,
         )
+        return carrier_avoiding_result_row(
+            row,
+            source,
+            target,
+            graph,
+            args,
+            source_seed,
+            target_seed,
+            read_trim_counts,
+            read_support_counts,
+            component_evidence,
+        )
     status = "local_walk_bridge"
-    return result_row(source, target, status, source_seed, target_seed, walk, args)
+    row = result_row(source, target, status, source_seed, target_seed, walk, args)
+    return carrier_avoiding_result_row(
+        row,
+        source,
+        target,
+        graph,
+        args,
+        source_seed,
+        target_seed,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+    )
 
 
 def result_row(
@@ -823,6 +880,10 @@ def result_row(
         "paths_found": str(walk.paths_found if walk else 0),
         "path_min_edge_count": str(walk.min_edge_count if walk else 0),
         "states_visited": str(walk.states_visited if walk else 0),
+        "carrier_avoidance_status": "",
+        "carrier_avoidance_raw_paths_found": "0",
+        "carrier_avoidance_rejected_paths": "0",
+        "carrier_avoidance_accepted_paths": "0",
         "bridged_bases": str(len(sequence)),
         "bridge_sequence": sequence,
         "terminal_boundary_side": boundary["terminal_boundary_side"],
@@ -877,6 +938,248 @@ def result_row(
         "materialized_record": "",
         "selection_reason": selection_reason(args) if ready else "",
     }
+
+
+def carrier_avoiding_result_row(
+    row: dict[str, str],
+    source: OrientedSegment,
+    target: OrientedSegment,
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+    source_seed: str,
+    target_seed: str,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str] | None,
+    component_evidence: ComponentSelectionEvidence | None,
+) -> dict[str, str]:
+    if (
+        not getattr(args, "avoid_selected_terminal_extension_carrier_duplicate", False)
+        or read_support_counts is None
+        or component_evidence is None
+        or row.get("status") not in {"local_walk_bridge", "ambiguous_local_walk"}
+    ):
+        return row
+
+    annotate_bridge_selection_evidence(
+        [row],
+        args,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+    )
+    if row.get("selected_terminal_extension_carrier_duplicate", "false") != "true":
+        return row
+
+    candidates = carrier_avoidance_candidate_rows(
+        source,
+        target,
+        graph,
+        args,
+        source_seed,
+        target_seed,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+    )
+    duplicate_rows = [
+        candidate
+        for candidate in candidates
+        if candidate.get("selected_terminal_extension_carrier_duplicate", "false") == "true"
+    ]
+    accepted_rows = [
+        candidate
+        for candidate in candidates
+        if candidate.get("selected_terminal_extension_carrier_duplicate", "false") != "true"
+        and selected_row_allowed(candidate, args, read_trim_counts)
+    ]
+    avoidance = {
+        "carrier_avoidance_raw_paths_found": str(len(candidates)),
+        "carrier_avoidance_rejected_paths": str(len(duplicate_rows)),
+        "carrier_avoidance_accepted_paths": str(len(accepted_rows)),
+    }
+    if len(accepted_rows) == 1:
+        accepted = accepted_rows[0]
+        accepted.update(avoidance)
+        accepted["carrier_avoidance_status"] = "accepted_nonduplicate_path"
+        accepted["paths_found"] = "1"
+        accepted["materialization_ready"] = (
+            "true"
+            if parse_int(accepted.get("path_min_edge_count", "0"))
+            >= args.ready_min_path_edge_count
+            and (not args.require_safe or both_safe(source.segment, target.segment))
+            else "false"
+        )
+        accepted["selection_reason"] = (
+            selection_reason(args)
+            if accepted["materialization_ready"] == "true"
+            else ""
+        )
+        return accepted
+    if len(accepted_rows) > 1:
+        ambiguous = accepted_rows[0]
+        ambiguous.update(avoidance)
+        ambiguous["carrier_avoidance_status"] = "ambiguous_nonduplicate_paths"
+        ambiguous["status"] = "ambiguous_local_walk"
+        ambiguous["paths_found"] = str(len(accepted_rows))
+        ambiguous["materialization_ready"] = "false"
+        ambiguous["selection_reason"] = ""
+        return ambiguous
+
+    row.update(avoidance)
+    row["carrier_avoidance_status"] = "no_nonduplicate_path"
+    row["status"] = "carrier_duplicate_local_walk"
+    row["materialization_ready"] = "false"
+    row["selection_reason"] = ""
+    return row
+
+
+def carrier_avoidance_candidate_rows(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+    source_seed: str,
+    target_seed: str,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str],
+    component_evidence: ComponentSelectionEvidence,
+) -> list[dict[str, str]]:
+    walks = find_local_walk_candidates(
+        graph,
+        source_seed,
+        target_seed,
+        args.max_extension_bases,
+        args.max_states,
+        args.carrier_avoidance_max_paths,
+        args.carrier_avoidance_max_node_visits,
+    )
+    rows = [
+        result_row(
+            source,
+            target,
+            "local_walk_bridge",
+            source_seed,
+            target_seed,
+            walk,
+            args,
+        )
+        for walk in walks
+        if not walk.state_limit_hit
+    ]
+    annotate_bridge_selection_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+    )
+    return rows
+
+
+def find_local_walk_candidates(
+    graph: dict[str, dict[str, int]],
+    start: str,
+    target: str,
+    max_extension: int,
+    max_states: int,
+    max_paths: int,
+    max_node_visits: int,
+) -> list[WalkPath]:
+    queue = deque([(start, start, 0, 10**9)])
+    found: list[tuple[str, int, int]] = []
+    states = 0
+    seen: set[tuple[str, str, int]] = {(start, start, 0)}
+    queued_by_node: Counter[str] = Counter({start: 1})
+    state_limit_hit = False
+    while queue:
+        node, sequence, extension, min_edge_count = queue.popleft()
+        states += 1
+        if states > max_states:
+            state_limit_hit = True
+            break
+        if node == target and extension > 0:
+            found.append((sequence, extension, min_edge_count))
+            if len(found) >= max_paths:
+                break
+            continue
+        if extension >= max_extension:
+            continue
+        for next_node, edge_count in sorted(
+            graph.get(node, {}).items(),
+            key=lambda item: (-item[1], item[0]),
+        ):
+            next_extension = extension + 1
+            next_sequence = sequence + next_node[-1]
+            key = (next_node, next_sequence, next_extension)
+            if key in seen or queued_by_node[next_node] >= max_node_visits:
+                continue
+            seen.add(key)
+            queued_by_node[next_node] += 1
+            queue.append(
+                (
+                    next_node,
+                    next_sequence,
+                    next_extension,
+                    min(min_edge_count, edge_count),
+                )
+            )
+    found.sort(key=lambda item: (-item[2], item[1], item[0]))
+    return [
+        WalkPath(
+            sequence=sequence,
+            extension_bases=extension,
+            min_edge_count=min_edge_count,
+            states_visited=states,
+            paths_found=len(found),
+            state_limit_hit=state_limit_hit,
+        )
+        for sequence, extension, min_edge_count in found
+    ]
+
+
+def annotate_bridge_selection_evidence(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str],
+    component_evidence: ComponentSelectionEvidence,
+) -> None:
+    annotate_read_kmer_support_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_read_unsupported_island_trim(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_read_kmer_support_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_terminal_extension_read_kmer_support_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_component_selection_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        component_evidence,
+    )
+    annotate_selected_terminal_extension_carrier_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        component_evidence,
+    )
 
 
 def bridge_sequence(source_seq: str, target_seq: str, walk_sequence: str, walk_k: int) -> str:
@@ -2240,6 +2543,30 @@ def summary_row(
         "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
         "state_limit_rows": str(counts.get("state_limit", 0)),
         "seed_too_short_rows": str(counts.get("seed_too_short", 0)),
+        "carrier_avoidance_candidate_rows": str(
+            sum(row.get("carrier_avoidance_status", "") != "" for row in rows)
+        ),
+        "carrier_avoidance_no_accepted_path_rows": str(
+            sum(
+                row.get("carrier_avoidance_status", "") == "no_nonduplicate_path"
+                for row in rows
+            )
+        ),
+        "carrier_avoidance_accepted_path_rows": str(
+            sum(
+                row.get("carrier_avoidance_status", "") == "accepted_nonduplicate_path"
+                for row in rows
+            )
+        ),
+        "carrier_avoidance_ambiguous_rows": str(
+            sum(
+                row.get("carrier_avoidance_status", "") == "ambiguous_nonduplicate_paths"
+                for row in rows
+            )
+        ),
+        "carrier_avoidance_rejected_paths": str(
+            sum(parse_int(row.get("carrier_avoidance_rejected_paths", "0")) for row in rows)
+        ),
         "dropped_component_records": str(len(drops)),
         "replay_records": str(len(replay_records) if replay_records else ""),
         "replay_bases": str(sum(len(record.seq) for record in replay_records)) if replay_records else "",
@@ -2308,6 +2635,13 @@ def summary_row(
             if args.max_selected_terminal_extension_read_unsupported_kmers is None
             else str(args.max_selected_terminal_extension_read_unsupported_kmers)
         ),
+        "avoid_selected_terminal_extension_carrier_duplicate": (
+            "true"
+            if args.avoid_selected_terminal_extension_carrier_duplicate
+            else "false"
+        ),
+        "carrier_avoidance_max_paths": str(args.carrier_avoidance_max_paths),
+        "carrier_avoidance_max_node_visits": str(args.carrier_avoidance_max_node_visits),
         "reject_selected_terminal_extension_carrier_duplicate": (
             "true"
             if args.reject_selected_terminal_extension_carrier_duplicate
@@ -2625,6 +2959,8 @@ def selection_reason(args: argparse.Namespace) -> str:
             ";terminal_extension_read_unsupported_kmers<="
             f"{max_extension_unsupported}"
         )
+    if getattr(args, "avoid_selected_terminal_extension_carrier_duplicate", False):
+        read_support_filters += ";avoid_terminal_extension_carrier_duplicate"
     if getattr(args, "reject_selected_terminal_extension_carrier_duplicate", False):
         read_support_filters += ";reject_terminal_extension_carrier_duplicate"
     return (

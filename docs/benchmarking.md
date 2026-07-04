@@ -4834,6 +4834,70 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 184 Performance Snapshot
+
+Cycle 184 turns the Cycle183 carrier-copy rejection into a bounded
+branch-aware path search. `bench/probe_partial_terminal_mate_chain_bridges.py`
+now has `--avoid-selected-terminal-extension-carrier-duplicate`: when the first
+local walk only copies an existing carrier extension, the probe enumerates
+alternate local walks, rejects carrier-copy selected terminal extensions, and
+keeps a unique non-carrier path only if it still passes the selected-read,
+terminal-extension, and component filters. The traversal keeps a bounded number
+of alternate prefixes per graph node, borrowing the branch-pruning idea used by
+mature assemblers while preserving MinTx's strict unsupported-tail and
+carrier-copy guards.
+
+On the Cycle174-compatible surface, the probe still sees `2524` candidate
+pairs. The six Cycle183 carrier-copy rows are now blocked during path
+selection, so ready rows drop from `231` to `225`, selected rows remain `0`,
+and `selected_terminal_extension_carrier_duplicate_filtered_rows` drops from
+`6` to `0`. The avoidance audit attempted `6` carrier-copy rows, enumerated
+`18` rejected carrier paths under `carrier_avoidance_max_paths=24` and
+`carrier_avoidance_max_node_visits=4`, and found `0` accepted non-carrier
+paths. The focused AT1G30814.2 source branch therefore has `88` surface rows
+but `0` ready rows after avoidance. This is useful negative evidence: the
+current terminal-mate local-walk window does not contain a supported
+source-signature continuation once exact carrier copies are blacklisted.
+The accepted assembly remains Cycle183-flat.
+
+Cycle 184 carrier-avoiding path search:
+`work/readterm-partial-to-full-cycle184/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle184/cycle184_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle184/cycle184_performance_details.tsv`.
+Cycle 174 is the 10-cycle baseline and Cycle 183 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 174 | baseline_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 183 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 184 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 184 current | delta Cycle 184 vs Cycle 183 | delta Cycle 184 vs Cycle 174 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| probe ready rows | 225 | n/a | n/a |
+| probe selected rows | 0 | n/a | n/a |
+| carrier avoidance candidate rows | 6 | n/a | n/a |
+| carrier avoidance rejected paths | 18 | n/a | n/a |
+| carrier avoidance accepted path rows | 0 | n/a | n/a |
+| carrier avoidance no-accepted-path rows | 6 | n/a | n/a |
+| AT1G30814.2 selected-extension surface rows | 88 | n/a | n/a |
+| AT1G30814.2 ready rows after avoidance | 0 | n/a | n/a |
+| accepted guard status vs Cycle183 | pass | n/a | n/a |
+| accepted guard status vs Cycle174 | pass | n/a | n/a |
+
 ## Cycle 183 Performance Snapshot
 
 Cycle 183 moves the Cycle182 selected-extension carrier audit into

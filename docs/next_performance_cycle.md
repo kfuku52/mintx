@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 184 adds bounded carrier-avoiding local-walk search to
+  `bench/probe_partial_terminal_mate_chain_bridges.py` with
+  `--avoid-selected-terminal-extension-carrier-duplicate`. When the first
+  terminal-mate walk copies an existing carrier extension, the probe now
+  enumerates alternate walks, rejects exact carrier-copy selected terminal
+  extensions, and promotes a unique non-carrier path only if it still satisfies
+  the selected-read, terminal-extension, and component filters. On the
+  Cycle174-compatible surface, the six Cycle183 carrier-copy rows are blocked
+  during path selection: ready rows move from `231` to `225`, selected rows stay
+  `0`, `carrier_avoidance_candidate_rows=6`,
+  `carrier_avoidance_rejected_paths=18`, and
+  `carrier_avoidance_accepted_path_rows=0`. The focused AT1G30814.2 source
+  branch has `88` surface rows but `0` ready rows after avoidance, so the
+  current terminal-mate local-walk window has no supported non-carrier
+  continuation once exact carrier copies are blacklisted. The accepted assembly
+  remains Cycle183/Cycle174-flat: full recall `0.0`, full/contained recall
+  `0.0`, partial recall `0.6533333333333333`, mean transcript coverage
+  `0.1928668651461143`, k-mer recall `0.09923562486557717`, precision `1.0`,
+  and `0` uncontained/path-chimeric records. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle184/cycle184_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle184/cycle184_performance_details.tsv`.
+  The next implementation should leave this exhausted local-walk window and
+  build a wider source-signature continuation surface: use paired-read anchored
+  extension and support-weighted branch/bubble traversal to search outside the
+  exact carrier path, while carrying forward the Cycle184 carrier-copy
+  blacklist and zero unsupported-terminal-tail requirement;
 - Cycle 183 promotes the selected terminal-extension carrier-copy audit into
   `bench/probe_partial_terminal_mate_chain_bridges.py` with
   `--reject-selected-terminal-extension-carrier-duplicate`. The probe annotates

@@ -504,6 +504,102 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(row["selected_terminal_extension_best_carrier_source_offset"], "12")
         self.assertEqual(row["selected_terminal_extension_carrier_duplicate"], "true")
 
+    def test_carrier_avoidance_selects_unique_nonduplicate_walk(self) -> None:
+        args = SimpleNamespace(
+            walk_k=4,
+            max_extension_bases=8,
+            max_states=10000,
+            max_paths=2,
+            carrier_avoidance_max_paths=8,
+            carrier_avoidance_max_node_visits=4,
+            ready_min_path_edge_count=1,
+            require_safe=False,
+            avoid_selected_terminal_extension_carrier_duplicate=True,
+            selected_component_kmer_k=4,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=4,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_kmer_support_k=4,
+            selected_read_kmer_support_min_count=1,
+            selected_read_unsupported_island_trim="none",
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            min_selected_terminal_extension_read_kmer_support_fraction=None,
+            max_selected_terminal_extension_read_unsupported_kmers=None,
+            reject_selected_terminal_extension_carrier_duplicate=True,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            max_selected_component_novel_kmers=None,
+        )
+        source = BRIDGES.OrientedSegment(
+            BRIDGES.Segment(
+                kind="terminal",
+                record="terminalA",
+                component_record="terminalA",
+                seq="AAAACCCC",
+                terminal_sides="right",
+                label="seedA",
+                gene_id="gene1",
+                transcripts="tx1",
+                guard_roles="",
+            ),
+            "+",
+            "AAAACCCC",
+        )
+        target = BRIDGES.OrientedSegment(
+            BRIDGES.Segment(
+                kind="mate",
+                record="mateA",
+                component_record="mateA",
+                seq="TTTTGGGG",
+                terminal_sides="",
+                label="seedA",
+                gene_id="gene1",
+                transcripts="tx1",
+                guard_roles="",
+            ),
+            "+",
+            "TTTTGGGG",
+        )
+        reads = ["CCCCGGGGTTTT"] * 3 + ["CCCCAAAATTTT"]
+        graph = BRIDGES.build_kmer_graph(reads, args.walk_k, 1, False)
+        read_support_counts = BRIDGES.selected_read_kmer_support_counts(reads, args)
+        evidence = BRIDGES.build_component_selection_evidence(
+            [
+                BRIDGES.FastaRecord("terminalA", "AAAACCCC"),
+                BRIDGES.FastaRecord("carrierA", "AAAACCCCGGGGTTTTGGGG"),
+            ],
+            args,
+        )
+
+        row = BRIDGES.probe_pair(
+            source,
+            target,
+            graph,
+            args,
+            None,
+            read_support_counts,
+            evidence,
+        )
+
+        self.assertEqual(row["status"], "local_walk_bridge")
+        self.assertEqual(row["materialization_ready"], "true")
+        self.assertEqual(row["bridge_sequence"], "AAAACCCCAAAATTTTGGGG")
+        self.assertEqual(row["selected_terminal_extension_carrier_duplicate"], "false")
+        self.assertEqual(row["carrier_avoidance_status"], "accepted_nonduplicate_path")
+        self.assertEqual(row["carrier_avoidance_rejected_paths"], "1")
+        self.assertEqual(row["carrier_avoidance_accepted_paths"], "1")
+
     def test_unsupported_island_trim_keeps_right_terminal_extension_prefix(self) -> None:
         args = SimpleNamespace(
             selected_trim_left_bases=0,
