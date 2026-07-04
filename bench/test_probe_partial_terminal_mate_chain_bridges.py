@@ -267,6 +267,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             require_selected_read_kmer_trim=False,
             reject_selected_component_contained=True,
             require_selected_component_novel_kmers=False,
+            min_selected_component_novel_fraction=None,
             max_selected_component_novel_kmers=None,
         )
         row = {
@@ -278,6 +279,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "bridge_sequence": "AAAACCCCGGGG",
             "selected_component_contained": "true",
             "selected_component_novel_kmers": "0",
+            "selected_component_novel_fraction": "0",
         }
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
@@ -286,8 +288,16 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
         row["selected_component_novel_kmers"] = "3"
+        row["selected_component_novel_fraction"] = "0.3"
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
+        args.min_selected_component_novel_fraction = 0.4
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_fraction"] = "0.5"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.min_selected_component_novel_fraction = None
         args.max_selected_component_novel_kmers = 2
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 

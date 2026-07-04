@@ -214,6 +214,19 @@ cycle replay. This is the MinTx low-RAM analogue of paired/scaffold-supported
 overlap-layout extension: pair-supported novel k-mers show the new tail is
 observed, while mate-source anchoring shows a chained tail has not slipped onto
 an unrelated transcript branch.
+Terminal-to-mate bridge probes should also reject bridge candidates that are
+mostly copies of existing component sequence. `bench/probe_partial_terminal_mate_chain_bridges.py`
+supports `--min-selected-component-novel-fraction` for this guard, alongside
+`--require-selected-component-novel-kmers` and
+`--max-selected-component-novel-kmers`. Use it when a relaxed gap-equivalent
+bound admits read-supported but low-novel bridges: those rows can preserve read
+support while still becoming truth-uncontained/path-chimeric because the local
+walk mostly reuses existing branch sequence and only nudges a terminal context.
+Promote a relaxed terminal-to-mate bridge only when the selected bridge has
+enough component-novel fraction, bounded total component novelty, full selected
+read-kmer support, full terminal-extension read-kmer support, no selected
+component containment, and a replay-level check preserving k-mer precision,
+uncontained records, path-chimeric records, and per-transcript coverage.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

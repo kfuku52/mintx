@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 221 adds a component-novel fraction guard to
+  `bench/probe_partial_terminal_mate_chain_bridges.py` for the terminal-to-mate
+  bridge stage. The new `--min-selected-component-novel-fraction` gate rejects
+  bridge materializations whose selected sequence is mostly already present in
+  current component records, complementing the existing component-novel k-mer
+  maximum. This is the conservative overlap-layout lesson from other
+  transcriptome assemblers applied to MinTx's replay path: require enough new
+  terminal sequence to justify a bridge, while still bounding total novelty and
+  requiring full read-kmer support. On Cycle220's replay, relaxing the previous
+  gap bound from `8` to `14` without this guard selects an `AT2G37678` bridge
+  with only `16/279` component-novel k-mers (`0.0573` fraction), which lowers
+  k-mer precision to `0.9994921279837481` and creates `1` uncontained /
+  path-chimeric record. The accepted Cycle221 replay uses
+  `--max-selected-gap-equivalent-bases 14`,
+  `--require-selected-component-novel-kmers`,
+  `--min-selected-component-novel-fraction 0.2`, and
+  `--max-selected-component-novel-kmers 160`, which filters that low-novel row
+  and selects one high-novel `AT1G15250` left terminal bridge:
+  `terminal_read_overlap_extension_33` to `partial_terminal_mate_chain_145`,
+  `121` added terminal bases, `11` gap-equivalent bases, `3` path-edge support,
+  full selected-read and terminal-extension read-kmer support, and
+  `121/391` component-novel k-mers (`0.309462915601`). Evaluation keeps strict
+  full, truth-contained, and full-or-contained recall at `0.0`, keeps partial,
+  interval-25, and interval-75 recall unchanged, and preserves k-mer precision
+  `1.0`, uncontained records `0`, and path-chimeric records `0`. It raises
+  interval-50 recall from Cycle220 `0.1` to `0.10666666666666667`
+  (`30 -> 32` transcripts), mean transcript coverage from
+  `0.20215725652670768` to `0.20342980404361938`, k-mer recall from
+  `0.10749729447389893` to `0.10791037795431502`, and mean largest gap from
+  `1406.01` to `1405.2033333333334`, with one extra record and `415` evaluated
+  bases. The per-transcript delta audit reports `2` changed transcripts
+  (`AT1G15250.1/.2`), `2` interval-improved transcripts, `0` interval-worsened
+  transcripts, `2` k-mer-improved transcripts, `0` k-mer-worsened transcripts,
+  `2` new interval-50 conversions, and `242` fewer uncovered terminal bases.
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle221/cycle221_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle221/cycle221_performance_details.tsv`.
+  The next cycle should use this safer bridge discriminator to scan for more
+  interval-50-to-75 candidates, while adding an isoform-context or insert-span
+  proof before allowing larger gap-equivalent bridges;
 - Cycle 220 promotes the next read-supported overlap-layout guard for
   partial-to-full work: `bench/materialize_terminal_read_overlap_extensions.py`
   now exposes

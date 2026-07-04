@@ -135,6 +135,7 @@ SUMMARY_FIELDS = [
     "selected_terminal_extension_carrier_duplicate_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
+    "selected_component_novel_fraction_filtered_rows",
     "selected_component_novel_filtered_rows",
     "selected_read_kmer_trimmed_rows",
     "selected_read_unsupported_island_trimmed_rows",
@@ -183,6 +184,7 @@ SUMMARY_FIELDS = [
     "selected_component_kmer_k",
     "reject_selected_component_contained",
     "require_selected_component_novel_kmers",
+    "min_selected_component_novel_fraction",
     "max_selected_component_novel_kmers",
     "terminal_pair_windows",
     "component_fasta",
@@ -415,6 +417,14 @@ def main() -> int:
         help="only select bridge candidates with at least one k-mer absent from input components",
     )
     parser.add_argument(
+        "--min-selected-component-novel-fraction",
+        type=float,
+        help=(
+            "minimum fraction of selected bridge k-mers absent from input "
+            "components before a bridge can be selected"
+        ),
+    )
+    parser.add_argument(
         "--max-selected-component-novel-kmers",
         type=int,
         help="maximum component-novel k-mers allowed in a selected bridge candidate",
@@ -531,6 +541,11 @@ def main() -> int:
         )
     if args.selected_component_kmer_k <= 0:
         parser.error("--selected-component-kmer-k must be positive")
+    if (
+        args.min_selected_component_novel_fraction is not None
+        and not 0 <= args.min_selected_component_novel_fraction <= 1
+    ):
+        parser.error("--min-selected-component-novel-fraction must be between 0 and 1")
     if (
         args.max_selected_component_novel_kmers is not None
         and args.max_selected_component_novel_kmers < 0
@@ -1434,6 +1449,13 @@ def selected_row_allowed(
     if (
         getattr(args, "require_selected_component_novel_kmers", False)
         and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
+    ):
+        return False
+    min_novel_fraction = getattr(args, "min_selected_component_novel_fraction", None)
+    if (
+        min_novel_fraction is not None
+        and parse_float(row.get("selected_component_novel_fraction", "0"))
+        < min_novel_fraction
     ):
         return False
     max_novel = getattr(args, "max_selected_component_novel_kmers", None)
@@ -2530,9 +2552,34 @@ def summary_row(
                 and terminal_extension_carrier_duplicate_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and component_novel_required_selection_allowed(row, args)
+                and component_novel_fraction_selection_allowed(row, args)
                 and args.max_selected_component_novel_kmers is not None
                 and parse_int(row.get("selected_component_novel_kmers", "0"))
                 > args.max_selected_component_novel_kmers
+                for row in ready_rows
+            )
+        ),
+        "selected_component_novel_fraction_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and terminal_extension_read_unsupported_selection_allowed(row, args)
+                and terminal_extension_carrier_duplicate_selection_allowed(row, args)
+                and component_contained_selection_allowed(row, args)
+                and component_novel_required_selection_allowed(row, args)
+                and args.min_selected_component_novel_fraction is not None
+                and parse_float(row.get("selected_component_novel_fraction", "0"))
+                < args.min_selected_component_novel_fraction
                 for row in ready_rows
             )
         ),
@@ -2667,6 +2714,11 @@ def summary_row(
         ),
         "require_selected_component_novel_kmers": (
             "true" if args.require_selected_component_novel_kmers else "false"
+        ),
+        "min_selected_component_novel_fraction": (
+            ""
+            if args.min_selected_component_novel_fraction is None
+            else format_float(args.min_selected_component_novel_fraction)
         ),
         "max_selected_component_novel_kmers": (
             ""
@@ -2849,6 +2901,17 @@ def component_novel_required_selection_allowed(
     )
 
 
+def component_novel_fraction_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_fraction = getattr(args, "min_selected_component_novel_fraction", None)
+    return (
+        min_fraction is None
+        or parse_float(row.get("selected_component_novel_fraction", "0")) >= min_fraction
+    )
+
+
 def terminal_bridge_row(row: dict[str, str]) -> bool:
     return "terminal" in {row.get("source_kind", ""), row.get("target_kind", "")}
 
@@ -2926,6 +2989,12 @@ def selection_reason(args: argparse.Namespace) -> str:
         component_filters += ";reject_component_contained"
     if args.require_selected_component_novel_kmers:
         component_filters += ";component_novel_kmers>0"
+    min_novel_fraction = getattr(args, "min_selected_component_novel_fraction", None)
+    if min_novel_fraction is not None:
+        component_filters += (
+            f";component_novel_fraction>="
+            f"{format_float(min_novel_fraction)}"
+        )
     if args.max_selected_component_novel_kmers is not None:
         component_filters += (
             f";component_novel_kmers<={args.max_selected_component_novel_kmers}"
@@ -3029,6 +3098,10 @@ def parse_float(raw: str) -> float:
         return float(raw)
     except (TypeError, ValueError):
         return 0.0
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
