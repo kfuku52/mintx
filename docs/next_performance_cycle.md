@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 211 adds `bench/materialize_terminal_overlap_stitches.py`, a
+  truth-free terminal-overlap stitch materializer modeled on conservative
+  overlap-layout/string-graph compaction: exact suffix-prefix record overlaps
+  are admitted only when paired-end thread support connects the two exclusive
+  flanks, every emitted stitch has full read-k-mer support, component-novel
+  k-mers stay bounded, duplicate/contained stitch sequences are skipped, and
+  optional source replacement is kept separate from the default append replay.
+  The accepted replay starts from Cycle210 and uses micro-overlap bridges
+  (`--min-overlap-bases 4`, `--max-path-records 3`, `--thread-k 15`,
+  `--min-pair-thread-support 2`, `--read-kmer-support-k 25`,
+  `--min-read-kmer-support-fraction 1.0`). It finds `29` ready overlap edges,
+  `23` stitch candidates, and selects `18` appended path stitches (`6600`
+  selected stitch bases, `3355` added path bases). Evaluation keeps k-mer
+  precision `1.0`, uncontained records `0`, and path-chimeric records `0`.
+  K-mer recall improves from Cycle210 `0.10112351878847053` to
+  `0.10172778140031886`, and mean transcript k-mer coverage from
+  `0.20629883919474346` to `0.2073056005849028`. Strict full recall,
+  truth-contained recall, full-or-contained recall, partial recall,
+  interval-25/75 recall, mean interval coverage, and mean largest gap remain
+  unchanged, so this is not yet a fullification breakthrough; it is a safe
+  bridge-surface expansion that exposes read-supported junction k-mers for the
+  next extension/stitch pass. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle211/cycle211_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle211/cycle211_performance_details.tsv`.
+  The next cycle should consume these micro-overlap stitches as anchors for a
+  breakpoint/extension model that adds new interval bases rather than only
+  read-supported junction k-mers;
 - Cycle 210 extends the independent-pair support guard in
   `bench/materialize_terminal_read_overlap_extensions.py` with
   `--min-selected-component-novel-pair-supported-fraction`, so lower-overlap

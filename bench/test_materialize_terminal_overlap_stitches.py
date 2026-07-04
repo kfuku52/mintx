@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Tests for materialize_terminal_overlap_stitches.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("materialize_terminal_overlap_stitches.py")
+
+
+class MaterializeTerminalOverlapStitchesTest(unittest.TestCase):
+    def test_materializes_pair_threaded_overlap_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "components.fa"
+            component.write_text(">left\nAAAACCCC\n>middle\nCCCCGGGG\n>right\nGGGGTTTT\n")
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text(
+                "@read1/1\nAAAACCCCGGGGTTTT\n+\n################\n"
+                "@read2/1\nAAAACCCCGGGGTTTT\n+\n################\n"
+            )
+            right_reads.write_text(
+                "@read1/2\nAAAACCCCGGGGTTTT\n+\n################\n"
+                "@read2/2\nAAAACCCCGGGGTTTT\n+\n################\n"
+            )
+            out = root / "stitches.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "stitches.fa"
+            replay = root / "replay.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--min-overlap-bases",
+                    "4",
+                    "--min-added-bases",
+                    "4",
+                    "--max-path-records",
+                    "3",
+                    "--thread-k",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--drop-source-records",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(out) if row["selected"] == "true"]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["source_records"], "left;middle;right")
+            self.assertEqual(selected[0]["overlap_profile"], "4;4")
+            self.assertEqual(selected[0]["min_pair_thread_support"], "2")
+            self.assertEqual(selected[0]["stitch_sequence"], "AAAACCCCGGGGTTTT")
+            self.assertEqual(selected[0]["materialized_record"], "terminal_overlap_stitch_1")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["dropped_source_records"], "3")
+            self.assertEqual(summary_row["output_records"], "1")
+            self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCGGGGTTTT")
+            self.assertEqual(read_fasta(replay)[0][0].split()[0], "terminal_overlap_stitch_1")
+
+    def test_rejects_overlap_without_pair_thread_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "components.fa"
+            component.write_text(">left\nAAAACCCC\n>right\nCCCCGGGA\n")
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nCCCCCCCC\n+\n########\n"
+            )
+            right_reads.write_text(
+                "@read1/2\nCCCCCCCC\n+\n########\n"
+                "@read2/2\nCCCCGGGA\n+\n########\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--min-overlap-bases",
+                    "4",
+                    "--min-added-bases",
+                    "4",
+                    "--thread-k",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--min-read-kmer-support-fraction",
+                    "0",
+                    "--min-pair-thread-support",
+                    "1",
+                    "--out",
+                    str(root / "stitches.tsv"),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                    "--replay-out",
+                    str(root / "replay.fa"),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(root / "stitches.tsv"), [])
+            summary_row = read_tsv(root / "summary.tsv")[0]
+            self.assertEqual(summary_row["ready_edge_rows"], "0")
+            self.assertEqual(summary_row["selected_rows"], "0")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    header = ""
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(parts)))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header:
+        records.append((header, "".join(parts)))
+    return records
+
+
+if __name__ == "__main__":
+    unittest.main()

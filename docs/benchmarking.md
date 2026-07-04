@@ -922,6 +922,21 @@ This writes one merged `matrix.tsv` with runtime, peak RSS, MinTx report metrics
 
 Matrix outputs keep the same partial interval metrics near full recall for `path_eval_*`, `component_eval_*`, `junction_eval_*`, and source/sink union prefixes, so internal MinTx variants can be compared at the component-output level before changing the final selector.
 
+`bench/materialize_terminal_overlap_stitches.py` is the FASTA-level replay
+helper for overlap-layout style partial-to-partial stitching. It scans existing
+records for exact suffix-prefix overlaps, requires paired-end thread support
+between the two non-overlapping flanks, checks full read-k-mer support for the
+stitched sequence, bounds component-novel junction k-mers, and can either append
+the stitch or replace its source records. Use append mode first when calibrating
+fullification candidates, because shared isoform fragments can be valid evidence
+for several transcripts; replacement should be accepted only after a strict
+per-transcript delta shows no interval-coverage loss. The Cycle211 Arabidopsis
+degraded replay under `work/readterm-partial-to-full-cycle211/` uses
+`--min-overlap-bases 4`, `--max-path-records 3`, and
+`--min-pair-thread-support 2`; it improves k-mer recall while preserving
+precision and uncontained safety, but it does not yet improve full or interval
+recall.
+
 For simulated runs, `bench/diagnose_deletion_rescue.py` reads a truth FASTA, assembly FASTA, and per-transcript TSV, then reports full-kmer-but-not-full transcripts that could be recovered by deleting one interval from an existing assembly record. This is a truth-assisted diagnostic for designing graph-delete scoring; it is not used for final assembly evaluation.
 
 `bench/diagnose_segment_cover.py` is a broader truth-assisted follow-up diagnostic for full-kmer-but-not-full transcripts. It records whether a miss is explained by a single existing-record deletion, by long exact assembly segments whose union covers most of the truth transcript, by shorter secondary segments, or by genuinely uncovered sequence. It now also reports the greedy truth-coordinate cover records, adjacent transition truth overlap/gap, discarded record prefix/suffix lengths, and whether a truth-trimmed or record-boundary chain would be exact, contained, or uncontained. It is intended to guide evidence scoring for future segment-chain recombination, not to justify adding unscored segment unions to the default transcript output.
