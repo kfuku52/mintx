@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 232 adds small-overrun terminal-gap trimming to the partial terminal
+  extension materializer. `bench/materialize_partial_terminal_extensions.py`
+  now accepts `--max-candidate-trim-overrun-bases`; when a candidate extension
+  exceeds its reported terminal gap by no more than this cap, the materializer
+  trims the extension to the gap-adjacent bases before applying gap-closed,
+  overrun, remaining-gap, read-kmer, mate-containment, and materialized-source
+  gates. For right terminals the prefix of the extension is kept; for left
+  terminals the suffix nearest the existing terminal record is kept. Applied
+  rows now report `extension_trimmed_overrun_bases`, and summaries report
+  `trimmed_overrun_rows`, `trimmed_overrun_bases`, and the configured trim cap.
+
+  Starting from Cycle231, a fresh terminal-extension probe again found `255`
+  read-supported candidates. Reusing the Cycle231 materialized-source
+  continuation gates selected `0` rows because the only new materialized-source
+  continuation, AT1G19715.3 from `partial_terminal_extension_98`, had a
+  read-supported `54` bp extension for a remaining right-terminal gap of only
+  `31` bp and therefore overran the gap by `23` bp. The accepted Cycle232 replay
+  sets `--max-candidate-trim-overrun-bases 30`, trims that extension to the
+  first `31` bases, and applies one new `partial_terminal_extension_99` record.
+  The row keeps read support `3`, mate-containment support `2`, read-kmer safety
+  at `k=15`, and closes the AT1G19715.3 right terminal gap from `31` bases to
+  `0`.
+
+  The delta guard passes with `1` interval-improved transcript, `0`
+  interval-worsened transcripts, `0` k-mer-worsened transcripts, and `0` full
+  losses. AT1G19715.3 interval coverage rises from `0.3490909090909091` to
+  `0.3651948051948052`, but its largest gap remains `1016` bases, so this still
+  does not move any headline recall threshold. Full, contained,
+  full-or-contained, partial, interval-25/50/75, and k-mer recall are unchanged
+  from Cycle231. Mean transcript coverage rises from `0.21253759035126504` to
+  `0.21259127000494468`, with k-mer precision `1.0`, uncontained records `0`,
+  and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle222 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.35 | 0.10666666666666667 | 0.056666666666666664 | 0.20623465743568642 | 0.11026256405354382 | 1.0 | 0 | 0.0 | 0.8933333333333333 | 268 | 70728 | 1402.9333333333334 |
+  | Cycle231 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.21253759035126504 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.94 | 282 | 76003 | 1399.3566666666666 |
+  | Cycle232 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.21259127000494468 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9433333333333334 | 283 | 76224 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle232/cycle232_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle232/cycle232_performance_details.tsv`.
+  The next cycle should treat this as terminal-gap cleanup, not a fullization
+  breakthrough: AT1G19715.3 now needs internal/left-side stitching or
+  same-component replacement to clear the remaining `1016` bp gap.
 - Cycle 231 adds a chain-continuation gate to the partial terminal extension
   materializer. `bench/materialize_partial_terminal_extensions.py` now accepts
   `--require-materialized-partial-terminal-source`, which requires the source

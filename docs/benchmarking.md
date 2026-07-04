@@ -400,6 +400,27 @@ and k-mer recall remain unchanged from Cycle230; mean transcript coverage rises
 slightly to `0.21253759035126504`, with k-mer precision `1.0`, `0`
 uncontained, and `0` path-chimeric records. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle231/cycle231_performance_summary.tsv`.
+Cycle232 adds small-overrun terminal-gap trimming to the same materializer.
+`bench/materialize_partial_terminal_extensions.py` now supports
+`--max-candidate-trim-overrun-bases`, trimming a candidate extension to its
+reported terminal gap before gap gates when the overrun is within the configured
+cap. Applied rows report `extension_trimmed_overrun_bases`, and summaries
+report trim counts/bases plus the trim cap. Reprobing Cycle231 again produced
+`255` read-supported terminal-extension candidates. Without trimming, the
+Cycle231 materialized-source continuation gates selected `0` rows; the next
+AT1G19715.3 continuation from `partial_terminal_extension_98` had a `54` bp
+read-supported extension for a `31` bp remaining right-terminal gap and failed
+the overrun cap by `3` bases. The accepted Cycle232 replay uses
+`--max-candidate-trim-overrun-bases 30`, trims that extension to `31` bases,
+and applies one `partial_terminal_extension_99` record with read support `3`,
+mate-containment support `2`, and read-kmer safety at `k=15`. The AT1G19715.3
+right terminal gap closes from `31` bases to `0`, and the delta guard passes
+with `1` interval-improved transcript and no interval/k-mer/status/full-loss
+worsening rows. Full, contained, full+contained, partial, interval-25/50/75,
+and k-mer recall remain unchanged from Cycle231; mean transcript coverage rises
+slightly to `0.21259127000494468`, with k-mer precision `1.0`, `0`
+uncontained, and `0` path-chimeric records. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle232/cycle232_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

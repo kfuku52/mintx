@@ -34,6 +34,7 @@ APPLIED_FIELDS = [
     "gap_bases",
     "gap_overrun_bases",
     "gap_remaining_bases",
+    "extension_trimmed_overrun_bases",
     "read_support",
     "conflicting_read_count",
     "support_margin",
@@ -79,6 +80,8 @@ SUMMARY_FIELDS = [
     "filtered_gap_closed_rows",
     "filtered_gap_overrun_rows",
     "filtered_gap_remaining_rows",
+    "trimmed_overrun_rows",
+    "trimmed_overrun_bases",
     "filtered_equivalent_transcripts_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
@@ -124,6 +127,7 @@ SUMMARY_FIELDS = [
     "min_candidate_gap_closed_fraction",
     "max_candidate_gap_overrun_bases",
     "max_candidate_gap_remaining_bases",
+    "max_candidate_trim_overrun_bases",
     "min_equivalent_candidate_transcripts",
     "suppress_extended_terminal_records",
     "out",
@@ -340,6 +344,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--max-candidate-trim-overrun-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, trim candidate extensions that exceed their "
+            "reported terminal gap by at most this many bases before gap gates"
+        ),
+    )
+    parser.add_argument(
         "--max-candidate-gap-remaining-bases",
         type=int,
         default=-1,
@@ -400,6 +413,8 @@ def main() -> int:
         parser.error("--min-candidate-gap-closed-fraction must be non-negative")
     if args.max_candidate_gap_overrun_bases < -1:
         parser.error("--max-candidate-gap-overrun-bases must be at least -1")
+    if args.max_candidate_trim_overrun_bases < -1:
+        parser.error("--max-candidate-trim-overrun-bases must be at least -1")
     if args.max_candidate_gap_remaining_bases < -1:
         parser.error("--max-candidate-gap-remaining-bases must be at least -1")
     if args.min_equivalent_candidate_transcripts < 0:
@@ -457,6 +472,7 @@ def materialize(
         if terminal_seq is None:
             applied_rows.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
             continue
+        row = trim_candidate_extension_to_gap(row, args.max_candidate_trim_overrun_bases)
         seq = extended_sequence(terminal_seq, row)
         safety = extension_read_kmer_safety(terminal_seq, row, read_kmers, args)
         read_kmer_promoted = (
@@ -728,6 +744,32 @@ def extended_sequence(terminal_seq: str, row: dict[str, str]) -> str:
     return terminal_seq + extension
 
 
+def trim_candidate_extension_to_gap(
+    row: dict[str, str],
+    max_trim_overrun_bases: int,
+) -> dict[str, str]:
+    if max_trim_overrun_bases < 0:
+        return row
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    extension = row.get("extension_sequence", "").upper()
+    overrun = len(extension) - gap_bases
+    if gap_bases <= 0 or overrun <= 0 or overrun > max_trim_overrun_bases:
+        return row
+    trimmed = dict(row)
+    trimmed_extension = (
+        extension[-gap_bases:]
+        if row.get("terminal_side", "") == "left"
+        else extension[:gap_bases]
+    )
+    trimmed["extension_sequence"] = trimmed_extension
+    trimmed["extension_bases"] = str(len(trimmed_extension))
+    trimmed["gap_after_extension_bases"] = "0"
+    trimmed["gap_remaining_bases"] = "0"
+    trimmed["gap_closed_fraction"] = "1"
+    trimmed["extension_trimmed_overrun_bases"] = str(overrun)
+    return trimmed
+
+
 def report_row(
     row: dict[str, str],
     output_name: str,
@@ -757,6 +799,7 @@ def report_row(
         "gap_bases": row.get("gap_bases", ""),
         "gap_overrun_bases": str(candidate_gap_overrun_bases(row)),
         "gap_remaining_bases": str(candidate_gap_remaining_bases(row)),
+        "extension_trimmed_overrun_bases": row.get("extension_trimmed_overrun_bases", "0"),
         "read_support": str(candidate_read_support(row)),
         "conflicting_read_count": row.get("conflicting_read_count", ""),
         "support_margin": row.get("support_margin", str(candidate_support_margin(row))),
@@ -790,6 +833,11 @@ def summary_row(
         row
         for row in applied_rows
         if row.get("read_kmer_safety_status") == "pass"
+    ]
+    trimmed_rows = [
+        row
+        for row in applied_rows
+        if parse_int(row.get("extension_trimmed_overrun_bases", "0")) > 0
     ]
     return {
         "input_records": str(len(input_records)),
@@ -832,6 +880,10 @@ def summary_row(
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "filtered_gap_overrun_rows": str(counts.get("filtered_gap_overrun", 0)),
         "filtered_gap_remaining_rows": str(counts.get("filtered_gap_remaining", 0)),
+        "trimmed_overrun_rows": str(len(trimmed_rows)),
+        "trimmed_overrun_bases": str(
+            sum(parse_int(row.get("extension_trimmed_overrun_bases", "0")) for row in trimmed_rows)
+        ),
         "filtered_equivalent_transcripts_rows": str(
             counts.get("filtered_equivalent_transcripts", 0)
         ),
@@ -894,6 +946,7 @@ def summary_row(
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
         "max_candidate_gap_overrun_bases": str(args.max_candidate_gap_overrun_bases),
         "max_candidate_gap_remaining_bases": str(args.max_candidate_gap_remaining_bases),
+        "max_candidate_trim_overrun_bases": str(args.max_candidate_trim_overrun_bases),
         "min_equivalent_candidate_transcripts": str(
             args.min_equivalent_candidate_transcripts
         ),
