@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 213 promotes the Cycle212 append-only read-overlap gains into a
+  replacement replay and extends
+  `bench/summarize_support_rejected_replay_deltas.py` with interval-25
+  threshold counts/conversions. This makes the partial-inclusive gain auditable
+  before dropping source records. Starting from Cycle211's micro-overlap replay,
+  the accepted replacement run uses the same guarded both-side passes
+  `20;18;15;12` as Cycle212, selects `9` extensions (`522` extension bases),
+  and drops the `9` source records. A direct Cycle212-append versus
+  Cycle213-replacement per-transcript delta audit reports `0` changed
+  transcripts, `0` interval/k-mer worsened transcripts, and interval-25
+  `96 -> 96`, proving that the replacement keeps the Cycle212 recall/coverage
+  gains while removing redundant source records. Evaluation is unchanged versus
+  Cycle212 for sensitivity (`interval25_recall=0.32`,
+  `mean_transcript_coverage=0.19653753134567015`,
+  `kmer_recall=0.10339035706116707`, precision `1.0`, uncontained `0`,
+  path-chimeric `0`) but record inflation drops from
+  `0.8966666666666666` to `0.8666666666666667` (`269 -> 260` records) and
+  assembly bases from `68436` to `66781`. Versus Cycle211, the replacement still
+  improves `18` transcripts, raises interval-25 transcripts `94 -> 96`, and
+  keeps the full/contained/partial/interval-75 metrics unchanged. Strict full
+  recall is still `0.0`; this cycle is a consolidation step that makes the
+  Cycle212 partial-recall improvement cheaper and safer to carry forward. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle213/cycle213_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle213/cycle213_performance_details.tsv`.
+  The next cycle should use the replacement replay as the base and seek a true
+  interval-50/75 or full-containing conversion, not more append-only inflation;
 - Cycle 212 extends `bench/materialize_terminal_read_overlap_extensions.py`
   with `--no-drop-source-records`, letting guarded read-overlap terminal
   extensions be appended during calibration instead of always replacing their

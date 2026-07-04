@@ -40,7 +40,7 @@ class SummarizeSupportRejectedReplayDeltasTest(unittest.TestCase):
                 header
                 + "tx1\tg1\tcg1\t100\tpartial\t0.55\t0.65\t0\t0\t20\t25\t25\t"
                 "20-74\tnew1\n"
-                + "tx2\tg2\tcg2\t100\tpartial\t0.20\t0.30\t0\t0\t80\t80\t80\t"
+                + "tx2\tg2\tcg2\t100\tpartial\t0.26\t0.30\t0\t0\t80\t80\t80\t"
                 "80-99\tnew2\n"
                 + "tx3\tg3\tcg3\t100\tpartial\t0.90\t0.95\t0\t1\t5\t5\t10\t"
                 "5-94\tnew3\n"
@@ -89,13 +89,17 @@ class SummarizeSupportRejectedReplayDeltasTest(unittest.TestCase):
             self.assertEqual(row["interval_50_before"], "1")
             self.assertEqual(row["interval_50_after"], "2")
             self.assertEqual(row["interval_50_delta"], "1")
-            self.assertEqual(row["max_interval_coverage_delta"], "0.200000")
+            self.assertEqual(row["interval_25_before"], "2")
+            self.assertEqual(row["interval_25_after"], "3")
+            self.assertEqual(row["interval_25_delta"], "1")
+            self.assertEqual(row["max_interval_coverage_delta"], "0.260000")
             self.assertEqual(row["max_terminal_gap_improvement"], "40.000000")
             self.assertEqual(row["target_transcripts"], "1")
             self.assertEqual(row["target_changed_transcripts"], "1")
             self.assertEqual(row["target_interval_improved_transcripts"], "1")
             self.assertEqual(row["target_terminal_gap_improved_transcripts"], "1")
             self.assertEqual(row["target_interval_50_converted_transcripts"], "1")
+            self.assertEqual(row["target_interval_25_converted_transcripts"], "0")
             self.assertEqual(row["target_completion_bucket_changed_transcripts"], "1")
             self.assertEqual(row["target_completion_bucket_resolved_transcripts"], "0")
             self.assertEqual(row["target_terminal_gap_delta_sum"], "-15.000000")
@@ -109,7 +113,8 @@ class SummarizeSupportRejectedReplayDeltasTest(unittest.TestCase):
             delta_rows = read_tsv(records)
             self.assertEqual([row["transcript"] for row in delta_rows], ["tx2", "tx1", "tx3"])
             self.assertEqual(delta_rows[0]["status_delta"], "1")
-            self.assertEqual(delta_rows[0]["interval_coverage_delta"], "0.200000")
+            self.assertEqual(delta_rows[0]["interval_coverage_delta"], "0.260000")
+            self.assertEqual(delta_rows[0]["interval_25_delta"], "1")
             self.assertEqual(delta_rows[1]["terminal_gap_delta"], "-15.000000")
             self.assertEqual(delta_rows[1]["completion_bucket_before"], "low_coverage_expand")
             self.assertEqual(delta_rows[1]["completion_bucket_after"], "terminal_extend")

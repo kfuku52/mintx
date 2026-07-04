@@ -948,6 +948,13 @@ Cycle211 micro-overlap anchors with appended read-overlap passes `20;18;15;12`;
 it raises interval-25 recall and mean transcript coverage with precision `1.0`
 and `0` uncontained records. A looser `10` bp pass is kept diagnostic-only
 because it introduces one uncontained/path-chimeric record.
+For replacement promotion, compare append and replacement per-transcript tables
+with `bench/summarize_support_rejected_replay_deltas.py`; the helper now reports
+`interval_25_before/after/delta` and
+`target_interval_25_converted_transcripts` alongside the existing full,
+interval-50, and interval-75 deltas. The Cycle213 replacement replay keeps the
+Cycle212 append table at `0` changed transcripts while reducing records from
+`269` to `260`, so the source drops are safe for this calibration case.
 
 For simulated runs, `bench/diagnose_deletion_rescue.py` reads a truth FASTA, assembly FASTA, and per-transcript TSV, then reports full-kmer-but-not-full transcripts that could be recovered by deleting one interval from an existing assembly record. This is a truth-assisted diagnostic for designing graph-delete scoring; it is not used for final assembly evaluation.
 

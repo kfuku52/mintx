@@ -39,6 +39,9 @@ SUMMARY_FIELDS = [
     "interval_50_before",
     "interval_50_after",
     "interval_50_delta",
+    "interval_25_before",
+    "interval_25_after",
+    "interval_25_delta",
     "interval_coverage_delta_sum",
     "kmer_coverage_delta_sum",
     "terminal_gap_delta_sum",
@@ -62,6 +65,7 @@ SUMMARY_FIELDS = [
     "target_full_kmer_converted_transcripts",
     "target_interval_75_converted_transcripts",
     "target_interval_50_converted_transcripts",
+    "target_interval_25_converted_transcripts",
     "target_completion_bucket_changed_transcripts",
     "target_completion_bucket_resolved_transcripts",
     "target_terminal_gap_delta_sum",
@@ -103,6 +107,9 @@ RECORD_FIELDS = [
     "interval_coverage_before",
     "interval_coverage_after",
     "interval_coverage_delta",
+    "interval_25_before",
+    "interval_25_after",
+    "interval_25_delta",
     "kmer_coverage_before",
     "kmer_coverage_after",
     "kmer_coverage_delta",
@@ -198,6 +205,8 @@ def build_delta_records(
         interval_delta = parse_float(after.get("interval_coverage")) - parse_float(
             before.get("interval_coverage")
         )
+        interval_25_before = parse_float(before.get("interval_coverage")) >= 0.25
+        interval_25_after = parse_float(after.get("interval_coverage")) >= 0.25
         kmer_delta = parse_float(after.get("kmer_coverage")) - parse_float(
             before.get("kmer_coverage")
         )
@@ -237,6 +246,11 @@ def build_delta_records(
                     parse_float(after.get("interval_coverage"))
                 ),
                 "interval_coverage_delta": format_float(interval_delta),
+                "interval_25_before": "1" if interval_25_before else "0",
+                "interval_25_after": "1" if interval_25_after else "0",
+                "interval_25_delta": format_int(
+                    int(interval_25_after) - int(interval_25_before)
+                ),
                 "kmer_coverage_before": format_float(parse_float(before.get("kmer_coverage"))),
                 "kmer_coverage_after": format_float(parse_float(after.get("kmer_coverage"))),
                 "kmer_coverage_delta": format_float(kmer_delta),
@@ -347,6 +361,12 @@ def summarize(
         "interval_50_delta": str(
             count_interval_at_least(replay_rows, 0.50)
             - count_interval_at_least(base_rows, 0.50)
+        ),
+        "interval_25_before": str(count_interval_at_least(base_rows, 0.25)),
+        "interval_25_after": str(count_interval_at_least(replay_rows, 0.25)),
+        "interval_25_delta": str(
+            count_interval_at_least(replay_rows, 0.25)
+            - count_interval_at_least(base_rows, 0.25)
         ),
         "interval_coverage_delta_sum": format_float(sum(interval_deltas)),
         "kmer_coverage_delta_sum": format_float(sum(kmer_deltas)),
@@ -481,6 +501,13 @@ def target_summary(
             sum(
                 parse_float(before.get("interval_coverage")) < 0.50
                 and parse_float(after.get("interval_coverage")) >= 0.50
+                for before, after, _, _ in target_pairs
+            )
+        ),
+        "target_interval_25_converted_transcripts": str(
+            sum(
+                parse_float(before.get("interval_coverage")) < 0.25
+                and parse_float(after.get("interval_coverage")) >= 0.25
                 for before, after, _, _ in target_pairs
             )
         ),
