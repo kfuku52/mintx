@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 164 attacks the remaining AT4G10925 left/source-side gap with a
+  side-aware terminal mate-chain bridge instead of another right-terminal walk.
+  `bench/probe_partial_terminal_mate_chain_bridges.py` now supports
+  `--terminal-orientations side-aware`, repeatable `--terminal-record` filters,
+  and materialized-record names that avoid collisions with records already in
+  the component FASTA. A broad left-side k=13 side-aware run selected `3`
+  rows, but its replay produced `2` uncontained and `2` path-chimeric records,
+  so that materialization is rejected. The accepted replay narrows to the
+  AT4G10925 terminal source `partial_terminal_extension_79`, selects one bridge
+  to `partial_terminal_mate_chain_8`, consumes both records in reverse-complement
+  coordinates (`source_orientation=-`, `target_orientation=-`), and emits the
+  forward-normalized `partial_terminal_mate_bridge_3` record. That bridge is
+  `230` bases, uses k=13 with `10` walk-extension bases and `3`
+  overlap-equivalent bases, has path minimum edge count `1`, and is
+  truth-contained with `0` novel k-mers. Full and full-contained recall remain
+  explicitly `0`, and partial recall remains `0.6533333333333333`, but
+  interval-75 recall improves
+  `0.04666666666666667 -> 0.05333333333333334`, mean transcript coverage
+  improves `0.1903117315447938 -> 0.19143596448748604`, and k-mer recall
+  improves `0.09855967007944176 -> 0.09884302486352882`; precision,
+  uncontained, and path-chimeric remain `1.0`/`0`/`0` on the accepted replay.
+  The all-transcript guard passes versus Cycle163 with `5 / 300` interval
+  improvements, `5 / 300` k-mer improvements, and no regressions; versus the
+  explicit Cycle154 10-cycle baseline the same five rows improve with no
+  regressions. AT4G10925.5's left gap shrinks from `311` bp to `228` bp, but it
+  is still not full. Post-refresh still has `19` terminal targets, with
+  AT4G10925.3 now the top remaining left gap at `169` bp and no AT4G
+  gap-bounded ambiguous-prefix terminal-walk row. The next cycle should keep
+  chaining or stitching left-side mate/pair-supported evidence from
+  `partial_terminal_mate_bridge_3`, with the broad unfiltered bridge replay as
+  the negative control;
 - Cycle 163 closes the short residual AT4G10925.5 right gap with a
   gap-bounded ambiguous-prefix terminal walk instead of another broad capped
   walk. `bench/probe_partial_terminal_walk_extensions.py` now supports

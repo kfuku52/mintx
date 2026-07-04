@@ -15,6 +15,112 @@ SCRIPT = Path(__file__).with_name("probe_partial_terminal_mate_chain_bridges.py"
 
 
 class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
+    def test_side_aware_left_terminal_bridge_outputs_forward_sequence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">partial_terminal_mate_bridge_1\nGCGC\n"
+                ">terminalA\nAAAACCC\n"
+                ">terminalB\nCCCCAAA\n"
+                ">mate1\nTTTAAA\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_side\tterminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\t"
+                "left\tterminalA\t+\n"
+                "w2\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\t"
+                "left\tterminalB\t+\n"
+            )
+            chains = root / "chains.tsv"
+            chains.write_text(
+                "output_id\tstatus\tlabel\tgene_id\ttranscripts\tguard_roles\n"
+                "mate1\tunchained\tseedA\tgene1\ttx1\tsafe\n"
+            )
+            chain_fasta = root / "chains.fa"
+            chain_fasta.write_text(">mate1\nTTTAAA\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@r1\nGGGTTTTAAA\n+\n##########\n")
+            right.write_text("")
+            out = root / "bridges.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "bridges.fa"
+            replay = root / "replay.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--mate-chains",
+                    str(chains),
+                    "--mate-chain-fasta",
+                    str(chain_fasta),
+                    "--label",
+                    "seedA",
+                    "--side",
+                    "left",
+                    "--terminal-record",
+                    "terminalA",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--walk-k",
+                    "4",
+                    "--ready-min-path-edge-count",
+                    "1",
+                    "--max-extension-bases",
+                    "2",
+                    "--terminal-orientations",
+                    "side-aware",
+                    "--require-selected-terminal-bridge",
+                    "--require-selected-terminal-source",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--fasta-out",
+                    str(fasta),
+                    "--replay-out",
+                    str(replay),
+                    "--drop-terminal-records",
+                ],
+                check=True,
+            )
+
+            selected_rows = read_tsv(selected)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["source_record"], "terminalA")
+            self.assertEqual(selected_rows[0]["source_orientation"], "-")
+            self.assertEqual(selected_rows[0]["target_record"], "mate1")
+            self.assertEqual(selected_rows[0]["materialized_record"], "partial_terminal_mate_bridge_2")
+            self.assertEqual(selected_rows[0]["bridge_sequence"], "TTTAAAACCC")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["terminal_orientations"], "side-aware")
+            self.assertEqual(summary_row["terminal_record_filters"], "terminalA")
+            self.assertEqual(summary_row["input_terminal_rows"], "1")
+            self.assertEqual(summary_row["selected_bridge_rows"], "1")
+
+            self.assertEqual(read_fasta(fasta)[0][1], "TTTAAAACCC")
+            replay_records = read_fasta(replay)
+            bridge_records = [
+                record
+                for record in replay_records
+                if record[0].split()[0] == "partial_terminal_mate_bridge_2"
+            ]
+            self.assertEqual(bridge_records[0][1], "TTTAAAACCC")
+
     def test_selects_reverse_oriented_terminal_to_mate_bridge_and_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -81,6 +81,8 @@ SUMMARY_FIELDS = [
     "ready_min_path_edge_count",
     "require_selected_terminal_bridge",
     "require_selected_terminal_source",
+    "terminal_orientations",
+    "terminal_record_filters",
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
     "max_extension_bases",
@@ -103,6 +105,7 @@ class Segment:
     record: str
     component_record: str
     seq: str
+    terminal_sides: str
     label: str
     gene_id: str
     transcripts: str
@@ -124,6 +127,12 @@ def main() -> int:
     parser.add_argument("--mate-chain-fasta", required=True, type=Path)
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
+    parser.add_argument(
+        "--terminal-record",
+        action="append",
+        default=[],
+        help="only use terminal pair-window rows for this terminal record; repeatable",
+    )
     parser.add_argument("--left", required=True, type=Path)
     parser.add_argument("--right", required=True, type=Path)
     parser.add_argument("--walk-k", type=int, default=17)
@@ -158,6 +167,16 @@ def main() -> int:
         choices=["plus", "both"],
         default="both",
         help="orientations to test for mate-chain records",
+    )
+    parser.add_argument(
+        "--terminal-orientations",
+        choices=["plus", "side-aware", "both"],
+        default="plus",
+        help=(
+            "orientations to test for terminal records; side-aware tests left "
+            "terminal records in reverse-complement coordinates and right "
+            "terminal records in forward coordinates"
+        ),
     )
     parser.add_argument(
         "--require-safe",
@@ -220,7 +239,11 @@ def main() -> int:
     for index, row in enumerate(rows, start=1):
         row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
 
-    selected = select_materialization_rows(rows, args)
+    selected = select_materialization_rows(
+        rows,
+        args,
+        {record.name for record in component_records},
+    )
     materialized = materialized_records(selected)
     drops = dropped_component_records(selected, args.drop_terminal_records)
     write_tsv(args.out, rows, BRIDGE_FIELDS)
@@ -254,12 +277,15 @@ def main() -> int:
 
 def filtered_terminal_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
     out = []
+    terminal_records = set(args.terminal_record)
     for row in rows:
         if row.get("status") != "terminal_pair_window_candidate":
             continue
         if args.label and row.get("label", "") != args.label:
             continue
         if args.side != "both" and row.get("terminal_side", "") != args.side:
+            continue
+        if terminal_records and row.get("terminal_record", "") not in terminal_records:
             continue
         if row.get("record_orientation", "+") != "+":
             continue
@@ -302,6 +328,7 @@ def build_terminal_segments(
                 record=terminal_record,
                 component_record=record.name,
                 seq=record.seq,
+                terminal_sides=join_ordered(row.get("terminal_side", "") for row in group),
                 label=label,
                 gene_id=gene_id,
                 transcripts=join_ordered(row.get("transcript", "") for row in group),
@@ -332,6 +359,7 @@ def build_mate_segments(
                 record=output_id,
                 component_record=component_record,
                 seq=seq,
+                terminal_sides="",
                 label=row.get("label", ""),
                 gene_id=row.get("gene_id", ""),
                 transcripts=row.get("transcripts", ""),
@@ -362,10 +390,26 @@ def oriented_segments(
 ) -> list[OrientedSegment]:
     out: list[OrientedSegment] = []
     for segment in segments:
-        out.append(OrientedSegment(segment, "+", segment.seq))
-        if segment.kind == "mate" and args.mate_orientations == "both":
-            out.append(OrientedSegment(segment, "-", reverse_complement(segment.seq)))
+        for orientation in segment_orientations(segment, args):
+            seq = segment.seq if orientation == "+" else reverse_complement(segment.seq)
+            out.append(OrientedSegment(segment, orientation, seq))
     return out
+
+
+def segment_orientations(segment: Segment, args: argparse.Namespace) -> list[str]:
+    if segment.kind == "mate":
+        return ["+", "-"] if args.mate_orientations == "both" else ["+"]
+    if args.terminal_orientations == "both":
+        return ["+", "-"]
+    if args.terminal_orientations == "side-aware":
+        sides = set(segment.terminal_sides.split(";"))
+        out = []
+        if "right" in sides:
+            out.append("+")
+        if "left" in sides:
+            out.append("-")
+        return out or ["+"]
+    return ["+"]
 
 
 def eligible_pair(source: OrientedSegment, target: OrientedSegment) -> bool:
@@ -428,7 +472,7 @@ def result_row(
     extension = walk.extension_bases if walk else 0
     overlap_equivalent = max(0, args.walk_k - extension) if walk else 0
     gap_equivalent = max(0, extension - args.walk_k) if walk else 0
-    sequence = bridge_sequence(source.seq, target.seq, walk.sequence, args.walk_k) if walk else ""
+    sequence = output_bridge_sequence(source, target, walk.sequence, args.walk_k) if walk else ""
     ready = (
         status == "local_walk_bridge"
         and walk is not None
@@ -474,12 +518,31 @@ def bridge_sequence(source_seq: str, target_seq: str, walk_sequence: str, walk_k
     return source_seq + walk_sequence[walk_k:] + target_seq[walk_k:]
 
 
+def output_bridge_sequence(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    walk_sequence: str,
+    walk_k: int,
+) -> str:
+    sequence = bridge_sequence(source.seq, target.seq, walk_sequence, walk_k)
+    if terminal_output_orientation(source) == "-" or terminal_output_orientation(target) == "-":
+        return reverse_complement(sequence)
+    return sequence
+
+
+def terminal_output_orientation(segment: OrientedSegment) -> str:
+    return segment.orientation if segment.segment.kind == "terminal" else "+"
+
+
 def select_materialization_rows(
     rows: list[dict[str, str]],
     args: argparse.Namespace,
+    existing_record_names: set[str] | None = None,
 ) -> list[dict[str, str]]:
     selected: list[dict[str, str]] = []
     used_records: set[str] = set()
+    used_output_names = set(existing_record_names or set())
+    next_name_index = 1
     for row in sorted(
         [
             row
@@ -494,11 +557,25 @@ def select_materialization_rows(
         if source in used_records or target in used_records:
             continue
         row["selected"] = "true"
-        row["materialized_record"] = f"partial_terminal_mate_bridge_{len(selected) + 1}"
+        output_name, next_name_index = next_materialized_record_name(
+            used_output_names,
+            next_name_index,
+        )
+        row["materialized_record"] = output_name
         selected.append(row)
         used_records.add(source)
         used_records.add(target)
+        used_output_names.add(output_name)
     return selected
+
+
+def next_materialized_record_name(used_names: set[str], start_index: int) -> tuple[str, int]:
+    index = start_index
+    while True:
+        candidate = f"partial_terminal_mate_bridge_{index}"
+        index += 1
+        if candidate not in used_names:
+            return candidate, index
 
 
 def selected_row_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
@@ -637,6 +714,8 @@ def summary_row(
         "require_selected_terminal_source": (
             "true" if args.require_selected_terminal_source else "false"
         ),
+        "terminal_orientations": args.terminal_orientations,
+        "terminal_record_filters": ";".join(args.terminal_record),
         "min_selected_overlap_equivalent_bases": str(
             args.min_selected_overlap_equivalent_bases
         ),
