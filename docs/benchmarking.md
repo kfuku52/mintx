@@ -284,6 +284,23 @@ Cycle225 `0.12666666666666668`, mean transcript coverage rises to
 precision, uncontained records, and path-chimeric records remain
 `1.0`, `0`, and `0`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle225/cycle225_performance_summary.tsv`.
+Cycle226 adds a more targeted terminal-to-mate bridge relaxation:
+`bench/probe_partial_terminal_mate_chain_bridges.py` now supports
+`--gapless-component-novel-max-gap-equivalent-bases` and
+`--gapless-min-selected-component-novel-kmers`, so a lower absolute
+component-novel floor can apply only to gapless/near-gapless selected bridges
+while gapped scaffold-like joins keep the normal stricter floor. Starting from
+Cycle225, the accepted replay keeps global
+`--min-selected-component-novel-kmers 20`, sets the gapless threshold to
+`0`, and uses gapless floor `13`. It selects one `AT2G16970` gapless bridge
+from `partial_terminal_extension_8` to `partial_terminal_mate_chain_30` with
+`92` terminal-extension bases, full read-kmer support, and `13` component-novel
+k-mers. Full/contained and interval-threshold recall remain unchanged, but
+k-mer precision stays `1.0`, uncontained and path-chimeric records stay `0`,
+mean transcript coverage rises to `0.21078205179951867`, k-mer recall rises to
+`0.11316097624257901`, and the delta audit reports `2` interval-improved
+transcripts with `26` fewer target uncovered bases. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle226/cycle226_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

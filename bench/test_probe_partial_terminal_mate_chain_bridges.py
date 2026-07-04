@@ -203,6 +203,66 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             [],
         )
 
+    def test_gapless_component_novel_floor_only_relaxes_gapless_rows(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=80,
+            min_selected_terminal_extension_bases=80,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=1.0,
+            max_selected_read_unsupported_kmers=0,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            min_selected_terminal_extension_read_kmer_support_fraction=1.0,
+            max_selected_terminal_extension_read_unsupported_kmers=0,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_component_contained=True,
+            require_selected_component_novel_kmers=True,
+            min_selected_component_novel_kmers=20,
+            gapless_component_novel_max_gap_equivalent_bases=0,
+            gapless_min_selected_component_novel_kmers=13,
+            min_selected_component_novel_fraction=0.03,
+            max_selected_component_novel_kmers=200,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "92",
+            "selected_terminal_extension_bases": "92",
+            "bridge_sequence": "A" * 120,
+            "selected_read_support_fraction": "1",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "0",
+            "selected_read_longest_unsupported_base_span_bases": "0",
+            "selected_terminal_extension_read_support_fraction": "1",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
+            "selected_terminal_extension_carrier_duplicate": "false",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "13",
+            "selected_component_novel_fraction": "0.035",
+        }
+
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+        self.assertEqual(BRIDGES.effective_min_selected_component_novel_kmers(row, args), 13)
+
+        gapped = row.copy()
+        gapped["gap_equivalent_bases"] = "1"
+        self.assertFalse(BRIDGES.selected_row_allowed(gapped, args))
+        self.assertEqual(
+            BRIDGES.effective_min_selected_component_novel_kmers(gapped, args),
+            20,
+        )
+
     def test_component_selection_evidence_marks_contained_and_novel_kmers(self) -> None:
         args = SimpleNamespace(
             selected_component_kmer_k=4,

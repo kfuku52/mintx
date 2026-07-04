@@ -188,6 +188,8 @@ SUMMARY_FIELDS = [
     "reject_selected_component_contained",
     "require_selected_component_novel_kmers",
     "min_selected_component_novel_kmers",
+    "gapless_component_novel_max_gap_equivalent_bases",
+    "gapless_min_selected_component_novel_kmers",
     "min_selected_component_novel_fraction",
     "max_selected_component_novel_kmers",
     "terminal_pair_windows",
@@ -437,6 +439,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--gapless-component-novel-max-gap-equivalent-bases",
+        type=int,
+        help=(
+            "when set, allow a separate component-novel k-mer floor for "
+            "selected bridge candidates with gap-equivalent bases at or below "
+            "this value"
+        ),
+    )
+    parser.add_argument(
+        "--gapless-min-selected-component-novel-kmers",
+        type=int,
+        help=(
+            "component-novel k-mer floor used for gapless/near-gapless selected "
+            "bridge candidates; requires "
+            "--gapless-component-novel-max-gap-equivalent-bases"
+        ),
+    )
+    parser.add_argument(
         "--min-selected-component-novel-fraction",
         type=float,
         help=(
@@ -571,6 +591,24 @@ def main() -> int:
         and args.min_selected_component_novel_kmers < 0
     ):
         parser.error("--min-selected-component-novel-kmers must be non-negative")
+    if (
+        args.gapless_component_novel_max_gap_equivalent_bases is not None
+        and args.gapless_component_novel_max_gap_equivalent_bases < 0
+    ):
+        parser.error("--gapless-component-novel-max-gap-equivalent-bases must be non-negative")
+    if (
+        args.gapless_min_selected_component_novel_kmers is not None
+        and args.gapless_min_selected_component_novel_kmers < 0
+    ):
+        parser.error("--gapless-min-selected-component-novel-kmers must be non-negative")
+    if (
+        args.gapless_min_selected_component_novel_kmers is not None
+        and args.gapless_component_novel_max_gap_equivalent_bases is None
+    ):
+        parser.error(
+            "--gapless-min-selected-component-novel-kmers requires "
+            "--gapless-component-novel-max-gap-equivalent-bases"
+        )
     if (
         args.min_selected_component_novel_fraction is not None
         and not 0 <= args.min_selected_component_novel_fraction <= 1
@@ -1492,7 +1530,7 @@ def selected_row_allowed(
         and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
     ):
         return False
-    min_novel = getattr(args, "min_selected_component_novel_kmers", None)
+    min_novel = effective_min_selected_component_novel_kmers(row, args)
     if (
         min_novel is not None
         and parse_int(row.get("selected_component_novel_kmers", "0")) < min_novel
@@ -2677,10 +2715,9 @@ def summary_row(
                 and terminal_extension_carrier_duplicate_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and component_novel_required_selection_allowed(row, args)
-                and getattr(args, "min_selected_component_novel_kmers", None)
-                is not None
+                and effective_min_selected_component_novel_kmers(row, args) is not None
                 and parse_int(row.get("selected_component_novel_kmers", "0"))
-                < args.min_selected_component_novel_kmers
+                < effective_min_selected_component_novel_kmers(row, args)
                 for row in ready_rows
             )
         ),
@@ -2887,6 +2924,16 @@ def summary_row(
             if args.min_selected_component_novel_kmers is None
             else str(args.min_selected_component_novel_kmers)
         ),
+        "gapless_component_novel_max_gap_equivalent_bases": (
+            ""
+            if args.gapless_component_novel_max_gap_equivalent_bases is None
+            else str(args.gapless_component_novel_max_gap_equivalent_bases)
+        ),
+        "gapless_min_selected_component_novel_kmers": (
+            ""
+            if args.gapless_min_selected_component_novel_kmers is None
+            else str(args.gapless_min_selected_component_novel_kmers)
+        ),
         "min_selected_component_novel_fraction": (
             ""
             if args.min_selected_component_novel_fraction is None
@@ -3090,11 +3137,27 @@ def component_novel_min_selection_allowed(
     row: dict[str, str],
     args: argparse.Namespace,
 ) -> bool:
-    min_novel = getattr(args, "min_selected_component_novel_kmers", None)
+    min_novel = effective_min_selected_component_novel_kmers(row, args)
     return (
         min_novel is None
         or parse_int(row.get("selected_component_novel_kmers", "0")) >= min_novel
     )
+
+
+def effective_min_selected_component_novel_kmers(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> int | None:
+    min_novel = getattr(args, "min_selected_component_novel_kmers", None)
+    gapless_max = getattr(args, "gapless_component_novel_max_gap_equivalent_bases", None)
+    gapless_min = getattr(args, "gapless_min_selected_component_novel_kmers", None)
+    if (
+        gapless_max is not None
+        and gapless_min is not None
+        and parse_int(row.get("gap_equivalent_bases", "0")) <= gapless_max
+    ):
+        return gapless_min if min_novel is None else min(min_novel, gapless_min)
+    return min_novel
 
 
 def component_novel_fraction_selection_allowed(
@@ -3194,6 +3257,13 @@ def selection_reason(args: argparse.Namespace) -> str:
     min_novel = getattr(args, "min_selected_component_novel_kmers", None)
     if min_novel is not None:
         component_filters += f";component_novel_kmers>={min_novel}"
+    gapless_max = getattr(args, "gapless_component_novel_max_gap_equivalent_bases", None)
+    gapless_min = getattr(args, "gapless_min_selected_component_novel_kmers", None)
+    if gapless_max is not None and gapless_min is not None:
+        component_filters += (
+            f";gapless_component_novel_kmers>={gapless_min}"
+            f"@gap<={gapless_max}"
+        )
     min_novel_fraction = getattr(args, "min_selected_component_novel_fraction", None)
     if min_novel_fraction is not None:
         component_filters += (

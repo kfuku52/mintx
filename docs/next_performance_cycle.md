@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 226 narrows the terminal-to-mate bridge relaxation to true
+  gapless/near-gapless stitches instead of lowering the component-novel floor
+  globally. `bench/probe_partial_terminal_mate_chain_bridges.py` now supports
+  `--gapless-component-novel-max-gap-equivalent-bases` and
+  `--gapless-min-selected-component-novel-kmers`: a bridge can keep the normal
+  `--min-selected-component-novel-kmers` floor for gapped/scaffold-like joins,
+  while allowing a lower absolute novel-kmer floor only when the selected
+  gap-equivalent bases are at or below the configured gapless threshold. This
+  follows the same conservative read-thread/scaffold distinction used by other
+  assemblers: zero-gap local walks with full read support are closer to overlap
+  layout, while gapped joins still need stronger novelty evidence.
+
+  Starting from Cycle225, the broad diagnostic with global
+  `--min-selected-component-novel-kmers 13` was safe but too permissive in
+  principle because it also moved the gapped `AT2G16970` candidates closer to
+  selection. The accepted Cycle226 replay keeps the global floor at `20`, adds
+  `--gapless-component-novel-max-gap-equivalent-bases 0` and
+  `--gapless-min-selected-component-novel-kmers 13`, and selects only the
+  gapless `AT2G16970` bridge
+  `partial_terminal_extension_8 -> partial_terminal_mate_chain_30`. The row has
+  `0` gap-equivalent bases, `92` terminal-extension bases, path min edge count
+  `6`, full selected-read and terminal-extension read-kmer support, `13`
+  component-novel k-mers, and component-novel fraction `0.0356164383562`.
+  Evaluation keeps k-mer precision `1.0`, uncontained records `0`, and
+  path-chimeric records `0`. Strict full, truth-contained, full-or-contained,
+  interval-25, interval-50, and interval-75 recall do not change; mean
+  transcript coverage rises from Cycle225 `0.21072843963299312` to
+  `0.21078205179951867`, k-mer recall rises from `0.11311659537278224` to
+  `0.11316097624257901`, and the delta audit reports `2` interval-improved
+  transcripts, `2` k-mer-improved transcripts, and `26` fewer uncovered target
+  bases.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle216 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.32666666666666666 | 0.09666666666666666 | 0.056666666666666664 | 0.20088139505361616 | 0.10616928229305712 | 1.0 | 0 | 0.0 | 0.8666666666666667 | 260 | 67715 | 1407.19 |
+  | Cycle225 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21072843963299312 | 0.11311659537278224 | 1.0 | 0 | 0.0 | 0.9 | 270 | 71981 | 1399.6433333333334 |
+  | Cycle226 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21078205179951867 | 0.11316097624257901 | 1.0 | 0 | 0.0 | 0.9033333333333333 | 271 | 72360 | 1399.6 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle226/cycle226_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle226/cycle226_performance_details.tsv`.
+  The next cycle should avoid further small global novelty relaxations and
+  instead inspect whether the remaining gapped `AT2G16970` candidate can be
+  supported by an insert-span, same-isoform context, or paired endpoint dominance
+  proof before any lower-novel gapped bridge is promoted;
 - Cycle 225 makes the iterative read-overlap path safer across cycle
   boundaries. Cycle224's run-local
   `--min-chained-extension-mate-source-kmers` guard only applies to terminal
