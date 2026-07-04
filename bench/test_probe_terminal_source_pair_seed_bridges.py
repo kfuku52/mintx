@@ -18,6 +18,20 @@ import probe_terminal_source_pair_seed_bridges as bridge_probe  # noqa: E402
 
 
 class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
+    def test_boundary_seed_mode_can_use_terminal_suffix_of_long_boundary(self) -> None:
+        self.assertEqual(
+            bridge_probe.boundary_start_seeds("AATTTTCCCC", "right", 4, "terminal"),
+            ["CCCC"],
+        )
+        self.assertEqual(
+            bridge_probe.boundary_start_seeds("AATTTTCCCC", "left", 4, "terminal"),
+            ["AATT"],
+        )
+        self.assertEqual(
+            bridge_probe.boundary_start_seeds("AATTTTCCCC", "right", 4, "exact"),
+            [],
+        )
+
     def test_keeps_noncarrier_seed_walk_and_rejects_carrier_duplicate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

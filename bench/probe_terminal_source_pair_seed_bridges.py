@@ -202,6 +202,7 @@ SUMMARY_FIELDS = [
     "max_pair_gap_path_extra_bases",
     "max_pair_gap_path_states",
     "max_pair_gap_path_paths",
+    "boundary_seed_mode",
     "mate_seed_mode",
     "source_pairs",
     "component_fasta",
@@ -294,6 +295,16 @@ def main() -> int:
     parser.add_argument("--max-paths", type=int, default=32)
     parser.add_argument("--max-node-visits", type=int, default=4)
     parser.add_argument("--max-ready-noncarrier-paths", type=int, default=1)
+    parser.add_argument(
+        "--boundary-seed-mode",
+        choices=["exact", "terminal", "all"],
+        default="exact",
+        help=(
+            "which walk_k seeds to derive from terminal boundary kmers; exact "
+            "keeps only boundary kmers already equal to walk_k, terminal uses "
+            "the terminal-edge prefix/suffix, and all uses every window"
+        ),
+    )
     parser.add_argument(
         "--mate-seed-mode",
         choices=["prefix", "endpoints", "all"],
@@ -499,14 +510,18 @@ def probe_row(
         }
 
     side = row.get("terminal_side", "")
-    boundary_kmers = [
-        kmer.upper()
-        for kmer in split_values(row.get("boundary_kmers", ""))
-        if len(kmer) == args.walk_k
-    ]
+    boundary_kmers = boundary_start_seeds(
+        row.get("boundary_kmers", ""),
+        side,
+        args.walk_k,
+        args.boundary_seed_mode,
+    )
     if not boundary_kmers:
         return base_row(row, "seed_too_short", args) | {
-            "selection_reason": f"no_boundary_kmer_with_walk_k={args.walk_k}",
+            "selection_reason": (
+                f"no_boundary_seed_with_walk_k={args.walk_k};"
+                f"boundary_seed_mode={args.boundary_seed_mode}"
+            ),
         }
 
     carrier_extensions = carrier_extension_sequences(terminal, carriers, side)
@@ -891,6 +906,33 @@ def mate_target_seeds(sequence: str, k: int, mode: str) -> list[TargetSeed]:
                 continue
             seen.add(key)
             out.append(TargetSeed(orientation, offset, seed, oriented))
+    return out
+
+
+def boundary_start_seeds(raw: str, side: str, k: int, mode: str) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for boundary in split_values(raw):
+        seq = boundary.upper()
+        if len(seq) < k:
+            continue
+        if mode == "exact":
+            offsets = [0] if len(seq) == k else []
+        elif mode == "terminal":
+            if side == "left":
+                offsets = [0]
+            elif side == "right":
+                offsets = [len(seq) - k]
+            else:
+                offsets = [0] if len(seq) == k else []
+        else:
+            offsets = list(range(0, len(seq) - k + 1))
+        for offset in offsets:
+            seed = seq[offset : offset + k]
+            if "N" in seed or seed in seen:
+                continue
+            seen.add(seed)
+            out.append(seed)
     return out
 
 
@@ -2882,6 +2924,7 @@ def summary_row(
         "max_pair_gap_path_extra_bases": str(args.max_pair_gap_path_extra_bases),
         "max_pair_gap_path_states": str(args.max_pair_gap_path_states),
         "max_pair_gap_path_paths": str(args.max_pair_gap_path_paths),
+        "boundary_seed_mode": args.boundary_seed_mode,
         "mate_seed_mode": args.mate_seed_mode,
         "source_pairs": str(args.source_pairs),
         "component_fasta": str(args.component_fasta),

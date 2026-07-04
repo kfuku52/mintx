@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 201 adds `--boundary-seed-mode` to
+  `bench/probe_terminal_source_pair_seed_bridges.py`. This keeps the default
+  `exact` behavior unchanged, while allowing de Bruijn/string-graph-style
+  shorter seeds from a longer terminal boundary: `terminal` uses the left
+  boundary prefix or right boundary suffix, and `all` enumerates every
+  `walk_k` window. The Cycle200 exact-boundary source-pair candidate
+  (`read2659/2`) was then reprobed with right-terminal suffix seeds at k16 and
+  k17, plus all boundary windows at k14-k16, all with `mate_seed_mode=all`.
+  These probes still found `0` raw/noncarrier paths and kept the row as
+  `no_seed_bridge`, so the Cycle200 blocker is now confirmed not to be only a
+  seed-length artifact. A broader terminal-window diagnostic extracted `8`
+  right-mate sequences and built `2` exact-overlap mate chains (`3` selected
+  edges; top overlap profile `62;39`, top chain `124` bp), but the guarded
+  terminal-to-mate-chain probe found `0` terminal-moving selection passes:
+  `10` ready local walks were all mate-to-mate and were filtered by the
+  terminal-bridge/source gates, while `90` terminal-involving pairs had
+  `no_local_walk`. Cycle201 therefore accepts no new sequence and reuses the
+  Cycle200 guarded FASTA. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle201/cycle201_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle201/cycle201_performance_details.tsv`:
+  versus Cycle200 it is flat at full recall `0.0`, truth-contained recall
+  `0.0`, full-or-contained recall `0.0`, partial recall
+  `0.6533333333333333`, mean transcript coverage
+  `0.19290252698794358`, k-mer recall `0.09929366138761911`, precision `1.0`,
+  and `0` uncontained/path-chimeric records; versus Cycle191 it preserves the
+  Cycle198-199 accepted `+17` bp / k-mer recall gain. The next implementation
+  should stop trying pure seed walks from this exact boundary and instead add
+  a paired read-chain scaffold model that can join the terminal anchor
+  (`read2659/1`) to the downstream mate-overlap chain only when fragment order,
+  insert span, and local read support jointly bound the missing gap;
 - Cycle 200 adds `--prefer-exact-boundary` to
   `bench/probe_partial_terminal_pair_windows.py`. After Cycle199 moved
   AT1G30814.2's right endpoint from `partial_terminal_mate_bridge_5` to
