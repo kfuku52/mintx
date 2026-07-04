@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 189 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
+  pair-gap support gate for paired-context seed bridges. The probe now measures
+  the candidate interval between the placed context read and mate read, counts
+  read-kmer support over k-mers overlapping that gap, and separately requires a
+  read that directly spans the gap with flanking context before any promotion.
+  On AT1G30814.2, the reverse-complement scan still remains ambiguous (`4`
+  noncarrier paths, `1` `ambiguous_noncarrier_walk`), while the
+  written-orientation replay moves `terminal_source_pair_candidate_1` from
+  Cycle188's paired-context class to
+  `pair_gap_unsupported_seed_bridge_candidate`: the paired reads are still
+  ordered with a `52` bp gap, and all gap-overlapping k-mers are read-supported
+  (`76 / 76`, fraction `1.0`), but there are `0` reads directly spanning the
+  gap with the required flanks. `terminal_source_pair_candidate_2` remains
+  `no_seed_bridge`. The diagnostic materialization remains rejected:
+  k-mer recall rises by only `0.000153626087758`, precision stays `1.0`, but
+  uncontained and path-chimeric records both increase by `1`, while
+  full/contained recall and mean transcript coverage stay unchanged. Therefore
+  Cycle189 accepts no new materialized sequence. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle189/cycle189_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle189/cycle189_performance_details.tsv`:
+  Cycle179, Cycle188, and Cycle189 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should replace the
+  single graph-walk gap with an isoform-local branch-order check or a
+  multi-pair-supported path across the same interval before revisiting
+  materialization;
 - Cycle 188 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
   paired-context order evidence for read-context seed bridges. The probe now
   places the best boundary-context read and its mate on the candidate sequence,

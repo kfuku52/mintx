@@ -81,6 +81,15 @@ BRIDGE_FIELDS = [
     "paired_context_insert_span_bases",
     "paired_context_order_status",
     "paired_context_order_pass",
+    "pair_gap_bases",
+    "pair_gap_support_k",
+    "pair_gap_context_kmers",
+    "pair_gap_read_supported_kmers",
+    "pair_gap_read_support_fraction",
+    "pair_gap_spanning_read_count",
+    "pair_gap_spanning_reads",
+    "pair_gap_spanning_min_flank_bases",
+    "pair_gap_support_pass",
     "component_novel_kmers",
     "source_pair_selection_reason",
     "selection_reason",
@@ -94,6 +103,8 @@ SUMMARY_FIELDS = [
     "seed_bridge_candidate_rows",
     "read_context_seed_bridge_candidate_rows",
     "read_pair_context_seed_bridge_candidate_rows",
+    "pair_gap_supported_seed_bridge_candidate_rows",
+    "pair_gap_unsupported_seed_bridge_candidate_rows",
     "ambiguous_noncarrier_walk_rows",
     "junction_unsupported_seed_bridge_rows",
     "carrier_duplicate_walk_rows",
@@ -123,6 +134,10 @@ SUMMARY_FIELDS = [
     "min_pair_context_match_bases",
     "min_pair_mate_match_bases",
     "max_pair_gap_bases",
+    "pair_gap_support_k",
+    "min_pair_gap_read_support_fraction",
+    "min_pair_gap_spanning_reads",
+    "min_pair_gap_spanning_flank_bases",
     "mate_seed_mode",
     "source_pairs",
     "component_fasta",
@@ -234,6 +249,10 @@ def main() -> int:
     parser.add_argument("--min-pair-context-match-bases", type=int, default=25)
     parser.add_argument("--min-pair-mate-match-bases", type=int, default=25)
     parser.add_argument("--max-pair-gap-bases", type=int, default=500)
+    parser.add_argument("--pair-gap-support-k", type=int, default=25)
+    parser.add_argument("--min-pair-gap-read-support-fraction", type=float, default=1.0)
+    parser.add_argument("--min-pair-gap-spanning-reads", type=int, default=1)
+    parser.add_argument("--min-pair-gap-spanning-flank-bases", type=int, default=8)
     parser.add_argument(
         "--no-scan-revcomp",
         action="store_true",
@@ -307,6 +326,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-pair-mate-match-bases must be non-negative")
     if args.max_pair_gap_bases < 0:
         parser.error("--max-pair-gap-bases must be non-negative")
+    if args.pair_gap_support_k < 0:
+        parser.error("--pair-gap-support-k must be non-negative")
+    if not 0 <= args.min_pair_gap_read_support_fraction <= 1:
+        parser.error("--min-pair-gap-read-support-fraction must be in [0, 1]")
+    if args.min_pair_gap_spanning_reads < 0:
+        parser.error("--min-pair-gap-spanning-reads must be non-negative")
+    if args.min_pair_gap_spanning_flank_bases < 0:
+        parser.error("--min-pair-gap-spanning-flank-bases must be non-negative")
 
 
 def filtered_candidate_rows(
@@ -415,6 +442,11 @@ def probe_row(
         if read_context
         else {}
     )
+    pair_gap = (
+        pair_gap_support(read_context, paired_context, read_records, args)
+        if paired_context
+        else {}
+    )
     if best is not None:
         ready_extensions = unique_maximal_candidate_extensions(ready, args.walk_k)
         if len(ready_extensions) > args.max_ready_noncarrier_paths:
@@ -426,12 +458,24 @@ def probe_row(
             ready
             and read_context.get("pass", False)
             and paired_context.get("pass", False)
+            and pair_gap.get("pass", False)
             and junction
             and not junction.get("pass", False)
         ):
-            status = "read_pair_context_seed_bridge_candidate"
+            status = "pair_gap_supported_seed_bridge_candidate"
             selection_reason = (
-                "same read pair supports the alternate boundary-left context and mate seed order"
+                "same read pair and gap-spanning read support the alternate bridge order"
+            )
+        elif (
+            ready
+            and read_context.get("pass", False)
+            and paired_context.get("pass", False)
+            and junction
+            and not junction.get("pass", False)
+        ):
+            status = "pair_gap_unsupported_seed_bridge_candidate"
+            selection_reason = (
+                "same read pair is ordered but the candidate gap lacks spanning read support"
             )
         elif ready and read_context.get("pass", False) and junction and not junction.get("pass", False):
             status = "read_context_seed_bridge_candidate"
@@ -489,6 +533,7 @@ def probe_row(
         out.update(format_junction_evidence(junction))
         out.update(format_read_context_evidence(read_context))
         out.update(format_paired_context_evidence(paired_context))
+        out.update(format_pair_gap_evidence(pair_gap))
     return out
 
 
@@ -556,6 +601,15 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         "paired_context_insert_span_bases": "",
         "paired_context_order_status": "",
         "paired_context_order_pass": "false",
+        "pair_gap_bases": "",
+        "pair_gap_support_k": str(args.pair_gap_support_k),
+        "pair_gap_context_kmers": "0",
+        "pair_gap_read_supported_kmers": "0",
+        "pair_gap_read_support_fraction": "0",
+        "pair_gap_spanning_read_count": "0",
+        "pair_gap_spanning_reads": "",
+        "pair_gap_spanning_min_flank_bases": str(args.min_pair_gap_spanning_flank_bases),
+        "pair_gap_support_pass": "false",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
         "selection_reason": "",
@@ -975,6 +1029,127 @@ def format_paired_context_evidence(evidence: dict[str, int | bool | str]) -> dic
     }
 
 
+def pair_gap_support(
+    read_context: dict[str, int | float | bool | str],
+    paired_context: dict[str, int | bool | str],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, int | float | bool | str]:
+    candidate = str(read_context.get("sequence", ""))
+    try:
+        gap_start = int(paired_context.get("read_end", ""))
+        gap_end = int(paired_context.get("mate_start", ""))
+    except (TypeError, ValueError):
+        return empty_pair_gap("missing_pair_gap")
+    if not candidate:
+        return empty_pair_gap("invalid_pair_gap")
+    if gap_end <= gap_start:
+        return {
+            "gap_bases": 0,
+            "support_k": args.pair_gap_support_k,
+            "context_kmers": 0,
+            "supported_kmers": 0,
+            "support_fraction": 1.0,
+            "spanning_read_count": 0,
+            "spanning_reads": "overlap",
+            "spanning_min_flank_bases": args.min_pair_gap_spanning_flank_bases,
+            "pass": True,
+        }
+
+    gap_bases = gap_end - gap_start
+    context_kmers = pair_gap_context_kmers(candidate, gap_start, gap_end, args.pair_gap_support_k)
+    read_kmers = build_read_kmer_set([record.seq for record in read_records], args.pair_gap_support_k)
+    supported = sum(1 for kmer in context_kmers if canonical_kmer(kmer) in read_kmers)
+    support_fraction = supported / len(context_kmers) if context_kmers else 1.0
+    spanning_reads = pair_gap_spanning_reads(candidate, gap_start, gap_end, read_records, args)
+    pass_gap = (
+        support_fraction >= args.min_pair_gap_read_support_fraction
+        and len(spanning_reads) >= args.min_pair_gap_spanning_reads
+    )
+    if gap_bases == 0 and args.min_pair_gap_spanning_reads == 0:
+        pass_gap = support_fraction >= args.min_pair_gap_read_support_fraction
+    return {
+        "gap_bases": gap_bases,
+        "support_k": args.pair_gap_support_k,
+        "context_kmers": len(context_kmers),
+        "supported_kmers": supported,
+        "support_fraction": support_fraction,
+        "spanning_read_count": len(spanning_reads),
+        "spanning_reads": ";".join(spanning_reads),
+        "spanning_min_flank_bases": args.min_pair_gap_spanning_flank_bases,
+        "pass": pass_gap,
+    }
+
+
+def empty_pair_gap(status: str) -> dict[str, int | float | bool | str]:
+    return {
+        "gap_bases": "",
+        "support_k": "",
+        "context_kmers": 0,
+        "supported_kmers": 0,
+        "support_fraction": 0.0,
+        "spanning_read_count": 0,
+        "spanning_reads": status,
+        "spanning_min_flank_bases": "",
+        "pass": False,
+    }
+
+
+def format_pair_gap_evidence(evidence: dict[str, int | float | bool | str]) -> dict[str, str]:
+    return {
+        "pair_gap_bases": str(evidence.get("gap_bases", "")),
+        "pair_gap_support_k": str(evidence.get("support_k", "")),
+        "pair_gap_context_kmers": str(evidence.get("context_kmers", 0)),
+        "pair_gap_read_supported_kmers": str(evidence.get("supported_kmers", 0)),
+        "pair_gap_read_support_fraction": format_float(
+            float(evidence.get("support_fraction", 0.0))
+        ),
+        "pair_gap_spanning_read_count": str(evidence.get("spanning_read_count", 0)),
+        "pair_gap_spanning_reads": str(evidence.get("spanning_reads", "")),
+        "pair_gap_spanning_min_flank_bases": str(
+            evidence.get("spanning_min_flank_bases", "")
+        ),
+        "pair_gap_support_pass": str(bool(evidence.get("pass", False))).lower(),
+    }
+
+
+def pair_gap_context_kmers(candidate: str, gap_start: int, gap_end: int, k: int) -> list[str]:
+    if k <= 0:
+        return []
+    starts = range(max(0, gap_start - k + 1), min(gap_end, len(candidate) - k + 1))
+    return [
+        candidate[start : start + k]
+        for start in starts
+        if start + k <= len(candidate)
+        and start < gap_end
+        and start + k > gap_start
+    ]
+
+
+def pair_gap_spanning_reads(
+    candidate: str,
+    gap_start: int,
+    gap_end: int,
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> list[str]:
+    flank = args.min_pair_gap_spanning_flank_bases
+    if gap_start < flank or gap_end + flank > len(candidate):
+        return []
+    required = candidate[gap_start - flank : gap_end + flank]
+    if not required:
+        return []
+    hits: list[str] = []
+    for record in read_records:
+        sequence = record.seq.upper()
+        if required in sequence:
+            hits.append(f"{record.name}:+")
+            continue
+        if required in reverse_complement(sequence):
+            hits.append(f"{record.name}:-")
+    return hits
+
+
 def first_read_record(read_records: list[ReadRecord], name: str) -> ReadRecord | None:
     for record in read_records:
         if record.name == name:
@@ -1203,6 +1378,12 @@ def summary_row(
         "read_pair_context_seed_bridge_candidate_rows": str(
             count_status(out_rows, "read_pair_context_seed_bridge_candidate")
         ),
+        "pair_gap_supported_seed_bridge_candidate_rows": str(
+            count_status(out_rows, "pair_gap_supported_seed_bridge_candidate")
+        ),
+        "pair_gap_unsupported_seed_bridge_candidate_rows": str(
+            count_status(out_rows, "pair_gap_unsupported_seed_bridge_candidate")
+        ),
         "ambiguous_noncarrier_walk_rows": str(count_status(out_rows, "ambiguous_noncarrier_walk")),
         "junction_unsupported_seed_bridge_rows": str(
             count_status(out_rows, "junction_unsupported_seed_bridge")
@@ -1244,6 +1425,14 @@ def summary_row(
         "min_pair_context_match_bases": str(args.min_pair_context_match_bases),
         "min_pair_mate_match_bases": str(args.min_pair_mate_match_bases),
         "max_pair_gap_bases": str(args.max_pair_gap_bases),
+        "pair_gap_support_k": str(args.pair_gap_support_k),
+        "min_pair_gap_read_support_fraction": format_float(
+            args.min_pair_gap_read_support_fraction
+        ),
+        "min_pair_gap_spanning_reads": str(args.min_pair_gap_spanning_reads),
+        "min_pair_gap_spanning_flank_bases": str(
+            args.min_pair_gap_spanning_flank_bases
+        ),
         "mate_seed_mode": args.mate_seed_mode,
         "source_pairs": str(args.source_pairs),
         "component_fasta": str(args.component_fasta),
@@ -1263,6 +1452,8 @@ def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
             "seed_bridge_candidate",
             "read_context_seed_bridge_candidate",
             "read_pair_context_seed_bridge_candidate",
+            "pair_gap_supported_seed_bridge_candidate",
+            "pair_gap_unsupported_seed_bridge_candidate",
             "ambiguous_noncarrier_walk",
         }
     ]

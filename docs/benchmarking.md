@@ -70,6 +70,11 @@ between read placements is only a graph walk. Promotion needs either
 multi-pair/read-overlap support across the pair gap or a separate
 isoform-local branch-order check, plus the usual no-uncontained/no-chimeric
 guarded replay.
+`pair_gap_unsupported_seed_bridge_candidate` means gap-overlapping k-mers can
+all be present while no read directly spans the interval between the placed
+paired reads. Treat that as a de Bruijn-path surface only; do not promote it
+until a direct spanning read, multiple consistent pairs, or an isoform-local
+branch-order proof closes the gap.
 
 ## Suggested Smoke Benchmark
 
