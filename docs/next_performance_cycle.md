@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 154 reopens the terminal mate-chain path on the Cycle153 assembly and
+  turns it into a safer partial-to-full selector. The broad pair-window probe
+  supports all `20` refreshed terminal targets, extracts `52` mate-read
+  sequence candidates, compacts them into `25` mate-chain/singleton records,
+  and finds `59` local-walk-ready terminal/mate bridge rows. The unfiltered
+  `9`-bridge replay is rejected because it drops precision to
+  `0.9943495038588754` and adds `5` uncontained/path-chimeric records. The
+  AT3G63400-only overlap/gap diagnostic is also rejected because the reverse
+  mate-to-terminal bridge adds `1` uncontained/path-chimeric record with no
+  coverage gain. The accepted implementation adds terminal-mate selection gates
+  to `bench/probe_partial_terminal_mate_chain_bridges.py`: require a terminal
+  bridge, require the terminal segment as source, and filter by
+  overlap-equivalent or gap-equivalent bases. With the terminal-source gate, the
+  replay filters `50` nonterminal ready rows and the single reverse
+  mate-to-terminal row, then selects `3` terminal-source bridges. Full and
+  full-contained recall remain `0`, partial recall remains
+  `0.6533333333333333`, interval-75 recall remains
+  `0.04666666666666667`, and precision/uncontained/path-chimeric remain
+  `1.0`/`0`/`0`, while mean coverage improves
+  `0.18738610736041048 -> 0.18831893558695692` and k-mer recall improves
+  `0.09822510659943534 -> 0.09846749442678693`. AT1G30814.1/.3/.4 right gaps
+  shrink `72 -> 1` bases, AT4G10925.5 right gap shrinks `746 -> 596` bases,
+  and the all-transcript guard passes versus Cycle153 with `4 / 300` interval
+  improvements, `4 / 300` k-mer improvements, and no regressions. Post-refresh
+  still has `20` terminal targets; a new AT4G10925.5 right-walk candidate from
+  `partial_terminal_mate_bridge_3` reaches the `80` bp max-extension cap with
+  path edge count `3`, while AT1G30814's new `1` bp right gaps have no walk and
+  AT3G63400's `10` bp right gap remains no-walk. The next cycle should
+  calibrate the bounded AT4G10925.5 walk under read-kmer and gap-closure guards,
+  and keep reverse mate-to-terminal AT3G63400 bridges blocked until an
+  orientation or junction-novelty discriminator separates the uncontained join;
 - Cycle 153 moves the partial-to-full work from single-read terminal extension
   into local terminal-walk materialization for the tiny AT4G10925 right gap.
   `bench/materialize_partial_terminal_extensions.py` now accepts

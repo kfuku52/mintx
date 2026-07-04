@@ -171,6 +171,90 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             self.assertEqual(read_tsv(summary)[0]["selected_bridge_rows"], "0")
             self.assertTrue(all(row["materialization_ready"] == "false" for row in read_tsv(out)))
 
+    def test_selected_overlap_and_gap_filters_keep_ready_rows_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">terminalA\nAAAACCCGGG\n>mate1\nTTTAAACCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_side\tterminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\t"
+                "left\tterminalA\t+\n"
+            )
+            chains = root / "chains.tsv"
+            chains.write_text(
+                "output_id\tstatus\tlabel\tgene_id\ttranscripts\tguard_roles\n"
+                "mate1\tunchained\tseedA\tgene1\ttx1\tsafe\n"
+            )
+            chain_fasta = root / "chains.fa"
+            chain_fasta.write_text(">mate1\nTTTAAACCC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@r1\nAAACCCGGGTTTAAA\n+\n###############\n")
+            right.write_text("")
+            out = root / "bridges.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--mate-chains",
+                    str(chains),
+                    "--mate-chain-fasta",
+                    str(chain_fasta),
+                    "--label",
+                    "seedA",
+                    "--side",
+                    "left",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--walk-k",
+                    "5",
+                    "--ready-min-path-edge-count",
+                    "1",
+                    "--max-extension-bases",
+                    "3",
+                    "--require-selected-terminal-bridge",
+                    "--require-selected-terminal-source",
+                    "--min-selected-overlap-equivalent-bases",
+                    "4",
+                    "--max-selected-gap-equivalent-bases",
+                    "0",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["materialization_ready"], "true")
+            self.assertEqual(rows[0]["overlap_equivalent_bases"], "3")
+            self.assertEqual(read_tsv(selected), [])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selection_candidate_rows"], "1")
+            self.assertEqual(summary_row["selection_pass_rows"], "0")
+            self.assertEqual(summary_row["selected_overlap_filtered_rows"], "1")
+            self.assertEqual(summary_row["selected_gap_filtered_rows"], "0")
+            self.assertEqual(summary_row["require_selected_terminal_bridge"], "true")
+            self.assertEqual(summary_row["require_selected_terminal_source"], "true")
+            self.assertEqual(summary_row["selected_terminal_source_filtered_rows"], "0")
+            self.assertEqual(summary_row["min_selected_overlap_equivalent_bases"], "4")
+            self.assertEqual(summary_row["max_selected_gap_equivalent_bases"], "0")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

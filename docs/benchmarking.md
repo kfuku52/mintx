@@ -4834,6 +4834,94 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 154 Performance Snapshot
+
+Cycle 154 resumes the terminal mate-chain route for partial-to-full conversion
+on the Cycle153 assembly. The broad terminal-pair probe finds pair-window
+support for all `20` refreshed terminal targets, extracts `52` mate-read
+sequence candidates, compacts them into `25` mate-chain/singleton records, and
+finds `59` local-walk-ready terminal/mate bridge rows. Two diagnostics explain
+the acceptance boundary. The unfiltered replay selects `9` bridges and raises
+coverage, but is rejected because precision drops to `0.9943495038588754` and
+`5` uncontained/path-chimeric records appear. A stricter overlap/gap replay
+selects only the AT3G63400 mate-to-terminal bridge, but is also rejected because
+it adds `1` uncontained/path-chimeric record and gives no transcript-coverage
+gain.
+
+The accepted implementation adds terminal-mate selection gates to
+`bench/probe_partial_terminal_mate_chain_bridges.py`: materialization can now
+require a terminal bridge, require the terminal segment to be the source, and
+filter ready rows by overlap-equivalent and gap-equivalent bases. The accepted
+Cycle154 replay uses the terminal-source gate. It keeps `8 / 59` ready rows as
+selection-eligible, filters `50` non-terminal rows and the single reverse
+mate-to-terminal source row, then selects `3` terminal-source bridges:
+AT1G30814 `partial_terminal_extension_74 -> partial_terminal_mate_chain_1`,
+AT1G30814 `MinTx_cp23 -> partial_terminal_mate_single_18`, and AT4G10925
+`partial_terminal_extension_43 -> partial_terminal_mate_single_17`.
+
+The replay preserves precision/uncontained/path-chimeric at `1.0`/`0`/`0`.
+Full and full/contained recall remain `0`, partial recall remains
+`0.6533333333333333`, and interval-75 recall remains
+`0.04666666666666667`, while mean transcript coverage improves
+`0.18738610736041048 -> 0.18831893558695692` and k-mer recall improves
+`0.09822510659943534 -> 0.09846749442678693`. Transcript-level deltas show the
+conversion is still partial but meaningful: AT1G30814.1/.3/.4 right gaps shrink
+`72 -> 1` bases, AT4G10925.5 right gap shrinks `746 -> 596` bases, and
+AT1G30814.2 gains k-mer coverage without a new interval extension. The
+all-transcript guard passes versus Cycle153 with `4 / 300` interval
+improvements, `4 / 300` k-mer improvements, and no regressions. Versus the
+accepted Cycle144 10-cycle baseline, it has `25 / 300` interval improvements
+and `28 / 300` k-mer improvements with no regressions.
+
+Post-Cycle154 target refresh still has `20` terminal targets. The k=21 terminal
+walk probe now exposes one right-walk candidate on AT4G10925.5 from
+`partial_terminal_mate_bridge_3` (`80` bp, path edge count `3`, stopped by the
+configured max-extension cap), while AT1G30814's new `1` bp right gaps have no
+walk and AT3G63400's `10` bp right gap remains no-walk. The next cycle should
+calibrate that bounded AT4G10925.5 walk under read-kmer and gap-closure guards,
+and keep the reverse mate-to-terminal AT3G63400 bridge rejected until a stronger
+orientation or junction-novelty discriminator exists.
+
+Cycle 154 terminal-source mate bridge audit:
+`work/readterm-partial-to-full-cycle154/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle154/cycle154_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle154/cycle154_performance_details.tsv`.
+Cycle 144 is the explicit 10-cycle baseline and Cycle 153 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 144 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.03666666666666667 | 0.18466219609783874 | 0.09667519006960969 | 1.0 | 0 | 0 | 0.81 | 243 | 55094 |
+| 153 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18738610736041048 | 0.09822510659943534 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55519 |
+| 154 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.04666666666666667 | 0.18831893558695692 | 0.09846749442678693 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56529 |
+
+| metric | Cycle 154 current | delta Cycle 154 vs Cycle 153 | delta Cycle 154 vs Cycle 144 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | +0.010000000000000002 |
+| seed3 replay mean transcript coverage | 0.18831893558695692 | +0.0009328282265464449 | +0.0036567394891181826 |
+| seed3 replay k-mer recall | 0.09846749442678693 | +0.0002423878273515867 | +0.0017923043571772407 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | +0.00666666666666671 | -0.01666666666666672 |
+| seed3 replay assembly records | 238 | +2 | -5 |
+| seed3 replay assembly bases | 56529 | +1010 | +1435 |
+| terminal-mate ready bridge rows | 59 | n/a | n/a |
+| terminal-mate selection-pass rows | 8 | n/a | n/a |
+| terminal-source selected bridge rows | 3 | n/a | n/a |
+| terminal-mate nonterminal filtered rows | 50 | n/a | n/a |
+| reverse terminal-source filtered rows | 1 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle153 | 4 / 300 | +4 | n/a |
+| all-transcript k-mer improved rows vs Cycle153 | 4 / 300 | +4 | n/a |
+| all-transcript interval worsened rows vs Cycle153 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle153 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle144 | 25 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle144 | 28 / 300 | n/a | n/a |
+
 ## Cycle 153 Performance Snapshot
 
 Cycle 153 converts the remaining AT4G10925 two-base right gap from a diagnostic

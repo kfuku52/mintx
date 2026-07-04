@@ -61,7 +61,14 @@ SUMMARY_FIELDS = [
     "mate_segments",
     "candidate_pairs",
     "ready_bridge_rows",
+    "selection_candidate_rows",
+    "selection_pass_rows",
     "selected_bridge_rows",
+    "selected_terminal_bridge_rows",
+    "selected_nonterminal_filtered_rows",
+    "selected_terminal_source_filtered_rows",
+    "selected_overlap_filtered_rows",
+    "selected_gap_filtered_rows",
     "no_local_walk_rows",
     "ambiguous_rows",
     "state_limit_rows",
@@ -72,6 +79,10 @@ SUMMARY_FIELDS = [
     "walk_k",
     "min_edge_count",
     "ready_min_path_edge_count",
+    "require_selected_terminal_bridge",
+    "require_selected_terminal_source",
+    "min_selected_overlap_equivalent_bases",
+    "max_selected_gap_equivalent_bases",
     "max_extension_bases",
     "terminal_pair_windows",
     "component_fasta",
@@ -118,6 +129,27 @@ def main() -> int:
     parser.add_argument("--walk-k", type=int, default=17)
     parser.add_argument("--min-edge-count", type=int, default=1)
     parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
+    parser.add_argument(
+        "--require-selected-terminal-bridge",
+        action="store_true",
+        help="only select materialization rows that join a terminal segment to a mate segment",
+    )
+    parser.add_argument(
+        "--require-selected-terminal-source",
+        action="store_true",
+        help="only select materialization rows whose source segment is a terminal record",
+    )
+    parser.add_argument(
+        "--min-selected-overlap-equivalent-bases",
+        type=int,
+        default=0,
+        help="minimum overlap-equivalent bases required before a ready bridge can be selected",
+    )
+    parser.add_argument(
+        "--max-selected-gap-equivalent-bases",
+        type=int,
+        help="maximum gap-equivalent bases allowed before a ready bridge can be selected",
+    )
     parser.add_argument("--max-extension-bases", type=int, default=80)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
@@ -162,6 +194,13 @@ def main() -> int:
         parser.error("--min-edge-count must be positive")
     if args.ready_min_path_edge_count <= 0:
         parser.error("--ready-min-path-edge-count must be positive")
+    if args.min_selected_overlap_equivalent_bases < 0:
+        parser.error("--min-selected-overlap-equivalent-bases must be non-negative")
+    if (
+        args.max_selected_gap_equivalent_bases is not None
+        and args.max_selected_gap_equivalent_bases < 0
+    ):
+        parser.error("--max-selected-gap-equivalent-bases must be non-negative")
     if args.max_extension_bases <= 0:
         parser.error("--max-extension-bases must be positive")
     if args.max_paths <= 0:
@@ -181,7 +220,7 @@ def main() -> int:
     for index, row in enumerate(rows, start=1):
         row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
 
-    selected = select_materialization_rows(rows)
+    selected = select_materialization_rows(rows, args)
     materialized = materialized_records(selected)
     drops = dropped_component_records(selected, args.drop_terminal_records)
     write_tsv(args.out, rows, BRIDGE_FIELDS)
@@ -435,11 +474,19 @@ def bridge_sequence(source_seq: str, target_seq: str, walk_sequence: str, walk_k
     return source_seq + walk_sequence[walk_k:] + target_seq[walk_k:]
 
 
-def select_materialization_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+def select_materialization_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
     selected: list[dict[str, str]] = []
     used_records: set[str] = set()
     for row in sorted(
-        [row for row in rows if row.get("materialization_ready") == "true"],
+        [
+            row
+            for row in rows
+            if row.get("materialization_ready") == "true"
+            and selected_row_allowed(row, args)
+        ],
         key=selection_sort_key,
     ):
         source = row.get("source_component_record", "")
@@ -452,6 +499,25 @@ def select_materialization_rows(rows: list[dict[str, str]]) -> list[dict[str, st
         used_records.add(source)
         used_records.add(target)
     return selected
+
+
+def selected_row_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if args.require_selected_terminal_bridge and not terminal_bridge_row(row):
+        return False
+    if args.require_selected_terminal_source and row.get("source_kind", "") != "terminal":
+        return False
+    if (
+        parse_int(row.get("overlap_equivalent_bases", "0"))
+        < args.min_selected_overlap_equivalent_bases
+    ):
+        return False
+    if (
+        args.max_selected_gap_equivalent_bases is not None
+        and parse_int(row.get("gap_equivalent_bases", "0"))
+        > args.max_selected_gap_equivalent_bases
+    ):
+        return False
+    return True
 
 
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
@@ -504,6 +570,8 @@ def summary_row(
     args: argparse.Namespace,
 ) -> dict[str, str]:
     counts = Counter(row.get("status", "") for row in rows)
+    ready_rows = [row for row in rows if row.get("materialization_ready") == "true"]
+    selection_pass_rows = [row for row in ready_rows if selected_row_allowed(row, args)]
     return {
         "label": args.label or join_ordered(row.get("label", "") for row in terminal_rows),
         "input_terminal_rows": str(len(terminal_rows)),
@@ -511,9 +579,48 @@ def summary_row(
         "mate_segments": str(len(mate_segments)),
         "candidate_pairs": str(len(rows)),
         "ready_bridge_rows": str(
-            sum(row.get("materialization_ready") == "true" for row in rows)
+            len(ready_rows)
         ),
+        "selection_candidate_rows": str(len(ready_rows)),
+        "selection_pass_rows": str(len(selection_pass_rows)),
         "selected_bridge_rows": str(len(selected)),
+        "selected_terminal_bridge_rows": str(sum(terminal_bridge_row(row) for row in selected)),
+        "selected_nonterminal_filtered_rows": str(
+            sum(
+                args.require_selected_terminal_bridge
+                and not terminal_bridge_row(row)
+                for row in ready_rows
+            )
+        ),
+        "selected_terminal_source_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and args.require_selected_terminal_source
+                and row.get("source_kind", "") != "terminal"
+                for row in ready_rows
+            )
+        ),
+        "selected_overlap_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and parse_int(row.get("overlap_equivalent_bases", "0"))
+                < args.min_selected_overlap_equivalent_bases
+                for row in ready_rows
+            )
+        ),
+        "selected_gap_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and parse_int(row.get("overlap_equivalent_bases", "0"))
+                >= args.min_selected_overlap_equivalent_bases
+                and args.max_selected_gap_equivalent_bases is not None
+                and parse_int(row.get("gap_equivalent_bases", "0"))
+                > args.max_selected_gap_equivalent_bases
+                for row in ready_rows
+            )
+        ),
         "no_local_walk_rows": str(counts.get("no_local_walk", 0)),
         "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
         "state_limit_rows": str(counts.get("state_limit", 0)),
@@ -524,6 +631,19 @@ def summary_row(
         "walk_k": str(args.walk_k),
         "min_edge_count": str(args.min_edge_count),
         "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
+        "require_selected_terminal_bridge": (
+            "true" if args.require_selected_terminal_bridge else "false"
+        ),
+        "require_selected_terminal_source": (
+            "true" if args.require_selected_terminal_source else "false"
+        ),
+        "min_selected_overlap_equivalent_bases": str(
+            args.min_selected_overlap_equivalent_bases
+        ),
+        "max_selected_gap_equivalent_bases": (
+            "" if args.max_selected_gap_equivalent_bases is None
+            else str(args.max_selected_gap_equivalent_bases)
+        ),
         "max_extension_bases": str(args.max_extension_bases),
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
@@ -536,6 +656,18 @@ def summary_row(
         "drop_list_out": str(args.drop_list_out or ""),
         "replay_out": str(args.replay_out or ""),
     }
+
+
+def terminal_selection_base_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return not args.require_selected_terminal_bridge or terminal_bridge_row(row)
+
+
+def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return not args.require_selected_terminal_source or row.get("source_kind", "") == "terminal"
+
+
+def terminal_bridge_row(row: dict[str, str]) -> bool:
+    return "terminal" in {row.get("source_kind", ""), row.get("target_kind", "")}
 
 
 def row_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, int, int, str, str]:
