@@ -66,6 +66,7 @@ SUMMARY_FIELDS = [
     "filtered_walk_chain_continuation_rows",
     "filtered_overlap_rows",
     "filtered_gap_closed_rows",
+    "filtered_equivalent_transcripts_rows",
     "missing_record_rows",
     "unsupported_orientation_rows",
     "existing_sequence_rows",
@@ -96,6 +97,7 @@ SUMMARY_FIELDS = [
     "min_candidate_path_edge_count",
     "min_candidate_overlap_bases",
     "min_candidate_gap_closed_fraction",
+    "min_equivalent_candidate_transcripts",
     "suppress_extended_terminal_records",
     "out",
     "applied_out",
@@ -225,6 +227,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-equivalent-candidate-transcripts",
+        type=int,
+        default=0,
+        help=(
+            "after grouping equivalent extended sequences, require the grouped candidate "
+            "to cover at least this many unique transcript IDs"
+        ),
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -255,6 +266,8 @@ def main() -> int:
         parser.error("--min-candidate-overlap-bases must be non-negative")
     if args.min_candidate_gap_closed_fraction < 0:
         parser.error("--min-candidate-gap-closed-fraction must be non-negative")
+    if args.min_equivalent_candidate_transcripts < 0:
+        parser.error("--min-equivalent-candidate-transcripts must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--read-kmer-safety-k requires --left or --right reads")
 
@@ -384,6 +397,17 @@ def materialize(
         primary = group[0]
         row = aggregate_candidate_rows([item.row for item in group])
         safety = primary.safety
+        if candidate_transcript_count(row) < args.min_equivalent_candidate_transcripts:
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_equivalent_transcripts",
+                    "min_equivalent_candidate_transcripts",
+                    safety,
+                )
+            )
+            continue
         if primary.seq in seen_sequences:
             applied_rows.append(report_row(row, "", "existing_sequence", "extended_sequence_already_present", safety))
             continue
@@ -579,6 +603,9 @@ def summary_row(
         ),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
+        "filtered_equivalent_transcripts_rows": str(
+            counts.get("filtered_equivalent_transcripts", 0)
+        ),
         "missing_record_rows": str(counts.get("missing_record", 0)),
         "unsupported_orientation_rows": str(counts.get("unsupported_orientation", 0)),
         "existing_sequence_rows": str(counts.get("existing_sequence", 0)),
@@ -620,6 +647,9 @@ def summary_row(
         "min_candidate_path_edge_count": str(args.min_candidate_path_edge_count),
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
+        "min_equivalent_candidate_transcripts": str(
+            args.min_equivalent_candidate_transcripts
+        ),
         "suppress_extended_terminal_records": (
             "true" if args.suppress_extended_terminal_records else "false"
         ),
@@ -727,6 +757,10 @@ def fasta_header_attrs(header: str) -> dict[str, str]:
 
 def split_multi(value: str) -> set[str]:
     return {part for part in value.split(";") if part}
+
+
+def candidate_transcript_count(row: dict[str, str]) -> int:
+    return len(split_multi(row.get("transcript", "")))
 
 
 def candidate_support_margin(row: dict[str, str]) -> int:

@@ -4834,6 +4834,91 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 157 Performance Snapshot
+
+Cycle 157 promotes the first shared left-side dead-end terminal walk after the
+Cycle156 right-chain branch. `bench/materialize_partial_terminal_extensions.py`
+now supports `--min-equivalent-candidate-transcripts`, a group-level guard that
+runs after equivalent extended sequences are grouped. The materializer reports
+`filtered_equivalent_transcripts_rows` and
+`min_equivalent_candidate_transcripts` in summaries, so weak singleton or
+small-isoform groups can be rejected even when their read-kmer safety passes.
+
+The accepted replay starts from the Cycle156 chain-continuation assembly and
+allows `dead_end` walk candidates only when the grouped extended sequence covers
+at least `5` unique transcript IDs. This admits the shared AT4G10925 left
+extension from the `MinTx_cp132` terminal record: one `27` bp k=21 dead-end walk
+with path edge count/read support `1`, `0` novel read-observed 25-mers, and
+read-kmer support fraction `1.0`. The grouped row covers AT4G10925.1/.2/.3/.4/.5,
+suppresses the covered `MinTx_cp132` source record, emits
+`partial_terminal_extension_79`, keeps the record count unchanged, and adds
+`27` net assembly bases. The same replay filters the AT3G63400.1/.3/.4 left
+dead-end group as `filtered_equivalent_transcripts` because it covers only `3`
+transcripts, and a threshold-6 rejection replay filters both groups and applies
+`0` rows.
+
+This remains partial recovery, not full-length recovery. Full recall and
+full/contained recall remain `0`, partial recall remains
+`0.6533333333333333`, and interval-25/75 recall remain `0.31` and
+`0.04666666666666667` versus Cycle156. The aggregate gains are mean transcript
+coverage `0.18875573602375736 -> 0.1891214503545126` and k-mer recall
+`0.09846749442678693 -> 0.09855967007944176`, while precision,
+uncontained-contig, and path-chimeric counts remain `1.0`/`0`/`0`. The
+all-transcript guard passes versus Cycle156 with `5 / 300` interval
+improvements, `5 / 300` k-mer improvements, `4 / 300` largest-gap improvements,
+and no regressions. Versus the explicit Cycle147 10-cycle baseline, it has
+`11 / 300` interval improvements, `12 / 300` k-mer improvements, and no
+regressions.
+
+Post-Cycle157 target refresh still has `20` terminal targets, but the clean walk
+surface narrows: AT4G10925's shared left walk is consumed, AT4G10925.5's right
+side remains an ambiguous branch, and only the filtered AT3G63400 left
+dead-end group remains as a clean walk candidate. The next cycle should not
+lower the transcript floor for that AT3G group without extra evidence; better
+targets are the branch point on AT4G10925.5 right or the AT1G30814 `1` bp and
+AT3G63400 `10` bp right gaps with exact tiny-gap or mate-orientation support.
+
+Cycle 157 shared left-walk audit:
+`work/readterm-partial-to-full-cycle157/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle157/cycle157_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle157/cycle157_performance_details.tsv`.
+Cycle 147 is the explicit 10-cycle baseline and Cycle 156 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 147 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.8233333333333334 | 247 | 58451 |
+| 156 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18875573602375736 | 0.09846749442678693 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56689 |
+| 157 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1891214503545126 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56716 |
+
+| metric | Cycle 157 current | delta Cycle 157 vs Cycle 156 | delta Cycle 157 vs Cycle 147 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | +0.0033333333333333548 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | +0.006666666666666668 |
+| seed3 replay mean transcript coverage | 0.1891214503545126 | +0.00036571433075524573 | +0.0022425654955641472 |
+| seed3 replay k-mer recall | 0.09855967007944176 | +0.00009217565265483285 | +0.00064522956858381608 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | -0.030000000000000027 |
+| seed3 replay assembly records | 238 | 0 | -9 |
+| seed3 replay assembly bases | 56716 | +27 | -1735 |
+| terminal-walk candidate rows | 8 | n/a | n/a |
+| terminal-walk applied rows | 1 | n/a | n/a |
+| terminal-walk equivalent-transcript filtered rows | 1 | n/a | n/a |
+| terminal-walk min equivalent transcripts | 5 | n/a | n/a |
+| threshold-6 reject-demo filtered rows | 2 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle156 | 5 / 300 | +5 | n/a |
+| all-transcript k-mer improved rows vs Cycle156 | 5 / 300 | +5 | n/a |
+| all-transcript interval worsened rows vs Cycle156 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle156 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle147 | 11 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle147 | 12 / 300 | n/a | n/a |
+
 ## Cycle 156 Performance Snapshot
 
 Cycle 156 keeps the AT4G10925.5 terminal-walk chain moving, but narrows the

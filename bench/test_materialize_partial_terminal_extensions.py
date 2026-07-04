@@ -710,6 +710,65 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["filtered_walk_chain_continuation_rows"], "1")
             self.assertEqual(summary_row["require_walk_chain_continuation"], "true")
 
+    def test_equivalent_candidate_transcript_floor_filters_singleton_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "walks.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_action\tterminal_side\tgap_bases\tterminal_record\t"
+                "record_orientation\twalk_k\textension_bases\textension_sequence\t"
+                "path_min_edge_count\twalk_stop_reason\n"
+                "walk1\tseedA\tgene1\ttx1\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t10\trec1\t+\t21\t2\tGG\t1\tdead_end\n"
+                "walk2\tseedA\tgene1\ttx2\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t10\trec1\t+\t21\t2\tGG\t1\tdead_end\n"
+                "walk3\tseedA\tgene1\ttx3\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t10\trec1\t+\t21\t2\tTT\t1\tdead_end\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--allow-walk-candidates",
+                    "--allow-walk-stop-reason",
+                    "dead_end",
+                    "--min-equivalent-candidate-transcripts",
+                    "2",
+                    "--no-require-safe",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["applied", "filtered_equivalent_transcripts"])
+            self.assertEqual(rows[0]["candidate_id"], "walk1;walk2")
+            self.assertEqual(rows[0]["transcripts"], "tx1;tx2")
+            self.assertEqual(rows[1]["candidate_id"], "walk3")
+            self.assertEqual(rows[1]["reject_reason"], "min_equivalent_candidate_transcripts")
+            records = read_fasta(out)
+            self.assertEqual(records[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_walk_rows"], "1")
+            self.assertEqual(summary_row["filtered_equivalent_transcripts_rows"], "1")
+            self.assertEqual(summary_row["min_equivalent_candidate_transcripts"], "2")
+
     def test_read_kmer_safe_candidate_can_bypass_safe_role_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -6,6 +6,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 157 promotes the shared AT4G10925 left-side dead-end walk under a new
+  group-level transcript floor. `bench/materialize_partial_terminal_extensions.py`
+  now supports `--min-equivalent-candidate-transcripts`, reports
+  `filtered_equivalent_transcripts_rows` and
+  `min_equivalent_candidate_transcripts`, and filters grouped equivalent
+  sequences that do not cover enough unique transcript IDs. The accepted replay
+  starts from Cycle156, allows `dead_end` walk candidates, requires read-kmer
+  safety with `0` novel 25-mers, and sets the transcript floor to `5`. This
+  admits the `27` bp AT4G10925 left extension shared by AT4G10925.1/.2/.3/.4/.5,
+  suppresses the covered `MinTx_cp132` source, emits
+  `partial_terminal_extension_79`, and filters the AT3G63400.1/.3/.4 left
+  dead-end group because it covers only `3` transcripts. Full and
+  full-contained recall remain `0`, partial recall remains
+  `0.6533333333333333`, interval-25/75 recall remain
+  `0.31`/`0.04666666666666667`, and precision/uncontained/path-chimeric remain
+  `1.0`/`0`/`0`; the concrete gains are mean transcript coverage
+  `0.18875573602375736 -> 0.1891214503545126` and k-mer recall
+  `0.09846749442678693 -> 0.09855967007944176`. The all-transcript guard passes
+  versus Cycle156 with `5 / 300` interval improvements, `5 / 300` k-mer
+  improvements, and no regressions, and versus Cycle147 with `11 / 300`
+  interval improvements and `12 / 300` k-mer improvements. Post-refresh still
+  has `20` terminal targets; AT4G10925's shared left walk is consumed,
+  AT4G10925.5's right side remains an ambiguous branch, and only the filtered
+  AT3G63400 left group remains as a clean walk. The next cycle should keep the
+  transcript floor unless new evidence appears, and instead inspect the
+  AT4G10925.5 right branch or the AT1G30814 `1` bp / AT3G63400 `10` bp right
+  gaps with exact tiny-gap or mate-orientation support;
 - Cycle 156 continues the AT4G10925.5 right terminal-walk chain while narrowing
   the lower path-edge acceptance surface. `bench/materialize_partial_terminal_extensions.py`
   now supports `--require-walk-chain-continuation`, requiring a walk candidate's
