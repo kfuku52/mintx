@@ -31,6 +31,9 @@ CANDIDATE_FIELDS = [
     "path_min_edge_count",
     "walk_status",
     "walk_stop_reason",
+    "branch_points",
+    "branch_min_count_ratio",
+    "branch_max_second_count",
     "states_visited",
     "record_len",
     "extended_len",
@@ -53,6 +56,7 @@ SUMMARY_FIELDS = [
     "left_walk_candidate_rows",
     "no_walk_rows",
     "ambiguous_rows",
+    "dominant_branch_walk_candidate_rows",
     "top_gene",
     "top_transcript",
     "top_terminal_side",
@@ -63,6 +67,10 @@ SUMMARY_FIELDS = [
     "min_edge_count",
     "min_extension_bases",
     "max_extension_bases",
+    "allow_dominant_branch",
+    "max_dominant_branch_points",
+    "min_dominant_branch_edge_count",
+    "min_dominant_branch_count_ratio",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -90,6 +98,9 @@ class TerminalWalk:
     min_edge_count: int
     status: str
     stop_reason: str
+    branch_points: int
+    branch_min_count_ratio: float
+    branch_max_second_count: int
     states_visited: int
 
 
@@ -105,6 +116,14 @@ def main() -> int:
     parser.add_argument("--min-edge-count", type=int, default=1)
     parser.add_argument("--min-extension-bases", type=int, default=1)
     parser.add_argument("--max-extension-bases", type=int, default=120)
+    parser.add_argument(
+        "--allow-dominant-branch",
+        action="store_true",
+        help="continue through locally dominated branch points instead of marking them ambiguous",
+    )
+    parser.add_argument("--max-dominant-branch-points", type=int, default=1)
+    parser.add_argument("--min-dominant-branch-edge-count", type=int, default=2)
+    parser.add_argument("--min-dominant-branch-count-ratio", type=float, default=3.0)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
@@ -124,6 +143,12 @@ def main() -> int:
         parser.error("--min-extension-bases must be positive")
     if args.max_extension_bases < args.min_extension_bases:
         parser.error("--max-extension-bases must be at least --min-extension-bases")
+    if args.max_dominant_branch_points < 0:
+        parser.error("--max-dominant-branch-points must be non-negative")
+    if args.min_dominant_branch_edge_count <= 0:
+        parser.error("--min-dominant-branch-edge-count must be positive")
+    if args.min_dominant_branch_count_ratio < 1.0:
+        parser.error("--min-dominant-branch-count-ratio must be at least 1.0")
 
     records = read_fasta_by_name(args.component_fasta)
     targets = [
@@ -181,11 +206,11 @@ def probe_row(
     if side == "left":
         walk_seed_seq = reverse_complement(record.seq)
         seed = walk_seed_seq[-args.walk_k :]
-        walk = terminal_walk(graph, seed, args.max_extension_bases)
+        walk = terminal_walk(graph, seed, args)
         extension = reverse_complement(walk.extension)
     else:
         seed = record.seq[-args.walk_k :]
-        walk = terminal_walk(graph, seed, args.max_extension_bases)
+        walk = terminal_walk(graph, seed, args)
         extension = walk.extension
 
     status = (
@@ -205,35 +230,58 @@ def probe_row(
 def terminal_walk(
     graph: dict[str, dict[str, int]],
     seed: str,
-    max_extension_bases: int,
+    args: argparse.Namespace,
 ) -> TerminalWalk:
     node = seed
     extension = []
     min_edge = 10**9
     states = 0
-    for _ in range(max_extension_bases):
+    branch_points = 0
+    min_branch_ratio = float("inf")
+    max_second_count = 0
+    for _ in range(args.max_extension_bases):
         states += 1
         outs = sorted(graph.get(node, {}).items(), key=lambda item: (-item[1], item[0]))
         if not outs:
             break
         if len(outs) > 1:
-            return TerminalWalk(
-                "".join(extension),
-                min_edge if extension else 0,
-                "ambiguous",
-                "branch",
-                states,
-            )
+            top_count = outs[0][1]
+            second_count = outs[1][1]
+            ratio = top_count / second_count if second_count else float("inf")
+            if (
+                not args.allow_dominant_branch
+                or branch_points >= args.max_dominant_branch_points
+                or top_count < args.min_dominant_branch_edge_count
+                or ratio < args.min_dominant_branch_count_ratio
+            ):
+                return TerminalWalk(
+                    "".join(extension),
+                    min_edge if extension else 0,
+                    "ambiguous",
+                    "branch",
+                    branch_points,
+                    min_branch_ratio if branch_points else 0.0,
+                    max_second_count,
+                    states,
+                )
+            branch_points += 1
+            min_branch_ratio = min(min_branch_ratio, ratio)
+            max_second_count = max(max_second_count, second_count)
         next_node, count = outs[0]
         extension.append(next_node[-1])
         min_edge = min(min_edge, count)
         node = next_node
-    stop_reason = "max_extension" if len(extension) == max_extension_bases else "dead_end"
+    stop_reason = "max_extension" if len(extension) == args.max_extension_bases else "dead_end"
+    if branch_points:
+        stop_reason = f"dominant_branch_{stop_reason}"
     return TerminalWalk(
         "".join(extension),
         min_edge if extension else 0,
         "walk" if extension else "no_walk",
         stop_reason,
+        branch_points,
+        min_branch_ratio if branch_points else 0.0,
+        max_second_count,
         states,
     )
 
@@ -293,6 +341,11 @@ def result_row(
         "path_min_edge_count": str(walk.min_edge_count if status == "walk_candidate" else 0),
         "walk_status": walk.status,
         "walk_stop_reason": walk.stop_reason,
+        "branch_points": str(walk.branch_points),
+        "branch_min_count_ratio": (
+            f"{walk.branch_min_count_ratio:.12g}" if walk.branch_points else ""
+        ),
+        "branch_max_second_count": str(walk.branch_max_second_count if walk.branch_points else 0),
         "states_visited": str(walk.states_visited),
         "record_len": str(record_len),
         "extended_len": str(extended_len),
@@ -355,6 +408,9 @@ def summary_row(
         ),
         "no_walk_rows": str(counts.get("no_walk", 0)),
         "ambiguous_rows": str(counts.get("ambiguous_walk", 0)),
+        "dominant_branch_walk_candidate_rows": str(
+            sum(parse_int(row.get("branch_points", "0")) > 0 for row in selected)
+        ),
         "top_gene": top.get("gene_id", ""),
         "top_transcript": top.get("transcript", ""),
         "top_terminal_side": top.get("terminal_side", ""),
@@ -365,6 +421,10 @@ def summary_row(
         "min_edge_count": str(args.min_edge_count),
         "min_extension_bases": str(args.min_extension_bases),
         "max_extension_bases": str(args.max_extension_bases),
+        "allow_dominant_branch": "true" if args.allow_dominant_branch else "false",
+        "max_dominant_branch_points": str(args.max_dominant_branch_points),
+        "min_dominant_branch_edge_count": str(args.min_dominant_branch_edge_count),
+        "min_dominant_branch_count_ratio": str(args.min_dominant_branch_count_ratio),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),
@@ -416,11 +476,12 @@ def extended_header(
         f" walk_k={row_out['walk_k']}"
         f" extension_bases={row_out['extension_bases']}"
         f" path_min_edge_count={row_out['path_min_edge_count']}"
+        f" branch_points={row_out['branch_points']}"
     )
 
 
 def empty_walk() -> TerminalWalk:
-    return TerminalWalk("", 0, "no_walk", "", 0)
+    return TerminalWalk("", 0, "no_walk", "", 0, 0.0, 0, 0)
 
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:

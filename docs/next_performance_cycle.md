@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 158 resolves the Cycle157 AT4G10925.5 right-side ambiguous branch only
+  under an explicit dominant-branch guard. `bench/probe_partial_terminal_walk_extensions.py`
+  now supports opt-in `--allow-dominant-branch` with
+  `--max-dominant-branch-points`, `--min-dominant-branch-edge-count`, and
+  `--min-dominant-branch-count-ratio`, and records `branch_points`,
+  `branch_min_count_ratio`, `branch_max_second_count`, plus
+  `dominant_branch_walk_candidate_rows` in the summary. The accepted probe
+  allows at most `1` branch, requires top edge count `>= 3` and top/second ratio
+  `>= 3`, and emits one AT4G10925.5 right candidate from
+  `partial_terminal_extension_78`: `80` bp, one branch point, branch ratio `4`,
+  second-edge count `1`, path edge/read support `3`, stop reason
+  `dominant_branch_max_extension`, `0` novel read-observed 25-mers, and read-kmer
+  support fraction `1.0`. Materialization requires that stop reason plus
+  chain-continuation, suppresses `partial_terminal_extension_78`, and emits
+  `partial_terminal_extension_80`. Full and full-contained recall remain `0`,
+  partial recall remains `0.6533333333333333`, interval-25/75 recall remain
+  `0.31`/`0.04666666666666667`, k-mer recall remains
+  `0.09855967007944176`, and precision/uncontained/path-chimeric remain
+  `1.0`/`0`/`0`; mean transcript coverage improves
+  `0.1891214503545126 -> 0.18933985057291283`. The all-transcript guard passes
+  versus Cycle157 with `1 / 300` interval improvement and no regressions, and
+  versus Cycle148 with `11 / 300` interval improvements and `12 / 300` k-mer
+  improvements. Post-refresh keeps `20` terminal targets; AT4G10925.5's right
+  gap is now `356` bases and another dominant-branch right candidate is visible
+  with branch ratio `6` and path edge count `6`. The next cycle can validate
+  that second dominant branch under the same explicit stop-reason/read-kmer/
+  chain guards, or pivot to a tiny-gap/mate-orientation probe for AT1G30814's
+  `1` bp and AT3G63400's `10` bp right gaps;
 - Cycle 157 promotes the shared AT4G10925 left-side dead-end walk under a new
   group-level transcript floor. `bench/materialize_partial_terminal_extensions.py`
   now supports `--min-equivalent-candidate-transcripts`, reports

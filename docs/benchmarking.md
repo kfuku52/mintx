@@ -4834,6 +4834,94 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 158 Performance Snapshot
+
+Cycle 158 turns the Cycle157 AT4G10925.5 right-side ambiguous branch into a
+guarded dominant-branch walk candidate. `bench/probe_partial_terminal_walk_extensions.py`
+now has an opt-in `--allow-dominant-branch` mode with
+`--max-dominant-branch-points`, `--min-dominant-branch-edge-count`, and
+`--min-dominant-branch-count-ratio`. By default, branch points still stop as
+`ambiguous_walk`; with the new mode, the probe may continue through a limited
+number of locally dominated branch points and records `branch_points`,
+`branch_min_count_ratio`, and `branch_max_second_count` in each row.
+
+The accepted Cycle158 probe uses k=21, allows at most `1` dominant branch,
+requires top branch edge count `>= 3`, and requires top/second branch count
+ratio `>= 3`. It emits one AT4G10925.5 right candidate from
+`partial_terminal_extension_78`: an `80` bp walk with one branch point, branch
+ratio `4`, second-edge count `1`, path edge count/read support `3`, stop reason
+`dominant_branch_max_extension`, `0` novel read-observed 25-mers, and read-kmer
+support fraction `1.0`. Materialization requires the matching stop reason and
+`--require-walk-chain-continuation`, suppresses `partial_terminal_extension_78`,
+emits `partial_terminal_extension_80`, keeps the record count unchanged, and
+adds `80` net assembly bases. A rejection replay that allows only
+`max_extension` filters the same row as `filtered_walk_stop_reason`, proving the
+dominant-branch stop reason remains explicit.
+
+This is still a partial extension, not full recovery. Full recall and
+full/contained recall remain `0`, partial recall remains
+`0.6533333333333333`, interval-25/75 recall remain `0.31` and
+`0.04666666666666667`, and k-mer recall remains `0.09855967007944176` versus
+Cycle157. The measurable gain is mean transcript coverage
+`0.1891214503545126 -> 0.18933985057291283`, with precision,
+uncontained-contig, and path-chimeric counts preserved at `1.0`/`0`/`0`. The
+all-transcript guard passes versus Cycle157 with `1 / 300` interval improvement,
+`0` k-mer improvements, `1` largest-gap improvement, and no regressions. Versus
+the explicit Cycle148 10-cycle baseline, it has `11 / 300` interval
+improvements, `12 / 300` k-mer improvements, and no regressions.
+
+Post-Cycle158 target refresh still has `20` terminal targets. AT4G10925.5's
+right gap is now `356` bases on `partial_terminal_extension_80`, and a next
+right-side dominant-branch candidate is visible with branch ratio `6`, path edge
+count `6`, and another `80` bp extension. The AT3G63400 left dead-end group
+remains clean but below the previous shared-transcript floor, while AT1G30814
+and AT3G63400 tiny right gaps still have no direct walk. The next cycle should
+either validate that second AT4G10925.5 dominant branch with the same explicit
+stop-reason/read-kmer/chain guards, or switch to a separate tiny-gap/mate
+orientation probe for the stubborn AT1/AT3 right gaps.
+
+Cycle 158 dominant-branch terminal-walk audit:
+`work/readterm-partial-to-full-cycle158/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle158/cycle158_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle158/cycle158_performance_details.tsv`.
+Cycle 148 is the explicit 10-cycle baseline and Cycle 157 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 148 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04 | 0.18687888485894846 | 0.09791444051085794 | 1.0 | 0 | 0 | 0.8066666666666666 | 242 | 56870 |
+| 157 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1891214503545126 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56716 |
+| 158 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18933985057291283 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56796 |
+
+| metric | Cycle 158 current | delta Cycle 158 vs Cycle 157 | delta Cycle 158 vs Cycle 148 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | +0.0033333333333333548 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | +0.006666666666666668 |
+| seed3 replay mean transcript coverage | 0.18933985057291283 | +0.00021840021840022206 | +0.0024609657139643693 |
+| seed3 replay k-mer recall | 0.09855967007944176 | 0 | +0.00064522956858381608 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | -0.013333333333333308 |
+| seed3 replay assembly records | 238 | 0 | -4 |
+| seed3 replay assembly bases | 56796 | +80 | -74 |
+| dominant-branch probe candidate rows | 1 | n/a | n/a |
+| dominant-branch max branch points | 1 | n/a | n/a |
+| dominant-branch min ratio | 3.0 | n/a | n/a |
+| terminal-walk applied rows | 1 | n/a | n/a |
+| terminal-walk allowed stop reasons | dominant_branch_max_extension | n/a | n/a |
+| stop-reason reject-demo filtered rows | 1 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle157 | 1 / 300 | +1 | n/a |
+| all-transcript k-mer improved rows vs Cycle157 | 0 / 300 | 0 | n/a |
+| all-transcript interval worsened rows vs Cycle157 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle157 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle148 | 11 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle148 | 12 / 300 | n/a | n/a |
+
 ## Cycle 157 Performance Snapshot
 
 Cycle 157 promotes the first shared left-side dead-end terminal walk after the
