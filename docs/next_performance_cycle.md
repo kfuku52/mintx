@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 243 turns the source-anchored novel-pair evidence from Cycle242 into a
+  constructive stitch path. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now accepts `--allow-selected-source-anchored-zero-extension-stitch`, which
+  lets a zero terminal-extension terminal-to-mate stitch satisfy the
+  source-target seed, terminal-extension, terminal-extension read-support, and
+  max component-novel gates only when the row is a source-terminal to target-mate
+  stitch and its component-novel sequence passes the configured ordinary and
+  source-anchored read-pair support thresholds. This keeps the strict endpoint
+  and read-kmer gates in place, but adds a paired-scaffold-style secondary path
+  for cases where the bridge does not move the terminal boundary directly yet
+  does add a strongly linked mate-chain segment.
+
+  The official Cycle243 replay starts from the Cycle242 replay, keeps the
+  strict Cycle242 endpoint/read-kmer settings, raises
+  `--min-selected-target-mate-min-overlap-bases` to `40`, keeps
+  `--max-selected-component-novel-kmers 10` as the primary ceiling, then enables
+  the zero-extension stitch bypass with ordinary component-novel pair support
+  `>=20`/fraction `>=0.5` and source-anchored component-novel support
+  `>=30`/fraction `>=0.3`. It selects one AT5G06020 terminal-to-mate stitch:
+  `terminal_mate_bridge_candidate_20` has source-target seed-pair support `0`,
+  terminal extension `0`, `135/135` ordinary pair-supported novel k-mers, and
+  `48/135` source-anchored novel k-mers, with target mate overlap `43` bp.
+  AT4G03450 and AT1G30814 remain rejected because their source-anchored novel
+  support is `0`.
+
+  The all-transcript delta guard passes with `1` interval-improved transcript,
+  `1` k-mer-improved transcript, `1` largest-gap-improved transcript, and `0`
+  interval/k-mer/status/full losses. Full and contained recall are still `0`,
+  so this is not the fullization breakthrough yet. It is, however, the first
+  recent constructive terminal-to-mate stitch gain after several safety-only
+  cycles: interval-50 recall rises from `0.13333333333333333` to
+  `0.13666666666666666`, mean transcript coverage from
+  `0.21360773723362403` to `0.2145945793388872`, k-mer recall from
+  `0.11567703016874972` to `0.11613790843202387`, and mean largest gap from
+  `1399.3566666666666` to `1398.9066666666668`, while k-mer precision remains
+  `1.0`, uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle233 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21273847900114978 | 0.1151376319050659 | 1.0 | 0 | 0.0 | 0.96 | 288 | 79179 | 1399.3566666666666 |
+  | Cycle242 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle243 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.02 | 306 | 84030 | 1398.9066666666668 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle243/cycle243_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle243/cycle243_performance_details.tsv`.
+  The next fullization cycle should try to convert this safe zero-extension
+  stitch into a boundary-moving extension or two-sided replacement, using the
+  same source-anchored novel-pair proof plus a stronger direct overlap between
+  the stitched mate segment and the open transcript end.
 - Cycle 242 adds source-anchored component-novel pair support to the terminal
   mate-chain bridge probe. Cycle241 showed that ordinary component-novel pair
   support can still be too broad: AT4G03450 has many novel k-mers seen by read

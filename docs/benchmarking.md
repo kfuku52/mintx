@@ -302,6 +302,19 @@ use before raising the max component-novel ceiling. In the Cycle242 replay,
 AT4G03450 had `102/117` unanchored pair-supported novel k-mers, but `0/117`
 source-anchored supported novel k-mers, and was rejected without losing any
 covered transcript.
+For constructive terminal-to-mate stitching, the same source-anchored evidence
+can be used as a secondary path rather than only as a reject gate. Set
+`--allow-selected-source-anchored-zero-extension-stitch` when a zero
+terminal-extension source-terminal to target-mate bridge should be allowed to
+override the source-target seed-pair, terminal-extension, terminal-extension
+read-support, and max component-novel gates. The row must still satisfy the
+ordinary component-novel pair support and source-anchored component-novel pair
+support thresholds, plus the normal source boundary, target mate, read-kmer,
+contained, overlap, and gap checks. In the Cycle243 replay this selected one
+AT5G06020 stitch with `135/135` ordinary pair-supported novel k-mers,
+`48/135` source-anchored novel k-mers, and `43` bp target mate overlap. It
+raised interval-50 recall and k-mer recall while preserving k-mer precision
+`1.0`, `0` uncontained records, and path-chimeric rate `0.0`.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

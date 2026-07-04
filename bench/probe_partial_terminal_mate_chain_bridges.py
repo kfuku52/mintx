@@ -141,6 +141,7 @@ SUMMARY_FIELDS = [
     "selection_pass_rows",
     "selected_bridge_rows",
     "selected_terminal_bridge_rows",
+    "selected_source_anchored_zero_extension_stitch_rows",
     "selected_terminal_boundary_extension_bases",
     "selected_added_bases",
     "selected_nonterminal_filtered_rows",
@@ -237,6 +238,7 @@ SUMMARY_FIELDS = [
     "min_selected_component_novel_source_pair_support",
     "min_selected_component_novel_source_pair_supported_kmers",
     "min_selected_component_novel_source_pair_supported_fraction",
+    "allow_selected_source_anchored_zero_extension_stitch",
     "max_selected_component_novel_kmers",
     "terminal_pair_windows",
     "component_fasta",
@@ -624,6 +626,16 @@ def main() -> int:
         help=(
             "minimum fraction of component-novel k-mers in a selected bridge "
             "that must have source-anchored read-pair support"
+        ),
+    )
+    parser.add_argument(
+        "--allow-selected-source-anchored-zero-extension-stitch",
+        action="store_true",
+        help=(
+            "allow a zero terminal-extension terminal-to-mate stitch to satisfy "
+            "source-target seed, terminal-extension, and max component-novel "
+            "selection gates when its component-novel sequence has the configured "
+            "ordinary and source-anchored read-pair support"
         ),
     )
     parser.add_argument(
@@ -1795,20 +1807,9 @@ def selected_row_allowed(
         > args.max_selected_gap_equivalent_bases
     ):
         return False
-    if args.require_selected_terminal_boundary_extension and (
-        selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) <= 0
-    ):
+    if not terminal_boundary_selection_allowed(row, args, read_trim_counts):
         return False
-    min_terminal_extension_bases = getattr(
-        args,
-        "min_selected_terminal_extension_bases",
-        None,
-    )
-    if (
-        min_terminal_extension_bases is not None
-        and selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
-        < min_terminal_extension_bases
-    ):
+    if not terminal_extension_bases_selection_allowed(row, args, read_trim_counts):
         return False
     if not terminal_gap_closed_fraction_selection_allowed(row, args):
         return False
@@ -1858,31 +1859,9 @@ def selected_row_allowed(
         > max_longest_span
     ):
         return False
-    min_terminal_extension_fraction = getattr(
-        args,
-        "min_selected_terminal_extension_read_kmer_support_fraction",
-        None,
-    )
-    if (
-        min_terminal_extension_fraction is not None
-        and parse_float(
-            row.get("selected_terminal_extension_read_support_fraction", "0")
-        )
-        < min_terminal_extension_fraction
-    ):
+    if not terminal_extension_read_support_fraction_selection_allowed(row, args):
         return False
-    max_terminal_extension_unsupported = getattr(
-        args,
-        "max_selected_terminal_extension_read_unsupported_kmers",
-        None,
-    )
-    if (
-        max_terminal_extension_unsupported is not None
-        and parse_int(
-            row.get("selected_terminal_extension_read_unsupported_kmers", "0")
-        )
-        > max_terminal_extension_unsupported
-    ):
+    if not terminal_extension_read_unsupported_selection_allowed(row, args):
         return False
     if (
         getattr(args, "reject_selected_terminal_extension_carrier_duplicate", False)
@@ -1916,11 +1895,7 @@ def selected_row_allowed(
         return False
     if not component_novel_source_pair_support_selection_allowed(row, args):
         return False
-    max_novel = getattr(args, "max_selected_component_novel_kmers", None)
-    if (
-        max_novel is not None
-        and parse_int(row.get("selected_component_novel_kmers", "0")) > max_novel
-    ):
+    if not component_novel_max_selection_allowed(row, args, read_trim_counts):
         return False
     return True
 
@@ -2828,6 +2803,16 @@ def summary_row(
         "selection_pass_rows": str(len(selection_pass_rows)),
         "selected_bridge_rows": str(len(selected)),
         "selected_terminal_bridge_rows": str(sum(terminal_bridge_row(row) for row in selected)),
+        "selected_source_anchored_zero_extension_stitch_rows": str(
+            sum(
+                source_anchored_zero_extension_stitch_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
         "selected_terminal_boundary_extension_bases": str(
             sum(
                 parse_int(row.get("selected_terminal_extension_bases", "0"))
@@ -3342,9 +3327,11 @@ def summary_row(
                 and component_novel_fraction_selection_allowed(row, args)
                 and component_novel_pair_support_selection_allowed(row, args)
                 and component_novel_source_pair_support_selection_allowed(row, args)
-                and args.max_selected_component_novel_kmers is not None
-                and parse_int(row.get("selected_component_novel_kmers", "0"))
-                > args.max_selected_component_novel_kmers
+                and not component_novel_max_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 for row in ready_rows
             )
         ),
@@ -3687,6 +3674,9 @@ def summary_row(
                 args.min_selected_component_novel_source_pair_supported_fraction
             )
         ),
+        "allow_selected_source_anchored_zero_extension_stitch": str(
+            args.allow_selected_source_anchored_zero_extension_stitch
+        ).lower(),
         "max_selected_component_novel_kmers": (
             ""
             if args.max_selected_component_novel_kmers is None
@@ -3711,6 +3701,35 @@ def terminal_selection_base_allowed(row: dict[str, str], args: argparse.Namespac
 
 def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
     return not args.require_selected_terminal_source or row.get("source_kind", "") == "terminal"
+
+
+def source_anchored_zero_extension_stitch_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(args, "allow_selected_source_anchored_zero_extension_stitch", False):
+        return False
+    if row.get("source_kind", "") != "terminal" or row.get("target_kind", "") != "mate":
+        return False
+    if not terminal_selection_base_allowed(row, args):
+        return False
+    if not terminal_source_selection_allowed(row, args):
+        return False
+    if not source_exact_boundary_pair_support_selection_allowed(row, args):
+        return False
+    if not target_mate_source_candidate_count_selection_allowed(row, args):
+        return False
+    if not target_mate_min_overlap_selection_allowed(row, args):
+        return False
+    if selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) != 0:
+        return False
+    if parse_int(row.get("selected_component_novel_kmers", "0")) <= 0:
+        return False
+    return (
+        component_novel_pair_support_selection_allowed(row, args)
+        and component_novel_source_pair_support_selection_allowed(row, args)
+    )
 
 
 def source_exact_boundary_pair_support_selection_allowed(
@@ -3755,6 +3774,7 @@ def source_target_seed_pair_support_selection_allowed(
     return (
         min_support is None
         or parse_int(row.get("source_target_seed_pair_support", "0")) >= min_support
+        or source_anchored_zero_extension_stitch_selection_allowed(row, args)
     )
 
 
@@ -3794,6 +3814,11 @@ def terminal_boundary_selection_allowed(
     return (
         not args.require_selected_terminal_boundary_extension
         or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) > 0
+        or source_anchored_zero_extension_stitch_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     )
 
 
@@ -3807,6 +3832,11 @@ def terminal_extension_bases_selection_allowed(
         min_bases is None
         or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
         >= min_bases
+        or source_anchored_zero_extension_stitch_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     )
 
 
@@ -3970,6 +4000,7 @@ def terminal_extension_read_support_fraction_selection_allowed(
         min_fraction is None
         or parse_float(row.get("selected_terminal_extension_read_support_fraction", "0"))
         >= min_fraction
+        or source_anchored_zero_extension_stitch_selection_allowed(row, args)
     )
 
 
@@ -3986,6 +4017,7 @@ def terminal_extension_read_unsupported_selection_allowed(
         max_unsupported is None
         or parse_int(row.get("selected_terminal_extension_read_unsupported_kmers", "0"))
         <= max_unsupported
+        or source_anchored_zero_extension_stitch_selection_allowed(row, args)
     )
 
 
@@ -4116,6 +4148,23 @@ def component_novel_source_pair_support_selection_allowed(
                 row.get("selected_component_novel_source_pair_supported_fraction", "0")
             )
             >= min_fraction
+        )
+    )
+
+
+def component_novel_max_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    max_novel = getattr(args, "max_selected_component_novel_kmers", None)
+    return (
+        max_novel is None
+        or parse_int(row.get("selected_component_novel_kmers", "0")) <= max_novel
+        or source_anchored_zero_extension_stitch_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
         )
     )
 
@@ -4312,6 +4361,8 @@ def selection_reason(args: argparse.Namespace) -> str:
             ";component_novel_source_pair_support>="
             f"{args.min_selected_component_novel_source_pair_support}"
         )
+    if getattr(args, "allow_selected_source_anchored_zero_extension_stitch", False):
+        component_filters += ";allow_source_anchored_zero_extension_stitch"
     if args.max_selected_component_novel_kmers is not None:
         component_filters += (
             f";component_novel_kmers<={args.max_selected_component_novel_kmers}"
