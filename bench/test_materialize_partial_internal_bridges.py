@@ -686,6 +686,94 @@ class MaterializePartialInternalBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["low_pair_support_below"], "20")
             self.assertEqual(summary_row["min_low_pair_bridge_read_kmers"], "40")
 
+    def test_low_pair_component_novel_pair_support_filters_single_pair_novelty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">low_left\n"
+                "AAAACCCC\n"
+                ">low_right\n"
+                "GGGGTTTT\n"
+                ">high_left\n"
+                "ACACACAC\n"
+                ">high_right\n"
+                "TGTGTGTG\n"
+            )
+            reads = root / "reads.fa"
+            reads.write_text(
+                ">low_pair/1\n"
+                "CCCCTTGGGG\n"
+                ">high_pair_a/1\n"
+                "CACACGGTG\n"
+                ">high_pair_b/1\n"
+                "CACACGGTG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "selected_id\tlabel\tgene_id\tleft_record\tright_record\t"
+                "bridge_sequence\tbridge_bases\tgap_bases\tanchor_bases\t"
+                "read_support\tpair_support\tcandidate_rows\tsafe_rows\t"
+                "regression_review_rows\tcalibration_rows\ttranscripts\tbridged_len\n"
+                "low\tseedA\tgene1\tlow_left\tlow_right\tTT\t2\t2\t8\t1\t"
+                "0\t1\t0\t0\t0\ttx1\t18\n"
+                "high\tseedA\tgene1\thigh_left\thigh_right\tGG\t2\t2\t8\t1\t"
+                "0\t1\t0\t0\t0\ttx2\t18\n"
+            )
+            out = root / "patched.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--selected",
+                    str(selected),
+                    "--left",
+                    str(reads),
+                    "--no-scan-revcomp-reads",
+                    "--low-pair-component-novel-pair-support-below",
+                    "1",
+                    "--component-novel-kmer-k",
+                    "3",
+                    "--min-component-novel-pair-support",
+                    "2",
+                    "--min-low-pair-component-novel-pair-supported-kmers",
+                    "1",
+                    "--min-low-pair-component-novel-pair-supported-fraction",
+                    "0.5",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(
+                [row["status"] for row in rows],
+                ["component_novel_pair_support_unsafe", "applied"],
+            )
+            self.assertEqual(rows[0]["selected_id"], "low")
+            self.assertEqual(rows[0]["reject_reason"], "component_novel_pair_support_failed")
+            self.assertEqual(rows[0]["component_novel_kmers"], "4")
+            self.assertEqual(rows[0]["component_novel_pair_supported_kmers"], "0")
+            self.assertEqual(rows[1]["selected_id"], "high")
+            self.assertEqual(rows[1]["component_novel_pair_supported_kmers"], "2")
+            self.assertEqual(rows[1]["component_novel_pair_supported_fraction"], "1")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["component_novel_pair_support_rejected_rows"], "1")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["low_pair_component_novel_pair_support_below"], "1")
+            self.assertEqual(summary_row["component_novel_kmer_k"], "3")
+            self.assertEqual(summary_row["min_component_novel_pair_support"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

@@ -6,6 +6,59 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 237 adds a component-novel pair-support discriminator for low-pair
+  partial-internal bridge materialization. `bench/materialize_partial_internal_bridges.py`
+  now accepts `--low-pair-component-novel-pair-support-below`,
+  `--component-novel-kmer-k`, `--min-component-novel-pair-support`,
+  `--min-low-pair-component-novel-pair-supported-kmers`, and
+  `--min-low-pair-component-novel-pair-supported-fraction`. For selected rows
+  whose `pair_support` is below the configured low-pair threshold, the
+  materializer computes k-mers in the proposed bridged record that are absent
+  from the active component replay, then requires enough of those
+  component-novel k-mers to be supported by multiple read pairs. Applied rows
+  report `component_novel_kmer_status`, `component_novel_kmers`,
+  `component_novel_pair_supported_kmers`, and
+  `component_novel_pair_supported_fraction`; summaries report the new gate
+  thresholds and rejection counts.
+
+  Starting from the Cycle236 replay, Cycle237 regenerated internal bridge
+  targets and read-spanning bridge candidates. The selector again found five
+  `gap_consistent_short_rescue` groups with exact internal gaps of `3` to
+  `12` bp and singleton read support. The accepted replay uses final junction
+  read-kmer safety at `k=15`, no novel junction context k-mers, component-novel
+  k-mers at `k=15`, low-pair threshold `1`, minimum component-novel pair
+  support `2`, minimum supported component-novel k-mers `10`, and minimum
+  supported component-novel fraction `0.6`. This truth-free discriminator
+  rejects the previously unsafe AT5G27680 and AT1G04850 singleton bridges:
+  AT5G27680 has only `4/19` and `4/17` component-novel k-mers supported by at
+  least two read pairs, and AT1G04850 has `4/25`. It accepts AT4G29810
+  (`16/23`) and AT2G22320 (`21/26`), adding two exact internal bridge records.
+
+  The all-transcript delta guard passes with `3` interval-improved transcripts,
+  `4` k-mer-improved transcripts, `0` interval/k-mer/status/full losses,
+  maximum interval gain `0.0357142857142857`, and maximum k-mer gain
+  `0.115384615384615`. Full, contained, full-or-contained, partial, and
+  interval-25/50/75 recall remain unchanged from Cycle236. Mean transcript
+  coverage rises from `0.21303658413817567` to `0.21319554675012686`, and
+  k-mer recall rises from `0.11521273799241429` to
+  `0.1154482979936433`, while k-mer precision remains `1.0`, uncontained
+  records remain `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle227 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21078205179951867 | 0.11316097624257901 | 1.0 | 0 | 0.0 | 0.9033333333333333 | 271 | 72360 | 1399.6 |
+  | Cycle236 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21303658413817567 | 0.11521273799241429 | 1.0 | 0 | 0.0 | 0.9866666666666667 | 296 | 81088 | 1399.3566666666666 |
+  | Cycle237 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21319554675012686 | 0.1154482979936433 | 1.0 | 0 | 0.0 | 0.9933333333333333 | 298 | 81748 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle237/cycle237_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle237/cycle237_performance_details.tsv`.
+  The next cycle should extend this discriminator from short internal gaps to
+  the remaining terminal-extend and terminal-then-stitch surfaces, where the
+  Cycle237 completion plan still shows `26` high-coverage left-terminal
+  extension partials and `12` high-coverage mixed-side extend-then-stitch
+  partials.
 - Cycle 236 adds a mate-confirmed singleton support bypass for exact terminal
   closures to `bench/materialize_partial_terminal_extensions.py`. This keeps
   the normal read-support and support-margin gates in place, but an opt-in

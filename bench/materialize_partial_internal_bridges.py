@@ -7,6 +7,7 @@ import argparse
 import csv
 import gzip
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +42,11 @@ APPLIED_FIELDS = [
     "bridge_read_kmers",
     "bridge_novel_read_kmers",
     "bridge_read_kmer_support_fraction",
+    "component_novel_kmer_status",
+    "component_novel_kmer_k",
+    "component_novel_kmers",
+    "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
     "junction_read_kmer_safety_status",
     "junction_read_kmer_safety_k",
     "junction_context_kmers",
@@ -69,6 +75,7 @@ SUMMARY_FIELDS = [
     "rejected_record_reuse_rows",
     "filtered_pair_support_rows",
     "filtered_low_pair_bridge_read_kmers_rows",
+    "component_novel_pair_support_rejected_rows",
     "materialized_endpoint_rejected_rows",
     "materialized_endpoint_extension_rejected_rows",
     "junction_read_kmer_safety_rejected_rows",
@@ -89,6 +96,11 @@ SUMMARY_FIELDS = [
     "min_selected_pair_support",
     "low_pair_support_below",
     "min_low_pair_bridge_read_kmers",
+    "low_pair_component_novel_pair_support_below",
+    "component_novel_kmer_k",
+    "min_component_novel_pair_support",
+    "min_low_pair_component_novel_pair_supported_kmers",
+    "min_low_pair_component_novel_pair_supported_fraction",
     "allow_record_reuse",
     "reject_materialized_endpoints",
     "min_materialized_endpoint_extension_bases",
@@ -118,6 +130,25 @@ class ReadKmerSafety:
     context_kmers: int
     novel_kmers: int
     support_fraction: float
+
+    @property
+    def passes(self) -> bool:
+        return self.status in {"disabled", "pass"}
+
+
+@dataclass(frozen=True)
+class ReadRecord:
+    name: str
+    seq: str
+
+
+@dataclass(frozen=True)
+class ComponentNovelPairEvidence:
+    status: str
+    k: int
+    novel_kmers: int
+    pair_supported_kmers: int
+    pair_supported_fraction: float
 
     @property
     def passes(self) -> bool:
@@ -168,6 +199,45 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--low-pair-component-novel-pair-support-below",
+        type=int,
+        default=0,
+        help=(
+            "when positive, apply component-novel pair-support gates to selected "
+            "rows whose pair_support is below this value"
+        ),
+    )
+    parser.add_argument(
+        "--component-novel-kmer-k",
+        type=int,
+        default=0,
+        help="k-mer size for bridged-record component-novel pair-support checks; 0 disables",
+    )
+    parser.add_argument(
+        "--min-component-novel-pair-support",
+        type=int,
+        default=2,
+        help="minimum distinct read pairs required for a component-novel k-mer to count as supported",
+    )
+    parser.add_argument(
+        "--min-low-pair-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "for low-pair rows, require at least this many component-novel k-mers "
+            "to meet --min-component-novel-pair-support; ignored when no component-novel k-mers exist"
+        ),
+    )
+    parser.add_argument(
+        "--min-low-pair-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "for low-pair rows, require this fraction of component-novel k-mers "
+            "to meet --min-component-novel-pair-support"
+        ),
+    )
+    parser.add_argument(
         "--min-materialized-endpoint-extension-bases",
         type=int,
         default=0,
@@ -204,20 +274,51 @@ def main() -> int:
         parser.error("--min-low-pair-bridge-read-kmers must be non-negative")
     if args.min_low_pair_bridge_read_kmers > 0 and args.low_pair_support_below <= 0:
         parser.error("--min-low-pair-bridge-read-kmers requires --low-pair-support-below > 0")
+    if args.low_pair_component_novel_pair_support_below < 0:
+        parser.error("--low-pair-component-novel-pair-support-below must be non-negative")
+    if args.component_novel_kmer_k < 0:
+        parser.error("--component-novel-kmer-k must be non-negative")
+    if args.min_component_novel_pair_support < 1:
+        parser.error("--min-component-novel-pair-support must be positive")
+    if args.min_low_pair_component_novel_pair_supported_kmers < 0:
+        parser.error("--min-low-pair-component-novel-pair-supported-kmers must be non-negative")
+    if args.min_low_pair_component_novel_pair_supported_fraction < 0:
+        parser.error(
+            "--min-low-pair-component-novel-pair-supported-fraction must be non-negative"
+        )
+    if (
+        args.component_novel_kmer_k > 0
+        and args.low_pair_component_novel_pair_support_below <= 0
+    ):
+        parser.error(
+            "--component-novel-kmer-k requires "
+            "--low-pair-component-novel-pair-support-below > 0"
+        )
     if args.min_materialized_endpoint_extension_bases < 0:
         parser.error("--min-materialized-endpoint-extension-bases must be non-negative")
     if args.junction_read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--junction-read-kmer-safety-k requires --left or --right reads")
+    if args.component_novel_kmer_k > 0 and not args.left and not args.right:
+        parser.error("--component-novel-kmer-k requires --left or --right reads")
 
     records = read_fasta(args.component_fasta)
     selected_rows = read_tsv(args.selected)
-    reads = []
+    read_records: list[ReadRecord] = []
     if args.left:
-        reads.extend(read_fastx(args.left))
+        read_records.extend(read_fastx_records(args.left))
     if args.right:
-        reads.extend(read_fastx(args.right))
-    read_kmers = build_read_kmer_set(reads, args.junction_read_kmer_safety_k, args.scan_revcomp_reads)
-    materialized, applied_rows = materialize(records, selected_rows, read_kmers, args)
+        read_records.extend(read_fastx_records(args.right))
+    read_sequences = [record.seq for record in read_records]
+    read_kmers = build_read_kmer_set(
+        read_sequences, args.junction_read_kmer_safety_k, args.scan_revcomp_reads
+    )
+    component_kmers = build_component_kmer_set(records, args.component_novel_kmer_k, args.scan_revcomp_reads)
+    read_kmer_pair_counts = build_read_kmer_pair_counts(
+        read_records, args.component_novel_kmer_k, args.scan_revcomp_reads
+    )
+    materialized, applied_rows = materialize(
+        records, selected_rows, read_kmers, component_kmers, read_kmer_pair_counts, args
+    )
     write_fasta(args.out, materialized)
     write_tsv(args.applied_out, applied_rows, APPLIED_FIELDS)
     write_tsv(
@@ -232,6 +333,8 @@ def materialize(
     records: list[FastaRecord],
     selected_rows: list[dict[str, str]],
     read_kmers: set[str],
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
     args: argparse.Namespace,
 ) -> tuple[list[FastaRecord], list[dict[str, str]]]:
     by_name = {record.name: record for record in records}
@@ -317,6 +420,26 @@ def materialize(
             continue
         seq = left_seq + row.get("bridge_sequence", "") + right_seq
         safety = junction_read_kmer_safety(left_seq, row.get("bridge_sequence", ""), right_seq, read_kmers, args)
+        component_novel_evidence = component_novel_pair_evidence(
+            seq,
+            component_kmers,
+            read_kmer_pair_counts,
+            args,
+        )
+        if component_novel_pair_support_too_low(row, component_novel_evidence, args):
+            reports.append(
+                report_row(
+                    row,
+                    "",
+                    "component_novel_pair_support_unsafe",
+                    "component_novel_pair_support_failed",
+                    left_record,
+                    right_record,
+                    safety,
+                    component_novel_evidence,
+                )
+            )
+            continue
         if seq in existing_sequences:
             reports.append(
                 report_row(
@@ -327,6 +450,7 @@ def materialize(
                     left_record,
                     right_record,
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
@@ -340,6 +464,7 @@ def materialize(
                     left_record,
                     right_record,
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
@@ -355,6 +480,7 @@ def materialize(
                     left_record,
                     right_record,
                     safety,
+                    component_novel_evidence,
                     left_reused,
                     right_reused,
                 )
@@ -375,6 +501,7 @@ def materialize(
                 left_record,
                 right_record,
                 safety,
+                component_novel_evidence,
                 left_reused,
                 right_reused,
             )
@@ -410,10 +537,14 @@ def report_row(
     left_record: FastaRecord | None = None,
     right_record: FastaRecord | None = None,
     safety: ReadKmerSafety | None = None,
+    component_novel_evidence: ComponentNovelPairEvidence | None = None,
     left_reused: bool = False,
     right_reused: bool = False,
 ) -> dict[str, str]:
     safety = safety or ReadKmerSafety("not_evaluated", 0, 0, 0, 1.0)
+    component_novel_evidence = component_novel_evidence or ComponentNovelPairEvidence(
+        "not_evaluated", 0, 0, 0, 1.0
+    )
     return {
         "applied_id": output_name,
         "status": status,
@@ -444,6 +575,15 @@ def report_row(
         "bridge_read_kmers": row.get("bridge_read_kmers", ""),
         "bridge_novel_read_kmers": row.get("bridge_novel_read_kmers", ""),
         "bridge_read_kmer_support_fraction": row.get("bridge_read_kmer_support_fraction", ""),
+        "component_novel_kmer_status": component_novel_evidence.status,
+        "component_novel_kmer_k": str(component_novel_evidence.k),
+        "component_novel_kmers": str(component_novel_evidence.novel_kmers),
+        "component_novel_pair_supported_kmers": str(
+            component_novel_evidence.pair_supported_kmers
+        ),
+        "component_novel_pair_supported_fraction": (
+            f"{component_novel_evidence.pair_supported_fraction:.12g}"
+        ),
         "junction_read_kmer_safety_status": safety.status,
         "junction_read_kmer_safety_k": str(safety.k),
         "junction_context_kmers": str(safety.context_kmers),
@@ -516,6 +656,9 @@ def summary_row(
         "filtered_low_pair_bridge_read_kmers_rows": str(
             counts.get("filtered_low_pair_bridge_read_kmers", 0)
         ),
+        "component_novel_pair_support_rejected_rows": str(
+            counts.get("component_novel_pair_support_unsafe", 0)
+        ),
         "materialized_endpoint_rejected_rows": str(counts.get("materialized_endpoint", 0)),
         "materialized_endpoint_extension_rejected_rows": str(
             counts.get("materialized_endpoint_extension", 0)
@@ -556,6 +699,17 @@ def summary_row(
         "min_selected_pair_support": str(args.min_selected_pair_support),
         "low_pair_support_below": str(args.low_pair_support_below),
         "min_low_pair_bridge_read_kmers": str(args.min_low_pair_bridge_read_kmers),
+        "low_pair_component_novel_pair_support_below": str(
+            args.low_pair_component_novel_pair_support_below
+        ),
+        "component_novel_kmer_k": str(args.component_novel_kmer_k),
+        "min_component_novel_pair_support": str(args.min_component_novel_pair_support),
+        "min_low_pair_component_novel_pair_supported_kmers": str(
+            args.min_low_pair_component_novel_pair_supported_kmers
+        ),
+        "min_low_pair_component_novel_pair_supported_fraction": str(
+            args.min_low_pair_component_novel_pair_supported_fraction
+        ),
         "allow_record_reuse": "true" if args.allow_record_reuse else "false",
         "reject_materialized_endpoints": "true" if args.reject_materialized_endpoints else "false",
         "min_materialized_endpoint_extension_bases": str(
@@ -615,6 +769,48 @@ def materialized_terminal_extension_bases(record: FastaRecord | None) -> int:
     return parse_int(header_value(record, "extension_bases") or "0")
 
 
+def component_novel_pair_support_too_low(
+    row: dict[str, str],
+    evidence: ComponentNovelPairEvidence,
+    args: argparse.Namespace,
+) -> bool:
+    if args.low_pair_component_novel_pair_support_below <= 0:
+        return False
+    if args.component_novel_kmer_k <= 0:
+        return False
+    if parse_int(row.get("pair_support", "0")) >= args.low_pair_component_novel_pair_support_below:
+        return False
+    return not evidence.passes
+
+
+def component_novel_pair_evidence(
+    seq: str,
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
+    args: argparse.Namespace,
+) -> ComponentNovelPairEvidence:
+    k = args.component_novel_kmer_k
+    if k <= 0:
+        return ComponentNovelPairEvidence("disabled", 0, 0, 0, 1.0)
+    novel_kmers = kmers(seq, k) - component_kmers
+    if not novel_kmers:
+        return ComponentNovelPairEvidence("pass", k, 0, 0, 1.0)
+    supported = sum(
+        1
+        for mer in novel_kmers
+        if read_kmer_pair_counts.get(mer, 0) >= args.min_component_novel_pair_support
+    )
+    fraction = supported / len(novel_kmers)
+    min_supported = args.min_low_pair_component_novel_pair_supported_kmers
+    status = (
+        "pass"
+        if supported >= min_supported
+        and fraction >= args.min_low_pair_component_novel_pair_supported_fraction
+        else "fail"
+    )
+    return ComponentNovelPairEvidence(status, k, len(novel_kmers), supported, fraction)
+
+
 def header_value(record: FastaRecord | None, key: str) -> str:
     if record is None:
         return ""
@@ -664,6 +860,42 @@ def build_read_kmer_set(reads: list[str], k: int, scan_revcomp: bool) -> set[str
         for seq in oriented_reads(read, scan_revcomp):
             out.update(kmers(seq, k))
     return out
+
+
+def build_component_kmer_set(records: Iterable[FastaRecord], k: int, scan_revcomp: bool) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for record in records:
+        for seq in oriented_reads(record.seq, scan_revcomp):
+            out.update(kmers(seq, k))
+    return out
+
+
+def build_read_kmer_pair_counts(
+    reads: Iterable[ReadRecord],
+    k: int,
+    scan_revcomp: bool,
+) -> dict[str, int]:
+    if k <= 0:
+        return {}
+    pair_sets: dict[str, set[str]] = {}
+    for read in reads:
+        pair_id = read_pair_id(read.name)
+        observed: set[str] = set()
+        for seq in oriented_reads(read.seq, scan_revcomp):
+            observed.update(kmers(seq, k))
+        for mer in observed:
+            pair_sets.setdefault(mer, set()).add(pair_id)
+    return {mer: len(pair_ids) for mer, pair_ids in pair_sets.items()}
+
+
+def read_pair_id(name: str) -> str:
+    first = name.split()[0] if name.split() else name
+    for suffix in ("/1", "/2"):
+        if first.endswith(suffix):
+            return first[: -len(suffix)]
+    return first
 
 
 def kmers(seq: str, k: int) -> set[str]:
@@ -734,24 +966,28 @@ def read_tsv(path: Path) -> list[dict[str, str]]:
 
 
 def read_fastx(path: Path) -> list[str]:
+    return [record.seq for record in read_fastx_records(path)]
+
+
+def read_fastx_records(path: Path) -> list[ReadRecord]:
     with open_text_maybe_gzip(path) as handle:
         first = handle.readline()
         if not first:
             return []
         handle.seek(0)
         if first.startswith("@"):
-            return read_fastq_sequences(handle)
-        return read_fasta_sequences(handle)
+            return read_fastq_records(handle)
+        return read_fasta_sequence_records(handle)
 
 
 def open_text_maybe_gzip(path: Path):
     return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
 
 
-def read_fastq_sequences(handle) -> list[str]:
-    reads: list[str] = []
+def read_fastq_records(handle) -> list[ReadRecord]:
+    reads: list[ReadRecord] = []
     while True:
-        name = handle.readline()
+        name = handle.readline().strip()
         if not name:
             return reads
         seq = handle.readline().strip().upper()
@@ -759,24 +995,26 @@ def read_fastq_sequences(handle) -> list[str]:
         qual = handle.readline()
         if not seq or not plus or not qual:
             raise ValueError("truncated FASTQ record")
-        reads.append(seq)
+        reads.append(ReadRecord(name[1:].split()[0] if name.startswith("@") else name, seq))
 
 
-def read_fasta_sequences(handle) -> list[str]:
-    records: list[str] = []
+def read_fasta_sequence_records(handle) -> list[ReadRecord]:
+    records: list[ReadRecord] = []
+    header: str | None = None
     parts: list[str] = []
     for raw in handle:
         line = raw.strip()
         if not line:
             continue
         if line.startswith(">"):
-            if parts:
-                records.append("".join(parts).upper())
-                parts = []
+            if header is not None:
+                records.append(ReadRecord(header.split()[0], "".join(parts).upper()))
+            header = line[1:]
+            parts = []
         else:
             parts.append(line)
-    if parts:
-        records.append("".join(parts).upper())
+    if header is not None:
+        records.append(ReadRecord(header.split()[0], "".join(parts).upper()))
     return records
 
 

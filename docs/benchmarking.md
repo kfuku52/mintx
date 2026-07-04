@@ -159,6 +159,15 @@ For internal singleton exact-gap bridges, do not promote read-spanning evidence
 alone: diagnostics can improve k-mer coverage while introducing uncontained or
 path-chimeric records. Add an extra truth-free discriminator before relaxing
 the internal bridge selector below the paired or multi-read support surface.
+The preferred discriminator for those low-pair internal bridges is
+component-novel pair support. When `pair_support` is below the low-pair
+threshold, compute k-mers in the proposed bridged record that are absent from
+the active component replay, then require enough of those novel k-mers to be
+supported by multiple read pairs. In the seed3 panel, `k=15`, minimum pair
+support `2`, at least `10` supported component-novel k-mers, and supported
+fraction `0.6` separated truth-contained singleton exact-gap bridges from
+uncontained singleton bridges while preserving k-mer precision and chimeric
+guards.
 When a side passes those guards, lower-overlap terminal extensions can be
 tested as sequential passes rather than as one broad relaxed sweep. Each pass
 must recompute component-novel k-mers from the active replay, materialize only
