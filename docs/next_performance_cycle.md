@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 176 tests the branch-preserving alternative to Cycle175 source
+  suppression. The new
+  `bench/materialize_terminal_branch_preserving_bridges.py` appends terminal
+  bridge candidates as separate records while keeping the source branch,
+  allowing component-contained bridges to be replayed as isoform branches
+  instead of replacement candidates. The full contained-bridge replay is
+  rejected: it adds `5` records and `3392` bases, but all `5` added records are
+  truth-uncontained/path-chimeric and k-mer precision drops by
+  `0.0048613488531325`. The stricter `--extension-mode selected-terminal`
+  replay keeps only the read-supported `selected_terminal_extension_bases`
+  segment; this adds `4` records, skips `2` exact duplicates, and all added
+  records are truth-contained. Even that cleaner branch replay is not promoted
+  because it produces `0 / 300` interval improvements and `0 / 300` k-mer
+  improvements versus Cycle175 while inflating output by `4` records and
+  `2381` bases. The branch hits are AT1G30814.1/AT1G30814.3 redundant branches,
+  not the AT1G30814.2-specific interval that was lost when
+  `partial_terminal_mate_bridge_5` was suppressed. The accepted Cycle176 output
+  remains Cycle175-flat: full recall, truth-contained recall, full/contained
+  recall, partial recall, mean transcript coverage, k-mer recall, precision,
+  uncontained, and path-chimeric are unchanged from Cycle175. Versus Cycle166
+  it preserves `4 / 300` interval and `4 / 300` k-mer improvements with no
+  regressions. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle176/cycle176_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle176/cycle176_performance_details.tsv`.
+  The next cycle should stop treating every contained terminal bridge as a
+  candidate for the same branch: rank the mate/chain continuation by the source
+  isoform branch it preserves. For AT1G30814.2 specifically, build a worklist
+  that keeps `partial_terminal_mate_bridge_5` as the source, excludes
+  extensions whose per-record exact hits are only AT1G30814.1/AT1G30814.3 in
+  calibration, and searches mate/read-supported continuations that retain the
+  AT1G30814.2-specific suffix instead of following the existing carrier branch;
 - Cycle 175 converts the Cycle174 contained-carrier audit into a concrete
   source-suppression/replacement diagnostic. The new
   `bench/summarize_terminal_source_suppression_candidates.py` reads

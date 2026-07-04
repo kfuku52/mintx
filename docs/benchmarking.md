@@ -4834,6 +4834,71 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 176 Performance Snapshot
+
+Cycle 176 tests the branch-preserving alternative to the rejected Cycle175
+source suppression. The new
+`bench/materialize_terminal_branch_preserving_bridges.py` appends selected
+terminal bridge candidates as separate branch records while keeping the
+terminal source record. This mirrors the assembler principle used by
+path-based transcript reconstruction: do not collapse a shorter isoform branch
+into a longer carrier; materialize a distinct branch only when it adds
+supported transcript evidence.
+
+Two diagnostics were replayed for the AT1G30814
+`partial_terminal_mate_bridge_5` surface. Replaying the full component-contained
+bridge sequences adds `5` records and `3392` bases, but they are all
+truth-uncontained/path-chimeric (`5 / 5`) and reduce k-mer precision by
+`0.0048613488531325`, so the full-bridge form is rejected. Replaying only the
+read-supported `selected_terminal_extension_bases` segment is much cleaner:
+it adds `4` branch records and `2381` bases, skips `2` exact duplicate
+candidate sequences, and all `4` added branch records are truth-contained.
+However, the all-transcript delta guard shows `0` interval improvements and
+`0` k-mer improvements versus Cycle175; the added branches hit AT1G30814.1
+and AT1G30814.3 only, where coverage is already provided by existing carriers.
+They do not recover the AT1G30814.2 interval lost by the Cycle175 suppression
+diagnostic. Cycle176 therefore keeps the Cycle175 accepted assembly instead of
+promoting redundant branches.
+
+Cycle 176 branch-preserving audit:
+`work/readterm-partial-to-full-cycle176/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle176/cycle176_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle176/cycle176_performance_details.tsv`.
+The selected-terminal branch replay is
+`work/readterm-partial-to-full-cycle176/replay_cycle176_branch_preserving_selected_terminal.fa`.
+Cycle 166 is the explicit 10-cycle baseline and Cycle 175 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 166 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19184282353654203 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.7966666666666666 | 239 | 57761 | 1410.8433333333332 |
+| 175 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 176 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 176 current | delta Cycle 176 vs Cycle 175 | delta Cycle 176 vs Cycle 166 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00102404160957228 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000180937392248365 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +2 |
+| seed3 replay assembly bases | 58846 | 0 | +1085 |
+| full-bridge diagnostic applied rows | 5 | n/a | n/a |
+| full-bridge diagnostic uncontained/path-chimeric | 5 / 5 | n/a | n/a |
+| selected-terminal branch applied rows | 4 | n/a | n/a |
+| selected-terminal branch record statuses | truth_contained:4 | n/a | n/a |
+| selected-terminal branch interval/kmer changes vs Cycle175 | 0 improved / 0 worsened; 0 kmer improved / 0 worsened | n/a | n/a |
+| selected-terminal branch records/bases inflation vs Cycle175 | records +4; bases +2381 | n/a | n/a |
+| accepted guard status vs Cycle175 | pass | n/a | n/a |
+| accepted guard status vs Cycle166 | pass | n/a | n/a |
+
 ## Cycle 175 Performance Snapshot
 
 Cycle 175 turns the Cycle174 contained-carrier audit into an explicit
