@@ -94,6 +94,14 @@ BRIDGE_FIELDS = [
     "pair_gap_bridging_pairs",
     "pair_gap_min_bridging_pair_count",
     "pair_gap_bridging_pair_support_pass",
+    "pair_gap_path_k",
+    "pair_gap_path_count",
+    "pair_gap_path_candidate_match_count",
+    "pair_gap_path_candidate_match",
+    "pair_gap_path_min_edge_count",
+    "pair_gap_path_min_edge_count_required",
+    "pair_gap_path_unique_pass",
+    "pair_gap_path_status",
     "component_novel_kmers",
     "source_pair_selection_reason",
     "selection_reason",
@@ -108,6 +116,8 @@ SUMMARY_FIELDS = [
     "read_context_seed_bridge_candidate_rows",
     "read_pair_context_seed_bridge_candidate_rows",
     "pair_gap_supported_seed_bridge_candidate_rows",
+    "pair_gap_unique_path_seed_bridge_candidate_rows",
+    "pair_gap_unique_low_support_seed_bridge_candidate_rows",
     "pair_gap_multipair_seed_bridge_candidate_rows",
     "pair_gap_unsupported_seed_bridge_candidate_rows",
     "ambiguous_noncarrier_walk_rows",
@@ -146,6 +156,10 @@ SUMMARY_FIELDS = [
     "min_pair_gap_bridging_pairs",
     "pair_gap_placement_k",
     "min_pair_gap_placement_match_bases",
+    "min_pair_gap_path_edge_count",
+    "max_pair_gap_path_extra_bases",
+    "max_pair_gap_path_states",
+    "max_pair_gap_path_paths",
     "mate_seed_mode",
     "source_pairs",
     "component_fasta",
@@ -264,6 +278,10 @@ def main() -> int:
     parser.add_argument("--min-pair-gap-bridging-pairs", type=int, default=2)
     parser.add_argument("--pair-gap-placement-k", type=int, default=16)
     parser.add_argument("--min-pair-gap-placement-match-bases", type=int, default=25)
+    parser.add_argument("--min-pair-gap-path-edge-count", type=int, default=2)
+    parser.add_argument("--max-pair-gap-path-extra-bases", type=int, default=10)
+    parser.add_argument("--max-pair-gap-path-states", type=int, default=50000)
+    parser.add_argument("--max-pair-gap-path-paths", type=int, default=32)
     parser.add_argument(
         "--no-scan-revcomp",
         action="store_true",
@@ -351,6 +369,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--pair-gap-placement-k must be positive")
     if args.min_pair_gap_placement_match_bases < 0:
         parser.error("--min-pair-gap-placement-match-bases must be non-negative")
+    if args.min_pair_gap_path_edge_count < 0:
+        parser.error("--min-pair-gap-path-edge-count must be non-negative")
+    if args.max_pair_gap_path_extra_bases < 0:
+        parser.error("--max-pair-gap-path-extra-bases must be non-negative")
+    if args.max_pair_gap_path_states <= 0:
+        parser.error("--max-pair-gap-path-states must be positive")
+    if args.max_pair_gap_path_paths <= 0:
+        parser.error("--max-pair-gap-path-paths must be positive")
 
 
 def filtered_candidate_rows(
@@ -460,7 +486,7 @@ def probe_row(
         else {}
     )
     pair_gap = (
-        pair_gap_support(read_context, paired_context, read_records, args)
+        pair_gap_support(read_context, paired_context, graph, read_records, args)
         if paired_context
         else {}
     )
@@ -482,6 +508,32 @@ def probe_row(
             status = "pair_gap_supported_seed_bridge_candidate"
             selection_reason = (
                 "same read pair and gap-spanning read support the alternate bridge order"
+            )
+        elif (
+            ready
+            and read_context.get("pass", False)
+            and paired_context.get("pass", False)
+            and pair_gap.get("bridging_pair_pass", False)
+            and pair_gap.get("path_unique_pass", False)
+            and junction
+            and not junction.get("pass", False)
+        ):
+            status = "pair_gap_unique_path_seed_bridge_candidate"
+            selection_reason = (
+                "multiple read pairs and a unique read-graph path support the candidate gap"
+            )
+        elif (
+            ready
+            and read_context.get("pass", False)
+            and paired_context.get("pass", False)
+            and pair_gap.get("bridging_pair_pass", False)
+            and pair_gap.get("path_status", "") == "unique_candidate_path_low_support"
+            and junction
+            and not junction.get("pass", False)
+        ):
+            status = "pair_gap_unique_low_support_seed_bridge_candidate"
+            selection_reason = (
+                "candidate gap path is unique but below the minimum edge-support threshold"
             )
         elif (
             ready
@@ -643,6 +695,14 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         "pair_gap_bridging_pairs": "",
         "pair_gap_min_bridging_pair_count": str(args.min_pair_gap_bridging_pairs),
         "pair_gap_bridging_pair_support_pass": "false",
+        "pair_gap_path_k": str(args.walk_k),
+        "pair_gap_path_count": "0",
+        "pair_gap_path_candidate_match_count": "0",
+        "pair_gap_path_candidate_match": "false",
+        "pair_gap_path_min_edge_count": "0",
+        "pair_gap_path_min_edge_count_required": str(args.min_pair_gap_path_edge_count),
+        "pair_gap_path_unique_pass": "false",
+        "pair_gap_path_status": "",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
         "selection_reason": "",
@@ -1065,6 +1125,7 @@ def format_paired_context_evidence(evidence: dict[str, int | bool | str]) -> dic
 def pair_gap_support(
     read_context: dict[str, int | float | bool | str],
     paired_context: dict[str, int | bool | str],
+    graph: dict[str, dict[str, int]],
     read_records: list[ReadRecord],
     args: argparse.Namespace,
 ) -> dict[str, int | float | bool | str]:
@@ -1090,6 +1151,14 @@ def pair_gap_support(
             "bridging_pairs": "overlap",
             "min_bridging_pair_count": args.min_pair_gap_bridging_pairs,
             "bridging_pair_pass": args.min_pair_gap_bridging_pairs == 0,
+            "path_k": args.walk_k,
+            "path_count": 0,
+            "path_candidate_match_count": 0,
+            "path_candidate_match": True,
+            "path_min_edge_count": 0,
+            "path_min_edge_count_required": args.min_pair_gap_path_edge_count,
+            "path_unique_pass": args.min_pair_gap_path_edge_count == 0,
+            "path_status": "overlap",
             "pass": True,
         }
 
@@ -1101,6 +1170,7 @@ def pair_gap_support(
     spanning_reads = pair_gap_spanning_reads(candidate, gap_start, gap_end, read_records, args)
     bridging_pairs = pair_gap_bridging_pairs(candidate, gap_start, gap_end, read_records, args)
     bridging_pair_pass = len(bridging_pairs) >= args.min_pair_gap_bridging_pairs
+    gap_path = pair_gap_path_support(candidate, gap_start, gap_end, graph, args)
     pass_gap = (
         support_fraction >= args.min_pair_gap_read_support_fraction
         and len(spanning_reads) >= args.min_pair_gap_spanning_reads
@@ -1120,6 +1190,14 @@ def pair_gap_support(
         "bridging_pairs": ";".join(bridging_pairs),
         "min_bridging_pair_count": args.min_pair_gap_bridging_pairs,
         "bridging_pair_pass": bridging_pair_pass,
+        "path_k": gap_path["k"],
+        "path_count": gap_path["path_count"],
+        "path_candidate_match_count": gap_path["candidate_match_count"],
+        "path_candidate_match": gap_path["candidate_match"],
+        "path_min_edge_count": gap_path["min_edge_count"],
+        "path_min_edge_count_required": args.min_pair_gap_path_edge_count,
+        "path_unique_pass": gap_path["pass"],
+        "path_status": gap_path["status"],
         "pass": pass_gap,
     }
 
@@ -1138,6 +1216,14 @@ def empty_pair_gap(status: str) -> dict[str, int | float | bool | str]:
         "bridging_pairs": "",
         "min_bridging_pair_count": "",
         "bridging_pair_pass": False,
+        "path_k": "",
+        "path_count": 0,
+        "path_candidate_match_count": 0,
+        "path_candidate_match": False,
+        "path_min_edge_count": 0,
+        "path_min_edge_count_required": "",
+        "path_unique_pass": False,
+        "path_status": status,
         "pass": False,
     }
 
@@ -1165,7 +1251,111 @@ def format_pair_gap_evidence(evidence: dict[str, int | float | bool | str]) -> d
         "pair_gap_bridging_pair_support_pass": str(
             bool(evidence.get("bridging_pair_pass", False))
         ).lower(),
+        "pair_gap_path_k": str(evidence.get("path_k", "")),
+        "pair_gap_path_count": str(evidence.get("path_count", 0)),
+        "pair_gap_path_candidate_match_count": str(
+            evidence.get("path_candidate_match_count", 0)
+        ),
+        "pair_gap_path_candidate_match": str(
+            bool(evidence.get("path_candidate_match", False))
+        ).lower(),
+        "pair_gap_path_min_edge_count": str(evidence.get("path_min_edge_count", 0)),
+        "pair_gap_path_min_edge_count_required": str(
+            evidence.get("path_min_edge_count_required", "")
+        ),
+        "pair_gap_path_unique_pass": str(
+            bool(evidence.get("path_unique_pass", False))
+        ).lower(),
+        "pair_gap_path_status": str(evidence.get("path_status", "")),
     }
+
+
+def pair_gap_path_support(
+    candidate: str,
+    gap_start: int,
+    gap_end: int,
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+) -> dict[str, int | bool | str]:
+    k = args.walk_k
+    if gap_start < k or gap_end + k > len(candidate):
+        return {
+            "k": k,
+            "path_count": 0,
+            "candidate_match_count": 0,
+            "candidate_match": False,
+            "min_edge_count": 0,
+            "pass": False,
+            "status": "flanks_too_short",
+        }
+    start = candidate[gap_start - k : gap_start]
+    target = candidate[gap_end : gap_end + k]
+    expected = candidate[gap_start - k : gap_end + k]
+    expected_extension = gap_end - (gap_start - k)
+    paths = find_local_walk_candidates(
+        graph,
+        start,
+        target,
+        expected_extension + args.max_pair_gap_path_extra_bases,
+        args.max_pair_gap_path_states,
+        args.max_pair_gap_path_paths,
+        args.max_node_visits,
+    )
+    unique_paths = unique_walk_paths(paths)
+    candidate_matches = [path for path in unique_paths if path.sequence == expected]
+    min_edge_count = max((path.min_edge_count for path in candidate_matches), default=0)
+    candidate_match = bool(candidate_matches)
+    unique_candidate = len(unique_paths) == 1 and len(candidate_matches) == 1
+    passed = (
+        unique_candidate
+        and min_edge_count >= args.min_pair_gap_path_edge_count
+    )
+    if passed:
+        status = "unique_candidate_path"
+    elif unique_candidate:
+        status = "unique_candidate_path_low_support"
+    elif candidate_match:
+        status = "candidate_path_ambiguous"
+    elif unique_paths:
+        status = "candidate_path_missing"
+    else:
+        status = "no_gap_path"
+    return {
+        "k": k,
+        "path_count": len(unique_paths),
+        "candidate_match_count": len(candidate_matches),
+        "candidate_match": candidate_match,
+        "min_edge_count": min_edge_count,
+        "pass": passed,
+        "status": status,
+    }
+
+
+def unique_walk_paths(paths: list[WalkPath]) -> list[WalkPath]:
+    best_by_sequence: dict[str, WalkPath] = {}
+    for path in paths:
+        previous = best_by_sequence.get(path.sequence)
+        if previous is None or (
+            -path.min_edge_count,
+            len(path.sequence),
+            path.states_visited,
+            path.sequence,
+        ) < (
+            -previous.min_edge_count,
+            len(previous.sequence),
+            previous.states_visited,
+            previous.sequence,
+        ):
+            best_by_sequence[path.sequence] = path
+    return sorted(
+        best_by_sequence.values(),
+        key=lambda path: (
+            -path.min_edge_count,
+            len(path.sequence),
+            path.states_visited,
+            path.sequence,
+        ),
+    )
 
 
 def pair_gap_context_kmers(candidate: str, gap_start: int, gap_end: int, k: int) -> list[str]:
@@ -1554,6 +1744,12 @@ def summary_row(
         "pair_gap_supported_seed_bridge_candidate_rows": str(
             count_status(out_rows, "pair_gap_supported_seed_bridge_candidate")
         ),
+        "pair_gap_unique_path_seed_bridge_candidate_rows": str(
+            count_status(out_rows, "pair_gap_unique_path_seed_bridge_candidate")
+        ),
+        "pair_gap_unique_low_support_seed_bridge_candidate_rows": str(
+            count_status(out_rows, "pair_gap_unique_low_support_seed_bridge_candidate")
+        ),
         "pair_gap_multipair_seed_bridge_candidate_rows": str(
             count_status(out_rows, "pair_gap_multipair_seed_bridge_candidate")
         ),
@@ -1614,6 +1810,10 @@ def summary_row(
         "min_pair_gap_placement_match_bases": str(
             args.min_pair_gap_placement_match_bases
         ),
+        "min_pair_gap_path_edge_count": str(args.min_pair_gap_path_edge_count),
+        "max_pair_gap_path_extra_bases": str(args.max_pair_gap_path_extra_bases),
+        "max_pair_gap_path_states": str(args.max_pair_gap_path_states),
+        "max_pair_gap_path_paths": str(args.max_pair_gap_path_paths),
         "mate_seed_mode": args.mate_seed_mode,
         "source_pairs": str(args.source_pairs),
         "component_fasta": str(args.component_fasta),
@@ -1634,6 +1834,8 @@ def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
             "read_context_seed_bridge_candidate",
             "read_pair_context_seed_bridge_candidate",
             "pair_gap_supported_seed_bridge_candidate",
+            "pair_gap_unique_path_seed_bridge_candidate",
+            "pair_gap_unique_low_support_seed_bridge_candidate",
             "pair_gap_multipair_seed_bridge_candidate",
             "pair_gap_unsupported_seed_bridge_candidate",
             "ambiguous_noncarrier_walk",

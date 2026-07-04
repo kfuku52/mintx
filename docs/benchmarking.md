@@ -80,6 +80,11 @@ observes the sequence across it. This can prioritize a candidate for the next
 fullification cycle, but materialization still needs a direct spanning/overlap
 observation or an isoform-local branch-order proof that selects a unique graph
 path through the gap.
+`pair_gap_unique_low_support_seed_bridge_candidate` means that graph proof has
+found exactly one candidate-matching path across the placed-pair gap, but the
+path's minimum edge count is below the materialization threshold. Keep it
+diagnostic: it is stronger than bracketing pairs alone, but still vulnerable to
+single-fragment or low-abundance path-order mistakes.
 
 ## Suggested Smoke Benchmark
 
@@ -4863,6 +4868,66 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 191 Performance Snapshot
+
+Cycle 191 adds a gap-local path proof to
+`bench/probe_terminal_source_pair_seed_bridges.py`. For each ordered
+paired-context gap, the probe now enumerates read-graph paths from the k-mer
+immediately before the gap to the k-mer immediately after it, then records
+whether the candidate gap sequence is the unique local path and whether that
+path reaches the minimum edge support threshold. This is a safer version of the
+Cycle190 multipair evidence: paired reads can prioritize a bridge, but the gap
+path itself still needs enough local read support before materialization.
+
+On the focused AT1G30814.2 source branch, the written-orientation replay moves
+`terminal_source_pair_candidate_1` from
+`pair_gap_multipair_seed_bridge_candidate` to
+`pair_gap_unique_low_support_seed_bridge_candidate`. The gap remains `52` bp,
+all gap-overlapping k-mers are read-supported (`76 / 76`), direct
+gap-spanning read count remains `0`, and two independent read pairs bracket
+the same interval. The new gap-local path evidence finds exactly `1`
+candidate-matching path, but its minimum edge count is only `1` versus the
+required `2`, so the candidate stays diagnostic. The diagnostic materialization
+again adds `1` uncontained and `1` path-chimeric record while leaving
+full/contained recall and mean transcript coverage unchanged. The accepted
+assembly remains Cycle190-flat.
+
+Cycle 191 unique-low-support gap surface:
+`work/readterm-partial-to-full-cycle191/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle191/cycle191_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle191/cycle191_performance_details.tsv`.
+Cycle 181 is the 10-cycle baseline and Cycle 190 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 181 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 190 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 191 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 191 current | delta Cycle 191 vs Cycle 190 | delta Cycle 191 vs Cycle 181 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC unique-low-support pair-gap rows | 1 | n/a | n/a |
+| top pair gap bases | 52 | n/a | n/a |
+| top pair gap spanning read count | 0 | n/a | n/a |
+| top pair gap bridging pair count | 2 | n/a | n/a |
+| top pair gap path count | 1 | n/a | n/a |
+| top pair gap path minimum edge count | 1 | n/a | n/a |
+| required pair gap path minimum edge count | 2 | n/a | n/a |
+| diagnostic k-mer recall | 0.09938925095333523 | 0.000153626087758055 | n/a |
+| diagnostic uncontained contigs | 1 | 1 | n/a |
+| diagnostic path-chimeric records | 1 | 1 | n/a |
+| accepted guard status vs Cycle190 | pass | n/a | n/a |
+| accepted guard status vs Cycle181 | pass | n/a | n/a |
 
 ## Cycle 190 Performance Snapshot
 

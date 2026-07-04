@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 191 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
+  gap-local read-graph path proof for multipair paired-context seed bridges.
+  The probe now takes the k-mer immediately before the ordered read/mate gap
+  and the k-mer immediately after it, enumerates local read-graph paths between
+  those anchors, and records whether the candidate gap sequence is the unique
+  path plus its minimum edge support. This moves the Cycle190 evidence closer
+  to the branch-order logic used by paired-end transcript path assemblers
+  without trusting paired-end bracketing alone. On AT1G30814.2, the
+  reverse-complement scan still remains ambiguous (`4` noncarrier paths, `1`
+  `ambiguous_noncarrier_walk`), while the written-orientation replay moves
+  `terminal_source_pair_candidate_1` from
+  `pair_gap_multipair_seed_bridge_candidate` to
+  `pair_gap_unique_low_support_seed_bridge_candidate`: the gap is still `52`
+  bp, all gap-overlapping k-mers are read-supported (`76 / 76`, fraction
+  `1.0`), direct gap-spanning reads remain `0`, and `2` independent read pairs
+  bracket the interval, but the gap-local path has only `1` unique candidate
+  path with minimum edge count `1`, below the required `2`. The diagnostic
+  materialization is again rejected: k-mer recall rises by only
+  `0.000153626087758055`, precision stays `1.0`, but uncontained and
+  path-chimeric records both increase by `1`, while full/contained recall and
+  mean transcript coverage stay unchanged. Therefore Cycle191 accepts no new
+  materialized sequence. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle191/cycle191_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle191/cycle191_performance_details.tsv`:
+  Cycle181, Cycle190, and Cycle191 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should either
+  find candidates whose gap path is unique with minimum edge support at least
+  `2`, or add a read-overlap/direct-spanning rescue so a unique low-count path
+  is not promoted into the known chimeric failure mode;
 - Cycle 190 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
   multi-pair gap-bridge evidence surface for paired-context seed bridges. This
   borrows the assembler pattern used by paired-end path/scaffold disambiguation:
