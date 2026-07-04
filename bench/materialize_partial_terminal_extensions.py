@@ -72,6 +72,7 @@ SUMMARY_FIELDS = [
     "filtered_path_edge_rows",
     "filtered_walk_stop_reason_rows",
     "filtered_walk_chain_continuation_rows",
+    "filtered_materialized_partial_terminal_source_rows",
     "filtered_branch_rows",
     "filtered_overlap_rows",
     "filtered_extension_bases_rows",
@@ -100,6 +101,7 @@ SUMMARY_FIELDS = [
     "allow_walk_candidates",
     "allow_walk_stop_reasons",
     "require_walk_chain_continuation",
+    "require_materialized_partial_terminal_source",
     "candidate_id_filters",
     "gene_id_filters",
     "transcript_filters",
@@ -220,6 +222,14 @@ def main() -> int:
         help=(
             "only materialize walk candidates whose terminal record is a prior "
             "materialized partial-terminal extension with matching gene, transcript, and side"
+        ),
+    )
+    parser.add_argument(
+        "--require-materialized-partial-terminal-source",
+        action="store_true",
+        help=(
+            "only materialize candidates whose terminal record is a prior materialized "
+            "partial-terminal extension with matching gene, transcript, and side"
         ),
     )
     parser.add_argument(
@@ -506,6 +516,21 @@ def materialize(
                     "",
                     "filtered_walk_chain_continuation",
                     "require_walk_chain_continuation",
+                    safety,
+                )
+            )
+            continue
+        if not candidate_materialized_partial_terminal_source_allowed(
+            row,
+            terminal,
+            args.require_materialized_partial_terminal_source,
+        ):
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_materialized_partial_terminal_source",
+                    "require_materialized_partial_terminal_source",
                     safety,
                 )
             )
@@ -798,6 +823,9 @@ def summary_row(
         "filtered_walk_chain_continuation_rows": str(
             counts.get("filtered_walk_chain_continuation", 0)
         ),
+        "filtered_materialized_partial_terminal_source_rows": str(
+            counts.get("filtered_materialized_partial_terminal_source", 0)
+        ),
         "filtered_branch_rows": str(counts.get("filtered_branch", 0)),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_extension_bases_rows": str(counts.get("filtered_extension_bases", 0)),
@@ -836,6 +864,9 @@ def summary_row(
         "allow_walk_stop_reasons": ";".join(args.allow_walk_stop_reason),
         "require_walk_chain_continuation": (
             "true" if args.require_walk_chain_continuation else "false"
+        ),
+        "require_materialized_partial_terminal_source": (
+            "true" if args.require_materialized_partial_terminal_source else "false"
         ),
         "candidate_id_filters": ";".join(args.candidate_id),
         "gene_id_filters": ";".join(args.gene_id),
@@ -1016,6 +1047,23 @@ def candidate_walk_chain_continuation_allowed(
     required: bool,
 ) -> bool:
     if not required or row.get("status") != "walk_candidate":
+        return True
+    attrs = fasta_header_attrs(terminal.header)
+    if attrs.get("materialized_partial_terminal_extension") != "true":
+        return False
+    if attrs.get("terminal_side", "") != row.get("terminal_side", ""):
+        return False
+    if attrs.get("gene_id", "") != row.get("gene_id", ""):
+        return False
+    return bool(split_multi(attrs.get("transcript", "")) & split_multi(row.get("transcript", "")))
+
+
+def candidate_materialized_partial_terminal_source_allowed(
+    row: dict[str, str],
+    terminal: FastaRecord,
+    required: bool,
+) -> bool:
+    if not required:
         return True
     attrs = fasta_header_attrs(terminal.header)
     if attrs.get("materialized_partial_terminal_extension") != "true":

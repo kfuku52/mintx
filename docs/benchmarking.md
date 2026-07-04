@@ -379,6 +379,27 @@ byte-identical to Cycle229, so all recall/coverage metrics are unchanged while
 k-mer precision remains `1.0` with `0` uncontained/path-chimeric records. The
 cycle-numbered table is
 `work/readterm-partial-to-full-cycle230/cycle230_performance_summary.tsv`.
+Cycle231 adds a materialized-source continuation gate to the partial terminal
+extension materializer. `bench/materialize_partial_terminal_extensions.py` now
+supports `--require-materialized-partial-terminal-source`, requiring a normal
+terminal-extension candidate to start from a prior
+`materialized_partial_terminal_extension=true` record with matching gene,
+transcript, and terminal side. Reprobing Cycle230 produced `255`
+read-supported terminal-extension candidates, but the strict Cycle229 gates
+still selected `0`; the dominant filters were read support (`201` rows),
+gap-closed fraction (`28` rows), and mate containment (`24` rows). The accepted
+Cycle231 replay keeps read-kmer safety (`k=15`), read support `2`, mate
+containment support `2`, overlap at least `20`, gap-overrun at most `20`, and
+gap-remaining at most `100`, relaxes gap-closed fraction only to `0.3`, and
+adds the materialized-source continuation gate. It applies one AT1G19715.3
+right-terminal continuation from `partial_terminal_extension_54`, adding `23`
+bases and leaving `31` terminal-gap bases. The delta guard passes with `1`
+interval-improved transcript and `0` interval/k-mer/status/full-loss
+worsening rows. Full, contained, full+contained, partial, interval-25/50/75,
+and k-mer recall remain unchanged from Cycle230; mean transcript coverage rises
+slightly to `0.21253759035126504`, with k-mer precision `1.0`, `0`
+uncontained, and `0` path-chimeric records. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle231/cycle231_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

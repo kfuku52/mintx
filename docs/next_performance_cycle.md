@@ -6,6 +6,53 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 231 adds a chain-continuation gate to the partial terminal extension
+  materializer. `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--require-materialized-partial-terminal-source`, which requires the source
+  terminal record to be a prior `materialized_partial_terminal_extension=true`
+  record with matching gene, transcript, and terminal side. This keeps the
+  next terminal-extension step focused on already recovered partial endpoints
+  instead of globally relaxing the terminal-read extension thresholds.
+
+  Starting from Cycle230, the cycle regenerated terminal targets and
+  read-supported terminal extension candidates on
+  `replay_cycle230_gap_geometry_guard.fa`. The probe found `255`
+  read-supported candidates, but the strict Cycle229 terminal-extension gates
+  still selected `0`: `201` rows failed read support, `28` failed gap-closed
+  fraction, `24` failed mate containment, and `1` failed gap overrun. A relaxed
+  diagnostic with gap-closed fraction `0.3` selected two rows and preserved
+  k-mer precision/chimera safety, but only one of those rows was a true
+  materialized partial-terminal continuation. The accepted Cycle231 replay
+  therefore uses read support `2`, support margin `1`, distant support margin
+  `1`, mate containment support `2`, overlap at least `20`, read-kmer safety
+  at `k=15`, gap-closed fraction `0.3`, gap-overrun at most `20`, gap-remaining
+  at most `100`, and
+  `--require-materialized-partial-terminal-source`.
+
+  The accepted replay applies one AT1G19715.3 right-terminal continuation from
+  `partial_terminal_extension_54`, adding `23` bases while leaving `31` bases
+  of the terminal gap. The delta guard passes with `1` interval-improved
+  transcript, `0` interval-worsened transcripts, `0` k-mer-worsened
+  transcripts, and `0` full losses. This is still below the headline recall
+  thresholds: full, contained, full-or-contained, partial, interval-25/50/75,
+  and k-mer recall are unchanged from Cycle230. Mean transcript coverage rises
+  slightly from `0.2124977635114382` to `0.21253759035126504`, with k-mer
+  precision `1.0`, uncontained records `0`, and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle221 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.33666666666666667 | 0.10666666666666667 | 0.056666666666666664 | 0.20342980404361938 | 0.10791037795431502 | 1.0 | 0 | 0.0 | 0.8766666666666667 | 263 | 69021 | 1405.2033333333334 |
+  | Cycle230 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2124977635114382 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9366666666666666 | 281 | 75813 | 1399.3566666666666 |
+  | Cycle231 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.21253759035126504 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.94 | 282 | 76003 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle231/cycle231_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle231/cycle231_performance_details.tsv`.
+  The next cycle should use the materialized-source continuation gate as a
+  ladder, but needs a stronger long-range source-side extension or
+  same-component replacement proof: a 23 bp continuation is safe, yet it does not
+  move any transcript across interval-25/50/75 or full/contained thresholds;
 - Cycle 230 adds terminal-gap geometry evidence to the terminal-to-mate bridge
   probe. `bench/probe_partial_terminal_mate_chain_bridges.py` now reports
   `selected_terminal_gap_closed_fraction`,

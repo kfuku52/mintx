@@ -399,6 +399,67 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["min_candidate_mate_containment_support"], "2")
             self.assertEqual(summary_row["top_mate_containment_support"], "2")
 
+    def test_requires_materialized_partial_terminal_source_when_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">base\n"
+                "AAAACCCC\n"
+                ">chain len=8 materialized_partial_terminal_extension=true "
+                "gene_id=gene1 transcript=tx1;tx2 terminal_side=right\n"
+                "TTTTCCCC\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "plain\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "base\t+\tright\tGG\t2\t2\t4\n"
+                "continued\tseedA\tgene1\ttx2\tsafe\tcandidate\t"
+                "chain\t+\tright\tTT\t2\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--require-materialized-partial-terminal-source",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(
+                [row["status"] for row in rows],
+                ["filtered_materialized_partial_terminal_source", "applied"],
+            )
+            self.assertEqual(rows[0]["candidate_id"], "plain")
+            self.assertEqual(
+                rows[0]["reject_reason"],
+                "require_materialized_partial_terminal_source",
+            )
+            self.assertEqual(rows[1]["candidate_id"], "continued")
+            self.assertEqual(read_fasta(out)[-1][1], "TTTTCCCCTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_materialized_partial_terminal_source_rows"], "1")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["require_materialized_partial_terminal_source"], "true")
+
     def test_min_candidate_overlap_filters_short_terminal_anchors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
