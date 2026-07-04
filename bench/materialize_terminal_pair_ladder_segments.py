@@ -28,9 +28,13 @@ OUTPUT_FIELDS = [
     "focal_pair",
     "focal_anchor_read",
     "focal_mate_read",
+    "ladder_pair_count",
+    "ladder_pairs",
     "ladder_pair",
     "ladder_anchor_read",
     "ladder_mate_read",
+    "anchor_overlap_profile",
+    "mate_overlap_profile",
     "anchor_overlap_bases",
     "mate_overlap_bases",
     "anchor_chain_bases",
@@ -61,7 +65,9 @@ SUMMARY_FIELDS = [
     "selected_bases",
     "max_anchor_overlap_bases",
     "max_mate_overlap_bases",
+    "max_ladder_pair_count",
     "max_component_novel_kmers",
+    "max_ladder_pairs",
     "min_anchor_overlap_bases",
     "min_mate_overlap_bases",
     "component_kmer_k",
@@ -105,6 +111,12 @@ def main() -> int:
     parser.add_argument("--gene-id")
     parser.add_argument("--transcript")
     parser.add_argument("--terminal-record")
+    parser.add_argument(
+        "--max-ladder-pairs",
+        type=int,
+        default=2,
+        help="maximum read pairs to include in one pair-consistent overlap ladder",
+    )
     parser.add_argument("--min-anchor-overlap-bases", type=int, default=20)
     parser.add_argument("--min-mate-overlap-bases", type=int, default=20)
     parser.add_argument("--component-kmer-k", type=int, default=25)
@@ -185,6 +197,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-read-kmer-support-fraction must be in [0, 1]")
     if args.max_selected_component_novel_kmers < 0:
         parser.error("--max-selected-component-novel-kmers must be non-negative")
+    if args.max_ladder_pairs < 2:
+        parser.error("--max-ladder-pairs must be at least 2")
 
 
 def filtered_source_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
@@ -243,20 +257,24 @@ def ladder_rows_for_source(
     out: list[dict[str, str]] = []
     focal_anchor = focal.read(anchor_index)
     focal_mate = focal.read(mate_index)
-    for other in pairs:
-        if other.pair_id == focal.pair_id:
+    for direction in ["predecessor", "successor"]:
+        chain = extend_ladder_chain(
+            focal,
+            anchor_index,
+            mate_index,
+            pairs,
+            direction,
+            args,
+        )
+        if len(chain["pairs"]) <= 1:
             continue
-        other_anchor = other.read(anchor_index)
-        other_mate = other.read(mate_index)
-        out.extend(
-            candidate_ladder_rows(
+        out.append(
+            output_row(
                 row,
                 focal,
                 focal_anchor,
                 focal_mate,
-                other,
-                other_anchor,
-                other_mate,
+                chain,
                 component_kmers,
                 read_support,
                 args,
@@ -265,80 +283,103 @@ def ladder_rows_for_source(
     return out
 
 
-def candidate_ladder_rows(
-    row: dict[str, str],
+def extend_ladder_chain(
     focal: ReadPair,
-    focal_anchor: ReadRecord,
-    focal_mate: ReadRecord,
-    other: ReadPair,
-    other_anchor: ReadRecord,
-    other_mate: ReadRecord,
-    component_kmers: set[str],
-    read_support: Counter[str],
+    anchor_index: int,
+    mate_index: int,
+    pairs: list[ReadPair],
+    direction: str,
     args: argparse.Namespace,
-) -> list[dict[str, str]]:
-    candidates = []
-    predecessor_anchor_overlap = suffix_prefix_overlap(
-        other_anchor.seq,
-        focal_anchor.seq,
-        args.min_anchor_overlap_bases,
-    )
-    predecessor_mate_overlap = suffix_prefix_overlap(
-        other_mate.seq,
-        focal_mate.seq,
-        args.min_mate_overlap_bases,
-    )
-    if predecessor_anchor_overlap and predecessor_mate_overlap:
-        candidates.append(
-            (
-                "predecessor",
-                predecessor_anchor_overlap,
-                predecessor_mate_overlap,
-                other_anchor.seq + focal_anchor.seq[predecessor_anchor_overlap:],
-                other_mate.seq + focal_mate.seq[predecessor_mate_overlap:],
-            )
-        )
-    successor_anchor_overlap = suffix_prefix_overlap(
-        focal_anchor.seq,
-        other_anchor.seq,
-        args.min_anchor_overlap_bases,
-    )
-    successor_mate_overlap = suffix_prefix_overlap(
-        focal_mate.seq,
-        other_mate.seq,
-        args.min_mate_overlap_bases,
-    )
-    if successor_anchor_overlap and successor_mate_overlap:
-        candidates.append(
-            (
-                "successor",
-                successor_anchor_overlap,
-                successor_mate_overlap,
-                focal_anchor.seq + other_anchor.seq[successor_anchor_overlap:],
-                focal_mate.seq + other_mate.seq[successor_mate_overlap:],
-            )
-        )
-
-    return [
-        output_row(
-            row,
-            focal,
-            focal_anchor,
-            focal_mate,
-            other,
-            other_anchor,
-            other_mate,
-            direction,
-            anchor_overlap,
-            mate_overlap,
+) -> dict[str, object]:
+    chain: list[ReadPair] = [focal]
+    anchor_sequence = focal.read(anchor_index).seq
+    mate_sequence = focal.read(mate_index).seq
+    anchor_overlaps: list[int] = []
+    mate_overlaps: list[int] = []
+    used = {focal.pair_id}
+    while len(chain) < args.max_ladder_pairs:
+        step = best_ladder_step(
             anchor_sequence,
             mate_sequence,
-            component_kmers,
-            read_support,
+            pairs,
+            used,
+            anchor_index,
+            mate_index,
+            direction,
             args,
         )
-        for direction, anchor_overlap, mate_overlap, anchor_sequence, mate_sequence in candidates
-    ]
+        if step is None:
+            break
+        pair, anchor_overlap, mate_overlap = step
+        if direction == "predecessor":
+            anchor_sequence = pair.read(anchor_index).seq + anchor_sequence[anchor_overlap:]
+            mate_sequence = pair.read(mate_index).seq + mate_sequence[mate_overlap:]
+            chain.insert(0, pair)
+            anchor_overlaps.insert(0, anchor_overlap)
+            mate_overlaps.insert(0, mate_overlap)
+        else:
+            anchor_sequence += pair.read(anchor_index).seq[anchor_overlap:]
+            mate_sequence += pair.read(mate_index).seq[mate_overlap:]
+            chain.append(pair)
+            anchor_overlaps.append(anchor_overlap)
+            mate_overlaps.append(mate_overlap)
+        used.add(pair.pair_id)
+    return {
+        "direction": direction,
+        "pairs": chain,
+        "anchor_sequence": anchor_sequence,
+        "mate_sequence": mate_sequence,
+        "anchor_overlaps": anchor_overlaps,
+        "mate_overlaps": mate_overlaps,
+        "anchor_index": anchor_index,
+        "mate_index": mate_index,
+    }
+
+
+def best_ladder_step(
+    anchor_sequence: str,
+    mate_sequence: str,
+    pairs: list[ReadPair],
+    used: set[str],
+    anchor_index: int,
+    mate_index: int,
+    direction: str,
+    args: argparse.Namespace,
+) -> tuple[ReadPair, int, int] | None:
+    candidates: list[tuple[ReadPair, int, int]] = []
+    for pair in pairs:
+        if pair.pair_id in used:
+            continue
+        anchor = pair.read(anchor_index).seq
+        mate = pair.read(mate_index).seq
+        if direction == "predecessor":
+            anchor_overlap = suffix_prefix_overlap(
+                anchor,
+                anchor_sequence,
+                args.min_anchor_overlap_bases,
+            )
+            mate_overlap = suffix_prefix_overlap(
+                mate,
+                mate_sequence,
+                args.min_mate_overlap_bases,
+            )
+        else:
+            anchor_overlap = suffix_prefix_overlap(
+                anchor_sequence,
+                anchor,
+                args.min_anchor_overlap_bases,
+            )
+            mate_overlap = suffix_prefix_overlap(
+                mate_sequence,
+                mate,
+                args.min_mate_overlap_bases,
+            )
+        if anchor_overlap and mate_overlap:
+            candidates.append((pair, anchor_overlap, mate_overlap))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[2], -item[1], item[0].pair_id))
+    return candidates[0]
 
 
 def output_row(
@@ -346,18 +387,21 @@ def output_row(
     focal: ReadPair,
     focal_anchor: ReadRecord,
     focal_mate: ReadRecord,
-    other: ReadPair,
-    other_anchor: ReadRecord,
-    other_mate: ReadRecord,
-    direction: str,
-    anchor_overlap: int,
-    mate_overlap: int,
-    anchor_sequence: str,
-    mate_sequence: str,
+    chain: dict[str, object],
     component_kmers: set[str],
     read_support: Counter[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
+    pairs = list(chain["pairs"])
+    anchor_overlaps = list(chain["anchor_overlaps"])
+    mate_overlaps = list(chain["mate_overlaps"])
+    anchor_index = int(chain["anchor_index"])
+    mate_index = int(chain["mate_index"])
+    anchor_sequence = str(chain["anchor_sequence"])
+    mate_sequence = str(chain["mate_sequence"])
+    ladder_pairs = [pair for pair in pairs if pair.pair_id != focal.pair_id]
+    anchor_overlap = min(anchor_overlaps) if anchor_overlaps else 0
+    mate_overlap = min(mate_overlaps) if mate_overlaps else 0
     kmers = sequence_kmers(mate_sequence, args.component_kmer_k)
     existing = len(kmers & component_kmers)
     novel = len(kmers) - existing
@@ -380,13 +424,17 @@ def output_row(
         "source_pair_candidate_id": row.get("candidate_id", ""),
         "source_pair_classification": row.get("classification", ""),
         "boundary_kmers": row.get("boundary_kmers", ""),
-        "direction": direction,
+        "direction": str(chain["direction"]),
         "focal_pair": focal.pair_id,
         "focal_anchor_read": focal_anchor.name,
         "focal_mate_read": focal_mate.name,
-        "ladder_pair": other.pair_id,
-        "ladder_anchor_read": other_anchor.name,
-        "ladder_mate_read": other_mate.name,
+        "ladder_pair_count": str(len(pairs)),
+        "ladder_pairs": ";".join(pair.pair_id for pair in pairs),
+        "ladder_pair": join_ordered(pair.pair_id for pair in ladder_pairs),
+        "ladder_anchor_read": join_ordered(pair.read(anchor_index).name for pair in ladder_pairs),
+        "ladder_mate_read": join_ordered(pair.read(mate_index).name for pair in ladder_pairs),
+        "anchor_overlap_profile": ";".join(str(overlap) for overlap in anchor_overlaps),
+        "mate_overlap_profile": ";".join(str(overlap) for overlap in mate_overlaps),
         "anchor_overlap_bases": str(anchor_overlap),
         "mate_overlap_bases": str(mate_overlap),
         "anchor_chain_bases": str(len(anchor_sequence)),
@@ -430,11 +478,12 @@ def selected_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[
 
 def segment_sort_key(row: dict[str, str]) -> tuple[int, int, int, int, str]:
     return (
+        -parse_int(row.get("mate_chain_bases", "0")),
+        -parse_int(row.get("ladder_pair_count", "0")),
         -parse_int(row.get("mate_overlap_bases", "0")),
         -parse_int(row.get("anchor_overlap_bases", "0")),
         -parse_int(row.get("component_novel_kmers", "0")),
-        -parse_int(row.get("mate_chain_bases", "0")),
-        row.get("ladder_pair", ""),
+        row.get("ladder_pairs", ""),
     )
 
 
@@ -461,9 +510,13 @@ def summary_row(
         "max_mate_overlap_bases": str(
             max((parse_int(row.get("mate_overlap_bases", "0")) for row in rows), default=0)
         ),
+        "max_ladder_pair_count": str(
+            max((parse_int(row.get("ladder_pair_count", "0")) for row in rows), default=0)
+        ),
         "max_component_novel_kmers": str(
             max((parse_int(row.get("component_novel_kmers", "0")) for row in rows), default=0)
         ),
+        "max_ladder_pairs": str(args.max_ladder_pairs),
         "min_anchor_overlap_bases": str(args.min_anchor_overlap_bases),
         "min_mate_overlap_bases": str(args.min_mate_overlap_bases),
         "component_kmer_k": str(args.component_kmer_k),
@@ -534,10 +587,10 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
                 f"{row['materialized_record']}"
                 f" source={row['segment_id']}"
                 f" focal_pair={row['focal_pair']}"
-                f" ladder_pair={row['ladder_pair']}"
+                f" ladder_pairs={row['ladder_pairs']}"
                 f" direction={row['direction']}"
-                f" anchor_overlap={row['anchor_overlap_bases']}"
-                f" mate_overlap={row['mate_overlap_bases']}"
+                f" anchor_overlap_profile={row['anchor_overlap_profile']}"
+                f" mate_overlap_profile={row['mate_overlap_profile']}"
                 f" len={len(row['segment_sequence'])}"
                 f" materialized_terminal_pair_ladder_segment=true"
             ),

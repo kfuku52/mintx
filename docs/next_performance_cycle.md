@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 203 extends `bench/materialize_terminal_pair_ladder_segments.py` from a
+  one-step paired ladder to a bounded multi-pair ladder with
+  `--max-ladder-pairs`. The default remains two pairs for Cycle202-compatible
+  behavior, but the Cycle203 replay allows three pairs and replaces the
+  standalone Cycle202 fragment with a longer, pair-consistent chain from the
+  Cycle201 assembly. On AT1G30814.2, the selected predecessor ladder is now
+  `read1370 -> read2636 -> read2659`: anchor-side overlaps are `51;35` bp,
+  mate-side overlaps are `44;28` bp, the anchor chain is `139` bp, and the
+  emitted mate-side segment grows from `122` bp to `153` bp while keeping all
+  `129` 25-mers read-supported. The guarded replay still has only one ladder
+  record, so record inflation does not increase relative to Cycle202
+  (`242` records, record inflation `0.8066666666666666`), and precision,
+  uncontained contigs, and path-chimeric records remain `1.0`, `0`, and `0`.
+  Mean transcript coverage improves from `0.1931584531469534` to
+  `0.19322348356440672` versus Cycle202; k-mer recall remains
+  `0.09939949269251909` because the longer segment's extra 31 bp add interval
+  coverage but no new unique truth k-mers. On AT1G30814.2 specifically,
+  interval coverage moves from `0.4713656387665198` to `0.4908747640025173`,
+  covered bases rise from `749` to `780`, and the right gap shrinks by `31`
+  bases (`210 -> 179`). Full recall, contained recall, full-or-contained
+  recall, and partial recall remain unchanged (`0.0`, `0.0`, `0.0`, and
+  `0.6533333333333333`). The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle203/cycle203_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle203/cycle203_performance_details.tsv`.
+  The next implementation should use this longer ladder as the downstream
+  anchor for a gap-bounded bridge/stitch back toward `pair_gap_read_chain_stitch_1`,
+  ideally requiring either a read-supported local path across the remaining
+  `179` bp right gap or another paired ladder that shortens that gap further;
 - Cycle 202 adds `bench/materialize_terminal_pair_ladder_segments.py`, a
   guarded paired-overlap ladder materializer for the exact-boundary blocker
   exposed in Cycles200-201. Instead of requiring a direct seed walk from the
