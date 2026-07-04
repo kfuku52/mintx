@@ -313,7 +313,7 @@ def summarize(
         "replay_per_transcript": str(args.replay_per_transcript),
         "selected": str(args.selected or ""),
         "selected_rows": str(len(selected)),
-        "selected_added_bases": str(sum(parse_int(row.get("added_bases")) for row in selected)),
+        "selected_added_bases": str(sum(selected_added_bases(row) for row in selected)),
         "transcripts": str(len(shared)),
         "changed_transcripts": str(len(records)),
         "interval_improved_transcripts": count_if(interval_deltas, lambda value: value > 0),
@@ -384,6 +384,13 @@ def summarize(
     output.update(target_summary(paired_rows, args))
     output.update(completion_summary(paired_rows, args))
     return output
+
+
+def selected_added_bases(row: dict[str, str]) -> int:
+    for field in ("added_bases", "extension_bases", "selected_extension_bases"):
+        if row.get(field) not in (None, ""):
+            return parse_int(row.get(field))
+    return 0
 
 
 def target_summary(

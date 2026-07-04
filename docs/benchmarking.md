@@ -150,6 +150,18 @@ k-mers should not be materialized unless at least one novel k-mer, or a stricter
 configured count, is supported by multiple read pairs. This keeps read-supported
 but single-fragment junctions diagnostic while allowing pair-supported right
 terminal extensions to be replayed under the usual no-regression gates.
+When a replay shows that short novel tails can slip through this small-novel
+bypass, enable
+`--component-novel-pair-guard-applies-to-all-novelty`. This makes the
+component-novel pair-count and fraction guards apply to every candidate with
+novel k-mers, regardless of `--max-single-pair-component-novel-kmers`, and
+records the decision in
+`component_novel_pair_guard_applies_to_all_novelty` plus per-row
+`component_novel_pair_guard_applied`. Treat it as the preferred promotion path
+for short-overlap terminal growth: the new tail must be independently observed
+by multiple read pairs before it can replace a partial record, then the replay
+still has to preserve k-mer precision, uncontained records, path-chimeric
+records, and per-transcript coverage.
 When relaxing the overlap threshold further, also gate on the fraction of
 component-novel k-mers with independent pair support. The absolute-count guard
 prevents wholly single-fragment novelty, while the fraction guard prevents a

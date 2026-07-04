@@ -229,6 +229,86 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(row["min_component_novel_pair_support"], "1")
             self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
 
+    def test_all_novelty_pair_guard_disables_small_novel_bypass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nCCCCGGGG\n+\n########\n")
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--component-fasta",
+                str(component),
+                "--left",
+                str(left),
+                "--right",
+                str(right),
+                "--side",
+                "left",
+                "--min-overlap-bases",
+                "4",
+                "--component-kmer-k",
+                "4",
+                "--component-novel-pair-support-threshold",
+                "2",
+                "--min-selected-component-novel-pair-supported-kmers",
+                "1",
+                "--max-single-pair-component-novel-kmers",
+                "10",
+                "--read-kmer-support-k",
+                "4",
+            ]
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_row = read_tsv(accepted_out)[0]
+            self.assertEqual(accepted_row["materialization_ready"], "true")
+            self.assertEqual(accepted_row["component_novel_kmers"], "4")
+            self.assertEqual(accepted_row["component_novel_pair_guard_applied"], "false")
+            self.assertEqual(read_tsv(accepted_summary)[0]["selected_rows"], "1")
+
+            rejected_out = root / "rejected.tsv"
+            rejected_summary = root / "rejected.summary.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--component-novel-pair-guard-applies-to-all-novelty",
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(rejected_summary),
+                ],
+                check=True,
+            )
+
+            rejected_row = read_tsv(rejected_out)[0]
+            self.assertEqual(rejected_row["materialization_ready"], "false")
+            self.assertEqual(rejected_row["materialize_reason"], "component_novel_pair_support")
+            self.assertEqual(rejected_row["component_novel_pair_guard_applied"], "true")
+            rejected_summary_row = read_tsv(rejected_summary)[0]
+            self.assertEqual(rejected_summary_row["selected_rows"], "0")
+            self.assertEqual(
+                rejected_summary_row[
+                    "component_novel_pair_guard_applies_to_all_novelty"
+                ],
+                "true",
+            )
+
     def test_component_novel_pair_support_fraction_guard_rejects_sparse_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

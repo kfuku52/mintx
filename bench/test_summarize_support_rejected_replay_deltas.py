@@ -45,7 +45,11 @@ class SummarizeSupportRejectedReplayDeltasTest(unittest.TestCase):
                 + "tx3\tg3\tcg3\t100\tpartial\t0.90\t0.95\t0\t1\t5\t5\t10\t"
                 "5-94\tnew3\n"
             )
-            selected.write_text("candidate_id\tadded_bases\nrt1\t34\nrt2\t5\n")
+            selected.write_text(
+                "candidate_id\tadded_bases\textension_bases\n"
+                "rt1\t34\t\n"
+                "rt2\t\t5\n"
+            )
             summary = root / "summary.tsv"
             records = root / "records.tsv"
 

@@ -44,6 +44,8 @@ OUTPUT_FIELDS = [
     "component_existing_kmers",
     "component_novel_kmers",
     "component_novel_pair_support_threshold",
+    "component_novel_pair_guard_applies_to_all_novelty",
+    "component_novel_pair_guard_applied",
     "effective_min_component_novel_pair_supported_kmers",
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
@@ -100,6 +102,7 @@ SUMMARY_FIELDS = [
     "min_selected_mate_source_kmers",
     "low_overlap_min_selected_mate_source_kmers",
     "ultra_low_overlap_min_selected_mate_source_kmers",
+    "component_novel_pair_guard_applies_to_all_novelty",
     "max_single_pair_component_novel_kmers",
     "mate_source_kmer_k",
     "min_chained_extension_mate_source_kmers",
@@ -222,6 +225,15 @@ def main() -> int:
         help=(
             "allow candidates with at most this many component-novel k-mers to bypass "
             "--min-selected-component-novel-pair-supported-kmers"
+        ),
+    )
+    parser.add_argument(
+        "--component-novel-pair-guard-applies-to-all-novelty",
+        action="store_true",
+        help=(
+            "apply component-novel pair-count and fraction guards to every "
+            "candidate with component-novel k-mers, disabling the small-novel "
+            "--max-single-pair-component-novel-kmers bypass"
         ),
     )
     parser.add_argument(
@@ -583,6 +595,10 @@ def extension_row(
         "component_novel_pair_support_threshold": str(
             args.component_novel_pair_support_threshold
         ),
+        "component_novel_pair_guard_applies_to_all_novelty": str(
+            args.component_novel_pair_guard_applies_to_all_novelty
+        ).lower(),
+        "component_novel_pair_guard_applied": "false",
         "effective_min_component_novel_pair_supported_kmers": str(
             effective_min_pair_supported_kmers(args)
         ),
@@ -622,6 +638,7 @@ def extension_row(
         for count in novel_pair_support_counts
     )
     novel_pair_supported_fraction = novel_pair_supported / novel if novel else 0.0
+    pair_guard_applied = component_novel_pair_guard_applies(novel, args)
     effective_min_kmers = effective_min_pair_supported_kmers(args)
     effective_min_fraction = effective_min_pair_supported_fraction(args)
     min_novel_pair_support = min(novel_pair_support_counts) if novel_pair_support_counts else 0
@@ -642,6 +659,7 @@ def extension_row(
             "component_kmers": str(len(kmers)),
             "component_existing_kmers": str(existing),
             "component_novel_kmers": str(novel),
+            "component_novel_pair_guard_applied": str(pair_guard_applied).lower(),
             "effective_min_component_novel_pair_supported_kmers": str(
                 effective_min_kmers
             ),
@@ -674,13 +692,13 @@ def extension_row(
         reason = "component_novel_kmers_too_high"
     elif (
         effective_min_kmers
-        and novel > args.max_single_pair_component_novel_kmers
+        and pair_guard_applied
         and novel_pair_supported < effective_min_kmers
     ):
         reason = "component_novel_pair_support"
     elif (
         effective_min_fraction
-        and novel > args.max_single_pair_component_novel_kmers
+        and pair_guard_applied
         and novel_pair_supported_fraction < effective_min_fraction
     ):
         reason = "component_novel_pair_support_fraction"
@@ -702,6 +720,14 @@ def extension_row(
     row["materialization_ready"] = str(ready).lower()
     row["materialize_reason"] = reason
     return row
+
+
+def component_novel_pair_guard_applies(novel: int, args: argparse.Namespace) -> bool:
+    if novel <= 0:
+        return False
+    if args.component_novel_pair_guard_applies_to_all_novelty:
+        return True
+    return novel > args.max_single_pair_component_novel_kmers
 
 
 def count_mate_source_kmers(pair, read_name: str, source_sequence: str, k: int) -> int:
@@ -949,6 +975,9 @@ def summary_row(
         "ultra_low_overlap_min_selected_mate_source_kmers": str(
             args.ultra_low_overlap_min_selected_mate_source_kmers
         ),
+        "component_novel_pair_guard_applies_to_all_novelty": str(
+            args.component_novel_pair_guard_applies_to_all_novelty
+        ).lower(),
         "max_single_pair_component_novel_kmers": str(
             args.max_single_pair_component_novel_kmers
         ),

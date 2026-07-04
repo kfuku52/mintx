@@ -6,6 +6,43 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 220 promotes the next read-supported overlap-layout guard for
+  partial-to-full work: `bench/materialize_terminal_read_overlap_extensions.py`
+  now exposes
+  `--component-novel-pair-guard-applies-to-all-novelty`, which applies the
+  component-novel pair-count and pair-fraction guards to every candidate with
+  novel k-mers instead of allowing short novel tails to bypass the guard via
+  `--max-single-pair-component-novel-kmers`. This borrows the conservative
+  read-thread/paired-evidence idea from graph assemblers while keeping MinTx's
+  low-RAM replay audit: a terminal read overlap is materialized only when the
+  new tail is independently observed by read pairs and the whole replay
+  preserves strict precision/chimera gates. Starting from Cycle219's
+  `replay_cycle219_gap8_terminal_mate_bridges.fa`, the accepted Cycle220 replay
+  runs both-side overlap passes `20;18;15;12;10;8;7;6;5` with global
+  pair-supported novel floor `30`, fraction `0.5`, the previous low/ultra-low
+  tiers, the ultra-low mate-source floor `50`, and the new all-novel guard.
+  It selects one replacement,
+  `terminal_read_overlap_extension_22` left-extended by `read2203/2`, adding
+  `63` bp with `12` bp overlap and `63/63` independently pair-supported
+  component-novel k-mers. Evaluation keeps strict full, truth-contained, and
+  full-or-contained recall at `0.0`; keeps partial, interval-25, interval-50,
+  and interval-75 recall unchanged; keeps k-mer precision `1.0`, uncontained
+  records `0`, and path-chimeric records `0`; and raises mean transcript
+  coverage from Cycle219 `0.2020375984070496` to `0.20215725652670768`, k-mer
+  recall from `0.10728221795103766` to `0.10749729447389893`, and mean largest
+  gap from `1406.22` to `1406.01` while adding only `63` evaluated bases and
+  no extra evaluated records. The per-transcript delta audit reports `3`
+  changed transcripts, `1` interval-improved transcript, `0` interval-worsened
+  transcripts, `3` k-mer-improved transcripts, `0` k-mer-worsened transcripts,
+  and `63` fewer uncovered terminal bases, but no new interval-25/50/75 or full
+  conversion. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle220/cycle220_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle220/cycle220_performance_details.tsv`.
+  The next cycle should consume this newly safe endpoint with a terminal-to-mate
+  or terminal-to-terminal bridge proof; simply relaxing overlap length again is
+  unlikely to produce full-containing records without reintroducing
+  uncontained/chimeric rows;
 - Cycle 219 consumes Cycle218's mate-anchored endpoints with a bounded
   terminal-to-mate-chain bridge replay instead of relaxing standalone terminal
   overlaps again. The implementation also makes
