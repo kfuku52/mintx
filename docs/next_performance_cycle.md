@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 212 extends `bench/materialize_terminal_read_overlap_extensions.py`
+  with `--no-drop-source-records`, letting guarded read-overlap terminal
+  extensions be appended during calibration instead of always replacing their
+  source records. This preserves shared partial/isoform fragments while testing
+  whether a newly extended path contributes interval bases; replacement remains
+  the default. Starting from Cycle211's micro-overlap replay, the accepted
+  append replay uses guarded both-side passes `20;18;15;12` with independent
+  pair support (`--component-novel-pair-support-threshold 2`,
+  `--min-selected-component-novel-pair-supported-kmers 1`,
+  `--min-selected-component-novel-pair-supported-fraction 0.5`) and full
+  read-k-mer support. It selects `9` extensions (`522` added extension bases)
+  from `84` candidates and keeps precision `1.0`, uncontained records `0`, and
+  path-chimeric records `0`. Versus Cycle211, interval-25 recall improves from
+  `0.31333333333333335` to `0.32` (`94 -> 96` transcripts), mean transcript
+  coverage from `0.19436223766743613` to `0.19653753134567015`, k-mer recall
+  from `0.10172778140031886` to `0.10339035706116707`, and mean largest gap
+  from `1409.9133333333334` to `1408.9633333333334`; `18` transcripts improve
+  in the per-transcript table, and `AT1G57800.1/2` cross the interval-25
+  threshold. Strict full, truth-contained, full-or-contained, partial, and
+  interval-75 recall remain unchanged. A `10` bp follow-up pass is rejected for
+  now because it lowers k-mer precision to `0.9991832734400523` and emits one
+  uncontained/path-chimeric record. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle212/cycle212_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle212/cycle212_performance_details.tsv`.
+  The next cycle should turn these safer appended terminal extensions into
+  source-aware replacement or overlap-stitch candidates that reduce record
+  inflation without losing the new interval-25 gains;
 - Cycle 211 adds `bench/materialize_terminal_overlap_stitches.py`, a
   truth-free terminal-overlap stitch materializer modeled on conservative
   overlap-layout/string-graph compaction: exact suffix-prefix record overlaps

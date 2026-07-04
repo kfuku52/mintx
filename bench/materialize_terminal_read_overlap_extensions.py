@@ -86,6 +86,7 @@ SUMMARY_FIELDS = [
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
+    "drop_source_records",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -152,6 +153,12 @@ def main() -> int:
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
+    parser.add_argument(
+        "--drop-source-records",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="replace selected source records in the replay FASTA",
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
@@ -281,9 +288,12 @@ def materialize_passes(
             next_materialized_index += 1
 
         drops = {row["source_record"] for row in pass_selected}
-        active_components = [
-            record for record in active_components if record.name not in drops
-        ] + materialized_records(pass_selected)
+        retained = (
+            [record for record in active_components if record.name not in drops]
+            if args.drop_source_records
+            else active_components
+        )
+        active_components = retained + materialized_records(pass_selected)
         rows.extend(pass_rows)
         selected.extend(pass_selected)
 
@@ -572,7 +582,7 @@ def summary_row(
     pass_bases: list[int],
     args: argparse.Namespace,
 ) -> dict[str, str]:
-    drops = {row["source_record"] for row in selected}
+    drops = {row["source_record"] for row in selected} if args.drop_source_records else set()
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -633,6 +643,7 @@ def summary_row(
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
+        "drop_source_records": str(args.drop_source_records).lower(),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),

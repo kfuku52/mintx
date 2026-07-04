@@ -937,6 +937,18 @@ degraded replay under `work/readterm-partial-to-full-cycle211/` uses
 precision and uncontained safety, but it does not yet improve full or interval
 recall.
 
+`bench/materialize_terminal_read_overlap_extensions.py` supports the matching
+terminal-extension replay. By default selected extensions replace their source
+records, matching the conservative production-style patch path. For
+partial-to-full calibration, add `--no-drop-source-records` to append extended
+records while keeping the original partials; this is useful when the source is
+shared by multiple isoforms and a replacement might hide interval evidence. The
+Cycle212 replay under `work/readterm-partial-to-full-cycle212/` combines
+Cycle211 micro-overlap anchors with appended read-overlap passes `20;18;15;12`;
+it raises interval-25 recall and mean transcript coverage with precision `1.0`
+and `0` uncontained records. A looser `10` bp pass is kept diagnostic-only
+because it introduces one uncontained/path-chimeric record.
+
 For simulated runs, `bench/diagnose_deletion_rescue.py` reads a truth FASTA, assembly FASTA, and per-transcript TSV, then reports full-kmer-but-not-full transcripts that could be recovered by deleting one interval from an existing assembly record. This is a truth-assisted diagnostic for designing graph-delete scoring; it is not used for final assembly evaluation.
 
 `bench/diagnose_segment_cover.py` is a broader truth-assisted follow-up diagnostic for full-kmer-but-not-full transcripts. It records whether a miss is explained by a single existing-record deletion, by long exact assembly segments whose union covers most of the truth transcript, by shorter secondary segments, or by genuinely uncovered sequence. It now also reports the greedy truth-coordinate cover records, adjacent transition truth overlap/gap, discarded record prefix/suffix lengths, and whether a truth-trimmed or record-boundary chain would be exact, contained, or uncontained. It is intended to guide evidence scoring for future segment-chain recombination, not to justify adding unscored segment unions to the default transcript output.

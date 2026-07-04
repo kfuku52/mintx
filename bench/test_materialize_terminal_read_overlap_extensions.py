@@ -126,6 +126,59 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(root / "extensions.tsv"), [])
             self.assertEqual(read_tsv(root / "summary.tsv")[0]["selected_rows"], "0")
 
+    def test_can_append_without_dropping_source_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n>other\nACAC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nAAAACCCCGGGG\n+\n############\n")
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            replay = root / "replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--no-drop-source-records",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected = [row for row in read_tsv(out) if row["selected"] == "true"]
+            self.assertEqual(len(selected), 1)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["drop_source_records"], "false")
+            self.assertEqual(summary_row["dropped_source_records"], "0")
+            self.assertEqual(summary_row["output_records"], "3")
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["source", "other", "terminal_read_overlap_extension_1"],
+            )
+
     def test_component_novel_pair_support_guard_rejects_single_pair_novelty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
