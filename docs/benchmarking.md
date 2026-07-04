@@ -4834,6 +4834,64 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 185 Performance Snapshot
+
+Cycle 185 opens the wider paired-read evidence surface that Cycle184 pointed
+to. The new `bench/summarize_terminal_source_signature_read_pairs.py` looks at
+read pairs where one read contains the terminal boundary k-mer, then classifies
+the opposite mate read against existing carrier branches, component k-mers, and
+source-branch-only k-mers. This is a truth-free handoff surface for the next
+fullification step: local terminal-mate walks were exhausted, so the remaining
+question is whether read-pair evidence points outside the exact carrier path.
+
+On the focused AT1G30814.2 source branch `partial_terminal_mate_bridge_5`, the
+terminal boundary k-mer `TTACCAAGTTGTTCCT` has `11` anchored read pairs and `8`
+distinct opposite-mate sequences. Six are carrier-explained by
+`partial_internal_bridge_10` / `partial_terminal_mate_bridge_1`. Two are
+`noncarrier_mate_candidate` rows with component-novel k-mers (`max=45`) and
+carrier match fractions `0.4` and `0.52`; source-signature hits remain `0`
+because this terminal source is itself contained in the carrier records. This
+does not improve recall yet, but it gives the next cycle two concrete
+read-pair-backed noncarrier seeds for support-weighted branch/bubble traversal.
+The accepted assembly remains Cycle184-flat.
+
+Cycle 185 source-signature read-pair surface:
+`work/readterm-partial-to-full-cycle185/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle185/cycle185_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle185/cycle185_performance_details.tsv`.
+Cycle 175 is the 10-cycle baseline and Cycle 184 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 175 | baseline_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 184 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 185 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 185 current | delta Cycle 185 vs Cycle 184 | delta Cycle 185 vs Cycle 175 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| source-pair anchored read pairs | 11 | n/a | n/a |
+| source-pair mate sequence rows | 8 | n/a | n/a |
+| source-pair noncarrier mate candidates | 2 | n/a | n/a |
+| source-pair component-novel candidates | 2 | n/a | n/a |
+| source-pair carrier-explained rows | 6 | n/a | n/a |
+| source-pair max component-novel k-mers | 45 | n/a | n/a |
+| source-pair max source-signature hits | 0 | n/a | n/a |
+| accepted guard status vs Cycle184 | pass | n/a | n/a |
+| accepted guard status vs Cycle175 | pass | n/a | n/a |
+
 ## Cycle 184 Performance Snapshot
 
 Cycle 184 turns the Cycle183 carrier-copy rejection into a bounded

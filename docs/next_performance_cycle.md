@@ -6,6 +6,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 185 adds `bench/summarize_terminal_source_signature_read_pairs.py`, a
+  paired-read anchored continuation surface for the exhausted AT1G30814.2
+  terminal-mate local-walk window. It scans read pairs where one read contains
+  the terminal boundary k-mer and classifies the opposite mate read against
+  existing carrier branches, component k-mers, and source-only k-mers. For
+  `partial_terminal_mate_bridge_5`, the boundary k-mer
+  `TTACCAAGTTGTTCCT` has `11` anchored read pairs and `8` distinct mate
+  sequences. Six are carrier-explained, while `2` are
+  `noncarrier_mate_candidate` rows with component-novel k-mers (`max=45`) and
+  carrier match fractions `0.4` / `0.52`; source-signature hits are `0` because
+  the source branch is contained in the carrier records. The accepted assembly
+  remains Cycle184/Cycle175-flat: full recall `0.0`, full/contained recall
+  `0.0`, partial recall `0.6533333333333333`, mean transcript coverage
+  `0.1928668651461143`, k-mer recall `0.09923562486557717`, precision `1.0`,
+  and `0` uncontained/path-chimeric records. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle185/cycle185_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle185/cycle185_performance_details.tsv`.
+  The next implementation should use these two noncarrier mate reads as seeds
+  for a support-weighted branch/bubble traversal: connect them back to the
+  terminal boundary without crossing the exact carrier extension, require zero
+  unsupported terminal-tail k-mers, and only then consider a guarded
+  materialization;
 - Cycle 184 adds bounded carrier-avoiding local-walk search to
   `bench/probe_partial_terminal_mate_chain_bridges.py` with
   `--avoid-selected-terminal-extension-carrier-duplicate`. When the first
