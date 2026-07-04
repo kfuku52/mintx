@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 178 turns the Cycle177 truth-assisted isoform-retention failure into a
+  truth-free carrier-branch duplicate proxy. The new
+  `bench/summarize_terminal_branch_carrier_proxy.py` checks each materialized
+  branch extension against the suffix/prefix of its
+  `selected_component_containing_records` carriers in the source assembly and
+  reports whether the candidate merely replays an existing carrier branch, plus
+  branch k-mers absent from the input assembly. On the Cycle176 selected-terminal
+  replay, the proxy catches all rejected rows without truth: `4 / 4` branches
+  are `reject_existing_carrier_branch`, carrier extension match fraction is
+  `1.0`, and branch novel k-mers are `0`. This matches the Cycle177
+  truth-assisted `4 / 4` `reject_loses_source_branch` calls, because those
+  branches only extend along the already-emitted AT1G30814.1/AT1G30814.3
+  carrier suffix. The full-bridge replay is not a carrier duplicate (`0 / 5`);
+  all `5` rows require branch validation, mean carrier match fraction is
+  `0.740540419865708`, and max branch novel k-mers is `50`. Those full-bridge
+  rows are still truth-rejected as uncontained, so the next implementation
+  should add the second half of the truth-free selector: after filtering
+  carrier duplicates, reject non-duplicate branches whose extension introduces
+  poorly read-supported or component-incoherent novel k-mers, then replay only
+  candidates that both avoid existing-carrier duplication and pass the
+  read/novel-kmer validation. The accepted Cycle178 assembly remains
+  Cycle177-flat; versus Cycle168 it preserves `3 / 300` interval and `4 / 300`
+  k-mer improvements with no regressions. The cycle-numbered performance table
+  is `work/readterm-partial-to-full-cycle178/cycle178_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle178/cycle178_performance_details.tsv`;
 - Cycle 177 turns the Cycle176 qualitative branch result into an explicit
   isoform-retention audit. The new
   `bench/summarize_terminal_branch_retention.py` joins branch replay applied

@@ -4834,6 +4834,69 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 178 Performance Snapshot
+
+Cycle 178 converts the Cycle177 truth-assisted isoform-retention failure into a
+truth-free carrier-branch duplicate proxy. The new
+`bench/summarize_terminal_branch_carrier_proxy.py` joins branch replay applied
+rows with the source assembly FASTA and branch replay FASTA, then checks
+whether each branch extension is already covered by the suffix or prefix of an
+existing `selected_component_containing_records` carrier. It also reports
+branch k-mers absent from the input assembly, so a candidate that is not an
+existing-carrier duplicate can be sent to stricter validation rather than
+blindly promoted.
+
+On the Cycle176 selected-terminal replay, the proxy catches all of the
+Cycle177 rejected rows without using truth: `4 / 4` branches are
+`reject_existing_carrier_branch`, each has carrier extension match fraction
+`1.0`, and each has `0` branch novel k-mers. This exactly matches the
+truth-assisted `4 / 4` `reject_loses_source_branch` calls from Cycle177,
+because the added AT1G30814 branches merely replay the already-emitted
+`partial_internal_bridge_10` carrier suffix. On the full-bridge replay, the
+proxy does not call a carrier duplicate: `0 / 5` are carrier duplicates,
+`5 / 5` require branch validation, mean carrier match fraction is
+`0.740540419865708`, and max branch novel k-mers is `50`. Those rows are still
+rejected by truth-assisted retention as uncontained, so the next selector needs
+an additional read/novel-kmer validation layer for non-carrier-duplicate
+branches. Cycle178 keeps the Cycle177 accepted assembly unchanged.
+
+Cycle 178 carrier-branch proxy audit:
+`work/readterm-partial-to-full-cycle178/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle178/cycle178_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle178/cycle178_performance_details.tsv`.
+The selected-terminal proxy table is
+`work/readterm-partial-to-full-cycle178/cycle178_selected_terminal_carrier_proxy.tsv`.
+Cycle 168 is the explicit 10-cycle baseline and Cycle 177 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 168 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19248554027303905 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58793 | 1410.8433333333332 |
+| 177 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 178 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 178 current | delta Cycle 178 vs Cycle 177 | delta Cycle 178 vs Cycle 168 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.000381324873075267 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000180937392248365 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | +53 |
+| selected-terminal carrier-duplicate rows | 4 | n/a | n/a |
+| selected-terminal proxy vs retention reject rows | proxy 4 / retention 4 | n/a | n/a |
+| full-bridge proxy requires-validation rows | 5 | n/a | n/a |
+| full-bridge proxy max branch novel k-mers | 50 | n/a | n/a |
+| accepted guard status vs Cycle177 | pass | n/a | n/a |
+| accepted guard status vs Cycle168 | pass | n/a | n/a |
+
 ## Cycle 177 Performance Snapshot
 
 Cycle 177 adds an isoform-retention audit for branch-preserving terminal
