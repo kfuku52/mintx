@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 224 pushes the partial-to-full route through a guarded
+  read-overlap-then-mate-bridge step, borrowing the useful conservative piece
+  of overlap-layout/read-thread assemblers without giving up MinTx's low-RAM
+  replay audit. `bench/materialize_terminal_read_overlap_extensions.py` now
+  supports
+  `--unanchored-min-selected-component-novel-pair-supported-fraction` and
+  `--short-overlap-non-run-source-min-selected-component-novel-pair-supported-fraction`
+  with its matching max-overlap gate. The first guard requires stronger
+  pair-supported novel evidence when a terminal overlap has no read-mate/source
+  anchor and no inherited run-chain mate/source anchor. The second guard
+  tightens short-overlap candidates whose source was not materialized earlier in
+  the current overlap-layout pass, so old terminal fragments cannot keep
+  accepting borderline micro-overlaps unless their novel tail is independently
+  well supported.
+
+  The accepted Cycle224 replay starts from Cycle223. A broad read-overlap
+  ladder without the new guards selected `21` replacements and raised coverage,
+  but it also produced `6` uncontained/path-chimeric records and dropped k-mer
+  precision to `0.9964918539659888`, so it was rejected. The promoted overlap
+  replay keeps the same passes `20;18;15;12;10;8;7;6;5`, applies the previous
+  pair-supported novel floors, adds the unanchored fraction floor `0.6`, and
+  requires non-run-source candidates at `<=15` bp overlap to have fraction
+  `0.8`. That selects `10` read-overlap replacements (`607` extension bases)
+  with precision `1.0`, uncontained records `0`, and path-chimeric records `0`.
+  Reusing those newly shortened termini as mate-chain targets then selects one
+  fully read-supported `AT5G03560` terminal-to-mate bridge:
+  `partial_terminal_mate_bridge_4`, `42` gap-equivalent bases, `150` terminal
+  boundary-extension bases, `148` component-novel k-mers, and component-novel
+  fraction `0.453987730061`. The combined replay still has strict full,
+  truth-contained, and full-or-contained recall at `0.0`, but it converts `2`
+  additional transcripts above interval-25, `5` additional transcripts above
+  interval-50, improves `22` target intervals without interval regressions,
+  and removes `2456` target uncovered bases while keeping k-mer precision
+  `1.0`, uncontained records `0`, and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle214 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.32 | 0.09333333333333334 | 0.056666666666666664 | 0.19726125843545675 | 0.10427797445710248 | 1.0 | 0 | 0.0 | 0.8666666666666667 | 260 | 67041 | 1408.5366666666666 |
+  | Cycle223 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.35 | 0.10666666666666667 | 0.056666666666666664 | 0.20664066221221322 | 0.11033767014089219 | 1.0 | 0 | 0.0 | 0.8966666666666666 | 269 | 70977 | 1402.5366666666666 |
+  | Cycle224 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12333333333333334 | 0.056666666666666664 | 0.21048516178408147 | 0.11292200232828871 | 1.0 | 0 | 0.0 | 0.9 | 270 | 71924 | 1399.6433333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle224/cycle224_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle224/cycle224_performance_details.tsv`.
+  The next cycle should use the `5` new interval-50 conversions and the
+  `AT5G03560` bridge endpoint as explicit stitch targets, looking for a
+  complementary terminal/mate record that can cross interval-75 or
+  full-containing recall without relaxing the full selected-read support,
+  component containment, or replay-level precision/chimera gates;
 - Cycle 223 adds the low-fraction bridge counterpart to Cycle222's terminal
   extension floor: `bench/probe_partial_terminal_mate_chain_bridges.py` now
   supports `--min-selected-component-novel-kmers` and reports

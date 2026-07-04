@@ -246,6 +246,29 @@ lower-novel-count rows, while preserving k-mer precision `1.0`, uncontained
 records `0`, and path-chimeric records `0`. A diagnostic that relaxed whole
 bridge read support and trusted only terminal-extension support was rejected
 because it produced a precision drop plus one uncontained/path-chimeric record.
+Cycle224 adds the corresponding read-overlap layout guard before the
+terminal-to-mate bridge stage. `bench/materialize_terminal_read_overlap_extensions.py`
+now supports
+`--unanchored-min-selected-component-novel-pair-supported-fraction` for
+overlap candidates without read-mate/source or inherited run-chain anchors, and
+`--short-overlap-non-run-source-max-overlap-bases` plus
+`--short-overlap-non-run-source-min-selected-component-novel-pair-supported-fraction`
+for short overlaps whose source was not created earlier in the current layout
+pass. In the focused Arabidopsis partial-to-full replay, the unguarded
+overlap ladder was rejected because it selected `21` replacements but produced
+`6` uncontained/path-chimeric records and k-mer precision
+`0.9964918539659888`. With the new guards (`0.6` unanchored fraction and
+`0.8` non-run-source fraction for overlaps `<=15` bp), Cycle224 selects `10`
+safe overlap replacements, then one `AT5G03560` terminal-to-mate bridge with
+`150` terminal boundary-extension bases and `148` component-novel k-mers. The
+combined replay preserves k-mer precision `1.0`, uncontained records `0`, and
+path-chimeric records `0`; strict full/contained recall remains `0.0`, but
+interval-25 recall rises from Cycle223 `0.35` to `0.3566666666666667`,
+interval-50 recall rises from `0.10666666666666667` to
+`0.12333333333333334`, mean transcript coverage rises from
+`0.20664066221221322` to `0.21048516178408147`, and mean largest gap drops to
+`1399.6433333333334`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle224/cycle224_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can
