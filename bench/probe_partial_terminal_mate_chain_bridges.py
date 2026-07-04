@@ -99,6 +99,9 @@ BRIDGE_FIELDS = [
     "selected_terminal_extension_read_unsupported_base_spans",
     "selected_terminal_extension_read_supported_prefix_bases",
     "selected_terminal_extension_read_supported_suffix_bases",
+    "selected_terminal_gap_closed_fraction",
+    "selected_terminal_gap_overrun_bases",
+    "selected_terminal_gap_remaining_bases",
     "selected_terminal_extension_carrier_duplicate",
     "selected_terminal_extension_best_carrier_record",
     "selected_terminal_extension_best_carrier_orientation",
@@ -144,6 +147,9 @@ SUMMARY_FIELDS = [
     "selected_gap_filtered_rows",
     "selected_terminal_boundary_filtered_rows",
     "selected_terminal_extension_bases_filtered_rows",
+    "selected_terminal_gap_closed_filtered_rows",
+    "selected_terminal_gap_overrun_filtered_rows",
+    "selected_terminal_gap_remaining_filtered_rows",
     "selected_read_kmer_trim_required_filtered_rows",
     "selected_trim_filtered_rows",
     "selected_read_kmer_support_fraction_filtered_rows",
@@ -187,6 +193,9 @@ SUMMARY_FIELDS = [
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
     "min_selected_terminal_extension_bases",
+    "min_selected_terminal_gap_closed_fraction",
+    "max_selected_terminal_gap_overrun_bases",
+    "max_selected_terminal_gap_remaining_bases",
     "max_extension_bases",
     "selected_trim_left_bases",
     "selected_trim_right_bases",
@@ -333,6 +342,30 @@ def main() -> int:
         help=(
             "minimum newly added terminal-extension bases required before a "
             "ready bridge can be selected"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-terminal-gap-closed-fraction",
+        type=float,
+        help=(
+            "minimum fraction of the source terminal gap closed by the selected "
+            "terminal extension before a ready bridge can be selected"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-terminal-gap-overrun-bases",
+        type=int,
+        help=(
+            "maximum bases by which the selected terminal extension may exceed "
+            "the source terminal gap before a ready bridge can be selected"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-terminal-gap-remaining-bases",
+        type=int,
+        help=(
+            "maximum source terminal gap bases allowed to remain after the "
+            "selected terminal extension before a ready bridge can be selected"
         ),
     )
     parser.add_argument("--max-extension-bases", type=int, default=80)
@@ -603,6 +636,21 @@ def main() -> int:
         and args.min_selected_terminal_extension_bases < 0
     ):
         parser.error("--min-selected-terminal-extension-bases must be non-negative")
+    if (
+        args.min_selected_terminal_gap_closed_fraction is not None
+        and not 0 <= args.min_selected_terminal_gap_closed_fraction
+    ):
+        parser.error("--min-selected-terminal-gap-closed-fraction must be non-negative")
+    if (
+        args.max_selected_terminal_gap_overrun_bases is not None
+        and args.max_selected_terminal_gap_overrun_bases < 0
+    ):
+        parser.error("--max-selected-terminal-gap-overrun-bases must be non-negative")
+    if (
+        args.max_selected_terminal_gap_remaining_bases is not None
+        and args.max_selected_terminal_gap_remaining_bases < 0
+    ):
+        parser.error("--max-selected-terminal-gap-remaining-bases must be non-negative")
     if args.max_extension_bases <= 0:
         parser.error("--max-extension-bases must be positive")
     if args.selected_trim_left_bases < 0:
@@ -1110,6 +1158,9 @@ def result_row(
         "selected_terminal_extension_read_unsupported_base_spans": "",
         "selected_terminal_extension_read_supported_prefix_bases": "0",
         "selected_terminal_extension_read_supported_suffix_bases": "0",
+        "selected_terminal_gap_closed_fraction": "0",
+        "selected_terminal_gap_overrun_bases": "0",
+        "selected_terminal_gap_remaining_bases": "0",
         "selected_terminal_extension_carrier_duplicate": "false",
         "selected_terminal_extension_best_carrier_record": "",
         "selected_terminal_extension_best_carrier_orientation": "",
@@ -1362,6 +1413,7 @@ def annotate_bridge_selection_evidence(
         read_trim_counts,
         read_support_counts,
     )
+    annotate_terminal_gap_selection_evidence(rows)
     annotate_component_selection_evidence(
         rows,
         args,
@@ -1555,6 +1607,12 @@ def selected_row_allowed(
         and selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
         < min_terminal_extension_bases
     ):
+        return False
+    if not terminal_gap_closed_fraction_selection_allowed(row, args):
+        return False
+    if not terminal_gap_overrun_selection_allowed(row, args):
+        return False
+    if not terminal_gap_remaining_selection_allowed(row, args):
         return False
     trim = selected_trim_bases(row, args, read_trim_counts)
     if (
@@ -1929,6 +1987,27 @@ def annotate_terminal_extension_read_kmer_support_evidence(
         row["selected_terminal_extension_read_supported_suffix_bases"] = profile[
             "selected_read_supported_suffix_bases"
         ]
+
+
+def annotate_terminal_gap_selection_evidence(rows: list[dict[str, str]]) -> None:
+    for row in rows:
+        extension_bases = parse_int(row.get("selected_terminal_extension_bases", "0"))
+        gap_bases = terminal_gap_bases_for_selection(row)
+        if gap_bases <= 0:
+            closed_fraction = 1.0
+        else:
+            closed_fraction = min(extension_bases, gap_bases) / gap_bases
+        row["selected_terminal_gap_closed_fraction"] = format_float(closed_fraction)
+        row["selected_terminal_gap_overrun_bases"] = str(max(0, extension_bases - gap_bases))
+        row["selected_terminal_gap_remaining_bases"] = str(max(0, gap_bases - extension_bases))
+
+
+def terminal_gap_bases_for_selection(row: dict[str, str]) -> int:
+    if row.get("source_kind", "") == "terminal":
+        return parse_int(row.get("source_terminal_gap_bases", "0"))
+    if row.get("target_kind", "") == "terminal":
+        return parse_int(row.get("target_terminal_gap_bases", "0"))
+    return 0
 
 
 def terminal_extension_sequence(
@@ -2553,6 +2632,63 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_terminal_gap_closed_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                and getattr(args, "min_selected_terminal_gap_closed_fraction", None)
+                is not None
+                and not terminal_gap_closed_fraction_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
+        "selected_terminal_gap_overrun_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                and terminal_gap_closed_fraction_selection_allowed(row, args)
+                and getattr(args, "max_selected_terminal_gap_overrun_bases", None)
+                is not None
+                and not terminal_gap_overrun_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
+        "selected_terminal_gap_remaining_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                and terminal_gap_closed_fraction_selection_allowed(row, args)
+                and terminal_gap_overrun_selection_allowed(row, args)
+                and getattr(args, "max_selected_terminal_gap_remaining_bases", None)
+                is not None
+                and not terminal_gap_remaining_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
         "selected_read_kmer_trim_required_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -2565,6 +2701,7 @@ def summary_row(
                     args,
                     read_trim_counts,
                 )
+                and terminal_gap_geometry_selection_allowed(row, args)
                 and args.require_selected_read_kmer_trim
                 and sum(
                     selected_trim_bases(row, args, read_trim_counts)[key]
@@ -3014,6 +3151,21 @@ def summary_row(
             if args.min_selected_terminal_extension_bases is None
             else str(args.min_selected_terminal_extension_bases)
         ),
+        "min_selected_terminal_gap_closed_fraction": (
+            ""
+            if args.min_selected_terminal_gap_closed_fraction is None
+            else format_float(args.min_selected_terminal_gap_closed_fraction)
+        ),
+        "max_selected_terminal_gap_overrun_bases": (
+            ""
+            if args.max_selected_terminal_gap_overrun_bases is None
+            else str(args.max_selected_terminal_gap_overrun_bases)
+        ),
+        "max_selected_terminal_gap_remaining_bases": (
+            ""
+            if args.max_selected_terminal_gap_remaining_bases is None
+            else str(args.max_selected_terminal_gap_remaining_bases)
+        ),
         "max_extension_bases": str(args.max_extension_bases),
         "selected_trim_left_bases": str(args.selected_trim_left_bases),
         "selected_trim_right_bases": str(args.selected_trim_right_bases),
@@ -3202,6 +3354,80 @@ def terminal_extension_bases_selection_allowed(
         min_bases is None
         or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
         >= min_bases
+    )
+
+
+def terminal_gap_closed_fraction_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_fraction = getattr(args, "min_selected_terminal_gap_closed_fraction", None)
+    return (
+        min_fraction is None
+        or terminal_gap_closed_fraction_for_selection(row) >= min_fraction
+    )
+
+
+def terminal_gap_overrun_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_overrun = getattr(args, "max_selected_terminal_gap_overrun_bases", None)
+    return (
+        max_overrun is None
+        or terminal_gap_overrun_bases_for_selection(row) <= max_overrun
+    )
+
+
+def terminal_gap_remaining_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_remaining = getattr(args, "max_selected_terminal_gap_remaining_bases", None)
+    return (
+        max_remaining is None
+        or terminal_gap_remaining_bases_for_selection(row) <= max_remaining
+    )
+
+
+def terminal_gap_geometry_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        terminal_gap_closed_fraction_selection_allowed(row, args)
+        and terminal_gap_overrun_selection_allowed(row, args)
+        and terminal_gap_remaining_selection_allowed(row, args)
+    )
+
+
+def terminal_gap_closed_fraction_for_selection(row: dict[str, str]) -> float:
+    if row.get("selected_terminal_gap_closed_fraction", "") != "":
+        return parse_float(row.get("selected_terminal_gap_closed_fraction", "0"))
+    gap_bases = terminal_gap_bases_for_selection(row)
+    extension_bases = parse_int(row.get("selected_terminal_extension_bases", "0"))
+    if gap_bases <= 0:
+        return 1.0
+    return min(extension_bases, gap_bases) / gap_bases
+
+
+def terminal_gap_overrun_bases_for_selection(row: dict[str, str]) -> int:
+    if row.get("selected_terminal_gap_overrun_bases", "") != "":
+        return parse_int(row.get("selected_terminal_gap_overrun_bases", "0"))
+    return max(
+        0,
+        parse_int(row.get("selected_terminal_extension_bases", "0"))
+        - terminal_gap_bases_for_selection(row),
+    )
+
+
+def terminal_gap_remaining_bases_for_selection(row: dict[str, str]) -> int:
+    if row.get("selected_terminal_gap_remaining_bases", "") != "":
+        return parse_int(row.get("selected_terminal_gap_remaining_bases", "0"))
+    return max(
+        0,
+        terminal_gap_bases_for_selection(row)
+        - parse_int(row.get("selected_terminal_extension_bases", "0")),
     )
 
 
@@ -3435,6 +3661,18 @@ def selection_reason(args: argparse.Namespace) -> str:
         if min_extension_bases is not None
         else ""
     )
+    terminal_gap_filters = ""
+    min_gap_closed = getattr(args, "min_selected_terminal_gap_closed_fraction", None)
+    if min_gap_closed is not None:
+        terminal_gap_filters += (
+            f";terminal_gap_closed_fraction>={format_float(min_gap_closed)}"
+        )
+    max_gap_overrun = getattr(args, "max_selected_terminal_gap_overrun_bases", None)
+    if max_gap_overrun is not None:
+        terminal_gap_filters += f";terminal_gap_overrun_bases<={max_gap_overrun}"
+    max_gap_remaining = getattr(args, "max_selected_terminal_gap_remaining_bases", None)
+    if max_gap_remaining is not None:
+        terminal_gap_filters += f";terminal_gap_remaining_bases<={max_gap_remaining}"
     trim = ""
     if args.selected_trim_left_bases or args.selected_trim_right_bases:
         trim = (
@@ -3550,7 +3788,8 @@ def selection_reason(args: argparse.Namespace) -> str:
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
-        f"{safe}{boundary}{extension_bases}{trim}{read_trim}{require_read_trim};"
+        f"{safe}{boundary}{extension_bases}{terminal_gap_filters}"
+        f"{trim}{read_trim}{require_read_trim};"
         f"non_overlapping_source_records{endpoint_filters}"
         f"{read_support_filters}{component_filters}"
     )

@@ -359,6 +359,26 @@ audit reports `13` changed transcripts, `12` interval-improved transcripts,
 k-mer precision still `1.0` and `0` uncontained/path-chimeric records. The
 cycle-numbered table is
 `work/readterm-partial-to-full-cycle229/cycle229_performance_summary.tsv`.
+Cycle230 adds terminal-gap geometry gates to
+`bench/probe_partial_terminal_mate_chain_bridges.py`: selected bridge rows now
+carry `selected_terminal_gap_closed_fraction`,
+`selected_terminal_gap_overrun_bases`, and
+`selected_terminal_gap_remaining_bases`, and the probe can require minimum gap
+closed fraction plus maximum overrun/remaining gap before materialization. The
+cycle regenerated terminal pair windows and mate chains from the Cycle229
+replay. The newly added `partial_terminal_extension_91..97` endpoints were
+present as terminal targets, but they still had no local read-walk bridge. Two
+relaxed diagnostics were rejected: a single-mate AT4G03450 bridge created `1`
+novel-kmer uncontained/path-chimeric record, and a zero-component-novel
+AT2G16970 bridge created `1` truth-kmer-supported uncontained/path-chimeric
+record without coverage gain. The accepted Cycle230 bridge replay broadens the
+endpoint surface but requires gap closed fraction `0.5`, overrun at most `20`
+bases, and remaining gap at most `100` bases; it selects `0` bridges, filtering
+three rows on closed fraction and three on overrun. The replay FASTA is
+byte-identical to Cycle229, so all recall/coverage metrics are unchanged while
+k-mer precision remains `1.0` with `0` uncontained/path-chimeric records. The
+cycle-numbered table is
+`work/readterm-partial-to-full-cycle230/cycle230_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

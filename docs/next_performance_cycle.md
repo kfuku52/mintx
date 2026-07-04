@@ -6,6 +6,60 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 230 adds terminal-gap geometry evidence to the terminal-to-mate bridge
+  probe. `bench/probe_partial_terminal_mate_chain_bridges.py` now reports
+  `selected_terminal_gap_closed_fraction`,
+  `selected_terminal_gap_overrun_bases`, and
+  `selected_terminal_gap_remaining_bases`, with matching selection gates
+  `--min-selected-terminal-gap-closed-fraction`,
+  `--max-selected-terminal-gap-overrun-bases`, and
+  `--max-selected-terminal-gap-remaining-bases`. This is the paired-scaffold
+  counterpart to the gap gates already used by terminal extension
+  materialization: a bridge can be read-kmer-supported and mate-supported, but
+  it should still match the terminal gap it claims to close.
+
+  Starting from Cycle229, the cycle regenerated terminal targets, terminal
+  pair windows, mate sequences, and mate chains on
+  `replay_cycle229_mate_contained_terminal_extensions.fa`. The newly added
+  `partial_terminal_extension_91..97` records were present as right-terminal
+  targets, but all of their terminal-to-mate bridge attempts remained
+  `no_local_walk` under the current read graph. Two broader diagnostics showed
+  why the new gate is needed. A single-mate relaxed diagnostic selected one
+  AT4G03450 bridge and slightly raised k-mer recall, but dropped k-mer
+  precision to `0.9992869875222816` and created `1` uncontained /
+  path-chimeric record. A zero-component-novel endpoint diagnostic selected one
+  AT2G16970 bridge, preserved k-mer precision, but added `1`
+  truth-kmer-supported uncontained/path-chimeric record and no coverage gain.
+  The accepted Cycle230 replay therefore uses the broader source/target
+  endpoint surface but requires terminal gap closed fraction `0.5`, terminal
+  gap overrun at most `20` bases, and terminal gap remaining at most `100`
+  bases. It selects `0` bridges: three candidates fail gap-closed fraction and
+  three fail overrun. The replay FASTA is byte-identical to Cycle229.
+
+  This is a safety/instrumentation cycle, not a recall-improvement cycle.
+  Full, contained, full-or-contained, partial, interval-threshold recall, mean
+  coverage, k-mer recall, record count, and gap metrics are unchanged from
+  Cycle229. Compared with Cycle220, the current line is still ahead on
+  interval-25/50/75, mean transcript coverage, and k-mer recall, while
+  preserving k-mer precision `1.0`, uncontained records `0`, and path-chimeric
+  records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle220 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.33666666666666667 | 0.1 | 0.056666666666666664 | 0.20215725652670768 | 0.10749729447389893 | 1.0 | 0 | 0.0 | 0.8733333333333333 | 262 | 68606 | 1406.01 |
+  | Cycle229 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2124977635114382 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9366666666666666 | 281 | 75813 | 1399.3566666666666 |
+  | Cycle230 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2124977635114382 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9366666666666666 | 281 | 75813 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle230/cycle230_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle230/cycle230_performance_details.tsv`.
+  The next cycle should stop trying to rescue these six local-walk bridges by
+  threshold relaxation alone. The remaining actionable route is the
+  high-coverage `terminal_extend` backlog (`24` left, `1` right): build a
+  longer source-side extension or same-component replacement proof that closes
+  a large fraction of those gaps without overrun, then use the new bridge gap
+  geometry columns as a promotion guard;
 - Cycle 229 adds a paired-evidence gate to the partial terminal extension
   materializer. `bench/materialize_partial_terminal_extensions.py` now accepts
   `--min-candidate-mate-containment-support` and records

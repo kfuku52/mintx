@@ -508,6 +508,91 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             BRIDGES.selection_reason(args),
         )
 
+    def test_terminal_gap_geometry_filters_short_and_overrun_extensions(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            min_selected_terminal_extension_bases=10,
+            min_selected_terminal_gap_closed_fraction=0.5,
+            max_selected_terminal_gap_overrun_bases=20,
+            max_selected_terminal_gap_remaining_bases=100,
+            require_safe=False,
+            walk_k=13,
+            ready_min_path_edge_count=2,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            selected_read_unsupported_island_trim="none",
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            min_selected_terminal_extension_read_kmer_support_fraction=None,
+            max_selected_terminal_extension_read_unsupported_kmers=None,
+            avoid_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            min_selected_component_novel_kmers=None,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=None,
+            max_selected_component_novel_kmers=None,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_terminal_gap_bases": "120",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "80",
+            "selected_terminal_extension_bases": "80",
+            "bridge_sequence": "A" * 160,
+        }
+
+        BRIDGES.annotate_terminal_gap_selection_evidence([row])
+        self.assertEqual(row["selected_terminal_gap_closed_fraction"], "0.666666666667")
+        self.assertEqual(row["selected_terminal_gap_overrun_bases"], "0")
+        self.assertEqual(row["selected_terminal_gap_remaining_bases"], "40")
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        short = row.copy()
+        short["selected_terminal_extension_bases"] = "50"
+        BRIDGES.annotate_terminal_gap_selection_evidence([short])
+        self.assertFalse(BRIDGES.selected_row_allowed(short, args))
+        self.assertEqual(short["selected_terminal_gap_remaining_bases"], "70")
+
+        overrun = row.copy()
+        overrun["selected_terminal_extension_bases"] = "145"
+        BRIDGES.annotate_terminal_gap_selection_evidence([overrun])
+        self.assertFalse(BRIDGES.selected_row_allowed(overrun, args))
+        self.assertEqual(overrun["selected_terminal_gap_overrun_bases"], "25")
+
+        remaining = row.copy()
+        remaining["selected_terminal_extension_bases"] = "15"
+        BRIDGES.annotate_terminal_gap_selection_evidence([remaining])
+        self.assertFalse(BRIDGES.selected_row_allowed(remaining, args))
+        self.assertEqual(remaining["selected_terminal_gap_remaining_bases"], "105")
+
+        self.assertIn(
+            "terminal_gap_closed_fraction>=0.5",
+            BRIDGES.selection_reason(args),
+        )
+        self.assertIn(
+            "terminal_gap_overrun_bases<=20",
+            BRIDGES.selection_reason(args),
+        )
+        self.assertIn(
+            "terminal_gap_remaining_bases<=100",
+            BRIDGES.selection_reason(args),
+        )
+
     def test_read_kmer_support_evidence_counts_unsupported_kmers(self) -> None:
         args = SimpleNamespace(
             selected_trim_left_bases=0,
