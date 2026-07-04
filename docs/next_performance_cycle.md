@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 198 adds `bench/materialize_pair_gap_read_chain_segments.py`, a guarded
+  replay materializer for read-chain-supported pair-gap subintervals. This is a
+  conservative partial-to-full step modeled after overlap/string-graph
+  assemblers: do not accept the whole low-support bridge when it creates an
+  unsafe recombinant record; instead, cut out only the subinterval directly
+  spanned by an overlapping read chain and keep it as an explicit bridge
+  fragment for the next stitch. On the Cycle197 AT1G30814.2 no-RC probe,
+  `terminal_source_pair_candidate_1` contributes one selected segment from
+  read-chain span `49-164` (`115` bp, `2` read pairs, read-support fraction
+  `1.0`). The segment materializes as `pair_gap_read_chain_segment_1`, is
+  truth-contained in evaluation, has truth k-mer precision `1.0`, and adds no
+  uncontained or path-chimeric record. This still does not fullify the
+  transcript: Cycle198 full recall, truth-contained recall, and
+  full-or-contained recall remain `0.0`, and partial recall remains
+  `0.6533333333333333`. It is nevertheless the first accepted movement on this
+  recent blocker: mean transcript coverage rises from `0.1928668651461143` to
+  `0.19290252698794358`, k-mer recall rises from `0.09923562486557717` to
+  `0.09929366138761911`, precision stays `1.0`, and uncontained/path-chimeric
+  records stay `0`. The cost is one extra evaluated record (`241 -> 242`) and
+  `+115` evaluated bases. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle198/cycle198_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle198/cycle198_performance_details.tsv`;
+  the next implementation should stitch this accepted bridge fragment into the
+  surrounding AT1G30814 partial records rather than leaving it as a standalone
+  fragment;
 - Cycle 197 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
   low-edge-island read-chain evidence. Cycle196 showed that paired-end mates do
   not locally thread the AT1G30814.2 weak islands, so Cycle197 checks whether
