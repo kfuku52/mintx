@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 228 adds an isoform-retaining short-overlap read extension mode to the
+  terminal read-overlap ladder. `bench/materialize_terminal_read_overlap_extensions.py`
+  now supports
+  `--preserve-short-overlap-source-records-max-overlap-bases`, which keeps a
+  selected source record in the replay when the terminal overlap is at or below
+  the configured length. This borrows the useful isoform-aware behavior from
+  transcript assemblers that keep alternate partial paths: a 5 bp terminal
+  read-overlap can be enough to append a candidate extension, but it is too weak
+  to delete a shared isoform fragment. The earlier replacement diagnostic
+  selected the same three 5 bp-overlap extensions but turned two sibling
+  isoforms from partial to missing; the promoted Cycle228 replay retains those
+  sources and appends the extensions instead.
+
+  Starting from Cycle227, the accepted read-overlap ladder uses the Cycle224/225
+  read and pair-supported-novel guards plus
+  `--preserve-short-overlap-source-records-max-overlap-bases 5`. It selects
+  three read-overlap extensions (`210` extension bases), preserves all three
+  source records, and drops none. Evaluation keeps strict full,
+  truth-contained, and full-or-contained recall at `0.0`, but preserves k-mer
+  precision `1.0`, uncontained records `0`, and path-chimeric records `0`.
+  Partial recall stays `0.6533333333333333`; interval-25 recall rises from
+  Cycle227 `0.3566666666666667` to `0.36`, interval-75 recall rises from
+  `0.056666666666666664` to `0.06`, mean transcript coverage rises to
+  `0.2115304423488708`, and k-mer recall rises to `0.11387789798544991`. The
+  delta audit reports `5` interval-improved transcripts, `0` interval-worsened
+  transcripts, `7` k-mer-improved transcripts, `0` k-mer-worsened transcripts,
+  and `350` fewer target uncovered bases. A follow-up endpoint-evidence
+  terminal-to-mate bridge probe on the Cycle228 replay found `145` ready rows
+  but selected `0` bridges under the current endpoint, read-support, component
+  containment, and component-novel gates; the bridge replay is byte-identical
+  to the read-overlap replay.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle218 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3333333333333333 | 0.09666666666666666 | 0.056666666666666664 | 0.20131925213412583 | 0.10664381620857644 | 1.0 | 0 | 0 | 0.8666666666666667 | 260 | 67854 | 1406.4966666666667 |
+  | Cycle227 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21078205179951867 | 0.11316097624257901 | 1.0 | 0 | 0.0 | 0.9033333333333333 | 271 | 72360 | 1399.6 |
+  | Cycle228 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2115304423488708 | 0.11387789798544991 | 1.0 | 0 | 0.0 | 0.9133333333333333 | 274 | 73433 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle228/cycle228_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle228/cycle228_performance_details.tsv`.
+  The next cycle should use the retained alternate endpoints to prioritize the
+  remaining high-coverage `terminal_extend` backlog (`24` left, `1` right) and
+  add a longer-range mate/k-mer stitching proof; simply rerunning the current
+  terminal-to-mate bridge gates still leaves full/contained recall unchanged;
 - Cycle 227 adds endpoint-evidence instrumentation and gates for the
   terminal-to-mate bridge surface. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now carries terminal pair-window support and mate-chain overlap support into

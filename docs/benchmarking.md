@@ -319,6 +319,27 @@ mean coverage, and k-mer recall are unchanged, while k-mer precision remains
 `1.0`, uncontained records remain `0`, and path-chimeric records remain `0`.
 The cycle-numbered table is
 `work/readterm-partial-to-full-cycle227/cycle227_performance_summary.tsv`.
+Cycle228 keeps the read-overlap evidence but changes the replay policy for
+weak terminal overlaps. `bench/materialize_terminal_read_overlap_extensions.py`
+now supports
+`--preserve-short-overlap-source-records-max-overlap-bases`, which appends
+selected short-overlap terminal extensions while retaining their source records
+instead of greedily replacing them. This follows the isoform-aware path
+retention logic used by transcript assemblers: a short exact terminal overlap
+can be a useful alternate extension, but deleting the shared source fragment can
+erase sibling isoform evidence. Starting from Cycle227, the accepted Cycle228
+ladder uses the previous pair-supported-novel/read-support guards plus
+`--preserve-short-overlap-source-records-max-overlap-bases 5`; it selects three
+5 bp-overlap extensions (`210` extension bases), preserves all three source
+records, and drops none. Full/contained/full+contained recall remains `0.0`,
+but partial recall stays `0.6533333333333333`, interval-25 recall rises to
+`0.36`, interval-75 recall rises to `0.06`, mean transcript coverage rises to
+`0.2115304423488708`, and k-mer recall rises to `0.11387789798544991` while
+precision remains `1.0` with `0` uncontained and `0` path-chimeric records. A
+follow-up endpoint-evidence terminal-to-mate bridge probe on the Cycle228
+replay found `145` ready rows but selected `0` bridges, so the bridge replay is
+byte-identical to the read-overlap replay. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle228/cycle228_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

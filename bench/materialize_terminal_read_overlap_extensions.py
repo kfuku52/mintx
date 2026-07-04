@@ -75,6 +75,7 @@ SUMMARY_FIELDS = [
     "ready_rows",
     "selected_rows",
     "dropped_source_records",
+    "preserved_source_records",
     "output_records",
     "output_bases",
     "selected_extension_bases",
@@ -116,6 +117,7 @@ SUMMARY_FIELDS = [
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
     "drop_source_records",
+    "preserve_short_overlap_source_records_max_overlap_bases",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -328,6 +330,16 @@ def main() -> int:
         default=True,
         help="replace selected source records in the replay FASTA",
     )
+    parser.add_argument(
+        "--preserve-short-overlap-source-records-max-overlap-bases",
+        type=int,
+        default=0,
+        help=(
+            "when replacing selected sources, retain source records for selected "
+            "extensions whose terminal overlap is at or below this length; 0 disables "
+            "this short-overlap isoform-retention guard"
+        ),
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
@@ -445,6 +457,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-read-kmer-support-fraction must be in [0, 1]")
     if args.max_selected_component_novel_kmers < 0:
         parser.error("--max-selected-component-novel-kmers must be non-negative")
+    if args.preserve_short_overlap_source_records_max_overlap_bases < 0:
+        parser.error(
+            "--preserve-short-overlap-source-records-max-overlap-bases must be non-negative"
+        )
 
 
 def overlap_pass_bases(args: argparse.Namespace) -> list[int]:
@@ -519,7 +535,7 @@ def materialize_passes(
             )
             next_materialized_index += 1
 
-        drops = {row["source_record"] for row in pass_selected}
+        drops = source_records_to_drop(pass_selected, args)
         retained = (
             [record for record in active_components if record.name not in drops]
             if args.drop_source_records
@@ -951,6 +967,25 @@ def selected_rows(rows: list[dict[str, str]], components: list[FastaRecord]) -> 
     return selected
 
 
+def source_records_to_drop(
+    selected: list[dict[str, str]], args: argparse.Namespace
+) -> set[str]:
+    if not args.drop_source_records:
+        return set()
+    return {
+        row["source_record"]
+        for row in selected
+        if not preserve_selected_source_record(row, args)
+    }
+
+
+def preserve_selected_source_record(
+    row: dict[str, str], args: argparse.Namespace
+) -> bool:
+    max_overlap = args.preserve_short_overlap_source_records_max_overlap_bases
+    return bool(max_overlap and parse_int(row.get("overlap_bases", "0")) <= max_overlap)
+
+
 def extension_sort_key(row: dict[str, str]) -> tuple[int, int, int, str, str, str]:
     return (
         -parse_int(row.get("extension_bases", "0")),
@@ -999,7 +1034,9 @@ def summary_row(
     pass_bases: list[int],
     args: argparse.Namespace,
 ) -> dict[str, str]:
-    drops = {row["source_record"] for row in selected} if args.drop_source_records else set()
+    selected_sources = {row["source_record"] for row in selected}
+    drops = source_records_to_drop(selected, args)
+    preserved_sources = selected_sources - drops if args.drop_source_records else set()
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -1008,6 +1045,7 @@ def summary_row(
         "ready_rows": str(sum(row.get("materialization_ready") == "true" for row in rows)),
         "selected_rows": str(len(selected)),
         "dropped_source_records": str(len(drops)),
+        "preserved_source_records": str(len(preserved_sources)),
         "output_records": str(len(replay_records)),
         "output_bases": str(sum(len(record.seq) for record in replay_records)),
         "selected_extension_bases": str(
@@ -1114,6 +1152,9 @@ def summary_row(
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
         "drop_source_records": str(args.drop_source_records).lower(),
+        "preserve_short_overlap_source_records_max_overlap_bases": str(
+            args.preserve_short_overlap_source_records_max_overlap_bases
+        ),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),
