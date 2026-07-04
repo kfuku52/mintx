@@ -4834,6 +4834,66 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 179 Performance Snapshot
+
+Cycle 179 adds the second truth-free validation layer for terminal
+branch-preserving fullification. The new
+`bench/summarize_terminal_branch_validation.py` consumes the Cycle178
+carrier-branch proxy rows plus the original terminal bridge read-support TSV
+and classifies each candidate before replay. The borrowed graph/path assembler
+principle is deliberately conservative: a branch extension should not be
+stitched just because sequence overlaps; it must avoid replaying an existing
+carrier branch and the novel tail must be supported by the selected read/k-mer
+evidence, mirroring the branch-aware, read-supported path-extension discipline
+used by mature transcript assemblers.
+
+On the selected-terminal replay, all `4 / 4` rows are still rejected as
+`reject_existing_carrier_branch`, so the Cycle177 truth-assisted
+AT1G30814.2 branch-loss result is now caught without truth. On the broader
+full-bridge replay, all `5 / 5` rows require branch validation and all `5 / 5`
+are rejected as `reject_unsupported_novel_tail`: max unvalidated tail is
+`127` bases, max branch-novel k-mers is `50`, and max selected-read
+unsupported k-mers is `92`. No branch is validated for promotion, so the
+Cycle179 accepted assembly intentionally remains Cycle178-flat.
+
+Cycle 179 branch-validation audit:
+`work/readterm-partial-to-full-cycle179/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle179/cycle179_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle179/cycle179_performance_details.tsv`.
+Cycle 169 is the explicit 10-cycle baseline and Cycle 178 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 169 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 178 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 179 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 179 current | delta Cycle 179 vs Cycle 178 | delta Cycle 179 vs Cycle 169 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| selected-terminal existing-carrier rejects | 4 | n/a | n/a |
+| selected-terminal validated branches | 0 | n/a | n/a |
+| full-bridge unsupported-novel-tail rejects | 5 | n/a | n/a |
+| full-bridge validated branches | 0 | n/a | n/a |
+| full-bridge max unvalidated tail bases | 127 | n/a | n/a |
+| full-bridge max branch novel k-mers | 50 | n/a | n/a |
+| full-bridge max selected-read unsupported k-mers | 92 | n/a | n/a |
+| accepted guard status vs Cycle178 | pass | n/a | n/a |
+| accepted guard status vs Cycle169 | pass | n/a | n/a |
+
 ## Cycle 178 Performance Snapshot
 
 Cycle 178 converts the Cycle177 truth-assisted isoform-retention failure into a

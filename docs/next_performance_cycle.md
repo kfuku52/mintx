@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 179 adds the read/novel-kmer validation layer that Cycle178 left open.
+  The new `bench/summarize_terminal_branch_validation.py` joins truth-free
+  carrier-branch proxy rows back to the original terminal bridge read-support
+  evidence, then rejects a candidate if it is an existing carrier branch or if
+  its novel tail is not fully supported by the selected read/k-mer evidence.
+  This keeps the fullification path aligned with the branch-aware
+  read-supported extension logic used by mature transcript assemblers: overlap
+  alone is not enough to stitch an isoform branch. On the selected-terminal
+  replay, `4 / 4` rows are rejected as `reject_existing_carrier_branch`, matching
+  the prior truth-assisted AT1G30814.2 branch-loss audit without using truth. On
+  the broader full-bridge replay, `5 / 5` rows are rejected as
+  `reject_unsupported_novel_tail`; max unvalidated tail is `127` bases, max
+  branch-novel k-mers is `50`, and max selected-read unsupported k-mers is
+  `92`. No branch is validated, so the accepted Cycle179 assembly remains
+  Cycle178/Cycle169-flat: full recall `0.0`, full/contained recall `0.0`,
+  partial recall `0.6533333333333333`, mean transcript coverage
+  `0.1928668651461143`, k-mer recall `0.09923562486557717`, precision `1.0`,
+  and `0` uncontained/path-chimeric records. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle179/cycle179_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle179/cycle179_performance_details.tsv`.
+  The next implementation should move this gate into the branch materialization
+  path itself and then search for a genuinely AT1G30814.2-preserving
+  continuation that has zero carrier-duplicate signal and zero unsupported
+  novel-tail evidence;
 - Cycle 178 turns the Cycle177 truth-assisted isoform-retention failure into a
   truth-free carrier-branch duplicate proxy. The new
   `bench/summarize_terminal_branch_carrier_proxy.py` checks each materialized
