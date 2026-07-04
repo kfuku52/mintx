@@ -4834,6 +4834,67 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 177 Performance Snapshot
+
+Cycle 177 adds an isoform-retention audit for branch-preserving terminal
+replays. The new `bench/summarize_terminal_branch_retention.py` joins a
+branch replay's applied TSV with `evaluate_sim.py --per-record-out` tables for
+the source assembly and replay assembly, then compares the exact truth-hit
+transcript set of each terminal source against the materialized branch record.
+It reports retained, lost, and gained source-hit transcripts plus terminal-side
+gap deltas for the retained hits. This is a truth-assisted calibration tool for
+designing the de novo selector, not a truth-dependent assembler step.
+
+The Cycle176 selected-terminal replay is now classified mechanically: all `4`
+materialized rows improve the retained AT1G30814.1/AT1G30814.3 right gap, but
+all `4` also lose the source's AT1G30814.2 exact hit. In aggregate, the
+selected-terminal branches retain `8` source hits and lose `4`; the unique lost
+transcript is `AT1G30814.2`, while the retained transcripts are
+`AT1G30814.1;AT1G30814.3`. Therefore every selected-terminal row receives
+`reject_loses_source_branch`. The full-bridge replay is worse: `5 / 5` rows
+are `reject_uncontained_branch`, retaining `0` and losing `15` source hits.
+Cycle177 keeps the Cycle176 accepted assembly unchanged.
+
+Cycle 177 branch-retention audit:
+`work/readterm-partial-to-full-cycle177/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle177/cycle177_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle177/cycle177_performance_details.tsv`.
+The selected-terminal retention table is
+`work/readterm-partial-to-full-cycle177/cycle177_selected_terminal_branch_retention.tsv`.
+Cycle 167 is the explicit 10-cycle baseline and Cycle 176 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 167 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19217995873265864 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58597 | 1410.8433333333332 |
+| 176 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 177 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 177 current | delta Cycle 177 vs Cycle 176 | delta Cycle 177 vs Cycle 167 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.000686906413455673 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000180937392248365 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | +249 |
+| selected-terminal retention compared rows | 4 | n/a | n/a |
+| selected-terminal rows retaining all source hits | 0 | n/a | n/a |
+| selected-terminal rows losing source hits | 4 | n/a | n/a |
+| selected-terminal retained/lost source hits | 8 / 4 | n/a | n/a |
+| selected-terminal unique lost transcripts | AT1G30814.2 | n/a | n/a |
+| selected-terminal reject_loses_source_branch rows | 4 | n/a | n/a |
+| full-bridge reject_uncontained_branch rows | 5 | n/a | n/a |
+| accepted guard status vs Cycle176 | pass | n/a | n/a |
+| accepted guard status vs Cycle167 | pass | n/a | n/a |
+
 ## Cycle 176 Performance Snapshot
 
 Cycle 176 tests the branch-preserving alternative to the rejected Cycle175

@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 177 turns the Cycle176 qualitative branch result into an explicit
+  isoform-retention audit. The new
+  `bench/summarize_terminal_branch_retention.py` joins branch replay applied
+  rows with source and branch `evaluate_sim.py --per-record-out` tables and
+  reports retained, lost, and gained source-hit transcripts plus terminal-side
+  gap deltas on retained hits. On the selected-terminal branch replay, every
+  row improves the retained AT1G30814.1/AT1G30814.3 right gap, but every row
+  also loses the source's AT1G30814.2 exact hit. The audit summarizes this as
+  `4 / 4` rows losing source hits, `8 / 4` retained/lost source hits, unique
+  lost transcript `AT1G30814.2`, and `4` rows labeled
+  `reject_loses_source_branch`. The full-bridge replay is `5 / 5`
+  `reject_uncontained_branch`, retaining `0` and losing `15` source hits. The
+  accepted Cycle177 assembly remains Cycle176-flat: full recall,
+  truth-contained recall, full/contained recall, partial recall, mean
+  transcript coverage, k-mer recall, precision, uncontained, and path-chimeric
+  are unchanged from Cycle176. Versus Cycle167 it preserves `4 / 300` interval
+  and `4 / 300` k-mer improvements with no regressions. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle177/cycle177_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle177/cycle177_performance_details.tsv`.
+  The next implementation should convert this calibration into a truth-free
+  branch-preservation proxy: for each candidate continuation, compare its
+  source-terminal read/mate assignment and local k-mer support against the
+  source-only branch, and rank out continuations that replace the source's
+  isoform-specific suffix with an already-covered carrier branch. The immediate
+  AT1G30814.2 target is to search for a continuation that retains the source
+  branch signature before extending the right end, rather than extending along
+  the AT1G30814.1/AT1G30814.3 carrier path;
 - Cycle 176 tests the branch-preserving alternative to Cycle175 source
   suppression. The new
   `bench/materialize_terminal_branch_preserving_bridges.py` appends terminal
