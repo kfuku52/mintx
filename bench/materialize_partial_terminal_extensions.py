@@ -63,6 +63,7 @@ SUMMARY_FIELDS = [
     "filtered_distant_support_margin_rows",
     "filtered_path_edge_rows",
     "filtered_walk_stop_reason_rows",
+    "filtered_walk_chain_continuation_rows",
     "filtered_overlap_rows",
     "filtered_gap_closed_rows",
     "missing_record_rows",
@@ -83,6 +84,7 @@ SUMMARY_FIELDS = [
     "require_safe",
     "allow_walk_candidates",
     "allow_walk_stop_reasons",
+    "require_walk_chain_continuation",
     "allow_read_kmer_safe",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
@@ -159,6 +161,14 @@ def main() -> int:
         help=(
             "when set, only walk candidates with one of these walk_stop_reason values "
             "can be materialized; repeat for multiple reasons"
+        ),
+    )
+    parser.add_argument(
+        "--require-walk-chain-continuation",
+        action="store_true",
+        help=(
+            "only materialize walk candidates whose terminal record is a prior "
+            "materialized partial-terminal extension with matching gene, transcript, and side"
         ),
     )
     parser.add_argument(
@@ -334,6 +344,19 @@ def materialize(
         if not candidate_walk_stop_reason_allowed(row, args.allow_walk_stop_reason):
             applied_rows.append(
                 report_row(row, "", "filtered_walk_stop_reason", "allow_walk_stop_reason", safety)
+            )
+            continue
+        if not candidate_walk_chain_continuation_allowed(
+            row, terminal, args.require_walk_chain_continuation
+        ):
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_walk_chain_continuation",
+                    "require_walk_chain_continuation",
+                    safety,
+                )
             )
             continue
         if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
@@ -551,6 +574,9 @@ def summary_row(
         ),
         "filtered_path_edge_rows": str(counts.get("filtered_path_edge", 0)),
         "filtered_walk_stop_reason_rows": str(counts.get("filtered_walk_stop_reason", 0)),
+        "filtered_walk_chain_continuation_rows": str(
+            counts.get("filtered_walk_chain_continuation", 0)
+        ),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
@@ -578,6 +604,9 @@ def summary_row(
         "require_safe": "true" if args.require_safe else "false",
         "allow_walk_candidates": "true" if args.allow_walk_candidates else "false",
         "allow_walk_stop_reasons": ";".join(args.allow_walk_stop_reason),
+        "require_walk_chain_continuation": (
+            "true" if args.require_walk_chain_continuation else "false"
+        ),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
@@ -667,6 +696,37 @@ def candidate_walk_stop_reason_allowed(row: dict[str, str], allowed: list[str]) 
     if row.get("status") != "walk_candidate" or not allowed:
         return True
     return row.get("walk_stop_reason", "") in set(allowed)
+
+
+def candidate_walk_chain_continuation_allowed(
+    row: dict[str, str],
+    terminal: FastaRecord,
+    required: bool,
+) -> bool:
+    if not required or row.get("status") != "walk_candidate":
+        return True
+    attrs = fasta_header_attrs(terminal.header)
+    if attrs.get("materialized_partial_terminal_extension") != "true":
+        return False
+    if attrs.get("terminal_side", "") != row.get("terminal_side", ""):
+        return False
+    if attrs.get("gene_id", "") != row.get("gene_id", ""):
+        return False
+    return bool(split_multi(attrs.get("transcript", "")) & split_multi(row.get("transcript", "")))
+
+
+def fasta_header_attrs(header: str) -> dict[str, str]:
+    attrs: dict[str, str] = {}
+    for part in header.split()[1:]:
+        if "=" not in part:
+            continue
+        key, value = part.split("=", 1)
+        attrs[key] = value
+    return attrs
+
+
+def split_multi(value: str) -> set[str]:
+    return {part for part in value.split(";") if part}
 
 
 def candidate_support_margin(row: dict[str, str]) -> int:

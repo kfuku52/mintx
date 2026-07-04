@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 156 continues the AT4G10925.5 right terminal-walk chain while narrowing
+  the lower path-edge acceptance surface. `bench/materialize_partial_terminal_extensions.py`
+  now supports `--require-walk-chain-continuation`, requiring a walk candidate's
+  terminal record to be a prior materialized partial-terminal extension with
+  matching gene, overlapping transcript ID, and the same terminal side. The
+  accepted replay applies one `80` bp k=21 right-walk candidate from
+  `partial_terminal_extension_77` with path edge count/read support `2`,
+  `max_extension` stop reason, `0` novel read-observed 25-mers, and read-kmer
+  support fraction `1.0`, then suppresses `partial_terminal_extension_77` and
+  emits `partial_terminal_extension_78`. A negative replay of the Cycle154
+  capped walk from `partial_terminal_mate_bridge_3` now filters one row as
+  `filtered_walk_chain_continuation`, proving the lowered path-edge setting is
+  restricted to true chain continuation. Full and full-contained recall remain
+  `0`, partial recall remains `0.6533333333333333`, interval-25/75 recall
+  remain `0.31`/`0.04666666666666667`, k-mer recall remains
+  `0.09846749442678693`, and precision/uncontained/path-chimeric remain
+  `1.0`/`0`/`0`; the concrete gain is mean transcript coverage
+  `0.18853733580535711 -> 0.18875573602375736`. The all-transcript guard passes
+  versus Cycle155 with `1 / 300` interval improvement and no regressions, and
+  versus Cycle146 with `14 / 300` interval improvements and `16 / 300` k-mer
+  improvements. Post-refresh still has `20` terminal targets; AT4G10925.5's
+  right gap is now `436` bases, but the next right probe is `ambiguous_walk`
+  rather than a clean capped walk. The next cycle should inspect that branch
+  point or shift effort to exact tiny-gap/mate-orientation evidence for
+  AT1G30814's `1` bp right gaps and AT3G63400's `10` bp right gaps;
 - Cycle 155 turns the post-Cycle154 AT4G10925.5 bounded right walk into a
   guarded materialization instead of treating capped walks as an implicit yes.
   `bench/materialize_partial_terminal_extensions.py` now records
