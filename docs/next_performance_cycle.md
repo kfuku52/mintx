@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 172 localizes the read-support failure mode that blocked Cycle171.
+  `bench/probe_partial_terminal_mate_chain_bridges.py` now reports half-open
+  coordinates for read-unsupported selected bridge k-mers:
+  `selected_read_unsupported_kmer_run_count`,
+  `selected_read_unsupported_kmer_run_offsets`,
+  `selected_read_unsupported_base_span_count`,
+  `selected_read_unsupported_base_spans`,
+  `selected_read_internal_unsupported_base_span_count`,
+  `selected_read_longest_unsupported_base_span_bases`,
+  `selected_read_supported_prefix_bases`, and
+  `selected_read_supported_suffix_bases`. The probe can also reject rows with
+  `--max-selected-read-internal-unsupported-base-spans` and
+  `--max-selected-read-longest-unsupported-base-span-bases`. On the current
+  k13 terminal/mate-chain surface, the diagnostic still has `231` ready
+  bridges and `13` terminal-boundary pass rows, but every pass row has internal
+  unsupported sequence: internal span count is `2 / 3 / 5` min/median/max and
+  longest unsupported span length is `63 / 84 / 133` bp. The accepted Cycle172
+  guard uses `--max-selected-read-internal-unsupported-base-spans 0` plus the
+  existing component guards, selecting `0` bridges and filtering all `13` rows
+  at the internal-unsupported gate. Full recall, truth-contained recall,
+  full/contained recall, partial recall, mean transcript coverage, k-mer
+  recall, precision, uncontained, and path-chimeric are unchanged from
+  Cycle171; versus Cycle162 the run preserves `11 / 300` interval and
+  `12 / 300` k-mer improvements with no regressions. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle172/cycle172_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle172/cycle172_performance_details.tsv`.
+  The next cycle should turn these spans into candidate operations: split at
+  internal unsupported islands, test supported-prefix/suffix retention, and
+  try replacing only the unsupported island with an alternate local walk or
+  mate-chain segment before replaying a whole bridge;
 - Cycle 171 adds selected-bridge read-kmer support evidence to
   `bench/probe_partial_terminal_mate_chain_bridges.py`. Terminal mate-chain
   bridge rows now report `selected_read_kmer_support_k`,

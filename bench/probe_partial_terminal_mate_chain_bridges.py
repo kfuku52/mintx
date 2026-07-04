@@ -61,6 +61,14 @@ BRIDGE_FIELDS = [
     "selected_read_supported_kmers",
     "selected_read_unsupported_kmers",
     "selected_read_support_fraction",
+    "selected_read_unsupported_kmer_run_count",
+    "selected_read_unsupported_kmer_run_offsets",
+    "selected_read_unsupported_base_span_count",
+    "selected_read_unsupported_base_spans",
+    "selected_read_internal_unsupported_base_span_count",
+    "selected_read_longest_unsupported_base_span_bases",
+    "selected_read_supported_prefix_bases",
+    "selected_read_supported_suffix_bases",
     "selected_component_kmer_k",
     "selected_component_kmers",
     "selected_component_existing_kmers",
@@ -94,6 +102,8 @@ SUMMARY_FIELDS = [
     "selected_trim_filtered_rows",
     "selected_read_kmer_support_fraction_filtered_rows",
     "selected_read_kmer_unsupported_filtered_rows",
+    "selected_read_internal_unsupported_filtered_rows",
+    "selected_read_longest_unsupported_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
     "selected_component_novel_filtered_rows",
@@ -126,6 +136,8 @@ SUMMARY_FIELDS = [
     "selected_read_kmer_support_min_count",
     "min_selected_read_kmer_support_fraction",
     "max_selected_read_unsupported_kmers",
+    "max_selected_read_internal_unsupported_base_spans",
+    "max_selected_read_longest_unsupported_base_span_bases",
     "selected_component_kmer_k",
     "reject_selected_component_contained",
     "require_selected_component_novel_kmers",
@@ -273,6 +285,22 @@ def main() -> int:
         help="maximum read-unsupported k-mers allowed in a selected bridge candidate",
     )
     parser.add_argument(
+        "--max-selected-read-internal-unsupported-base-spans",
+        type=int,
+        help=(
+            "maximum internal base spans covered by read-unsupported k-mers "
+            "allowed in a selected bridge candidate"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-read-longest-unsupported-base-span-bases",
+        type=int,
+        help=(
+            "maximum length of any base span covered by read-unsupported k-mers "
+            "allowed in a selected bridge candidate"
+        ),
+    )
+    parser.add_argument(
         "--selected-component-kmer-k",
         type=int,
         default=25,
@@ -377,6 +405,18 @@ def main() -> int:
         and args.max_selected_read_unsupported_kmers < 0
     ):
         parser.error("--max-selected-read-unsupported-kmers must be non-negative")
+    if (
+        args.max_selected_read_internal_unsupported_base_spans is not None
+        and args.max_selected_read_internal_unsupported_base_spans < 0
+    ):
+        parser.error("--max-selected-read-internal-unsupported-base-spans must be non-negative")
+    if (
+        args.max_selected_read_longest_unsupported_base_span_bases is not None
+        and args.max_selected_read_longest_unsupported_base_span_bases < 0
+    ):
+        parser.error(
+            "--max-selected-read-longest-unsupported-base-span-bases must be non-negative"
+        )
     if args.selected_component_kmer_k <= 0:
         parser.error("--selected-component-kmer-k must be positive")
     if (
@@ -700,6 +740,14 @@ def result_row(
         "selected_read_supported_kmers": "0",
         "selected_read_unsupported_kmers": "0",
         "selected_read_support_fraction": "0",
+        "selected_read_unsupported_kmer_run_count": "0",
+        "selected_read_unsupported_kmer_run_offsets": "",
+        "selected_read_unsupported_base_span_count": "0",
+        "selected_read_unsupported_base_spans": "",
+        "selected_read_internal_unsupported_base_span_count": "0",
+        "selected_read_longest_unsupported_base_span_bases": "0",
+        "selected_read_supported_prefix_bases": "0",
+        "selected_read_supported_suffix_bases": "0",
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "selected_component_kmers": "0",
         "selected_component_existing_kmers": "0",
@@ -892,6 +940,28 @@ def selected_row_allowed(
         and parse_int(row.get("selected_read_unsupported_kmers", "0")) > max_unsupported
     ):
         return False
+    max_internal_spans = getattr(
+        args,
+        "max_selected_read_internal_unsupported_base_spans",
+        None,
+    )
+    if (
+        max_internal_spans is not None
+        and parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0"))
+        > max_internal_spans
+    ):
+        return False
+    max_longest_span = getattr(
+        args,
+        "max_selected_read_longest_unsupported_base_span_bases",
+        None,
+    )
+    if (
+        max_longest_span is not None
+        and parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0"))
+        > max_longest_span
+    ):
+        return False
     if (
         getattr(args, "reject_selected_component_contained", False)
         and row.get("selected_component_contained", "false") == "true"
@@ -1060,20 +1130,116 @@ def annotate_read_kmer_support_evidence(
         sequence = trimmed_bridge_sequence(row, args, read_trim_counts)
         row["selected_read_kmer_support_k"] = str(k)
         if not sequence:
-            row["selected_read_kmers"] = "0"
-            row["selected_read_supported_kmers"] = "0"
-            row["selected_read_unsupported_kmers"] = "0"
-            row["selected_read_support_fraction"] = "0"
+            row.update(empty_read_kmer_support_profile())
             continue
-        kmers = sequence_kmers(sequence, k)
-        supported = sum(read_support_counts.get(kmer, 0) >= min_count for kmer in kmers)
-        unsupported = len(kmers) - supported
-        row["selected_read_kmers"] = str(len(kmers))
-        row["selected_read_supported_kmers"] = str(supported)
-        row["selected_read_unsupported_kmers"] = str(unsupported)
-        row["selected_read_support_fraction"] = (
+        row.update(read_kmer_support_profile(sequence, k, min_count, read_support_counts))
+
+
+def empty_read_kmer_support_profile() -> dict[str, str]:
+    return {
+        "selected_read_kmers": "0",
+        "selected_read_supported_kmers": "0",
+        "selected_read_unsupported_kmers": "0",
+        "selected_read_support_fraction": "0",
+        "selected_read_unsupported_kmer_run_count": "0",
+        "selected_read_unsupported_kmer_run_offsets": "",
+        "selected_read_unsupported_base_span_count": "0",
+        "selected_read_unsupported_base_spans": "",
+        "selected_read_internal_unsupported_base_span_count": "0",
+        "selected_read_longest_unsupported_base_span_bases": "0",
+        "selected_read_supported_prefix_bases": "0",
+        "selected_read_supported_suffix_bases": "0",
+    }
+
+
+def read_kmer_support_profile(
+    sequence: str,
+    k: int,
+    min_count: int,
+    counts: Counter[str],
+) -> dict[str, str]:
+    seq = sequence.upper()
+    if k <= 0 or len(seq) < k:
+        return empty_read_kmer_support_profile()
+    kmers = sequence_kmers(seq, k)
+    supported = sum(counts.get(kmer, 0) >= min_count for kmer in kmers)
+    unsupported_offsets = read_unsupported_kmer_offsets(seq, k, min_count, counts)
+    kmer_runs = contiguous_offset_runs(unsupported_offsets)
+    base_spans = merge_spans(
+        [(start, end + k - 1) for start, end in kmer_runs]
+    )
+    internal_spans = [
+        (start, end)
+        for start, end in base_spans
+        if start > 0 and end < len(seq)
+    ]
+    longest_base_span = max((end - start for start, end in base_spans), default=0)
+    supported_prefix = base_spans[0][0] if base_spans else len(seq)
+    supported_suffix = len(seq) - base_spans[-1][1] if base_spans else len(seq)
+    return {
+        "selected_read_kmers": str(len(kmers)),
+        "selected_read_supported_kmers": str(supported),
+        "selected_read_unsupported_kmers": str(len(kmers) - supported),
+        "selected_read_support_fraction": (
             f"{(supported / len(kmers)):.12g}" if kmers else "0"
+        ),
+        "selected_read_unsupported_kmer_run_count": str(len(kmer_runs)),
+        "selected_read_unsupported_kmer_run_offsets": format_spans(kmer_runs),
+        "selected_read_unsupported_base_span_count": str(len(base_spans)),
+        "selected_read_unsupported_base_spans": format_spans(base_spans),
+        "selected_read_internal_unsupported_base_span_count": str(len(internal_spans)),
+        "selected_read_longest_unsupported_base_span_bases": str(longest_base_span),
+        "selected_read_supported_prefix_bases": str(supported_prefix),
+        "selected_read_supported_suffix_bases": str(max(0, supported_suffix)),
+    }
+
+
+def read_unsupported_kmer_offsets(
+    sequence: str,
+    k: int,
+    min_count: int,
+    counts: Counter[str],
+) -> list[int]:
+    return [
+        offset
+        for offset in range(0, len(sequence) - k + 1)
+        if (
+            "N" in sequence[offset : offset + k]
+            or counts.get(canonical_kmer(sequence[offset : offset + k]), 0) < min_count
         )
+    ]
+
+
+def contiguous_offset_runs(offsets: list[int]) -> list[tuple[int, int]]:
+    if not offsets:
+        return []
+    runs: list[tuple[int, int]] = []
+    start = previous = offsets[0]
+    for offset in offsets[1:]:
+        if offset == previous + 1:
+            previous = offset
+            continue
+        runs.append((start, previous + 1))
+        start = previous = offset
+    runs.append((start, previous + 1))
+    return runs
+
+
+def merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    if not spans:
+        return []
+    merged = [spans[0]]
+    for start, end in spans[1:]:
+        last_start, last_end = merged[-1]
+        if start <= last_end:
+            merged[-1] = (last_start, max(last_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def format_spans(spans: list[tuple[int, int]]) -> str:
+    return ";".join(f"{start}:{end}" for start, end in spans)
 
 
 @dataclass(frozen=True)
@@ -1295,6 +1461,49 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_read_internal_unsupported_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and getattr(args, "max_selected_read_internal_unsupported_base_spans", None)
+                is not None
+                and parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0"))
+                > args.max_selected_read_internal_unsupported_base_spans
+                for row in ready_rows
+            )
+        ),
+        "selected_read_longest_unsupported_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and getattr(
+                    args,
+                    "max_selected_read_longest_unsupported_base_span_bases",
+                    None,
+                )
+                is not None
+                and parse_int(
+                    row.get("selected_read_longest_unsupported_base_span_bases", "0")
+                )
+                > args.max_selected_read_longest_unsupported_base_span_bases
+                for row in ready_rows
+            )
+        ),
         "selected_component_contained_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -1306,6 +1515,8 @@ def summary_row(
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
                 and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
                 and args.reject_selected_component_contained
                 and row.get("selected_component_contained", "false") == "true"
                 for row in ready_rows
@@ -1322,6 +1533,8 @@ def summary_row(
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
                 and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and args.require_selected_component_novel_kmers
                 and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
@@ -1339,6 +1552,8 @@ def summary_row(
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
                 and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and component_novel_required_selection_allowed(row, args)
                 and args.max_selected_component_novel_kmers is not None
@@ -1404,6 +1619,16 @@ def summary_row(
             ""
             if args.max_selected_read_unsupported_kmers is None
             else str(args.max_selected_read_unsupported_kmers)
+        ),
+        "max_selected_read_internal_unsupported_base_spans": (
+            ""
+            if args.max_selected_read_internal_unsupported_base_spans is None
+            else str(args.max_selected_read_internal_unsupported_base_spans)
+        ),
+        "max_selected_read_longest_unsupported_base_span_bases": (
+            ""
+            if args.max_selected_read_longest_unsupported_base_span_bases is None
+            else str(args.max_selected_read_longest_unsupported_base_span_bases)
         ),
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "reject_selected_component_contained": (
@@ -1495,6 +1720,38 @@ def read_kmer_unsupported_selection_allowed(
     return (
         max_unsupported is None
         or parse_int(row.get("selected_read_unsupported_kmers", "0")) <= max_unsupported
+    )
+
+
+def read_kmer_internal_unsupported_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_internal = getattr(
+        args,
+        "max_selected_read_internal_unsupported_base_spans",
+        None,
+    )
+    return (
+        max_internal is None
+        or parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0"))
+        <= max_internal
+    )
+
+
+def read_kmer_longest_unsupported_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_longest = getattr(
+        args,
+        "max_selected_read_longest_unsupported_base_span_bases",
+        None,
+    )
+    return (
+        max_longest is None
+        or parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0"))
+        <= max_longest
     )
 
 
@@ -1604,6 +1861,16 @@ def selection_reason(args: argparse.Namespace) -> str:
     if args.max_selected_read_unsupported_kmers is not None:
         read_support_filters += (
             f";read_unsupported_kmers<={args.max_selected_read_unsupported_kmers}"
+        )
+    if args.max_selected_read_internal_unsupported_base_spans is not None:
+        read_support_filters += (
+            ";read_internal_unsupported_base_spans<="
+            f"{args.max_selected_read_internal_unsupported_base_spans}"
+        )
+    if args.max_selected_read_longest_unsupported_base_span_bases is not None:
+        read_support_filters += (
+            ";read_longest_unsupported_base_span_bases<="
+            f"{args.max_selected_read_longest_unsupported_base_span_bases}"
         )
     return (
         f"walk_k={args.walk_k};unique_local_walk;"

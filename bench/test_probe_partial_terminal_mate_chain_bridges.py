@@ -282,7 +282,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         )
         rows = [
             {"bridge_sequence": "AAAACCCC"},
-            {"bridge_sequence": "AAAAGGGG"},
+            {"bridge_sequence": "AAAAGTGT"},
         ]
 
         BRIDGES.annotate_read_kmer_support_evidence(rows, args, None, counts)
@@ -291,9 +291,34 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(rows[0]["selected_read_supported_kmers"], "5")
         self.assertEqual(rows[0]["selected_read_unsupported_kmers"], "0")
         self.assertEqual(rows[0]["selected_read_support_fraction"], "1")
+        self.assertEqual(rows[0]["selected_read_unsupported_kmer_run_count"], "0")
+        self.assertEqual(rows[0]["selected_read_unsupported_base_span_count"], "0")
+        self.assertEqual(rows[0]["selected_read_supported_prefix_bases"], "8")
+        self.assertEqual(rows[0]["selected_read_supported_suffix_bases"], "8")
         self.assertEqual(rows[1]["selected_read_kmers"], "5")
         self.assertLess(float(rows[1]["selected_read_support_fraction"]), 1.0)
         self.assertGreater(int(rows[1]["selected_read_unsupported_kmers"]), 0)
+        self.assertEqual(rows[1]["selected_read_unsupported_kmer_run_offsets"], "1:5")
+        self.assertEqual(rows[1]["selected_read_unsupported_base_spans"], "1:8")
+        self.assertEqual(rows[1]["selected_read_internal_unsupported_base_span_count"], "0")
+        self.assertEqual(rows[1]["selected_read_longest_unsupported_base_span_bases"], "7")
+        self.assertEqual(rows[1]["selected_read_supported_prefix_bases"], "1")
+        self.assertEqual(rows[1]["selected_read_supported_suffix_bases"], "0")
+
+    def test_read_kmer_support_profile_localizes_internal_base_span(self) -> None:
+        sequence = "AAAACCCCGGGGTTTT"
+        counts = Counter()
+        for offset in (0, 1, 2, 9, 10, 11, 12):
+            counts[BRIDGES.canonical_kmer(sequence[offset : offset + 4])] = 2
+
+        profile = BRIDGES.read_kmer_support_profile(sequence, 4, 2, counts)
+
+        self.assertEqual(profile["selected_read_unsupported_kmer_run_offsets"], "4:9")
+        self.assertEqual(profile["selected_read_unsupported_base_spans"], "4:12")
+        self.assertEqual(profile["selected_read_internal_unsupported_base_span_count"], "1")
+        self.assertEqual(profile["selected_read_longest_unsupported_base_span_bases"], "8")
+        self.assertEqual(profile["selected_read_supported_prefix_bases"], "4")
+        self.assertEqual(profile["selected_read_supported_suffix_bases"], "4")
 
     def test_read_kmer_support_filters_by_fraction_and_unsupported_kmers(self) -> None:
         args = SimpleNamespace(
@@ -334,6 +359,51 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
         row["selected_read_unsupported_kmers"] = "0"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+    def test_read_kmer_support_filters_internal_and_longest_unsupported_spans(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=False,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=False,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=0,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            max_selected_component_novel_kmers=None,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "10",
+            "bridge_sequence": "AAAACCCCGGGG",
+            "selected_read_support_fraction": "1.0",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "1",
+            "selected_read_longest_unsupported_base_span_bases": "8",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "0",
+        }
+
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_read_internal_unsupported_base_span_count"] = "0"
+        args.max_selected_read_longest_unsupported_base_span_bases = 7
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.max_selected_read_longest_unsupported_base_span_bases = 8
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
     def test_side_aware_left_terminal_bridge_outputs_forward_sequence(self) -> None:

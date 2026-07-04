@@ -4834,6 +4834,83 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 172 Performance Snapshot
+
+Cycle 172 turns the Cycle171 read-support gate into a localization diagnostic
+for partial-to-full bridge candidates. `bench/probe_partial_terminal_mate_chain_bridges.py`
+now reports where read-unsupported selected k-mers occur after trim:
+`selected_read_unsupported_kmer_run_count`,
+`selected_read_unsupported_kmer_run_offsets`,
+`selected_read_unsupported_base_span_count`,
+`selected_read_unsupported_base_spans`,
+`selected_read_internal_unsupported_base_span_count`,
+`selected_read_longest_unsupported_base_span_bases`,
+`selected_read_supported_prefix_bases`, and
+`selected_read_supported_suffix_bases`. Coordinates are half-open
+`start:end` intervals. The probe also accepts
+`--max-selected-read-internal-unsupported-base-spans` and
+`--max-selected-read-longest-unsupported-base-span-bases`, so bridge selection
+can distinguish terminal trim debt from internal unsupported islands.
+
+On the same Cycle170 k13 terminal/mate-chain surface, the unfiltered Cycle172
+diagnostic still has `231` ready bridges, `13` terminal-boundary pass rows,
+and `2` selected rows without the island guard. The new coordinates show why
+simple trimming is not enough: all `13` boundary-pass rows contain internal
+read-unsupported base spans. Internal unsupported span count is `2 / 3 / 5`
+min/median/max, longest unsupported span length is `63 / 84 / 133` bp, and
+the supported prefix/suffix lengths are only `15 / 51 / 98` bp and
+`13 / 93 / 93` bp. The accepted Cycle172 guard uses
+`--max-selected-read-internal-unsupported-base-spans 0` with the existing
+component-contained/novel guards, selecting `0` bridges and filtering all
+`13` boundary-pass rows at the internal-unsupported gate before component
+filters fire.
+
+Cycle172 is therefore a localization/safety cycle, not a recall-improving
+replay. Full recall, truth-contained recall, full/contained recall, partial
+recall, mean transcript coverage, k-mer recall, precision, uncontained, and
+path-chimeric are unchanged from Cycle171. The all-transcript no-regression
+guard passes versus Cycle171 with `0 / 300` interval changes and `0 / 300`
+k-mer changes. Versus the explicit Cycle162 10-cycle baseline, Cycle172 keeps
+`11 / 300` interval improvements and `12 / 300` k-mer improvements with no
+regressions.
+
+Cycle 172 unsupported-island bridge audit:
+`work/readterm-partial-to-full-cycle172/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle172/cycle172_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle172/cycle172_performance_details.tsv`.
+Cycle 162 is the explicit 10-cycle baseline and Cycle 171 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 162 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1902134514465137 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57116 | 1412.8466666666666 |
+| 171 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 172 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 172 current | delta Cycle 172 vs Cycle 171 | delta Cycle 172 vs Cycle 162 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00265341369960062 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000675954786135413 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | 0 | +1730 |
+| island surface ready / selection-pass / selected bridges | 231 / 13 / 2 | n/a | n/a |
+| accepted island guard selected bridges | 0 | n/a | n/a |
+| island guard internal-unsupported filtered rows | 13 | n/a | n/a |
+| boundary-pass internal unsupported span count min/median/max | 2 / 3 / 5 | n/a | n/a |
+| boundary-pass longest unsupported span bases min/median/max | 63 / 84 / 133 | n/a | n/a |
+| boundary-pass supported prefix / suffix bases min/median/max | 15 / 51 / 98; 13 / 93 / 93 | n/a | n/a |
+| guard status vs Cycle171 | pass | n/a | n/a |
+| guard status vs Cycle162 | pass | n/a | n/a |
+
 ## Cycle 171 Performance Snapshot
 
 Cycle 171 adds read-kmer support evidence to
