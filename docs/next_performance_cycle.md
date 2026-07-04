@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 227 adds endpoint-evidence instrumentation and gates for the
+  terminal-to-mate bridge surface. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now carries terminal pair-window support and mate-chain overlap support into
+  every bridge row, including source/target exact-boundary pair support,
+  target mate source-candidate count, and target mate minimum chain overlap.
+  New optional gates
+  `--min-selected-source-exact-boundary-pair-support`,
+  `--min-selected-target-mate-source-candidate-count`, and
+  `--min-selected-target-mate-min-overlap-bases` make those features usable
+  before any gapped/low-novel bridge is promoted. This is the truth-free
+  counterpart of the paired-read/read-thread idea used by other assemblers:
+  gapped stitches need both a terminal pair anchor and a target mate chain with
+  independent overlap support, not only a local read walk.
+
+  The cycle explicitly tested the remaining Cycle226 candidates instead of
+  silently relaxing thresholds. The broad zero-novel stitch diagnostic selected
+  `AT2G16970` `partial_terminal_extension_6 -> partial_terminal_mate_chain_30`,
+  but it added no interval or k-mer coverage and introduced one uncontained /
+  path-chimeric record, so it was rejected. A wider `gap<=120` / novel-13
+  diagnostic selected `AT1G02010` but also lowered precision and added a novel
+  uncontained path without coverage gain. A one-internal-unsupported-k-mer
+  `AT1G30814` diagnostic behaved the same way. The accepted Cycle227 replay
+  therefore starts from Cycle226, enables the endpoint-evidence gates at source
+  exact-boundary pair support `7`, target mate source-candidate count `3`, and
+  target mate minimum overlap `60`, and selects `0` new rows. The replay FASTA
+  is byte-identical to Cycle226, preserving k-mer precision `1.0`,
+  uncontained records `0`, and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle217 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3333333333333333 | 0.09666666666666666 | 0.056666666666666664 | 0.20120050743522852 | 0.10640484229428614 | 1.0 | 0 | 0.0 | 0.8666666666666667 | 260 | 67784 | 1406.73 |
+  | Cycle226 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21078205179951867 | 0.11316097624257901 | 1.0 | 0 | 0.0 | 0.9033333333333333 | 271 | 72360 | 1399.6 |
+  | Cycle227 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21078205179951867 | 0.11316097624257901 | 1.0 | 0 | 0.0 | 0.9033333333333333 | 271 | 72360 | 1399.6 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle227/cycle227_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle227/cycle227_performance_details.tsv`.
+  The next cycle should use the new endpoint evidence columns to search for
+  a candidate that has both nonzero target coverage gain and strong mate-chain
+  support, rather than promoting zero-coverage stitches;
 - Cycle 226 narrows the terminal-to-mate bridge relaxation to true
   gapless/near-gapless stitches instead of lowering the component-novel floor
   globally. `bench/probe_partial_terminal_mate_chain_bridges.py` now supports

@@ -32,11 +32,27 @@ BRIDGE_FIELDS = [
     "source_component_record",
     "source_orientation",
     "source_bases",
+    "source_terminal_pair_support",
+    "source_terminal_exact_boundary_pair_support",
+    "source_terminal_supported_window_count",
+    "source_terminal_gap_bases",
+    "source_terminal_anchor_bases",
+    "source_mate_status",
+    "source_mate_source_candidate_count",
+    "source_mate_min_overlap_bases",
     "target_kind",
     "target_record",
     "target_component_record",
     "target_orientation",
     "target_bases",
+    "target_terminal_pair_support",
+    "target_terminal_exact_boundary_pair_support",
+    "target_terminal_supported_window_count",
+    "target_terminal_gap_bases",
+    "target_terminal_anchor_bases",
+    "target_mate_status",
+    "target_mate_source_candidate_count",
+    "target_mate_min_overlap_bases",
     "walk_k",
     "source_seed",
     "target_seed",
@@ -121,6 +137,9 @@ SUMMARY_FIELDS = [
     "selected_added_bases",
     "selected_nonterminal_filtered_rows",
     "selected_terminal_source_filtered_rows",
+    "selected_source_exact_boundary_pair_support_filtered_rows",
+    "selected_target_mate_source_candidate_count_filtered_rows",
+    "selected_target_mate_min_overlap_filtered_rows",
     "selected_overlap_filtered_rows",
     "selected_gap_filtered_rows",
     "selected_terminal_boundary_filtered_rows",
@@ -162,6 +181,9 @@ SUMMARY_FIELDS = [
     "require_selected_read_kmer_trim",
     "terminal_orientations",
     "terminal_record_filters",
+    "min_selected_source_exact_boundary_pair_support",
+    "min_selected_target_mate_source_candidate_count",
+    "min_selected_target_mate_min_overlap_bases",
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
     "min_selected_terminal_extension_bases",
@@ -216,6 +238,14 @@ class Segment:
     gene_id: str
     transcripts: str
     guard_roles: str
+    terminal_pair_support: str = "0"
+    terminal_exact_boundary_pair_support: str = "0"
+    terminal_supported_window_count: str = "0"
+    terminal_gap_bases: str = "0"
+    terminal_anchor_bases: str = "0"
+    mate_status: str = ""
+    mate_source_candidate_count: str = "0"
+    mate_min_overlap_bases: str = "0"
 
 
 @dataclass(frozen=True)
@@ -253,6 +283,30 @@ def main() -> int:
         "--require-selected-terminal-source",
         action="store_true",
         help="only select materialization rows whose source segment is a terminal record",
+    )
+    parser.add_argument(
+        "--min-selected-source-exact-boundary-pair-support",
+        type=int,
+        help=(
+            "minimum exact terminal-boundary pair support required on the source "
+            "segment before a selected bridge can be materialized"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-target-mate-source-candidate-count",
+        type=int,
+        help=(
+            "minimum number of mate-read source candidates required on the target "
+            "mate segment before a selected bridge can be materialized"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-target-mate-min-overlap-bases",
+        type=int,
+        help=(
+            "minimum reciprocal-best overlap inside the target mate chain required "
+            "before a selected bridge can be materialized"
+        ),
     )
     parser.add_argument(
         "--require-selected-terminal-boundary-extension",
@@ -530,6 +584,21 @@ def main() -> int:
     ):
         parser.error("--max-selected-gap-equivalent-bases must be non-negative")
     if (
+        args.min_selected_source_exact_boundary_pair_support is not None
+        and args.min_selected_source_exact_boundary_pair_support < 0
+    ):
+        parser.error("--min-selected-source-exact-boundary-pair-support must be non-negative")
+    if (
+        args.min_selected_target_mate_source_candidate_count is not None
+        and args.min_selected_target_mate_source_candidate_count < 0
+    ):
+        parser.error("--min-selected-target-mate-source-candidate-count must be non-negative")
+    if (
+        args.min_selected_target_mate_min_overlap_bases is not None
+        and args.min_selected_target_mate_min_overlap_bases < 0
+    ):
+        parser.error("--min-selected-target-mate-min-overlap-bases must be non-negative")
+    if (
         args.min_selected_terminal_extension_bases is not None
         and args.min_selected_terminal_extension_bases < 0
     ):
@@ -753,6 +822,17 @@ def build_terminal_segments(
                 gene_id=gene_id,
                 transcripts=join_ordered(row.get("transcript", "") for row in group),
                 guard_roles=join_roles(group),
+                terminal_pair_support=max_group_value(group, "pair_support"),
+                terminal_exact_boundary_pair_support=max_group_value(
+                    group,
+                    "exact_boundary_pair_support",
+                ),
+                terminal_supported_window_count=max_group_value(
+                    group,
+                    "supported_window_count",
+                ),
+                terminal_gap_bases=min_group_value(group, "gap_bases"),
+                terminal_anchor_bases=max_group_value(group, "anchor_bases"),
             )
         )
     return segments
@@ -784,6 +864,9 @@ def build_mate_segments(
                 gene_id=row.get("gene_id", ""),
                 transcripts=row.get("transcripts", ""),
                 guard_roles=row.get("guard_roles", ""),
+                mate_status=row.get("status", ""),
+                mate_source_candidate_count=row.get("source_candidate_count", "0"),
+                mate_min_overlap_bases=row.get("min_overlap_bases", "0"),
             )
         )
     return segments
@@ -952,11 +1035,35 @@ def result_row(
         "source_component_record": source.segment.component_record,
         "source_orientation": source.orientation,
         "source_bases": str(len(source.seq)),
+        "source_terminal_pair_support": source.segment.terminal_pair_support,
+        "source_terminal_exact_boundary_pair_support": (
+            source.segment.terminal_exact_boundary_pair_support
+        ),
+        "source_terminal_supported_window_count": (
+            source.segment.terminal_supported_window_count
+        ),
+        "source_terminal_gap_bases": source.segment.terminal_gap_bases,
+        "source_terminal_anchor_bases": source.segment.terminal_anchor_bases,
+        "source_mate_status": source.segment.mate_status,
+        "source_mate_source_candidate_count": source.segment.mate_source_candidate_count,
+        "source_mate_min_overlap_bases": source.segment.mate_min_overlap_bases,
         "target_kind": target.segment.kind,
         "target_record": target.segment.record,
         "target_component_record": target.segment.component_record,
         "target_orientation": target.orientation,
         "target_bases": str(len(target.seq)),
+        "target_terminal_pair_support": target.segment.terminal_pair_support,
+        "target_terminal_exact_boundary_pair_support": (
+            target.segment.terminal_exact_boundary_pair_support
+        ),
+        "target_terminal_supported_window_count": (
+            target.segment.terminal_supported_window_count
+        ),
+        "target_terminal_gap_bases": target.segment.terminal_gap_bases,
+        "target_terminal_anchor_bases": target.segment.terminal_anchor_bases,
+        "target_mate_status": target.segment.mate_status,
+        "target_mate_source_candidate_count": target.segment.mate_source_candidate_count,
+        "target_mate_min_overlap_bases": target.segment.mate_min_overlap_bases,
         "walk_k": str(args.walk_k),
         "source_seed": source_seed,
         "target_seed": target_seed,
@@ -1420,6 +1527,8 @@ def selected_row_allowed(
     if args.require_selected_terminal_bridge and not terminal_bridge_row(row):
         return False
     if args.require_selected_terminal_source and row.get("source_kind", "") != "terminal":
+        return False
+    if not terminal_endpoint_evidence_selection_allowed(row, args):
         return False
     if (
         parse_int(row.get("overlap_equivalent_bases", "0"))
@@ -2359,10 +2468,41 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_source_exact_boundary_pair_support_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and args.min_selected_source_exact_boundary_pair_support is not None
+                and not source_exact_boundary_pair_support_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
+        "selected_target_mate_source_candidate_count_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and source_exact_boundary_pair_support_selection_allowed(row, args)
+                and args.min_selected_target_mate_source_candidate_count is not None
+                and not target_mate_source_candidate_count_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
+        "selected_target_mate_min_overlap_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and source_exact_boundary_pair_support_selection_allowed(row, args)
+                and target_mate_source_candidate_count_selection_allowed(row, args)
+                and args.min_selected_target_mate_min_overlap_bases is not None
+                and not target_mate_min_overlap_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
         "selected_overlap_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
                 and terminal_source_selection_allowed(row, args)
+                and terminal_endpoint_evidence_selection_allowed(row, args)
                 and parse_int(row.get("overlap_equivalent_bases", "0"))
                 < args.min_selected_overlap_equivalent_bases
                 for row in ready_rows
@@ -2847,6 +2987,21 @@ def summary_row(
         ),
         "terminal_orientations": args.terminal_orientations,
         "terminal_record_filters": ";".join(args.terminal_record),
+        "min_selected_source_exact_boundary_pair_support": (
+            ""
+            if args.min_selected_source_exact_boundary_pair_support is None
+            else str(args.min_selected_source_exact_boundary_pair_support)
+        ),
+        "min_selected_target_mate_source_candidate_count": (
+            ""
+            if args.min_selected_target_mate_source_candidate_count is None
+            else str(args.min_selected_target_mate_source_candidate_count)
+        ),
+        "min_selected_target_mate_min_overlap_bases": (
+            ""
+            if args.min_selected_target_mate_min_overlap_bases is None
+            else str(args.min_selected_target_mate_min_overlap_bases)
+        ),
         "min_selected_overlap_equivalent_bases": str(
             args.min_selected_overlap_equivalent_bases
         ),
@@ -2965,8 +3120,57 @@ def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namesp
     return not args.require_selected_terminal_source or row.get("source_kind", "") == "terminal"
 
 
+def source_exact_boundary_pair_support_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_support = getattr(args, "min_selected_source_exact_boundary_pair_support", None)
+    return (
+        min_support is None
+        or parse_int(row.get("source_terminal_exact_boundary_pair_support", "0"))
+        >= min_support
+    )
+
+
+def target_mate_source_candidate_count_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_count = getattr(args, "min_selected_target_mate_source_candidate_count", None)
+    return (
+        min_count is None
+        or parse_int(row.get("target_mate_source_candidate_count", "0")) >= min_count
+    )
+
+
+def target_mate_min_overlap_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_overlap = getattr(args, "min_selected_target_mate_min_overlap_bases", None)
+    return (
+        min_overlap is None
+        or parse_int(row.get("target_mate_min_overlap_bases", "0")) >= min_overlap
+    )
+
+
+def terminal_endpoint_evidence_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        source_exact_boundary_pair_support_selection_allowed(row, args)
+        and target_mate_source_candidate_count_selection_allowed(row, args)
+        and target_mate_min_overlap_selection_allowed(row, args)
+    )
+
+
 def terminal_overlap_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
-    return parse_int(row.get("overlap_equivalent_bases", "0")) >= args.min_selected_overlap_equivalent_bases
+    return (
+        terminal_endpoint_evidence_selection_allowed(row, args)
+        and parse_int(row.get("overlap_equivalent_bases", "0"))
+        >= args.min_selected_overlap_equivalent_bases
+    )
 
 
 def terminal_gap_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
@@ -3249,6 +3453,28 @@ def selection_reason(args: argparse.Namespace) -> str:
         if args.require_selected_read_kmer_trim
         else ""
     )
+    endpoint_filters = ""
+    min_source_pair = getattr(
+        args,
+        "min_selected_source_exact_boundary_pair_support",
+        None,
+    )
+    if min_source_pair is not None:
+        endpoint_filters += f";source_exact_boundary_pair_support>={min_source_pair}"
+    min_target_count = getattr(
+        args,
+        "min_selected_target_mate_source_candidate_count",
+        None,
+    )
+    if min_target_count is not None:
+        endpoint_filters += f";target_mate_source_candidate_count>={min_target_count}"
+    min_target_overlap = getattr(
+        args,
+        "min_selected_target_mate_min_overlap_bases",
+        None,
+    )
+    if min_target_overlap is not None:
+        endpoint_filters += f";target_mate_min_overlap_bases>={min_target_overlap}"
     component_filters = ""
     if args.reject_selected_component_contained:
         component_filters += ";reject_component_contained"
@@ -3325,7 +3551,8 @@ def selection_reason(args: argparse.Namespace) -> str:
         f"walk_k={args.walk_k};unique_local_walk;"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
         f"{safe}{boundary}{extension_bases}{trim}{read_trim}{require_read_trim};"
-        f"non_overlapping_source_records{read_support_filters}{component_filters}"
+        f"non_overlapping_source_records{endpoint_filters}"
+        f"{read_support_filters}{component_filters}"
     )
 
 
@@ -3359,6 +3586,16 @@ def join_ordered(values) -> str:
                 seen.add(part)
                 out.append(part)
     return ";".join(out)
+
+
+def max_group_value(rows: list[dict[str, str]], field: str) -> str:
+    values = [parse_int(row.get(field, "0")) for row in rows]
+    return str(max(values, default=0))
+
+
+def min_group_value(rows: list[dict[str, str]], field: str) -> str:
+    values = [parse_int(row.get(field, "0")) for row in rows if row.get(field, "") != ""]
+    return str(min(values, default=0))
 
 
 def parse_int(raw: str) -> int:

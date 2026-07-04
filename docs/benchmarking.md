@@ -301,6 +301,24 @@ mean transcript coverage rises to `0.21078205179951867`, k-mer recall rises to
 `0.11316097624257901`, and the delta audit reports `2` interval-improved
 transcripts with `26` fewer target uncovered bases. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle226/cycle226_performance_summary.tsv`.
+Cycle227 turns the remaining gapped terminal-to-mate bridge attempt into an
+explicit endpoint-evidence gate instead of another threshold relaxation.
+`bench/probe_partial_terminal_mate_chain_bridges.py` now writes source/target
+terminal pair-window support and mate-chain overlap support into each bridge
+row, and supports `--min-selected-source-exact-boundary-pair-support`,
+`--min-selected-target-mate-source-candidate-count`, and
+`--min-selected-target-mate-min-overlap-bases`. The rejected diagnostics were
+informative: the zero-novel `AT2G16970` stitch, the wider-gap `AT1G02010`
+novel bridge, and the one-internal-unsupported-k-mer `AT1G30814` bridge all
+added uncontained/path-chimeric records without any interval or k-mer coverage
+gain. The accepted Cycle227 replay starts from Cycle226 with source exact
+boundary pair support `7`, target mate source-candidate count `3`, target mate
+minimum overlap `60`, and the existing read/novelty guards; it selects `0`
+bridges and is byte-identical to Cycle226. Full/contained, partial, interval,
+mean coverage, and k-mer recall are unchanged, while k-mer precision remains
+`1.0`, uncontained records remain `0`, and path-chimeric records remain `0`.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle227/cycle227_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

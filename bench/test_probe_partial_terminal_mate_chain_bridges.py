@@ -213,6 +213,9 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             min_selected_terminal_extension_bases=80,
             selected_trim_left_bases=0,
             selected_trim_right_bases=0,
+            require_safe=False,
+            walk_k=13,
+            ready_min_path_edge_count=2,
             selected_read_kmer_trim_k=8,
             selected_read_kmer_trim_min_count=0,
             selected_read_kmer_trim_ends="both",
@@ -261,6 +264,91 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(
             BRIDGES.effective_min_selected_component_novel_kmers(gapped, args),
             20,
+        )
+
+    def test_endpoint_evidence_gates_require_source_pair_and_target_chain_support(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_source_exact_boundary_pair_support=7,
+            min_selected_target_mate_source_candidate_count=3,
+            min_selected_target_mate_min_overlap_bases=60,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=80,
+            min_selected_terminal_extension_bases=80,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            require_safe=False,
+            walk_k=13,
+            ready_min_path_edge_count=2,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=1.0,
+            max_selected_read_unsupported_kmers=0,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            min_selected_terminal_extension_read_kmer_support_fraction=1.0,
+            max_selected_terminal_extension_read_unsupported_kmers=0,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_component_contained=True,
+            require_selected_component_novel_kmers=True,
+            min_selected_component_novel_kmers=13,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=0.03,
+            max_selected_component_novel_kmers=200,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_terminal_exact_boundary_pair_support": "7",
+            "target_mate_source_candidate_count": "3",
+            "target_mate_min_overlap_bases": "60",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "80",
+            "terminal_boundary_extension_bases": "172",
+            "selected_terminal_extension_bases": "172",
+            "bridge_sequence": "A" * 220,
+            "selected_read_support_fraction": "1",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "0",
+            "selected_read_longest_unsupported_base_span_bases": "0",
+            "selected_terminal_extension_read_support_fraction": "1",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
+            "selected_terminal_extension_carrier_duplicate": "false",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "13",
+            "selected_component_novel_fraction": "0.037",
+        }
+
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        weak_source = row.copy()
+        weak_source["source_terminal_exact_boundary_pair_support"] = "6"
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_source, args))
+
+        weak_target_count = row.copy()
+        weak_target_count["target_mate_source_candidate_count"] = "2"
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_target_count, args))
+
+        weak_target_overlap = row.copy()
+        weak_target_overlap["target_mate_min_overlap_bases"] = "59"
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_target_overlap, args))
+
+        self.assertIn(
+            "source_exact_boundary_pair_support>=7",
+            BRIDGES.selection_reason(args),
+        )
+        self.assertIn(
+            "target_mate_source_candidate_count>=3",
+            BRIDGES.selection_reason(args),
+        )
+        self.assertIn(
+            "target_mate_min_overlap_bases>=60",
+            BRIDGES.selection_reason(args),
         )
 
     def test_component_selection_evidence_marks_contained_and_novel_kmers(self) -> None:
