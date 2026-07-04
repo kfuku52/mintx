@@ -73,6 +73,7 @@ SUMMARY_FIELDS = [
     "min_anchor",
     "max_anchor",
     "max_terminal_offset",
+    "prefer_exact_boundary",
     "min_pair_support",
     "component_fasta",
     "left_reads",
@@ -107,6 +108,14 @@ def main() -> int:
     parser.add_argument("--min-anchor", type=int, default=21)
     parser.add_argument("--max-anchor", type=int, default=31)
     parser.add_argument("--max-terminal-offset", type=int, default=100)
+    parser.add_argument(
+        "--prefer-exact-boundary",
+        action="store_true",
+        help=(
+            "when the terminal boundary itself has paired support, report that "
+            "boundary even if an internal window has higher support"
+        ),
+    )
     parser.add_argument("--min-pair-support", type=int, default=1)
     parser.add_argument("--max-profile-entries", type=int, default=20)
     parser.add_argument(
@@ -183,6 +192,7 @@ def probe_row(
         args.min_anchor,
         args.max_anchor,
         args.max_terminal_offset,
+        args.prefer_exact_boundary,
         args.max_profile_entries,
     )
     status = (
@@ -200,10 +210,11 @@ def best_terminal_support(
     min_anchor: int,
     max_anchor: int,
     max_terminal_offset: int,
+    prefer_exact_boundary: bool,
     max_profile_entries: int,
 ) -> TerminalSupport:
     best = empty_support()
-    exact_boundary = 0
+    exact_best = empty_support()
     supported_window_count = 0
     profile: list[tuple[int, int, int, str]] = []
     for anchor in range(min_anchor, max_anchor + 1):
@@ -219,8 +230,6 @@ def best_terminal_support(
             if support <= 0:
                 continue
             supported_window_count += 1
-            if offset == 0:
-                exact_boundary = max(exact_boundary, support)
             profile.append((support, anchor, offset, kmer))
             candidate = TerminalSupport(
                 pair_support=support,
@@ -231,17 +240,20 @@ def best_terminal_support(
                 supported_window_count=0,
                 pair_support_profile="",
             )
+            if offset == 0 and support_rank(candidate) > support_rank(exact_best):
+                exact_best = candidate
             if support_rank(candidate) > support_rank(best):
                 best = candidate
     if best.pair_support <= 0:
         return best
+    chosen = exact_best if prefer_exact_boundary and exact_best.pair_support > 0 else best
     profile.sort(key=lambda item: (-item[0], -item[1], item[2], item[3]))
     return TerminalSupport(
-        pair_support=best.pair_support,
-        anchor_bases=best.anchor_bases,
-        terminal_anchor_offset=best.terminal_anchor_offset,
-        boundary_kmer=best.boundary_kmer,
-        exact_boundary_pair_support=exact_boundary,
+        pair_support=chosen.pair_support,
+        anchor_bases=chosen.anchor_bases,
+        terminal_anchor_offset=chosen.terminal_anchor_offset,
+        boundary_kmer=chosen.boundary_kmer,
+        exact_boundary_pair_support=exact_best.pair_support,
         supported_window_count=supported_window_count,
         pair_support_profile=";".join(
             f"{anchor}:{offset}:{support}:{kmer}"
@@ -388,6 +400,7 @@ def summary_row(
         "min_anchor": str(args.min_anchor),
         "max_anchor": str(args.max_anchor),
         "max_terminal_offset": str(args.max_terminal_offset),
+        "prefer_exact_boundary": str(bool(args.prefer_exact_boundary)).lower(),
         "min_pair_support": str(args.min_pair_support),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),

@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 200 adds `--prefer-exact-boundary` to
+  `bench/probe_partial_terminal_pair_windows.py`. After Cycle199 moved
+  AT1G30814.2's right endpoint from `partial_terminal_mate_bridge_5` to
+  `pair_gap_read_chain_stitch_1`, the default terminal-pair window ranking
+  still preferred an older internal k-mer (`TTACCAAGTTGTTCCT`, offset `179`)
+  with `11` anchored pairs. That is useful evidence but not a true extension
+  frontier. The new mode keeps the broad support profile while reporting the
+  terminal boundary itself whenever it has pair support. On the stitched
+  endpoint, Cycle200 now reports exact boundary
+  `CAATGTGAGTAAATGTTAAAT` (`21` bp, offset `0`) with `2` anchored pairs. The
+  source-signature scan over that exact boundary finds `2` mate sequences,
+  including one noncarrier/component-novel row (`read2659/2`, `31` component
+  novel 25-mers, carrier match fraction `0.586666666667`). A k21 seed-bridge
+  probe confirms that this exact-boundary mate is still `no_seed_bridge`, so
+  Cycle200 accepts no new sequence. The accepted replay is therefore Cycle199's
+  guarded FASTA, and the cycle-numbered performance table is flat versus
+  Cycle199: full recall `0.0`, truth-contained recall `0.0`,
+  full-or-contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.19290252698794358`, k-mer recall
+  `0.09929366138761911`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. Relative to Cycle190, Cycle200 still
+  preserves the accepted `+17` bp stitched improvement from Cycles198-199. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle200/cycle200_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle200/cycle200_performance_details.tsv`;
+  the next implementation should target this exact-boundary `no_seed_bridge`
+  by adding a mate-overlap/read-chain search from the terminal boundary to the
+  `read2659/2` component-novel mate, instead of falling back to the older
+  internal high-support window;
 - Cycle 199 adds `bench/materialize_pair_gap_read_chain_stitches.py`, which
   turns Cycle198's standalone read-chain bridge fragment into an exact
   suffix-prefix stitch on the source partial record. On AT1G30814.2, the
