@@ -126,6 +126,56 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(root / "extensions.tsv"), [])
             self.assertEqual(read_tsv(root / "summary.tsv")[0]["selected_rows"], "0")
 
+    def test_component_novel_pair_support_guard_rejects_single_pair_novelty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nTTTTTTTT\n+\n########\n")
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--component-novel-pair-support-threshold",
+                    "2",
+                    "--min-selected-component-novel-pair-supported-kmers",
+                    "1",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["materialization_ready"], "false")
+            self.assertEqual(row["materialize_reason"], "component_novel_pair_support")
+            self.assertEqual(row["component_novel_kmers"], "4")
+            self.assertEqual(row["component_novel_pair_supported_kmers"], "0")
+            self.assertEqual(row["min_component_novel_pair_support"], "1")
+            self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
+
     def test_materializes_chained_overlap_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

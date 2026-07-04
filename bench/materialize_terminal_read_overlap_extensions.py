@@ -43,6 +43,9 @@ OUTPUT_FIELDS = [
     "component_kmers",
     "component_existing_kmers",
     "component_novel_kmers",
+    "component_novel_pair_support_threshold",
+    "component_novel_pair_supported_kmers",
+    "min_component_novel_pair_support",
     "read_kmer_support_k",
     "read_kmers",
     "read_supported_kmers",
@@ -66,6 +69,7 @@ SUMMARY_FIELDS = [
     "max_overlap_bases",
     "max_extension_bases_observed",
     "max_component_novel_kmers",
+    "max_component_novel_pair_supported_kmers",
     "passes",
     "overlap_pass_bases",
     "side",
@@ -73,6 +77,9 @@ SUMMARY_FIELDS = [
     "min_extension_bases",
     "max_extension_bases",
     "component_kmer_k",
+    "component_novel_pair_support_threshold",
+    "min_selected_component_novel_pair_supported_kmers",
+    "max_single_pair_component_novel_kmers",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
@@ -106,6 +113,30 @@ def main() -> int:
     parser.add_argument("--min-extension-bases", type=int, default=1)
     parser.add_argument("--max-extension-bases", type=int, default=80)
     parser.add_argument("--component-kmer-k", type=int, default=25)
+    parser.add_argument(
+        "--component-novel-pair-support-threshold",
+        type=int,
+        default=2,
+        help="distinct read pairs required for a component-novel k-mer to count as pair-supported",
+    )
+    parser.add_argument(
+        "--min-selected-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum pair-supported component-novel k-mers required before selection; "
+            "0 disables this guard"
+        ),
+    )
+    parser.add_argument(
+        "--max-single-pair-component-novel-kmers",
+        type=int,
+        default=0,
+        help=(
+            "allow candidates with at most this many component-novel k-mers to bypass "
+            "--min-selected-component-novel-pair-supported-kmers"
+        ),
+    )
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
@@ -119,11 +150,13 @@ def main() -> int:
     components = read_fasta(args.component_fasta)
     pairs = read_pairs(args.left, args.right)
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
+    component_novel_pair_support = read_kmer_pair_counts(pairs, args.component_kmer_k)
     pass_bases = overlap_pass_bases(args)
     rows, selected, replay_records = materialize_passes(
         components,
         pairs,
         read_support,
+        component_novel_pair_support,
         pass_bases,
         args,
     )
@@ -153,6 +186,12 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--max-extension-bases must be at least --min-extension-bases")
     if args.component_kmer_k <= 0:
         parser.error("--component-kmer-k must be positive")
+    if args.component_novel_pair_support_threshold <= 0:
+        parser.error("--component-novel-pair-support-threshold must be positive")
+    if args.min_selected_component_novel_pair_supported_kmers < 0:
+        parser.error("--min-selected-component-novel-pair-supported-kmers must be non-negative")
+    if args.max_single_pair_component_novel_kmers < 0:
+        parser.error("--max-single-pair-component-novel-kmers must be non-negative")
     if args.read_kmer_support_k <= 0:
         parser.error("--read-kmer-support-k must be positive")
     if not 0 <= args.min_read_kmer_support_fraction <= 1:
@@ -169,6 +208,7 @@ def materialize_passes(
     components: list[FastaRecord],
     pairs,
     read_support,
+    component_novel_pair_support,
     pass_bases: list[int],
     args: argparse.Namespace,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[FastaRecord]]:
@@ -189,6 +229,7 @@ def materialize_passes(
             suffix_index,
             component_kmers,
             read_support,
+            component_novel_pair_support,
             pass_args,
         )
         pass_rows.sort(key=extension_sort_key)
@@ -214,6 +255,8 @@ def materialize_passes(
                 f"read={row['read_name']};"
                 f"overlap_bases={row['overlap_bases']};"
                 f"extension_bases={row['extension_bases']};"
+                f"component_novel_pair_supported_kmers="
+                f"{row['component_novel_pair_supported_kmers']};"
                 f"read_support_fraction={row['read_support_fraction']}"
             )
             used_names.add(name)
@@ -227,6 +270,15 @@ def materialize_passes(
         selected.extend(pass_selected)
 
     return rows, selected, active_components
+
+
+def read_kmer_pair_counts(pairs, k: int) -> dict[str, int]:
+    pair_ids_by_kmer: dict[str, set[str]] = defaultdict(set)
+    for pair in pairs:
+        for read in (pair.left, pair.right):
+            for kmer in sequence_kmers(read.seq, k):
+                pair_ids_by_kmer[kmer].add(pair.pair_id)
+    return {kmer: len(pair_ids) for kmer, pair_ids in pair_ids_by_kmer.items()}
 
 
 def read_terminal_indexes(pairs, min_overlap: int):
@@ -249,6 +301,7 @@ def extension_rows(
     suffix_index,
     component_kmers: set[str],
     read_support,
+    component_novel_pair_support,
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
@@ -267,6 +320,7 @@ def extension_rows(
                         components,
                         component_kmers,
                         read_support,
+                        component_novel_pair_support,
                         args,
                     )
                 )
@@ -281,6 +335,7 @@ def extension_rows(
                         components,
                         component_kmers,
                         read_support,
+                        component_novel_pair_support,
                         args,
                     )
                 )
@@ -295,6 +350,7 @@ def extension_row(
     components: list[FastaRecord],
     component_kmers: set[str],
     read_support,
+    component_novel_pair_support,
     args: argparse.Namespace,
 ) -> dict[str, str]:
     pair_id, read_name, orientation, read_sequence = read
@@ -333,6 +389,11 @@ def extension_row(
         "component_kmers": "0",
         "component_existing_kmers": "0",
         "component_novel_kmers": "0",
+        "component_novel_pair_support_threshold": str(
+            args.component_novel_pair_support_threshold
+        ),
+        "component_novel_pair_supported_kmers": "0",
+        "min_component_novel_pair_support": "0",
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "read_kmers": "0",
         "read_supported_kmers": "0",
@@ -346,7 +407,16 @@ def extension_row(
 
     kmers = sequence_kmers(extended, args.component_kmer_k)
     existing = len(kmers & component_kmers)
-    novel = len(kmers) - existing
+    novel_kmers = kmers - component_kmers
+    novel = len(novel_kmers)
+    novel_pair_support_counts = [
+        component_novel_pair_support.get(kmer, 0) for kmer in novel_kmers
+    ]
+    novel_pair_supported = sum(
+        count >= args.component_novel_pair_support_threshold
+        for count in novel_pair_support_counts
+    )
+    min_novel_pair_support = min(novel_pair_support_counts) if novel_pair_support_counts else 0
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
     support_fraction = supported / len(read_kmers) if read_kmers else 0.0
@@ -355,6 +425,8 @@ def extension_row(
             "component_kmers": str(len(kmers)),
             "component_existing_kmers": str(existing),
             "component_novel_kmers": str(novel),
+            "component_novel_pair_supported_kmers": str(novel_pair_supported),
+            "min_component_novel_pair_support": str(min_novel_pair_support),
             "read_kmers": str(len(read_kmers)),
             "read_supported_kmers": str(supported),
             "read_support_fraction": format_float(support_fraction),
@@ -370,6 +442,12 @@ def extension_row(
         reason = "no_component_novel_kmers"
     elif novel > args.max_selected_component_novel_kmers:
         reason = "component_novel_kmers_too_high"
+    elif (
+        args.min_selected_component_novel_pair_supported_kmers
+        and novel > args.max_single_pair_component_novel_kmers
+        and novel_pair_supported < args.min_selected_component_novel_pair_supported_kmers
+    ):
+        reason = "component_novel_pair_support"
     elif support_fraction < args.min_read_kmer_support_fraction:
         reason = "read_support_fraction"
     elif sequence_present(extended, components, exclude=record.name):
@@ -485,6 +563,15 @@ def summary_row(
         "max_component_novel_kmers": str(
             max((parse_int(row.get("component_novel_kmers", "0")) for row in rows), default=0)
         ),
+        "max_component_novel_pair_supported_kmers": str(
+            max(
+                (
+                    parse_int(row.get("component_novel_pair_supported_kmers", "0"))
+                    for row in rows
+                ),
+                default=0,
+            )
+        ),
         "passes": str(len(pass_bases)),
         "overlap_pass_bases": ";".join(str(value) for value in pass_bases),
         "side": args.side,
@@ -492,6 +579,15 @@ def summary_row(
         "min_extension_bases": str(args.min_extension_bases),
         "max_extension_bases": str(args.max_extension_bases),
         "component_kmer_k": str(args.component_kmer_k),
+        "component_novel_pair_support_threshold": str(
+            args.component_novel_pair_support_threshold
+        ),
+        "min_selected_component_novel_pair_supported_kmers": str(
+            args.min_selected_component_novel_pair_supported_kmers
+        ),
+        "max_single_pair_component_novel_kmers": str(
+            args.max_single_pair_component_novel_kmers
+        ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),

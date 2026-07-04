@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 209 adds a truth-free independent-pair support guard to
+  `bench/materialize_terminal_read_overlap_extensions.py`. The materializer now
+  records how many component-novel k-mers are supported by at least a specified
+  number of distinct read pairs, and can reject candidates whose novel sequence
+  is longer than a small single-pair allowance but has no independently
+  pair-supported novel k-mers. This directly addresses the Cycle207/208
+  right-terminal blocker: a right `40` bp diagnostic on the Cycle208 replay
+  still exposes the unsafe `read2444`/`read1147` candidates, but with
+  `--component-novel-pair-support-threshold 2`,
+  `--min-selected-component-novel-pair-supported-kmers 1`, and
+  `--max-single-pair-component-novel-kmers 2`, all `7` rows remain unselected
+  and the formerly tempting rows are rejected as
+  `component_novel_pair_support` (`0` pair-supported novel k-mers). The guarded
+  Cycle209 replay then safely opens the right `35` bp surface and selects `3`
+  replacements (`read957/2`, `read783/2`, and `read47/1`, `120` extension
+  bases total), each with independent pair support for its component-novel
+  k-mers. Evaluation keeps precision `1.0`, uncontained records `0`,
+  path-chimeric records `0`, records `242`, and path isoform inflation
+  `0.8066666666666666`. Versus Cycle208, mean transcript coverage improves from
+  `0.193692993764652` to `0.19388950222969029`, and k-mer recall from
+  `0.100246143131719` to `0.10060801791621575`; full recall,
+  truth-contained recall, full-or-contained recall, partial recall,
+  interval-25 recall, and interval-75 recall remain unchanged. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle209/cycle209_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle209/cycle209_performance_details.tsv`.
+  The next fullification step should use these safe right extensions as
+  anchors for a terminal-to-terminal stitch or bridge, instead of accumulating
+  more standalone edge growth;
 - Cycle 208 extends `bench/materialize_terminal_read_overlap_extensions.py`
   with sequential `--overlap-pass-bases` support, turning the prior single
   read-overlap pass into a conservative string-graph-style terminal extension

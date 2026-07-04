@@ -143,6 +143,13 @@ must recompute component-novel k-mers from the active replay, materialize only
 fully read-supported bounded extensions, then expose accepted replacements to
 the next pass. This mirrors conservative overlap-layout extension while keeping
 the replay-level precision, uncontained, and path-chimeric gates authoritative.
+For lower-overlap or opposite-side terminal candidates, distinguish single-read
+novelty from independently observed sequence by counting distinct read pairs
+per component-novel k-mer. A candidate with more than a small number of novel
+k-mers should not be materialized unless at least one novel k-mer, or a stricter
+configured count, is supported by multiple read pairs. This keeps read-supported
+but single-fragment junctions diagnostic while allowing pair-supported right
+terminal extensions to be replayed under the usual no-regression gates.
 
 ## Suggested Smoke Benchmark
 
