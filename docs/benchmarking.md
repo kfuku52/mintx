@@ -4834,6 +4834,72 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 175 Performance Snapshot
+
+Cycle 175 turns the Cycle174 contained-carrier audit into an explicit
+source-suppression/replacement diagnostic. The new
+`bench/summarize_terminal_source_suppression_candidates.py` converts
+terminal-extension contained-carrier rows into the existing
+`bench/apply_partial_internal_bridge_replacements.py` candidate schema,
+requiring every carrier row for a terminal source to be same-transcript
+compared, recommended, and non-worsening before emitting
+`guarded_suppression_candidate`.
+
+On the Cycle174 k13 terminal/mate-chain surface this identifies one guarded
+candidate: `partial_terminal_mate_bridge_5`, carried by
+`partial_internal_bridge_10` and `partial_terminal_mate_bridge_1`. All `12`
+carrier rows improve the right terminal gap (`-244..-120`) and none worsens.
+Applying that suppression diagnostically removes one `511` bp source record,
+but the all-transcript delta guard fails: AT1G30814.2 loses `47` covered bases
+and interval coverage drops by `0.0295783511642542`. Mean transcript coverage
+falls by `9.85945038808334e-05` while full/contained recall remains unchanged.
+Cycle175 therefore rejects the suppression and keeps the Cycle174 accepted
+assembly. The result matches a key isoform-assembler rule: a longer contained
+carrier is not a safe replacement when its extra branch makes it stop being an
+exact-contained path for a different isoform; fullification must stitch or
+extend the isoform-specific branch rather than collapse it into the longest
+carrier.
+
+Cycle 175 source-suppression audit:
+`work/readterm-partial-to-full-cycle175/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle175/cycle175_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle175/cycle175_performance_details.tsv`.
+The source-suppression candidates are in
+`work/readterm-partial-to-full-cycle175/cycle175_terminal_source_suppression_candidates.tsv`.
+Cycle 165 is the explicit 10-cycle baseline and Cycle 174 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 165 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.05333333333333334 | 0.19151186232594844 | 0.09889764747250947 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57251 | 1411.3033333333333 |
+| 174 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 175 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 175 current | delta Cycle 175 vs Cycle 174 | delta Cycle 175 vs Cycle 165 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.00333333333333333 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00135500282016587 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000337977393067707 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | 0 | +1595 |
+| source suppression candidate records | 1 | n/a | n/a |
+| source suppression carrier rows | 12 | n/a | n/a |
+| source suppression improved / worsened carrier rows | 12 / 0 | n/a | n/a |
+| diagnostic suppressed records / bases | 1 / 511 | n/a | n/a |
+| diagnostic source suppression guard vs Cycle174 | fail | n/a | n/a |
+| diagnostic interval worsened rows vs Cycle174 | 1 | n/a | n/a |
+| diagnostic affected transcript | AT1G30814.2 interval -47 bp | n/a | n/a |
+| accepted guard status vs Cycle174 | pass | n/a | n/a |
+| accepted guard status vs Cycle165 | pass | n/a | n/a |
+
 ## Cycle 174 Performance Snapshot
 
 Cycle 174 explains the component-contained clipped terminal extensions found in

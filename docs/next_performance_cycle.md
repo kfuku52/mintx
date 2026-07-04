@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 175 converts the Cycle174 contained-carrier audit into a concrete
+  source-suppression/replacement diagnostic. The new
+  `bench/summarize_terminal_source_suppression_candidates.py` reads
+  `bench/summarize_terminal_extension_contained_carriers.py` output and emits
+  rows in the existing
+  `bench/apply_partial_internal_bridge_replacements.py` schema. A terminal
+  source becomes a `guarded_suppression_candidate` only when every carrier row
+  is same-transcript compared, recommended, and non-worsening. On the current
+  k13 terminal/mate-chain surface, this finds one source candidate:
+  `partial_terminal_mate_bridge_5`, contained by `partial_internal_bridge_10`
+  and `partial_terminal_mate_bridge_1`. The carrier evidence looks good at the
+  source level (`12 / 12` recommended rows, `12 / 12` terminal-gap improved
+  rows, no worsened rows), but the diagnostic replay shows why blind
+  longest-carrier replacement is unsafe for isoforms: suppressing the source
+  removes one `511` bp record and reduces AT1G30814.2 interval coverage by
+  `47` bases (`interval_coverage_delta=-0.0295783511642542`), causing the
+  all-transcript delta guard to fail. The accepted Cycle175 assembly therefore
+  remains Cycle174-flat: full recall, truth-contained recall, full/contained
+  recall, partial recall, mean transcript coverage, k-mer recall, precision,
+  uncontained, and path-chimeric are unchanged from Cycle174. Versus Cycle165
+  it preserves `4 / 300` interval and `4 / 300` k-mer improvements with no
+  regressions. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle175/cycle175_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle175/cycle175_performance_details.tsv`.
+  The next cycle should borrow the isoform-path principle used by graph/path
+  transcript assemblers: do not collapse a shorter exact isoform branch just
+  because it is contained in a longer carrier for another isoform. Instead,
+  build a branch-aware stitch/extend worklist from the rejected suppression row:
+  keep the AT1G30814.2 source interval, use the carrier only as a right-end
+  extension template where it remains compatible, and require read/mate support
+  plus per-transcript no-regression before materializing a fullification path;
 - Cycle 174 explains the component-contained clipped extensions from Cycle173
   instead of treating them as generic no-ops.
   `bench/probe_partial_terminal_mate_chain_bridges.py` now reports
