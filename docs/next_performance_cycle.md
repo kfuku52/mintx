@@ -6,6 +6,36 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 202 adds `bench/materialize_terminal_pair_ladder_segments.py`, a
+  guarded paired-overlap ladder materializer for the exact-boundary blocker
+  exposed in Cycles200-201. Instead of requiring a direct seed walk from the
+  terminal boundary to `read2659/2`, the new materializer asks whether the
+  focal terminal-anchor fragment and a neighboring fragment overlap on both
+  read ends with consistent order. On AT1G30814.2, the selected ladder is
+  `read2636 -> read2659`: the anchor reads overlap by `35` bp
+  (`read2636/1 -> read2659/1`), the mate reads overlap by `28` bp
+  (`read2636/2 -> read2659/2`), the emitted mate-side segment is `122` bp, all
+  `98` of its 25-mers are read-supported, and `31` 25-mers are novel relative
+  to the Cycle201 assembly. The guarded replay appends
+  `terminal_pair_ladder_segment_1` as a standalone fragment. Evaluation keeps
+  k-mer precision `1.0`, uncontained contigs `0`, and path-chimeric records
+  `0`, while improving mean transcript coverage from
+  `0.19290252698794358` to `0.1931584531469534` and k-mer recall from
+  `0.09929366138761911` to `0.09939949269251909` versus Cycle201. On the
+  target transcript AT1G30814.2, interval coverage moves from
+  `0.394587791063562` to `0.4713656387665198`, and k-mer coverage moves from
+  `0.5680051813471503` to `0.5880829015544041`. Full recall, contained
+  recall, full-or-contained recall, and partial recall remain unchanged
+  (`0.0`, `0.0`, `0.0`, and `0.6533333333333333`), and the cost is one extra
+  evaluated record (`241 -> 242`) plus `122` bases. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle202/cycle202_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle202/cycle202_performance_details.tsv`.
+  The next implementation should stitch or bridge this accepted paired-ladder
+  fragment back toward `pair_gap_read_chain_stitch_1`, reducing the remaining
+  AT1G30814.2 right gap (`377` bp before Cycle202) rather than leaving the
+  new evidence as a standalone fragment;
 - Cycle 201 adds `--boundary-seed-mode` to
   `bench/probe_terminal_source_pair_seed_bridges.py`. This keeps the default
   `exact` behavior unchanged, while allowing de Bruijn/string-graph-style
