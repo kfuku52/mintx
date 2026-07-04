@@ -1,0 +1,849 @@
+#!/usr/bin/env python3
+"""Probe read-graph walks from terminal boundary kmers to source-pair mate seeds."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from collections import Counter, deque
+from dataclasses import dataclass
+from pathlib import Path
+
+from probe_partial_terminal_walk_extensions import (
+    FastaRecord,
+    build_kmer_graph,
+    read_fasta,
+    read_fastx,
+    reverse_complement,
+    write_tsv,
+)
+
+
+BRIDGE_FIELDS = [
+    "candidate_id",
+    "status",
+    "label",
+    "gene_id",
+    "transcript",
+    "terminal_record",
+    "terminal_side",
+    "source_pair_classification",
+    "boundary_kmer",
+    "mate_read_names",
+    "mate_sequence_bases",
+    "mate_orientation",
+    "mate_seed_offset",
+    "mate_seed",
+    "walk_k",
+    "raw_paths_found",
+    "carrier_rejected_paths",
+    "noncarrier_paths_found",
+    "state_limit_paths",
+    "path_min_edge_count",
+    "states_visited",
+    "walk_extension_bases",
+    "walk_sequence_bases",
+    "walk_sequence",
+    "candidate_extension_bases",
+    "candidate_extension_sequence",
+    "best_carrier_record",
+    "best_carrier_orientation",
+    "best_carrier_match_bases",
+    "best_carrier_match_fraction",
+    "carrier_duplicate",
+    "boundary_offset",
+    "terminal_suffix_after_boundary_bases",
+    "junction_k",
+    "junction_context_kmers",
+    "junction_read_supported_kmers",
+    "junction_read_support_fraction",
+    "junction_read_support_pass",
+    "component_novel_kmers",
+    "source_pair_selection_reason",
+    "selection_reason",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "input_rows",
+    "candidate_rows",
+    "attempted_rows",
+    "seed_bridge_candidate_rows",
+    "ambiguous_noncarrier_walk_rows",
+    "junction_unsupported_seed_bridge_rows",
+    "carrier_duplicate_walk_rows",
+    "no_seed_bridge_rows",
+    "state_limit_rows",
+    "raw_paths_found",
+    "carrier_rejected_paths",
+    "noncarrier_paths_found",
+    "max_candidate_extension_bases",
+    "top_candidate_id",
+    "top_gene",
+    "top_transcript",
+    "top_terminal_record",
+    "top_path_min_edge_count",
+    "walk_k",
+    "min_edge_count",
+    "ready_min_path_edge_count",
+    "max_extension_bases",
+    "max_states",
+    "max_paths",
+    "max_node_visits",
+    "carrier_duplicate_min_bases",
+    "carrier_duplicate_min_match_fraction",
+    "junction_k",
+    "min_junction_read_kmer_support_fraction",
+    "mate_seed_mode",
+    "source_pairs",
+    "component_fasta",
+    "left_reads",
+    "right_reads",
+    "carrier_records",
+    "out",
+]
+
+
+@dataclass(frozen=True)
+class WalkPath:
+    sequence: str
+    extension_bases: int
+    min_edge_count: int
+    states_visited: int
+    paths_found: int
+    state_limit_hit: bool = False
+
+
+@dataclass(frozen=True)
+class TargetSeed:
+    orientation: str
+    offset: int
+    seed: str
+    oriented_mate: str
+
+
+@dataclass(frozen=True)
+class CarrierMatch:
+    record: str
+    orientation: str
+    bases: int
+    fraction: float
+    duplicate: bool
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-pairs", required=True, type=Path)
+    parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--left", required=True, type=Path)
+    parser.add_argument("--right", required=True, type=Path)
+    parser.add_argument("--terminal-record")
+    parser.add_argument("--classification", default="noncarrier_mate_candidate")
+    parser.add_argument(
+        "--carrier-record",
+        action="append",
+        default=[],
+        help="existing carrier branch record used to reject duplicate walks; repeatable",
+    )
+    parser.add_argument("--label")
+    parser.add_argument("--gene-id")
+    parser.add_argument("--transcript")
+    parser.add_argument("--walk-k", type=int, default=16)
+    parser.add_argument("--min-edge-count", type=int, default=1)
+    parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
+    parser.add_argument("--max-extension-bases", type=int, default=250)
+    parser.add_argument("--max-states", type=int, default=50000)
+    parser.add_argument("--max-paths", type=int, default=32)
+    parser.add_argument("--max-node-visits", type=int, default=4)
+    parser.add_argument("--max-ready-noncarrier-paths", type=int, default=1)
+    parser.add_argument(
+        "--mate-seed-mode",
+        choices=["prefix", "endpoints", "all"],
+        default="prefix",
+        help="which kmers from each mate-read orientation should be used as walk targets",
+    )
+    parser.add_argument("--carrier-duplicate-min-bases", type=int, default=8)
+    parser.add_argument("--carrier-duplicate-min-match-fraction", type=float, default=0.95)
+    parser.add_argument("--junction-k", type=int, default=25)
+    parser.add_argument("--min-junction-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
+        "--no-scan-revcomp",
+        action="store_true",
+        help="only scan read sequences as written when building the read graph",
+    )
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    args = parser.parse_args()
+
+    validate_args(parser, args)
+
+    rows = read_tsv(args.source_pairs)
+    candidate_rows = filtered_candidate_rows(rows, args)
+    records = read_fasta(args.component_fasta)
+    record_by_name = {record.name: record for record in records}
+    carriers = carrier_records(record_by_name, args.carrier_record)
+
+    reads = read_fastx(args.left) + read_fastx(args.right)
+    read_kmers = build_read_kmer_set(reads, args.junction_k)
+    graph = build_kmer_graph(
+        reads,
+        args.walk_k,
+        args.min_edge_count,
+        scan_revcomp=not args.no_scan_revcomp,
+    )
+
+    out_rows = [
+        probe_row(row, row_index, record_by_name, carriers, graph, read_kmers, args)
+        for row_index, row in enumerate(candidate_rows, start=1)
+    ]
+    write_tsv(args.out, out_rows, BRIDGE_FIELDS)
+    write_tsv(
+        args.summary_out,
+        [summary_row(rows, candidate_rows, out_rows, carriers, args)],
+        SUMMARY_FIELDS,
+    )
+    return 0
+
+
+def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.walk_k <= 0:
+        parser.error("--walk-k must be positive")
+    if args.min_edge_count <= 0:
+        parser.error("--min-edge-count must be positive")
+    if args.ready_min_path_edge_count <= 0:
+        parser.error("--ready-min-path-edge-count must be positive")
+    if args.max_extension_bases < 0:
+        parser.error("--max-extension-bases must be non-negative")
+    if args.max_states <= 0:
+        parser.error("--max-states must be positive")
+    if args.max_paths <= 0:
+        parser.error("--max-paths must be positive")
+    if args.max_node_visits <= 0:
+        parser.error("--max-node-visits must be positive")
+    if args.max_ready_noncarrier_paths <= 0:
+        parser.error("--max-ready-noncarrier-paths must be positive")
+    if args.carrier_duplicate_min_bases < 0:
+        parser.error("--carrier-duplicate-min-bases must be non-negative")
+    if not 0 <= args.carrier_duplicate_min_match_fraction <= 1:
+        parser.error("--carrier-duplicate-min-match-fraction must be in [0, 1]")
+    if args.junction_k < 0:
+        parser.error("--junction-k must be non-negative")
+    if not 0 <= args.min_junction_read_kmer_support_fraction <= 1:
+        parser.error("--min-junction-read-kmer-support-fraction must be in [0, 1]")
+
+
+def filtered_candidate_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for row in rows:
+        if args.classification and row.get("classification", "") != args.classification:
+            continue
+        if args.label and row.get("label", "") != args.label:
+            continue
+        if args.gene_id and row.get("gene_id", "") != args.gene_id:
+            continue
+        if args.transcript and row.get("transcript", "") != args.transcript:
+            continue
+        if args.terminal_record and row.get("terminal_record", "") != args.terminal_record:
+            continue
+        out.append(row)
+    return out
+
+
+def carrier_records(
+    record_by_name: dict[str, FastaRecord],
+    carrier_names: list[str],
+) -> list[FastaRecord]:
+    carriers: list[FastaRecord] = []
+    for name in carrier_names:
+        record = record_by_name.get(name)
+        if record is None:
+            raise SystemExit(f"missing carrier record: {name}")
+        carriers.append(record)
+    return carriers
+
+
+def probe_row(
+    row: dict[str, str],
+    row_index: int,
+    record_by_name: dict[str, FastaRecord],
+    carriers: list[FastaRecord],
+    graph: dict[str, dict[str, int]],
+    read_kmers: set[str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    terminal_name = row.get("terminal_record", "")
+    terminal = record_by_name.get(terminal_name)
+    if terminal is None:
+        return base_row(row, "missing_terminal_record", args) | {
+            "selection_reason": f"missing_terminal_record={terminal_name}",
+        }
+
+    side = row.get("terminal_side", "")
+    boundary_kmers = [
+        kmer.upper()
+        for kmer in split_values(row.get("boundary_kmers", ""))
+        if len(kmer) == args.walk_k
+    ]
+    if not boundary_kmers:
+        return base_row(row, "seed_too_short", args) | {
+            "selection_reason": f"no_boundary_kmer_with_walk_k={args.walk_k}",
+        }
+
+    carrier_extensions = carrier_extension_sequences(terminal, carriers, side)
+    target_seeds = mate_target_seeds(row.get("mate_sequence", ""), args.walk_k, args.mate_seed_mode)
+    raw_paths: list[tuple[WalkPath, str, TargetSeed, CarrierMatch]] = []
+    state_limit_paths = 0
+    for boundary in boundary_kmers:
+        for target in target_seeds:
+            if boundary == target.seed:
+                continue
+            paths = find_local_walk_candidates(
+                graph,
+                boundary,
+                target.seed,
+                args.max_extension_bases,
+                args.max_states,
+                args.max_paths,
+                args.max_node_visits,
+            )
+            state_limit_paths += sum(1 for path in paths if path.state_limit_hit)
+            for path in paths:
+                extension = candidate_extension_sequence(path, target, args.walk_k)
+                match = best_carrier_extension_match(extension, carrier_extensions, args)
+                raw_paths.append((path, boundary, target, match))
+
+    deduped = dedupe_path_candidates(raw_paths)
+    carrier_rejected = [candidate for candidate in deduped if candidate[3].duplicate]
+    noncarrier = [candidate for candidate in deduped if not candidate[3].duplicate]
+    ready = [
+        candidate
+        for candidate in noncarrier
+        if candidate[0].min_edge_count >= args.ready_min_path_edge_count
+    ]
+    best_candidates = ready if ready else noncarrier
+    best = best_path_candidate(best_candidates)
+
+    status = "no_seed_bridge"
+    selection_reason = "no read-graph walk from terminal boundary to noncarrier mate seed"
+    junction = junction_read_support(terminal, row, best, read_kmers, args) if best else {}
+    if best is not None:
+        ready_extensions = unique_maximal_candidate_extensions(ready, args.walk_k)
+        if len(ready_extensions) > args.max_ready_noncarrier_paths:
+            status = "ambiguous_noncarrier_walk"
+            selection_reason = (
+                "multiple noncarrier read-graph walks reach mate seeds; keep as probe-only"
+            )
+        elif ready and junction and not junction.get("pass", False):
+            status = "junction_unsupported_seed_bridge"
+            selection_reason = (
+                "terminal-prefix-to-seed-bridge junction kmers are not sufficiently read-supported"
+            )
+        elif ready:
+            status = "seed_bridge_candidate"
+            selection_reason = "read-graph walk reaches noncarrier mate seed and avoids carrier extension"
+        else:
+            status = "weak_seed_bridge_candidate"
+            selection_reason = "noncarrier walk found below ready path-edge threshold"
+    elif carrier_rejected:
+        status = "carrier_duplicate_walk"
+        selection_reason = "all terminal-to-mate seed walks duplicate carrier extension"
+        best = best_path_candidate(carrier_rejected)
+    elif state_limit_paths:
+        status = "state_limit"
+        selection_reason = "walk search hit state limit before reaching a mate seed"
+
+    out = base_row(row, status, args)
+    out["raw_paths_found"] = str(len(deduped))
+    out["carrier_rejected_paths"] = str(len(carrier_rejected))
+    out["noncarrier_paths_found"] = str(len(noncarrier))
+    out["state_limit_paths"] = str(state_limit_paths)
+    out["selection_reason"] = selection_reason
+    if best is not None:
+        path, boundary, target, match = best
+        extension = candidate_extension_sequence(path, target, args.walk_k)
+        out.update(
+            {
+                "boundary_kmer": boundary,
+                "mate_orientation": target.orientation,
+                "mate_seed_offset": str(target.offset),
+                "mate_seed": target.seed,
+                "path_min_edge_count": str(path.min_edge_count),
+                "states_visited": str(path.states_visited),
+                "walk_extension_bases": str(path.extension_bases),
+                "walk_sequence_bases": str(len(path.sequence)),
+                "walk_sequence": path.sequence,
+                "candidate_extension_bases": str(len(extension)),
+                "candidate_extension_sequence": extension,
+                "best_carrier_record": match.record,
+                "best_carrier_orientation": match.orientation,
+                "best_carrier_match_bases": str(match.bases),
+                "best_carrier_match_fraction": format_float(match.fraction),
+                "carrier_duplicate": str(match.duplicate).lower(),
+            }
+        )
+        out.update(format_junction_evidence(junction))
+    return out
+
+
+def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict[str, str]:
+    boundary = first_value(row.get("boundary_kmers", ""))
+    return {
+        "candidate_id": row.get("candidate_id", ""),
+        "status": status,
+        "label": row.get("label", args.label or ""),
+        "gene_id": row.get("gene_id", ""),
+        "transcript": row.get("transcript", ""),
+        "terminal_record": row.get("terminal_record", ""),
+        "terminal_side": row.get("terminal_side", ""),
+        "source_pair_classification": row.get("classification", ""),
+        "boundary_kmer": boundary,
+        "mate_read_names": row.get("mate_read_names", ""),
+        "mate_sequence_bases": row.get("mate_sequence_bases", ""),
+        "mate_orientation": "",
+        "mate_seed_offset": "",
+        "mate_seed": "",
+        "walk_k": str(args.walk_k),
+        "raw_paths_found": "0",
+        "carrier_rejected_paths": "0",
+        "noncarrier_paths_found": "0",
+        "state_limit_paths": "0",
+        "path_min_edge_count": "0",
+        "states_visited": "0",
+        "walk_extension_bases": "0",
+        "walk_sequence_bases": "0",
+        "walk_sequence": "",
+        "candidate_extension_bases": "0",
+        "candidate_extension_sequence": "",
+        "best_carrier_record": "",
+        "best_carrier_orientation": "",
+        "best_carrier_match_bases": "0",
+        "best_carrier_match_fraction": "0",
+        "carrier_duplicate": "false",
+        "boundary_offset": "",
+        "terminal_suffix_after_boundary_bases": "",
+        "junction_k": str(args.junction_k),
+        "junction_context_kmers": "0",
+        "junction_read_supported_kmers": "0",
+        "junction_read_support_fraction": "0",
+        "junction_read_support_pass": "false",
+        "component_novel_kmers": row.get("component_novel_kmers", ""),
+        "source_pair_selection_reason": row.get("selection_reason", ""),
+        "selection_reason": "",
+    }
+
+
+def mate_target_seeds(sequence: str, k: int, mode: str) -> list[TargetSeed]:
+    sequence = sequence.upper()
+    seen: set[tuple[str, int, str]] = set()
+    out: list[TargetSeed] = []
+    for orientation, oriented in [("+", sequence), ("-", reverse_complement(sequence))]:
+        if len(oriented) < k:
+            continue
+        if mode == "prefix":
+            offsets = [0]
+        elif mode == "endpoints":
+            offsets = sorted({0, len(oriented) - k})
+        else:
+            offsets = list(range(0, len(oriented) - k + 1))
+        for offset in offsets:
+            seed = oriented[offset : offset + k]
+            if "N" in seed:
+                continue
+            key = (orientation, offset, seed)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(TargetSeed(orientation, offset, seed, oriented))
+    return out
+
+
+def find_local_walk_candidates(
+    graph: dict[str, dict[str, int]],
+    start: str,
+    target: str,
+    max_extension: int,
+    max_states: int,
+    max_paths: int,
+    max_node_visits: int,
+) -> list[WalkPath]:
+    queue = deque([(start, start, 0, 10**9)])
+    found: list[tuple[str, int, int]] = []
+    states = 0
+    seen: set[tuple[str, str, int]] = {(start, start, 0)}
+    queued_by_node: Counter[str] = Counter({start: 1})
+    state_limit_hit = False
+    while queue:
+        node, sequence, extension, min_edge_count = queue.popleft()
+        states += 1
+        if states > max_states:
+            state_limit_hit = True
+            break
+        if node == target and extension > 0:
+            found.append((sequence, extension, min_edge_count))
+            if len(found) >= max_paths:
+                break
+            continue
+        if extension >= max_extension:
+            continue
+        for next_node, edge_count in sorted(
+            graph.get(node, {}).items(),
+            key=lambda item: (-item[1], item[0]),
+        ):
+            next_extension = extension + 1
+            next_sequence = sequence + next_node[-1]
+            key = (next_node, next_sequence, next_extension)
+            if key in seen or queued_by_node[next_node] >= max_node_visits:
+                continue
+            seen.add(key)
+            queued_by_node[next_node] += 1
+            queue.append(
+                (
+                    next_node,
+                    next_sequence,
+                    next_extension,
+                    min(min_edge_count, edge_count),
+                )
+            )
+    found.sort(key=lambda item: (-item[2], item[1], item[0]))
+    return [
+        WalkPath(
+            sequence=sequence,
+            extension_bases=extension,
+            min_edge_count=min_edge_count,
+            states_visited=states,
+            paths_found=len(found),
+            state_limit_hit=state_limit_hit,
+        )
+        for sequence, extension, min_edge_count in found
+    ]
+
+
+def candidate_extension_sequence(path: WalkPath, target: TargetSeed, k: int) -> str:
+    return path.sequence[k:] + target.oriented_mate[target.offset + k :]
+
+
+def build_read_kmer_set(reads: list[str], k: int) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for read in reads:
+        read = read.upper()
+        if len(read) < k:
+            continue
+        for offset in range(0, len(read) - k + 1):
+            kmer = read[offset : offset + k]
+            if "N" not in kmer:
+                out.add(canonical_kmer(kmer))
+    return out
+
+
+def junction_read_support(
+    terminal: FastaRecord,
+    row: dict[str, str],
+    candidate: tuple[WalkPath, str, TargetSeed, CarrierMatch],
+    read_kmers: set[str],
+    args: argparse.Namespace,
+) -> dict[str, int | float | bool]:
+    if args.junction_k <= 0:
+        return {
+            "boundary_offset": -1,
+            "terminal_suffix_after_boundary_bases": -1,
+            "context_kmers": 0,
+            "supported_kmers": 0,
+            "support_fraction": 1.0,
+            "pass": True,
+        }
+    path, boundary, target, _match = candidate
+    terminal_seq = terminal.seq.upper()
+    offset = terminal_seq.find(boundary)
+    if offset < 0:
+        return {
+            "boundary_offset": -1,
+            "terminal_suffix_after_boundary_bases": -1,
+            "context_kmers": 0,
+            "supported_kmers": 0,
+            "support_fraction": 0.0,
+            "pass": False,
+        }
+    boundary_end = offset + len(boundary)
+    extension = candidate_extension_sequence(path, target, args.walk_k)
+    candidate_seq = terminal_seq[:boundary_end] + extension
+    starts = range(max(0, boundary_end - args.junction_k + 1), boundary_end)
+    context = [
+        candidate_seq[start : start + args.junction_k]
+        for start in starts
+        if start + args.junction_k <= len(candidate_seq)
+        and start < boundary_end
+        and start + args.junction_k > boundary_end
+    ]
+    supported = sum(1 for kmer in context if canonical_kmer(kmer) in read_kmers)
+    fraction = supported / len(context) if context else 1.0
+    return {
+        "boundary_offset": offset,
+        "terminal_suffix_after_boundary_bases": len(terminal_seq) - boundary_end,
+        "context_kmers": len(context),
+        "supported_kmers": supported,
+        "support_fraction": fraction,
+        "pass": fraction >= args.min_junction_read_kmer_support_fraction,
+    }
+
+
+def format_junction_evidence(evidence: dict[str, int | float | bool]) -> dict[str, str]:
+    return {
+        "boundary_offset": str(evidence.get("boundary_offset", "")),
+        "terminal_suffix_after_boundary_bases": str(
+            evidence.get("terminal_suffix_after_boundary_bases", "")
+        ),
+        "junction_context_kmers": str(evidence.get("context_kmers", 0)),
+        "junction_read_supported_kmers": str(evidence.get("supported_kmers", 0)),
+        "junction_read_support_fraction": format_float(
+            float(evidence.get("support_fraction", 0.0))
+        ),
+        "junction_read_support_pass": str(bool(evidence.get("pass", False))).lower(),
+    }
+
+
+def dedupe_path_candidates(
+    candidates: list[tuple[WalkPath, str, TargetSeed, CarrierMatch]],
+) -> list[tuple[WalkPath, str, TargetSeed, CarrierMatch]]:
+    best_by_sequence: dict[str, tuple[WalkPath, str, TargetSeed, CarrierMatch]] = {}
+    for candidate in candidates:
+        path, boundary, target, match = candidate
+        key = f"{path.sequence}\t{target.orientation}\t{target.offset}"
+        previous = best_by_sequence.get(key)
+        if previous is None or path_sort_key(candidate) < path_sort_key(previous):
+            best_by_sequence[key] = (path, boundary, target, match)
+    return sorted(best_by_sequence.values(), key=path_sort_key)
+
+
+def best_path_candidate(
+    candidates: list[tuple[WalkPath, str, TargetSeed, CarrierMatch]],
+) -> tuple[WalkPath, str, TargetSeed, CarrierMatch] | None:
+    if not candidates:
+        return None
+    return min(candidates, key=path_sort_key)
+
+
+def unique_maximal_candidate_extensions(
+    candidates: list[tuple[WalkPath, str, TargetSeed, CarrierMatch]],
+    k: int,
+) -> set[str]:
+    extensions = {
+        candidate_extension_sequence(path, target, k)
+        for path, _boundary, target, _match in candidates
+    }
+    return {
+        extension
+        for extension in extensions
+        if not any(
+            extension != other and extension in other
+            for other in extensions
+        )
+    }
+
+
+def path_sort_key(candidate: tuple[WalkPath, str, TargetSeed, CarrierMatch]) -> tuple[int, int, int, float, str]:
+    path, _boundary, target, match = candidate
+    extension = candidate_extension_sequence(path, target, len(target.seed))
+    return (-path.min_edge_count, len(extension), path.states_visited, match.fraction, path.sequence)
+
+
+def carrier_extension_sequences(
+    terminal: FastaRecord,
+    carriers: list[FastaRecord],
+    side: str,
+) -> list[tuple[str, str, str]]:
+    terminal_seq = terminal.seq.upper()
+    out: list[tuple[str, str, str]] = []
+    for carrier in carriers:
+        for orientation, sequence in [
+            ("+", carrier.seq.upper()),
+            ("-", reverse_complement(carrier.seq.upper())),
+        ]:
+            offset = sequence.find(terminal_seq)
+            if offset < 0:
+                continue
+            if side == "right":
+                extension = sequence[offset + len(terminal_seq) :]
+            elif side == "left":
+                extension = reverse_complement(sequence[:offset])
+            else:
+                extension = ""
+            if extension:
+                out.append((carrier.name, orientation, extension))
+    return out
+
+
+def best_carrier_extension_match(
+    sequence: str,
+    carrier_extensions: list[tuple[str, str, str]],
+    args: argparse.Namespace,
+) -> CarrierMatch:
+    if not sequence:
+        return CarrierMatch("", "", 0, 0.0, False)
+    best = CarrierMatch("", "", 0, 0.0, False)
+    for record, orientation, carrier_extension in carrier_extensions:
+        if not carrier_extension:
+            continue
+        match = longest_common_substring_len(sequence, carrier_extension)
+        fraction = match / len(sequence) if sequence else 0.0
+        duplicate = (
+            len(sequence) >= args.carrier_duplicate_min_bases
+            and match >= args.carrier_duplicate_min_bases
+            and (
+                sequence in carrier_extension
+                or fraction >= args.carrier_duplicate_min_match_fraction
+            )
+        )
+        if (match, fraction, record, orientation) > (
+            best.bases,
+            best.fraction,
+            best.record,
+            best.orientation,
+        ):
+            best = CarrierMatch(record, orientation, match, fraction, duplicate)
+    return best
+
+
+def longest_common_substring_len(left: str, right: str) -> int:
+    if not left or not right:
+        return 0
+    previous = [0] * (len(right) + 1)
+    best = 0
+    for left_base in left:
+        current = [0] * (len(right) + 1)
+        for idx, right_base in enumerate(right, start=1):
+            if left_base == right_base:
+                current[idx] = previous[idx - 1] + 1
+                best = max(best, current[idx])
+        previous = current
+    return best
+
+
+def summary_row(
+    input_rows: list[dict[str, str]],
+    candidate_rows: list[dict[str, str]],
+    out_rows: list[dict[str, str]],
+    carriers: list[FastaRecord],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    top = best_output_row(out_rows)
+    return {
+        "label": args.label or first_nonempty(row.get("label", "") for row in candidate_rows),
+        "input_rows": str(len(input_rows)),
+        "candidate_rows": str(len(candidate_rows)),
+        "attempted_rows": str(len(out_rows)),
+        "seed_bridge_candidate_rows": str(count_status(out_rows, "seed_bridge_candidate")),
+        "ambiguous_noncarrier_walk_rows": str(count_status(out_rows, "ambiguous_noncarrier_walk")),
+        "junction_unsupported_seed_bridge_rows": str(
+            count_status(out_rows, "junction_unsupported_seed_bridge")
+        ),
+        "carrier_duplicate_walk_rows": str(count_status(out_rows, "carrier_duplicate_walk")),
+        "no_seed_bridge_rows": str(count_status(out_rows, "no_seed_bridge")),
+        "state_limit_rows": str(count_status(out_rows, "state_limit")),
+        "raw_paths_found": str(sum(parse_int(row.get("raw_paths_found", "0")) for row in out_rows)),
+        "carrier_rejected_paths": str(
+            sum(parse_int(row.get("carrier_rejected_paths", "0")) for row in out_rows)
+        ),
+        "noncarrier_paths_found": str(
+            sum(parse_int(row.get("noncarrier_paths_found", "0")) for row in out_rows)
+        ),
+        "max_candidate_extension_bases": str(
+            max((parse_int(row.get("candidate_extension_bases", "0")) for row in out_rows), default=0)
+        ),
+        "top_candidate_id": top.get("candidate_id", ""),
+        "top_gene": top.get("gene_id", ""),
+        "top_transcript": top.get("transcript", ""),
+        "top_terminal_record": top.get("terminal_record", ""),
+        "top_path_min_edge_count": top.get("path_min_edge_count", "0"),
+        "walk_k": str(args.walk_k),
+        "min_edge_count": str(args.min_edge_count),
+        "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
+        "max_extension_bases": str(args.max_extension_bases),
+        "max_states": str(args.max_states),
+        "max_paths": str(args.max_paths),
+        "max_node_visits": str(args.max_node_visits),
+        "carrier_duplicate_min_bases": str(args.carrier_duplicate_min_bases),
+        "carrier_duplicate_min_match_fraction": format_float(
+            args.carrier_duplicate_min_match_fraction
+        ),
+        "junction_k": str(args.junction_k),
+        "min_junction_read_kmer_support_fraction": format_float(
+            args.min_junction_read_kmer_support_fraction
+        ),
+        "mate_seed_mode": args.mate_seed_mode,
+        "source_pairs": str(args.source_pairs),
+        "component_fasta": str(args.component_fasta),
+        "left_reads": str(args.left),
+        "right_reads": str(args.right),
+        "carrier_records": ";".join(record.name for record in carriers),
+        "out": str(args.out),
+    }
+
+
+def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
+    ranked = [
+        row
+        for row in rows
+        if row.get("status", "") in {"seed_bridge_candidate", "ambiguous_noncarrier_walk"}
+    ]
+    if not ranked:
+        ranked = rows
+    if not ranked:
+        return {}
+    return sorted(
+        ranked,
+        key=lambda row: (
+            -parse_int(row.get("path_min_edge_count", "0")),
+            -parse_int(row.get("candidate_extension_bases", "0")),
+            row.get("candidate_id", ""),
+        ),
+    )[0]
+
+
+def count_status(rows: list[dict[str, str]], status: str) -> int:
+    return sum(1 for row in rows if row.get("status", "") == status)
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def split_values(raw: str) -> list[str]:
+    return [part for part in str(raw).replace(",", ";").split(";") if part]
+
+
+def first_value(raw: str) -> str:
+    values = split_values(raw)
+    return values[0] if values else ""
+
+
+def first_nonempty(values) -> str:
+    for value in values:
+        if value:
+            return value
+    return ""
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return 0
+
+
+def canonical_kmer(kmer: str) -> str:
+    rev = reverse_complement(kmer)
+    return kmer if kmer <= rev else rev
+
+
+def format_float(value: float) -> str:
+    return f"{value:.12g}"
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

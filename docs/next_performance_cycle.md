@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 186 adds `bench/probe_terminal_source_pair_seed_bridges.py`, a
+  paired-read seed bridge probe for the Cycle185 noncarrier mate-read surface.
+  The probe borrows the mature assembler pattern of read-pair anchored graph
+  traversal: start from the terminal boundary k-mer, search the read de Bruijn
+  graph for the mate-read prefix seed, reject carrier-extension duplicates, and
+  require read support for the terminal-prefix-to-bridge junction before any
+  materialization. On the focused AT1G30814.2 case, the reverse-complement scan
+  finds `4` noncarrier paths but marks the surface
+  `ambiguous_noncarrier_walk`; the written-orientation replay finds `2`
+  noncarrier paths to `terminal_source_pair_candidate_1`, with a best
+  `162` bp extension and carrier match fraction `0.0617283950617`, but blocks
+  it as `junction_unsupported_seed_bridge` because only `16 / 24` junction
+  k-mers are read-supported. `terminal_source_pair_candidate_2` remains
+  `no_seed_bridge`. A diagnostic branch materialization confirms the gate is
+  necessary: k-mer recall would rise by only `0.000153626087758`, while
+  precision falls by `0.000274715840802`, uncontained contigs increase by `1`,
+  path-chimeric records increase by `1`, and full/contained recall plus mean
+  transcript coverage stay unchanged. Therefore Cycle186 accepts no new
+  materialized sequence. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle186/cycle186_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle186/cycle186_performance_details.tsv`:
+  Cycle176, Cycle185, and Cycle186 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should keep the
+  pair-seed surface but change the prefix choice: discover the read-supported
+  left context for the seed bridge before stitching, using support-weighted
+  bubble/path scoring rather than binding the bridge to the already-emitted
+  terminal prefix;
 - Cycle 185 adds `bench/summarize_terminal_source_signature_read_pairs.py`, a
   paired-read anchored continuation surface for the exhausted AT1G30814.2
   terminal-mate local-walk window. It scans read pairs where one read contains

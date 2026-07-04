@@ -51,6 +51,15 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Paired-read seed bridge probes should require three independent checks before a
+candidate can move from diagnostic surface to guarded materialization:
+terminal-boundary-to-mate-seed reachability in the read graph, carrier-extension
+duplicate rejection, and read-kmer support across the terminal-prefix-to-bridge
+junction. `bench/probe_terminal_source_pair_seed_bridges.py` records all three
+signals with explicit cycle-numbered summaries; a bridge that only improves
+k-mer recall while adding uncontained/path-chimeric records stays rejected even
+when the mate read itself is a noncarrier partial-to-full clue.
+
 ## Suggested Smoke Benchmark
 
 ```bash
