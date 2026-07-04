@@ -55,6 +55,7 @@ APPLIED_FIELDS = [
     "component_novel_kmers",
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
+    "component_novel_pair_support_reason",
     "component_novel_pair_support_promotion_reason",
     "support_bypass_reason",
     "mate_containment_bypass_reason",
@@ -142,6 +143,8 @@ SUMMARY_FIELDS = [
     "min_component_novel_pair_support",
     "min_component_novel_pair_supported_kmers",
     "min_component_novel_pair_supported_fraction",
+    "secondary_min_component_novel_pair_supported_kmers",
+    "secondary_min_component_novel_pair_supported_fraction",
     "min_candidate_read_support",
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
@@ -202,6 +205,7 @@ class ComponentNovelPairEvidence:
     novel_kmers: int
     pair_supported_kmers: int
     pair_supported_fraction: float
+    reason: str = ""
 
     @property
     def passes(self) -> bool:
@@ -372,6 +376,25 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--secondary-min-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "optional secondary pass rule: when positive, component-novel rows "
+            "can pass with at least this many pair-supported k-mers and "
+            "--secondary-min-component-novel-pair-supported-fraction"
+        ),
+    )
+    parser.add_argument(
+        "--secondary-min-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "optional secondary pass-rule fraction paired with "
+            "--secondary-min-component-novel-pair-supported-kmers"
+        ),
+    )
+    parser.add_argument(
         "--min-candidate-read-support",
         type=int,
         default=0,
@@ -524,6 +547,12 @@ def main() -> int:
         parser.error("--min-component-novel-pair-supported-kmers must be non-negative")
     if args.min_component_novel_pair_supported_fraction < 0:
         parser.error("--min-component-novel-pair-supported-fraction must be non-negative")
+    if args.secondary_min_component_novel_pair_supported_kmers < 0:
+        parser.error("--secondary-min-component-novel-pair-supported-kmers must be non-negative")
+    if args.secondary_min_component_novel_pair_supported_fraction < 0:
+        parser.error(
+            "--secondary-min-component-novel-pair-supported-fraction must be non-negative"
+        )
     if args.allow_component_novel_pair_supported and args.component_novel_kmer_k <= 0:
         parser.error("--allow-component-novel-pair-supported requires --component-novel-kmer-k > 0")
     if args.min_near_closed_read_kmer_safe_gap_closed_fraction < 0:
@@ -1082,20 +1111,41 @@ def component_novel_pair_evidence(
         return ComponentNovelPairEvidence("disabled", 0, 0, 0, 1.0)
     novel_kmers = kmers(seq, k) - component_kmers
     if not novel_kmers:
-        return ComponentNovelPairEvidence("pass", k, 0, 0, 1.0)
+        return ComponentNovelPairEvidence("pass", k, 0, 0, 1.0, "no_component_novel_kmers")
     supported = sum(
         1
         for mer in novel_kmers
         if read_kmer_pair_counts.get(mer, 0) >= args.min_component_novel_pair_support
     )
     fraction = supported / len(novel_kmers)
-    status = (
-        "pass"
-        if supported >= args.min_component_novel_pair_supported_kmers
+    primary_pass = (
+        supported >= args.min_component_novel_pair_supported_kmers
         and fraction >= args.min_component_novel_pair_supported_fraction
-        else "fail"
     )
-    return ComponentNovelPairEvidence(status, k, len(novel_kmers), supported, fraction)
+    secondary_pass = (
+        args.secondary_min_component_novel_pair_supported_kmers > 0
+        and supported >= args.secondary_min_component_novel_pair_supported_kmers
+        and fraction >= args.secondary_min_component_novel_pair_supported_fraction
+    )
+    if primary_pass:
+        return ComponentNovelPairEvidence(
+            "pass",
+            k,
+            len(novel_kmers),
+            supported,
+            fraction,
+            "primary_component_novel_pair_support",
+        )
+    if secondary_pass:
+        return ComponentNovelPairEvidence(
+            "pass",
+            k,
+            len(novel_kmers),
+            supported,
+            fraction,
+            "secondary_component_novel_pair_support",
+        )
+    return ComponentNovelPairEvidence("fail", k, len(novel_kmers), supported, fraction)
 
 
 def candidate_support_gate_would_fail(row: dict[str, str], args: argparse.Namespace) -> bool:
@@ -1247,6 +1297,7 @@ def report_row(
         "component_novel_pair_supported_fraction": (
             f"{component_novel_evidence.pair_supported_fraction:.12g}"
         ),
+        "component_novel_pair_support_reason": component_novel_evidence.reason,
         "component_novel_pair_support_promotion_reason": row.get(
             "component_novel_pair_support_promotion_reason", ""
         ),
@@ -1435,6 +1486,12 @@ def summary_row(
         ),
         "min_component_novel_pair_supported_fraction": str(
             args.min_component_novel_pair_supported_fraction
+        ),
+        "secondary_min_component_novel_pair_supported_kmers": str(
+            args.secondary_min_component_novel_pair_supported_kmers
+        ),
+        "secondary_min_component_novel_pair_supported_fraction": str(
+            args.secondary_min_component_novel_pair_supported_fraction
         ),
         "min_candidate_read_support": str(args.min_candidate_read_support),
         "min_candidate_support_margin": str(args.min_candidate_support_margin),

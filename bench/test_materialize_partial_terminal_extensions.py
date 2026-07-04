@@ -1856,6 +1856,85 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(summary)[0]["component_novel_pair_support_unsafe_rows"], "1")
             self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1"])
 
+    def test_secondary_component_novel_pair_support_can_rescue_high_absolute_support(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAA\n")
+            reads = root / "reads.fa"
+            reads.write_text(
+                ">pairA/1\nCCGG\n"
+                ">pairB/1\nCCGG\n"
+                ">pairC/1\nAAACC\n"
+                ">pairD/1\nGGTT\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\tmate_containment_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tCCGGTT\t6\t2\t1\t3\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--component-novel-kmer-k",
+                    "3",
+                    "--min-component-novel-pair-support",
+                    "2",
+                    "--min-component-novel-pair-supported-kmers",
+                    "3",
+                    "--min-component-novel-pair-supported-fraction",
+                    "0.6",
+                    "--secondary-min-component-novel-pair-supported-kmers",
+                    "2",
+                    "--secondary-min-component-novel-pair-supported-fraction",
+                    "0.3",
+                    "--no-scan-revcomp-reads",
+                    "--allow-component-novel-pair-supported",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["component_novel_kmers"], "6")
+            self.assertEqual(applied_row["component_novel_pair_supported_kmers"], "2")
+            self.assertEqual(
+                applied_row["component_novel_pair_support_reason"],
+                "secondary_component_novel_pair_support",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAACCGGTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["secondary_min_component_novel_pair_supported_kmers"], "2"
+            )
+            self.assertEqual(
+                summary_row["secondary_min_component_novel_pair_supported_fraction"], "0.3"
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

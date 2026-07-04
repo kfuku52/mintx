@@ -198,6 +198,15 @@ component-novel k-mers with independent pair support. The absolute-count guard
 prevents wholly single-fragment novelty, while the fraction guard prevents a
 long mostly-single-fragment tail from passing because of one isolated
 multi-pair k-mer.
+When many component-novel k-mers are independently supported but the fraction
+is just below the primary threshold, use a secondary high-absolute support gate
+rather than weakening the primary fraction gate. Configure
+`--secondary-min-component-novel-pair-supported-kmers` with
+`--secondary-min-component-novel-pair-supported-fraction`, require the same
+read-kmer safety and no-regression replay, and record the per-row
+`component_novel_pair_support_reason`. This borrows the useful part of
+paired/scaffold and overlap-layout extension logic while still preventing a
+long, mostly unsupported terminal tail from becoming default output.
 For the shortest terminal-overlap passes, keep that fraction guard
 pass-specific instead of globally tightening the whole ladder.
 `--low-overlap-pair-support-max-overlap-bases` and

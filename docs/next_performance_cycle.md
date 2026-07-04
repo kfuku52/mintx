@@ -6,6 +6,68 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 239 adds a secondary high-absolute component-novel pair-support gate
+  for partial-terminal extension materialization. This keeps the Cycle238
+  fraction-first rule as the primary promotion path, but lets a candidate pass
+  when it has a sufficiently large absolute number of independently
+  pair-supported component-novel k-mers even if the supported fraction is just
+  below the primary cutoff. The motivation is the conservative part of
+  paired/scaffold and overlap-layout logic used by other assemblers: a terminal
+  tail can be useful when many novel k-mers are repeatedly observed by distinct
+  read pairs, but MinTx still treats this as an opt-in truth-free gate rather
+  than broad extension.
+
+  `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--secondary-min-component-novel-pair-supported-kmers` and
+  `--secondary-min-component-novel-pair-supported-fraction`. Applied rows
+  report `component_novel_pair_support_reason`, distinguishing
+  `primary_component_novel_pair_support`,
+  `secondary_component_novel_pair_support`, and
+  `no_component_novel_kmers`; summaries record both secondary thresholds.
+
+  Cycle239 also tested a more direct extend-then-stitch/mate-chain bridge
+  surface using terminal pair windows and terminal mate chains from the Cycle238
+  replay. A relaxed diagnostic selected three mate-bridge rows and increased
+  k-mer recall, but k-mer precision fell to `0.9985569985569985`, with
+  `3` uncontained contigs and path-chimeric rate
+  `0.009771986970684038`. That bridge surface remains rejected until a stronger
+  endpoint/order discriminator separates true extensions from alternate
+  partial branches.
+
+  The official Cycle239 replay starts from the Cycle238 terminal-extension
+  replay, keeps read-kmer safety at `k=15`, component-novel k-mers at `k=15`,
+  minimum component-novel pair support `2`, primary supported count/fraction
+  `10`/`0.6`, and secondary supported count/fraction `20`/`0.5`. It accepts
+  one grouped AT5G27680 right-terminal extension
+  (`partial_terminal_extension_128;partial_terminal_extension_130`) with
+  `37` component-novel k-mers, `20` supported by at least two read pairs, and
+  supported fraction `0.540540540541`. Six weaker component-novel rows remain
+  rejected as `component_novel_pair_support_unsafe`.
+
+  The all-transcript delta guard passes with `4` interval-improved transcripts,
+  `6` k-mer-improved transcripts, `0` interval/k-mer/status/full losses,
+  maximum interval gain `0.0116425424795469`, and maximum k-mer gain
+  `0.0117311350665821`. Full, contained, full-or-contained, partial,
+  interval-50, and interval-75 recall remain unchanged from Cycle238.
+  Interval-25 recall rises from `0.36` to `0.36333333333333334`, mean
+  transcript coverage rises from `0.21345866082202405` to
+  `0.21360773723362403`, and k-mer recall rises from
+  `0.11555071538548199` to `0.11567703016874972`, while k-mer precision remains
+  `1.0`, uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle229 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2124977635114382 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9366666666666666 | 281 | 75813 | 1399.3566666666666 |
+  | Cycle238 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13333333333333333 | 0.06 | 0.21345866082202405 | 0.11555071538548199 | 1.0 | 0 | 0.0 | 1.0133333333333334 | 304 | 83439 | 1399.3566666666666 |
+  | Cycle239 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle239/cycle239_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle239/cycle239_performance_details.tsv`.
+  The next fullization cycle should focus on the rejected mate-chain bridge
+  surface: add a stricter endpoint/order proof before allowing bridge or stitch
+  rows to replace one-sided partials.
 - Cycle 238 extends the Cycle237 component-novel pair-support discriminator
   from partial-internal bridges to partial-terminal extension materialization.
   `bench/materialize_partial_terminal_extensions.py` now accepts
