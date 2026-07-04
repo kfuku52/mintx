@@ -236,6 +236,16 @@ the accepted replay adds `783` terminal-extension bases across `5` selected
 bridges, keeps k-mer precision `1.0`, uncontained records `0`, and
 path-chimeric records `0`, but still leaves strict full/contained recall at
 `0.0`.
+If the component-novel fraction must be lowered after such a replay, pair it
+with `--min-selected-component-novel-kmers` rather than lowering the fraction
+alone. This absolute floor rejects tiny low-fraction novel tails that are
+read-supported but too weak to distinguish from copied branch sequence. In
+Cycle223, `--min-selected-component-novel-kmers 20` with fraction `0.03`
+accepts one fully read-supported `119` bp terminal bridge and filters two
+lower-novel-count rows, while preserving k-mer precision `1.0`, uncontained
+records `0`, and path-chimeric records `0`. A diagnostic that relaxed whole
+bridge read support and trusted only terminal-extension support was rejected
+because it produced a precision drop plus one uncontained/path-chimeric record.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

@@ -267,6 +267,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             require_selected_read_kmer_trim=False,
             reject_selected_component_contained=True,
             require_selected_component_novel_kmers=False,
+            min_selected_component_novel_kmers=None,
             min_selected_component_novel_fraction=None,
             max_selected_component_novel_kmers=None,
         )
@@ -300,6 +301,13 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         args.min_selected_component_novel_fraction = None
         args.max_selected_component_novel_kmers = 2
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.max_selected_component_novel_kmers = None
+        args.min_selected_component_novel_kmers = 4
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_kmers"] = "4"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
     def test_min_terminal_extension_bases_filter_rejects_short_extensions(self) -> None:
         args = SimpleNamespace(

@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 223 adds the low-fraction bridge counterpart to Cycle222's terminal
+  extension floor: `bench/probe_partial_terminal_mate_chain_bridges.py` now
+  supports `--min-selected-component-novel-kmers` and reports
+  `selected_component_novel_min_filtered_rows`. The motivation is the
+  current terminal-to-mate surface after Cycle222. A tempting diagnostic that
+  trusted only the newly added terminal-extension read support selected two
+  high-novel rows and improved interval coverage, but it dropped k-mer
+  precision to `0.9992321395663124` and created `1` uncontained/path-chimeric
+  record. The full selected-read support guard therefore remains mandatory.
+  A safer low-novel diagnostic showed that lowering the component-novel
+  fraction can recover one more fully read-supported terminal bridge if low
+  fraction is paired with an absolute component-novel k-mer floor. The
+  accepted Cycle223 replay starts from Cycle222 and uses
+  `--max-selected-gap-equivalent-bases 80`,
+  `--min-selected-terminal-extension-bases 80`,
+  `--min-selected-component-novel-kmers 20`,
+  `--min-selected-component-novel-fraction 0.03`, and
+  `--max-selected-component-novel-kmers 200`, while preserving full
+  selected-read and terminal-extension read-kmer support. It selects one
+  `AT2G37678.1` bridge from the current `MinTx_cp89`-derived terminal record
+  to `partial_terminal_mate_single_161`, with `44` gap-equivalent bases,
+  `119` selected terminal-extension bases, and `22` component-novel k-mers
+  (`0.0977777777778` fraction). The new absolute floor filters two lower
+  novel-count rows that would otherwise pass the relaxed fraction.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle213 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.32 | 0.09333333333333334 | 0.056666666666666664 | 0.19653753134567015 | 0.10339035706116707 | 1.0 | 0 | 0.0 | 0.8666666666666667 | 260 | 66781 | 1408.9633333333334 |
+  | Cycle222 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.35 | 0.10666666666666667 | 0.056666666666666664 | 0.20623465743568642 | 0.11026256405354382 | 1.0 | 0 | 0.0 | 0.8933333333333333 | 268 | 70728 | 1402.9333333333334 |
+  | Cycle223 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.35 | 0.10666666666666667 | 0.056666666666666664 | 0.20664066221221322 | 0.11033767014089219 | 1.0 | 0 | 0.0 | 0.8966666666666666 | 269 | 70977 | 1402.5366666666666 |
+
+  The delta audit versus Cycle222 reports `1` selected row, `119` selected
+  added bases, `1` changed transcript, `1` interval-improved transcript, `0`
+  interval-worsened transcripts, `1` k-mer-improved transcript, `0`
+  k-mer-worsened transcripts, and `119` fewer uncovered target bases. Strict
+  full, truth-contained, and full-or-contained recall remain `0.0`; interval
+  25/50/75 counts also remain unchanged. This is a small safe gap-shrink step,
+  not a full conversion. The next cycle should use the now-expanded
+  `AT2G37678` endpoint as a stitch candidate with an insert-span or isoform
+  context proof, rather than relaxing read support or novelty fraction further.
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle223/cycle223_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle223/cycle223_performance_details.tsv`;
 - Cycle 222 moves the terminal-to-mate bridge replay from a very small
   gap-bound tweak toward a scaffolding-style partial-to-full primitive:
   `bench/probe_partial_terminal_mate_chain_bridges.py` now supports
