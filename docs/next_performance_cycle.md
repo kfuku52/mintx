@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 165 consumes the remaining small AT3G63400 left dead-end terminal walk
+  under a new materializer cap instead of broadening dead-end acceptance.
+  `bench/materialize_partial_terminal_extensions.py` now supports
+  `--max-candidate-extension-bases`, reports `filtered_extension_bases_rows`
+  and `max_candidate_extension_bases`, and filters over-cap candidates before
+  equivalent-sequence grouping. The accepted replay starts from Cycle164 and
+  requires stop reason `dead_end`, path edge/read support `1`, branch points
+  `0`, read-kmer safety with `0` novel 25-mers and support fraction `1.0`, gap
+  overrun `0`, equivalent transcript count `3`, and
+  `--max-candidate-extension-bases 20`. It materializes
+  `partial_terminal_extension_86`, suppresses the covered `MinTx_cp57` source,
+  and adds `16` net bases for AT3G63400.1/.3/.4. Full and full-contained recall
+  remain explicitly `0`, partial recall remains `0.6533333333333333`, and
+  interval-25/75 recall remain `0.31`/`0.05333333333333334`, but mean
+  transcript coverage improves
+  `0.19143596448748604 -> 0.19151186232594844`, k-mer recall improves
+  `0.09884302486352882 -> 0.09889764747250947`, and mean largest gap drops
+  `1411.4633333333334 -> 1411.3033333333333`; precision,
+  uncontained, and path-chimeric remain `1.0`/`0`/`0`. The guard passes versus
+  Cycle164 with `3 / 300` interval and k-mer improvements and no regressions,
+  and versus the explicit Cycle155 10-cycle baseline with `8 / 300` interval
+  and k-mer improvements. AT4G10925 left-side pair/mate evidence was also
+  rechecked: broad and exact-boundary pair windows remain supported, but the
+  side-aware terminal-source bridge selector finds `0` selected rows; a
+  no-source diagnostic selects one mate-to-terminal row but evaluation shows no
+  AT4G coverage change, so it is rejected as redundant. Post-refresh still has
+  `19` terminal targets, AT4G10925.3 remains the top gap at `169` bp, and the
+  post terminal-walk probe now has `0` walk candidates. The next cycle should
+  return to AT4G10925 left-side mate/pair stitch evidence or add a
+  direction-aware bridge signal that proves a candidate moves the left boundary,
+  not merely re-materializes downstream sequence;
 - Cycle 164 attacks the remaining AT4G10925 left/source-side gap with a
   side-aware terminal mate-chain bridge instead of another right-terminal walk.
   `bench/probe_partial_terminal_mate_chain_bridges.py` now supports

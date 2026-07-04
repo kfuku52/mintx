@@ -4834,6 +4834,105 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 165 Performance Snapshot
+
+Cycle 165 adds a small-extension cap to the terminal-extension materializer so
+that low-support dead-end walks can be admitted only when they are explicitly
+short. `bench/materialize_partial_terminal_extensions.py` now accepts
+`--max-candidate-extension-bases`, reports
+`filtered_extension_bases_rows` and `max_candidate_extension_bases`, and
+rejects over-cap candidates before equivalent-sequence grouping. This gives the
+partial-to-full loop a narrow way to consume tiny, read-kmer-supported terminal
+walks without reopening broad long dead-end materialization.
+
+The cycle first re-probed the Cycle164 AT4G10925 left terminal
+`partial_terminal_mate_bridge_3`. Broad and exact-boundary pair windows still
+produce terminal-pair support, but the side-aware terminal-source bridge selector
+finds `0` selected rows. Dropping the terminal-source requirement selects one
+mate-to-terminal diagnostic bridge, but strict evaluation shows no improvement:
+it replaces `partial_terminal_mate_bridge_3` with a longer redundant
+`partial_terminal_mate_bridge_4`, leaves AT4G10925 covered intervals unchanged,
+and therefore is rejected as a no-gain replay.
+
+The accepted Cycle165 replay consumes the remaining Cycle164 AT3G63400 left
+dead-end walk group. Materialization requires `dead_end`, path edge/read
+support `1`, branch points `0`, read-kmer safety with `0` novel 25-mers and
+support fraction `1.0`, gap overrun `0`, equivalent transcript count `3`, and
+the new `--max-candidate-extension-bases 20` cap. The applied row emits
+`partial_terminal_extension_86`, suppresses the covered `MinTx_cp57` source,
+and adds `16` net assembly bases. The new record is truth-contained with `0`
+novel k-mers and covers AT3G63400.1/.3/.4.
+
+This still is not a full transcript conversion: full recall and full/contained
+recall remain `0`, and partial interval recall remains
+`0.6533333333333333`. The measurable gain is on partial coverage: mean
+transcript coverage improves
+`0.19143596448748604 -> 0.19151186232594844`, k-mer recall improves
+`0.09884302486352882 -> 0.09889764747250947`, and mean largest gap drops
+`1411.4633333333334 -> 1411.3033333333333`. Precision,
+uncontained-contig, and path-chimeric counts remain `1.0`/`0`/`0`.
+AT3G63400.1/.3/.4 each shrink their left gaps by `16` bp. Post-Cycle165
+terminal refresh still has `19` terminal targets, but the post terminal-walk
+probe now has `0` walk candidates; the next cycle should return to AT4G10925
+left-side mate/pair stitch evidence or a new bridge direction signal rather
+than trying another simple terminal walk.
+
+The all-transcript guard passes versus Cycle164 with `3 / 300` interval
+improvements, `3 / 300` k-mer improvements, `3 / 300` largest-gap improvements,
+and no interval, k-mer, status, or full-recall regressions. Versus the explicit
+Cycle155 10-cycle baseline, Cycle165 has `8 / 300` interval improvements,
+`8 / 300` k-mer improvements, and no regressions.
+
+Cycle 165 capped dead-end terminal-walk audit:
+`work/readterm-partial-to-full-cycle165/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle165/cycle165_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle165/cycle165_performance_details.tsv`.
+Cycle 155 is the explicit 10-cycle baseline and Cycle 164 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 155 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18853733580535711 | 0.09846749442678693 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56609 | 1413.89 |
+| 164 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.05333333333333334 | 0.19143596448748604 | 0.09884302486352882 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57235 | 1411.4633333333334 |
+| 165 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.05333333333333334 | 0.19151186232594844 | 0.09889764747250947 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57251 | 1411.3033333333333 |
+
+| metric | Cycle 165 current | delta Cycle 165 vs Cycle 164 | delta Cycle 165 vs Cycle 155 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.05333333333333334 | 0 | +0.00666666666666667 |
+| seed3 replay mean transcript coverage | 0.19151186232594844 | +7.58978384624021e-05 | +0.00297452652059133 |
+| seed3 replay k-mer recall | 0.09889764747250947 | +5.46226089806479e-05 | +0.000430153045722539 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | 0 |
+| seed3 replay assembly records | 238 | 0 | 0 |
+| seed3 replay assembly bases | 57251 | +16 | +642 |
+| seed3 replay mean largest gap bases | 1411.3033333333333 | -0.160000000000082 | -2.58666666666682 |
+| AT4G broad pair-window candidate rows | 12 | n/a | n/a |
+| AT4G exact-boundary candidate rows | 12 | n/a | n/a |
+| AT4G terminal-source selected rows | 0 | n/a | n/a |
+| AT4G no-source diagnostic selected rows | 1 | n/a | n/a |
+| accepted applied walk rows | 1 | n/a | n/a |
+| accepted gene/transcripts | AT3G63400 / AT3G63400.1;AT3G63400.3;AT3G63400.4 | n/a | n/a |
+| accepted extension/read support | 16 / 1 | n/a | n/a |
+| accepted max candidate extension bases | 20 | n/a | n/a |
+| accepted equivalent transcript floor | 3 | n/a | n/a |
+| accepted read-kmer safe rows | 1 | n/a | n/a |
+| guard status vs Cycle164 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle164 | 3 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle164 | 3 / 0 | n/a | n/a |
+| guard status vs Cycle155 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle155 | 8 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle155 | 8 / 0 | n/a | n/a |
+| post-refresh terminal targets | 19 | n/a | n/a |
+| post-refresh top remaining gap | 169 | n/a | n/a |
+| post-refresh terminal-walk candidates | 0 | n/a | n/a |
+
 ## Cycle 164 Performance Snapshot
 
 Cycle 164 moves the partial-to-full effort from the already closed
