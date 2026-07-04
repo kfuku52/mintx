@@ -6,6 +6,43 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 214 adds a chained mate-source anchor guard to
+  `bench/materialize_terminal_read_overlap_extensions.py`, borrowing the
+  conservative overlap-layout/string-graph idea that lower-overlap chains need
+  an independent mate or inherited-chain anchor back into the source context
+  before they can keep extending. The accepted replay starts from Cycle211's
+  micro-overlap replay, uses both-side read-overlap passes `20;18;15;12;10`,
+  keeps the Cycle210 pair-supported-novelty and full read-k-mer guards, and
+  adds `--mate-source-kmer-k 25` plus
+  `--min-chained-extension-mate-source-kmers 1`. It selects `13` replacements
+  (`782` extension bases), drops the `13` source records, and keeps k-mer
+  precision `1.0`, uncontained records `0`, and path-chimeric records `0`.
+  Versus Cycle213, strict full, truth-contained, full-or-contained, partial,
+  interval-25, and interval-75 recall remain unchanged (`0.0`, `0.0`, `0.0`,
+  `0.6533333333333333`, `0.32`, and `0.056666666666666664`), but mean
+  transcript coverage improves from `0.19653753134567015` to
+  `0.19726125843545675`, k-mer recall from `0.10339035706116707` to
+  `0.10427797445710248`, and mean largest gap from `1408.9633333333334` to
+  `1408.5366666666666`, with no record-inflation increase (`260` records).
+  The per-transcript delta audit reports `10` changed transcripts, `7`
+  interval-improved transcripts, `10` k-mer-improved transcripts, and `0`
+  worsened transcripts, but `0` new interval-25/full conversions. The guard is
+  what makes the `10` bp pass admissible: the unguarded `20;18;15;12;10`
+  diagnostic selected `14` replacements but produced k-mer precision
+  `0.9991832734400523`, one uncontained record, and one path-chimeric record;
+  after the guard, the unsafe `read2320/2` chain is rejected with
+  `chained_extension_mate_source_anchor` because its chain mate-source support
+  is `0`, while a neighboring chained candidate with support `51` remains
+  selected. A guarded `8` bp diagnostic still improves interval-25 to
+  `0.3233333333333333`, but is rejected because precision falls to
+  `0.999190493151572` with one uncontained/path-chimeric record. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle214/cycle214_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle214/cycle214_performance_details.tsv`.
+  The next cycle should target true partial-to-full conversion by adding a
+  unique local path or multi-fragment read-chain proof for the remaining
+  low-overlap gap islands, rather than relaxing the overlap threshold alone;
 - Cycle 213 promotes the Cycle212 append-only read-overlap gains into a
   replacement replay and extends
   `bench/summarize_support_rejected_replay_deltas.py` with interval-25

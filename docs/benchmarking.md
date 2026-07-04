@@ -155,6 +155,18 @@ component-novel k-mers with independent pair support. The absolute-count guard
 prevents wholly single-fragment novelty, while the fraction guard prevents a
 long mostly-single-fragment tail from passing because of one isolated
 multi-pair k-mer.
+For chained lower-overlap passes, also require evidence that the extension
+chain remains anchored to the source context. A record materialized earlier in
+the same run should only be extended again when either the new read's mate, or
+the inherited chain evidence, shares enough k-mers with the current source
+record. `bench/materialize_terminal_read_overlap_extensions.py` exposes this
+as `--mate-source-kmer-k` and
+`--min-chained-extension-mate-source-kmers`; keep the default disabled for
+calibration, then enable it before promoting a relaxed pass to the official
+cycle replay. This is the MinTx low-RAM analogue of paired/scaffold-supported
+overlap-layout extension: pair-supported novel k-mers show the new tail is
+observed, while mate-source anchoring shows a chained tail has not slipped onto
+an unrelated transcript branch.
 
 ## Suggested Smoke Benchmark
 

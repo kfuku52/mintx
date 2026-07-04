@@ -355,6 +355,75 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "2")
             self.assertEqual(summary_row["selected_extension_bases"], "7")
 
+    def test_chained_extension_can_require_mate_source_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nTTTAAAA\n+\n#######\n"
+                "@read3/1\nCCCCGGGG\n+\n########\n"
+            )
+            right.write_text(
+                "@read1/2\nTTTTTTTT\n+\n########\n"
+                "@read2/2\nTGTGTGTG\n+\n########\n"
+                "@read3/2\nTTTTTTTT\n+\n########\n"
+            )
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            replay = root / "replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--overlap-pass-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--min-chained-extension-mate-source-kmers",
+                    "1",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            selected = [row for row in rows if row["selected"] == "true"]
+            rejected = [
+                row
+                for row in rows
+                if row["materialize_reason"] == "chained_extension_mate_source_anchor"
+            ]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["chain_mate_source_kmers"], "0")
+            self.assertEqual(len(rejected), 1)
+            self.assertEqual(rejected[0]["source_run_mate_source_kmers"], "0")
+            self.assertEqual(rejected[0]["mate_source_kmers"], "0")
+            self.assertEqual(read_fasta(replay)[0][1], "AAAACCCCGGGG")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

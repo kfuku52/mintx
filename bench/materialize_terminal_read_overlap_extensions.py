@@ -47,6 +47,10 @@ OUTPUT_FIELDS = [
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
     "min_component_novel_pair_support",
+    "mate_source_kmer_k",
+    "mate_source_kmers",
+    "source_run_mate_source_kmers",
+    "chain_mate_source_kmers",
     "read_kmer_support_k",
     "read_kmers",
     "read_supported_kmers",
@@ -72,6 +76,8 @@ SUMMARY_FIELDS = [
     "max_component_novel_kmers",
     "max_component_novel_pair_supported_kmers",
     "max_component_novel_pair_supported_fraction",
+    "max_mate_source_kmers",
+    "max_chain_mate_source_kmers",
     "passes",
     "overlap_pass_bases",
     "side",
@@ -83,6 +89,8 @@ SUMMARY_FIELDS = [
     "min_selected_component_novel_pair_supported_kmers",
     "min_selected_component_novel_pair_supported_fraction",
     "max_single_pair_component_novel_kmers",
+    "mate_source_kmer_k",
+    "min_chained_extension_mate_source_kmers",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
@@ -150,6 +158,17 @@ def main() -> int:
             "--min-selected-component-novel-pair-supported-kmers"
         ),
     )
+    parser.add_argument("--mate-source-kmer-k", type=int, default=25)
+    parser.add_argument(
+        "--min-chained-extension-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "for extensions of records materialized earlier in this run, require "
+            "at least this many read-mate k-mers to anchor either the new read "
+            "pair or the inherited extension chain to its source"
+        ),
+    )
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
@@ -215,6 +234,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         )
     if args.max_single_pair_component_novel_kmers < 0:
         parser.error("--max-single-pair-component-novel-kmers must be non-negative")
+    if args.mate_source_kmer_k <= 0:
+        parser.error("--mate-source-kmer-k must be positive")
+    if args.min_chained_extension_mate_source_kmers < 0:
+        parser.error("--min-chained-extension-mate-source-kmers must be non-negative")
     if args.read_kmer_support_k <= 0:
         parser.error("--read-kmer-support-k must be positive")
     if not 0 <= args.min_read_kmer_support_fraction <= 1:
@@ -239,7 +262,9 @@ def materialize_passes(
     rows: list[dict[str, str]] = []
     selected: list[dict[str, str]] = []
     used_names = {record.name for record in active_components}
+    source_run_mate_source_kmers: dict[str, int] = {}
     next_candidate_index = 1
+    pair_by_id = {pair.pair_id: pair for pair in pairs}
 
     for pass_index, min_overlap in enumerate(pass_bases, start=1):
         pass_args = argparse.Namespace(**vars(args))
@@ -253,6 +278,8 @@ def materialize_passes(
             component_kmers,
             read_support,
             component_novel_pair_support,
+            pair_by_id,
+            source_run_mate_source_kmers,
             pass_args,
         )
         pass_rows.sort(key=extension_sort_key)
@@ -282,9 +309,13 @@ def materialize_passes(
                 f"{row['component_novel_pair_supported_kmers']};"
                 f"component_novel_pair_supported_fraction="
                 f"{row['component_novel_pair_supported_fraction']};"
+                f"chain_mate_source_kmers={row['chain_mate_source_kmers']};"
                 f"read_support_fraction={row['read_support_fraction']}"
             )
             used_names.add(name)
+            source_run_mate_source_kmers[name] = parse_int(
+                row.get("chain_mate_source_kmers", "0")
+            )
             next_materialized_index += 1
 
         drops = {row["source_record"] for row in pass_selected}
@@ -330,6 +361,8 @@ def extension_rows(
     component_kmers: set[str],
     read_support,
     component_novel_pair_support,
+    pair_by_id,
+    source_run_mate_source_kmers: dict[str, int],
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
@@ -349,6 +382,8 @@ def extension_rows(
                         component_kmers,
                         read_support,
                         component_novel_pair_support,
+                        pair_by_id,
+                        source_run_mate_source_kmers,
                         args,
                     )
                 )
@@ -364,6 +399,8 @@ def extension_rows(
                         component_kmers,
                         read_support,
                         component_novel_pair_support,
+                        pair_by_id,
+                        source_run_mate_source_kmers,
                         args,
                     )
                 )
@@ -379,6 +416,8 @@ def extension_row(
     component_kmers: set[str],
     read_support,
     component_novel_pair_support,
+    pair_by_id,
+    source_run_mate_source_kmers: dict[str, int],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     pair_id, read_name, orientation, read_sequence = read
@@ -423,6 +462,12 @@ def extension_row(
         "component_novel_pair_supported_kmers": "0",
         "component_novel_pair_supported_fraction": "0",
         "min_component_novel_pair_support": "0",
+        "mate_source_kmer_k": str(args.mate_source_kmer_k),
+        "mate_source_kmers": "0",
+        "source_run_mate_source_kmers": str(
+            source_run_mate_source_kmers.get(record.name, 0)
+        ),
+        "chain_mate_source_kmers": str(source_run_mate_source_kmers.get(record.name, 0)),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "read_kmers": "0",
         "read_supported_kmers": "0",
@@ -447,6 +492,14 @@ def extension_row(
     )
     novel_pair_supported_fraction = novel_pair_supported / novel if novel else 0.0
     min_novel_pair_support = min(novel_pair_support_counts) if novel_pair_support_counts else 0
+    mate_source_kmers = count_mate_source_kmers(
+        pair_by_id.get(pair_id),
+        read_name,
+        source_sequence,
+        args.mate_source_kmer_k,
+    )
+    source_run_mate_source = source_run_mate_source_kmers.get(record.name, 0)
+    chain_mate_source = max(source_run_mate_source, mate_source_kmers)
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
     support_fraction = supported / len(read_kmers) if read_kmers else 0.0
@@ -460,6 +513,9 @@ def extension_row(
                 novel_pair_supported_fraction
             ),
             "min_component_novel_pair_support": str(min_novel_pair_support),
+            "mate_source_kmers": str(mate_source_kmers),
+            "source_run_mate_source_kmers": str(source_run_mate_source),
+            "chain_mate_source_kmers": str(chain_mate_source),
             "read_kmers": str(len(read_kmers)),
             "read_supported_kmers": str(supported),
             "read_support_fraction": format_float(support_fraction),
@@ -490,6 +546,12 @@ def extension_row(
         reason = "component_novel_pair_support_fraction"
     elif support_fraction < args.min_read_kmer_support_fraction:
         reason = "read_support_fraction"
+    elif (
+        args.min_chained_extension_mate_source_kmers
+        and record.name in source_run_mate_source_kmers
+        and chain_mate_source < args.min_chained_extension_mate_source_kmers
+    ):
+        reason = "chained_extension_mate_source_anchor"
     elif sequence_present(extended, components, exclude=record.name):
         reason = "existing_sequence"
     else:
@@ -498,6 +560,23 @@ def extension_row(
     row["materialization_ready"] = str(ready).lower()
     row["materialize_reason"] = reason
     return row
+
+
+def count_mate_source_kmers(pair, read_name: str, source_sequence: str, k: int) -> int:
+    if pair is None:
+        return 0
+    if pair.left.name == read_name:
+        mate_sequence = pair.right.seq
+    elif pair.right.name == read_name:
+        mate_sequence = pair.left.seq
+    else:
+        return 0
+    source_kmers = sequence_kmers(source_sequence, k)
+    mate_kmers = sequence_kmers(mate_sequence, k) | sequence_kmers(
+        reverse_complement(mate_sequence),
+        k,
+    )
+    return len(source_kmers & mate_kmers)
 
 
 def selected_rows(rows: list[dict[str, str]], components: list[FastaRecord]) -> list[dict[str, str]]:
@@ -621,6 +700,15 @@ def summary_row(
                 default=0.0,
             )
         ),
+        "max_mate_source_kmers": str(
+            max((parse_int(row.get("mate_source_kmers", "0")) for row in rows), default=0)
+        ),
+        "max_chain_mate_source_kmers": str(
+            max(
+                (parse_int(row.get("chain_mate_source_kmers", "0")) for row in rows),
+                default=0,
+            )
+        ),
         "passes": str(len(pass_bases)),
         "overlap_pass_bases": ";".join(str(value) for value in pass_bases),
         "side": args.side,
@@ -639,6 +727,10 @@ def summary_row(
         ),
         "max_single_pair_component_novel_kmers": str(
             args.max_single_pair_component_novel_kmers
+        ),
+        "mate_source_kmer_k": str(args.mate_source_kmer_k),
+        "min_chained_extension_mate_source_kmers": str(
+            args.min_chained_extension_mate_source_kmers
         ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),
