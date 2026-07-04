@@ -85,6 +85,8 @@ BRIDGE_FIELDS = [
     "selected_component_novel_kmers",
     "selected_component_novel_fraction",
     "selected_component_contained",
+    "selected_component_containing_record_count",
+    "selected_component_containing_records",
     "materialized_bases",
     "materialization_ready",
     "selected",
@@ -837,6 +839,8 @@ def result_row(
         "selected_component_novel_kmers": "0",
         "selected_component_novel_fraction": "0",
         "selected_component_contained": "false",
+        "selected_component_containing_record_count": "0",
+        "selected_component_containing_records": "",
         "materialized_bases": "",
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
@@ -1555,7 +1559,7 @@ def parse_spans(raw: str) -> list[tuple[int, int]]:
 @dataclass(frozen=True)
 class ComponentSelectionEvidence:
     kmers: set[str]
-    sequences: list[str]
+    sequences: list[tuple[str, str, str]]
 
 
 def build_component_selection_evidence(
@@ -1564,11 +1568,11 @@ def build_component_selection_evidence(
 ) -> ComponentSelectionEvidence:
     k = args.selected_component_kmer_k
     kmers: set[str] = set()
-    sequences: list[str] = []
+    sequences: list[tuple[str, str, str]] = []
     for record in records:
         seq = record.seq.upper()
-        sequences.append(seq)
-        sequences.append(reverse_complement(seq))
+        sequences.append((record.name, "+", seq))
+        sequences.append((record.name, "-", reverse_complement(seq)))
         kmers.update(sequence_kmers(seq, k))
     return ComponentSelectionEvidence(kmers, sequences)
 
@@ -1588,18 +1592,39 @@ def annotate_component_selection_evidence(
             row["selected_component_novel_kmers"] = "0"
             row["selected_component_novel_fraction"] = "0"
             row["selected_component_contained"] = "false"
+            row["selected_component_containing_record_count"] = "0"
+            row["selected_component_containing_records"] = ""
             continue
         kmers = sequence_kmers(sequence, args.selected_component_kmer_k)
         existing = sum(kmer in evidence.kmers for kmer in kmers)
         novel = len(kmers) - existing
-        contained = any(sequence in component for component in evidence.sequences)
+        containing_hits = component_containing_hits(sequence, evidence)
         row["selected_component_kmers"] = str(len(kmers))
         row["selected_component_existing_kmers"] = str(existing)
         row["selected_component_novel_kmers"] = str(novel)
         row["selected_component_novel_fraction"] = (
             f"{(novel / len(kmers)):.12g}" if kmers else "0"
         )
-        row["selected_component_contained"] = "true" if contained else "false"
+        row["selected_component_contained"] = "true" if containing_hits else "false"
+        row["selected_component_containing_record_count"] = str(len(containing_hits))
+        row["selected_component_containing_records"] = ";".join(containing_hits)
+
+
+def component_containing_hits(
+    sequence: str,
+    evidence: ComponentSelectionEvidence,
+) -> list[str]:
+    hits: list[str] = []
+    seen: set[str] = set()
+    for record, orientation, component in evidence.sequences:
+        offset = component.find(sequence)
+        if offset < 0:
+            continue
+        hit = f"{record}:{orientation}:{offset}"
+        if hit not in seen:
+            seen.add(hit)
+            hits.append(hit)
+    return hits
 
 
 def sequence_kmers(sequence: str, k: int) -> set[str]:

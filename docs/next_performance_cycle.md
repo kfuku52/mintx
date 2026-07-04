@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 174 explains the component-contained clipped extensions from Cycle173
+  instead of treating them as generic no-ops.
+  `bench/probe_partial_terminal_mate_chain_bridges.py` now reports
+  `selected_component_containing_record_count` and
+  `selected_component_containing_records` (`record:orientation:offset`) for
+  selected bridge candidates that are contained by existing component records.
+  The new `bench/summarize_terminal_extension_contained_carriers.py` joins
+  those containing records to `evaluate_sim.py --per-record-out` and
+  `--per-transcript-out`, then compares exact-hit terminal gaps between the
+  terminal source and each carrier on the same truth transcript. On the current
+  k13 terminal/mate-chain surface, the accepted guard still selects `0`
+  bridges, but the diagnostic resolves the `6` read-supported contained
+  terminal-extension rows: all are contained by the same two already-emitted
+  AT1G30814 records, `partial_internal_bridge_10` and
+  `partial_terminal_mate_bridge_1`. Across `12` bridge/carrier hit rows, every
+  carrier has a same-transcript comparison and improves the right-side terminal
+  gap relative to `partial_terminal_mate_bridge_5`, with
+  `terminal_side_gap_delta=-244..-120`; none contains a full truth transcript.
+  Full recall, truth-contained recall, full/contained recall, partial recall,
+  mean transcript coverage, k-mer recall, precision, uncontained, and
+  path-chimeric are unchanged from Cycle173. Versus Cycle164 the run preserves
+  `6 / 300` interval and `7 / 300` k-mer improvements with no regressions. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle174/cycle174_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle174/cycle174_performance_details.tsv`.
+  The next cycle should test source suppression/replacement safety for
+  `partial_terminal_mate_bridge_5`: because the better right-gap carriers are
+  already in the assembly, fullification now depends on whether removing or
+  demoting the shorter source fragment preserves AT1G30814 isoform coverage
+  while reducing redundant partial output, not on adding another duplicate
+  bridge record;
 - Cycle 173 turns the Cycle172 unsupported-island coordinates into a
   terminal-extension-specific operation. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now separates support for the newly added terminal-extension segment from

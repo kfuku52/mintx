@@ -224,8 +224,32 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
 
         self.assertEqual(rows[0]["selected_component_contained"], "true")
         self.assertEqual(rows[0]["selected_component_novel_kmers"], "0")
+        self.assertEqual(rows[0]["selected_component_containing_record_count"], "1")
+        self.assertEqual(rows[0]["selected_component_containing_records"], "component1:+:2")
         self.assertEqual(rows[1]["selected_component_contained"], "false")
+        self.assertEqual(rows[1]["selected_component_containing_record_count"], "0")
+        self.assertEqual(rows[1]["selected_component_containing_records"], "")
         self.assertGreater(int(rows[1]["selected_component_novel_kmers"]), 0)
+
+    def test_component_selection_evidence_records_reverse_containment(self) -> None:
+        args = SimpleNamespace(
+            selected_component_kmer_k=4,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+        )
+        evidence = BRIDGES.build_component_selection_evidence(
+            [BRIDGES.FastaRecord("component1", "AAAACCCCGGGG")],
+            args,
+        )
+        rows = [{"bridge_sequence": "GGGGTTTT"}]
+
+        BRIDGES.annotate_component_selection_evidence(rows, args, None, evidence)
+
+        self.assertEqual(rows[0]["selected_component_contained"], "true")
+        self.assertEqual(rows[0]["selected_component_containing_records"], "component1:-:4")
 
     def test_component_selection_filters_reject_contained_and_too_novel_rows(self) -> None:
         args = SimpleNamespace(

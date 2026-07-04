@@ -4834,6 +4834,78 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 174 Performance Snapshot
+
+Cycle 174 explains the component-contained clipped terminal extensions found in
+Cycle173. `bench/probe_partial_terminal_mate_chain_bridges.py` now reports
+which component record contains each trimmed selected bridge through
+`selected_component_containing_record_count` and
+`selected_component_containing_records`, with entries formatted as
+`record:orientation:offset`. The new
+`bench/summarize_terminal_extension_contained_carriers.py` joins those
+containing records to `evaluate_sim.py --per-record-out` and
+`--per-transcript-out`, then compares terminal-source and carrier exact-hit
+gaps on the same truth transcript.
+
+On the same Cycle170 k13 terminal/mate-chain surface, the accepted guard still
+selects `0` bridges. The `6` read-supported terminal-extension bridge rows
+that passed the extension support gate are all contained by the same two
+existing records: `partial_internal_bridge_10` and
+`partial_terminal_mate_bridge_1`. Across the `12` bridge/carrier hit rows,
+every carrier has a same-transcript comparison and improves the right-side
+terminal gap relative to `partial_terminal_mate_bridge_5` (`terminal_side_gap_delta`
+range `-244..-120`). None of the carriers contains a full truth transcript.
+This moves the target from "materialize another terminal bridge" to "decide
+whether the shorter source record should be suppressed or replaced by an
+already-emitted better carrier without losing isoform-specific coverage".
+
+Cycle174 is therefore a carrier-diagnostic cycle, not a recall gain. Full
+recall, truth-contained recall, full/contained recall, partial recall, mean
+transcript coverage, k-mer recall, precision, uncontained, and path-chimeric
+are unchanged from Cycle173. The no-regression guard passes versus Cycle173
+with `0 / 300` interval changes and `0 / 300` k-mer changes. Versus the
+explicit Cycle164 10-cycle baseline, Cycle174 keeps `6 / 300` interval
+improvements and `7 / 300` k-mer improvements with no regressions.
+
+Cycle 174 contained-carrier audit:
+`work/readterm-partial-to-full-cycle174/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle174/cycle174_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle174/cycle174_performance_details.tsv`.
+The carrier table is
+`work/readterm-partial-to-full-cycle174/cycle174_terminal_extension_contained_carriers.tsv`.
+Cycle 164 is the explicit 10-cycle baseline and Cycle 173 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 164 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.05333333333333334 | 0.19143596448748604 | 0.09884302486352882 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57235 | 1411.4633333333334 |
+| 173 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 174 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 174 current | delta Cycle 174 vs Cycle 173 | delta Cycle 174 vs Cycle 164 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.00333333333333333 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00143090065862828 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000392600002048354 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | 0 | +1611 |
+| carrier ready / selection-pass / selected bridges | 231 / 0 / 0 | n/a | n/a |
+| contained carrier candidate bridge rows | 6 | n/a | n/a |
+| contained carrier hit rows | 12 | n/a | n/a |
+| unique containing records | 2 | n/a | n/a |
+| terminal-gap improved / unchanged / worsened carrier rows | 12 / 0 / 0 | n/a | n/a |
+| terminal-side gap delta min/max | -244 / -120 | n/a | n/a |
+| guard status vs Cycle173 | pass | n/a | n/a |
+| guard status vs Cycle164 | pass | n/a | n/a |
+
 ## Cycle 173 Performance Snapshot
 
 Cycle 173 moves the Cycle172 unsupported-island diagnostic into a
