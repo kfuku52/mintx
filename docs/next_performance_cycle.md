@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 246 regenerates the partial-to-full terminal surface from the Cycle245
+  replay and adds a deliberately narrow singleton-mate terminal-extension gate.
+  The refreshed Cycle245 replay surface again has `376` terminal targets and
+  `375` exact-boundary terminal pair-window rows, but the mate extraction now
+  yields `419` mate-sequence candidates and `299` mate-chain/singleton records.
+  This exposes the next important bottleneck: several terminal-source rows have
+  source-boundary and source-target seed-pair evidence, but their target mate is
+  a singleton read (`target_mate_min_overlap_bases=0`), so the chain-overlap
+  gate rejects them.
+
+  A deliberately broad diagnostic that removed the singleton overlap and
+  component-novel pair gates selected AT4G03450 and AT1G30814 rows, raised no
+  full/contained recall, and introduced precision loss (`kmer_precision`
+  `0.9987983939509393`, `2` uncontained contigs, path-chimeric rate
+  `0.006557377049180328`). This confirms that singleton mate evidence cannot be
+  promoted just because the local walk is read-supported. The final Cycle246
+  implementation adds
+  `--allow-selected-low-novel-seed-pair-terminal-extension`, which can bypass
+  the target mate chain-overlap and component-novel pair-support gates only for
+  source-terminal to target-mate singleton rows with source-target seed-pair
+  support, at most `1` component-novel k-mer, and zero read-unsupported k-mers
+  across both the whole bridge and the terminal-extension sequence. Under the
+  official strict replay this rejects the tempting AT1G30814 singleton because
+  it has one read-unsupported bridge/terminal-extension k-mer; no rows are
+  selected (`ready_bridge_rows=117`, `selection_pass_rows=0`,
+  `selected_low_novel_seed_pair_terminal_extension_rows=0`).
+
+  This is another safety/evidence cycle rather than a metric-gain cycle. The
+  accepted replay is identical to Cycle245 for assembly metrics: full and
+  contained recall remain `0`, partial recall remains `0.6533333333333333`,
+  interval-50 recall remains `0.13666666666666666`, k-mer precision remains
+  `1.0`, uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  The all-transcript delta guard passes with `0` interval/k-mer/status/full
+  losses. The useful result is a stricter truth-free singleton rule that keeps
+  paired-scaffold-style logic available for future perfect-support candidates
+  without reopening the AT4G03450/AT1G30814 precision regressions.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle236 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21303658413817567 | 0.11521273799241429 | 1.0 | 0 | 0.0 | 0.9866666666666667 | 296 | 81088 | 1399.3566666666666 |
+  | Cycle245 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+  | Cycle246 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle246/cycle246_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle246/cycle246_performance_details.tsv`.
+  The next fullization cycle should move beyond singleton rescue and require a
+  second independent outward clue: either a chained mate overlap beyond the
+  singleton read or a perfect-support terminal extension that also improves a
+  per-record containment/precision check.
 - Cycle 245 makes the Cycle243/Cycle244 AT5G06020 stitch a real
   terminal-extension candidate instead of only a zero-extension bypass. The
   bridge probe now accepts

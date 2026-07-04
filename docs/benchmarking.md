@@ -335,6 +335,18 @@ source-anchored contained-terminal extension row with `135` selected terminal
 extension bases and `121/121` terminal-extension read-supported k-mers. The
 assembly metrics match Cycle244, but the row is now represented as a supported
 boundary move for the next outward search.
+For singleton target-mate rows, do not drop the chain-overlap gate unless the
+bridge has an even tighter proof. `--allow-selected-low-novel-seed-pair-terminal-extension`
+is the narrow Cycle246 opt-in: it only applies to source-terminal to target-mate
+singleton rows with source-target seed-pair support, at most the configured
+low-novel k-mer count (`--max-selected-low-novel-seed-pair-component-novel-kmers`,
+default `1`), and zero read-unsupported k-mers across both the whole bridge and
+the terminal-extension sequence. A broad diagnostic that relaxed singleton and
+component-novel pair gates selected AT4G03450/AT1G30814 rows and introduced
+precision loss plus uncontained/chimeric records. The strict Cycle246 replay
+therefore selects no rows: AT1G30814 has only one component-novel k-mer, but it
+also has one read-unsupported bridge/terminal-extension k-mer, so the new gate
+rejects it and preserves Cycle245's precision and recall metrics.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style
