@@ -26,6 +26,9 @@ APPLIED_FIELDS = [
     "record_orientation",
     "terminal_side",
     "walk_stop_reason",
+    "branch_points",
+    "branch_min_count_ratio",
+    "branch_max_second_count",
     "extension_sequence",
     "extension_bases",
     "read_support",
@@ -64,6 +67,7 @@ SUMMARY_FIELDS = [
     "filtered_path_edge_rows",
     "filtered_walk_stop_reason_rows",
     "filtered_walk_chain_continuation_rows",
+    "filtered_branch_rows",
     "filtered_overlap_rows",
     "filtered_gap_closed_rows",
     "filtered_equivalent_transcripts_rows",
@@ -95,6 +99,9 @@ SUMMARY_FIELDS = [
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
     "min_candidate_path_edge_count",
+    "max_candidate_branch_points",
+    "min_candidate_branch_count_ratio",
+    "max_candidate_branch_second_count",
     "min_candidate_overlap_bases",
     "min_candidate_gap_closed_fraction",
     "min_equivalent_candidate_transcripts",
@@ -212,6 +219,33 @@ def main() -> int:
         help="require walk candidates to have at least this path_min_edge_count",
     )
     parser.add_argument(
+        "--max-candidate-branch-points",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, reject walk candidates with more branch_points than "
+            "this before grouping"
+        ),
+    )
+    parser.add_argument(
+        "--min-candidate-branch-count-ratio",
+        type=float,
+        default=0.0,
+        help=(
+            "when positive, branch-bearing walk candidates must report at least this "
+            "branch_min_count_ratio before grouping"
+        ),
+    )
+    parser.add_argument(
+        "--max-candidate-branch-second-count",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, branch-bearing walk candidates must report at most this "
+            "branch_max_second_count before grouping"
+        ),
+    )
+    parser.add_argument(
         "--min-candidate-overlap-bases",
         type=int,
         default=0,
@@ -262,6 +296,12 @@ def main() -> int:
         parser.error("--min-candidate-distant-support-margin must be non-negative")
     if args.min_candidate_path_edge_count < 0:
         parser.error("--min-candidate-path-edge-count must be non-negative")
+    if args.max_candidate_branch_points < -1:
+        parser.error("--max-candidate-branch-points must be at least -1")
+    if args.min_candidate_branch_count_ratio < 0:
+        parser.error("--min-candidate-branch-count-ratio must be non-negative")
+    if args.max_candidate_branch_second_count < -1:
+        parser.error("--max-candidate-branch-second-count must be at least -1")
     if args.min_candidate_overlap_bases < 0:
         parser.error("--min-candidate-overlap-bases must be non-negative")
     if args.min_candidate_gap_closed_fraction < 0:
@@ -372,6 +412,11 @@ def materialize(
                 )
             )
             continue
+        if not candidate_branch_metadata_allowed(row, args):
+            applied_rows.append(
+                report_row(row, "", "filtered_branch", "candidate_branch_metadata", safety)
+            )
+            continue
         if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
             applied_rows.append(
                 report_row(row, "", "filtered_overlap", "min_candidate_overlap_bases", safety)
@@ -462,6 +507,13 @@ def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
     primary["conflicting_read_count"] = max_int_string(row.get("conflicting_read_count", "") for row in rows)
     primary["support_margin"] = max_int_string(candidate_support_margin(row) for row in rows)
     primary["path_min_edge_count"] = max_int_string(candidate_path_edge_count(row) for row in rows)
+    primary["branch_points"] = max_int_string(candidate_branch_points(row) for row in rows)
+    primary["branch_min_count_ratio"] = min_float_string(
+        row.get("branch_min_count_ratio", "") for row in rows
+    )
+    primary["branch_max_second_count"] = max_int_string(
+        candidate_branch_max_second_count(row) for row in rows
+    )
     primary["near_conflicting_read_count"] = max_int_string(
         row.get("near_conflicting_read_count", "") for row in rows
     )
@@ -537,6 +589,9 @@ def report_row(
         "record_orientation": row.get("record_orientation", "+") or "+",
         "terminal_side": row.get("terminal_side", ""),
         "walk_stop_reason": row.get("walk_stop_reason", ""),
+        "branch_points": row.get("branch_points", ""),
+        "branch_min_count_ratio": row.get("branch_min_count_ratio", ""),
+        "branch_max_second_count": row.get("branch_max_second_count", ""),
         "extension_sequence": row.get("extension_sequence", ""),
         "extension_bases": row.get("extension_bases", ""),
         "read_support": str(candidate_read_support(row)),
@@ -601,6 +656,7 @@ def summary_row(
         "filtered_walk_chain_continuation_rows": str(
             counts.get("filtered_walk_chain_continuation", 0)
         ),
+        "filtered_branch_rows": str(counts.get("filtered_branch", 0)),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "filtered_equivalent_transcripts_rows": str(
@@ -645,6 +701,9 @@ def summary_row(
             args.min_candidate_distant_support_margin
         ),
         "min_candidate_path_edge_count": str(args.min_candidate_path_edge_count),
+        "max_candidate_branch_points": str(args.max_candidate_branch_points),
+        "min_candidate_branch_count_ratio": str(args.min_candidate_branch_count_ratio),
+        "max_candidate_branch_second_count": str(args.max_candidate_branch_second_count),
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
         "min_equivalent_candidate_transcripts": str(
@@ -706,6 +765,13 @@ def max_int_string(values: Iterable[object]) -> str:
     return str(max(parsed, default=0))
 
 
+def min_float_string(values: Iterable[object]) -> str:
+    parsed = [parse_float(value) for value in values if str(value) != ""]
+    if not parsed:
+        return ""
+    return f"{min(parsed):.12g}"
+
+
 def candidate_status_allowed(row: dict[str, str], allow_walk_candidates: bool) -> bool:
     return row.get("status") == "candidate" or (
         allow_walk_candidates and row.get("status") == "walk_candidate"
@@ -720,6 +786,53 @@ def candidate_read_support(row: dict[str, str]) -> int:
 
 def candidate_path_edge_count(row: dict[str, str]) -> int:
     return parse_int(row.get("path_min_edge_count", "0"))
+
+
+def candidate_branch_points(row: dict[str, str]) -> int:
+    return parse_int(row.get("branch_points", "0"))
+
+
+def candidate_branch_min_count_ratio(row: dict[str, str]) -> float:
+    return parse_float(row.get("branch_min_count_ratio", "0"))
+
+
+def candidate_branch_max_second_count(row: dict[str, str]) -> int:
+    return parse_int(row.get("branch_max_second_count", "0"))
+
+
+def candidate_branch_metadata_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if row.get("status") != "walk_candidate":
+        return True
+    points = candidate_branch_points(row)
+    branch_guards_enabled = (
+        args.max_candidate_branch_points >= 0
+        or args.min_candidate_branch_count_ratio > 0
+        or args.max_candidate_branch_second_count >= 0
+    )
+    dominant_branch = row.get("walk_stop_reason", "").startswith("dominant_branch")
+    if branch_guards_enabled and dominant_branch and row.get("branch_points", "") == "":
+        return False
+    if args.max_candidate_branch_points >= 0 and points > args.max_candidate_branch_points:
+        return False
+    if points <= 0:
+        return True
+    if (
+        args.min_candidate_branch_count_ratio > 0
+        and (
+            row.get("branch_min_count_ratio", "") == ""
+            or candidate_branch_min_count_ratio(row) < args.min_candidate_branch_count_ratio
+        )
+    ):
+        return False
+    if (
+        args.max_candidate_branch_second_count >= 0
+        and (
+            row.get("branch_max_second_count", "") == ""
+            or candidate_branch_max_second_count(row) > args.max_candidate_branch_second_count
+        )
+    ):
+        return False
+    return True
 
 
 def candidate_walk_stop_reason_allowed(row: dict[str, str], allowed: list[str]) -> bool:

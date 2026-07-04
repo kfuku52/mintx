@@ -599,6 +599,74 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["allow_walk_stop_reasons"], "max_extension")
             self.assertEqual(summary_row["min_candidate_path_edge_count"], "2")
 
+    def test_branch_metadata_guard_filters_weak_dominant_walk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            candidates = root / "walks.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_action\tterminal_side\tgap_bases\tterminal_record\t"
+                "record_orientation\twalk_k\textension_bases\textension_sequence\t"
+                "path_min_edge_count\twalk_stop_reason\tbranch_points\t"
+                "branch_min_count_ratio\tbranch_max_second_count\n"
+                "walk1\tseedA\tgene1\ttx1\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t10\trec1\t+\t21\t2\tGG\t4\tdominant_branch_max_extension\t"
+                "1\t5\t1\n"
+                "walk2\tseedA\tgene1\ttx1\t\twalk_candidate\tright_terminal_extend\t"
+                "right\t10\trec1\t+\t21\t2\tTT\t4\tdominant_branch_max_extension\t"
+                "2\t2\t3\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--allow-walk-candidates",
+                    "--allow-walk-stop-reason",
+                    "dominant_branch_max_extension",
+                    "--max-candidate-branch-points",
+                    "1",
+                    "--min-candidate-branch-count-ratio",
+                    "3",
+                    "--max-candidate-branch-second-count",
+                    "1",
+                    "--no-require-safe",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], ["filtered_branch", "applied"])
+            self.assertEqual(rows[0]["candidate_id"], "walk2")
+            self.assertEqual(rows[0]["reject_reason"], "candidate_branch_metadata")
+            self.assertEqual(rows[1]["candidate_id"], "walk1")
+            self.assertEqual(rows[1]["branch_points"], "1")
+            self.assertEqual(rows[1]["branch_min_count_ratio"], "5")
+            self.assertEqual(rows[1]["branch_max_second_count"], "1")
+            records = read_fasta(out)
+            self.assertEqual(records[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_walk_rows"], "1")
+            self.assertEqual(summary_row["filtered_branch_rows"], "1")
+            self.assertEqual(summary_row["max_candidate_branch_points"], "1")
+            self.assertEqual(summary_row["min_candidate_branch_count_ratio"], "3.0")
+            self.assertEqual(summary_row["max_candidate_branch_second_count"], "1")
+
     def test_walk_candidate_stop_reason_filter_rejects_unlisted_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

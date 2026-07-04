@@ -6,6 +6,35 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 159 continues the AT4G10925.5 right-side partial-to-full chain and
+  moves dominant-branch safety into the materializer. `bench/materialize_partial_terminal_extensions.py`
+  now records `branch_points`, `branch_min_count_ratio`, and
+  `branch_max_second_count` in applied rows, reports `filtered_branch_rows`, and
+  exposes `--max-candidate-branch-points`,
+  `--min-candidate-branch-count-ratio`, and
+  `--max-candidate-branch-second-count`. The accepted replay starts from
+  Cycle158 and applies the next right extension from `partial_terminal_extension_80`:
+  `80` bp, one branch point, branch ratio `6`, second-edge count `1`, path
+  edge/read support `6`, stop reason `dominant_branch_max_extension`, `0` novel
+  read-observed 25-mers, and read-kmer support fraction `1.0`. The materializer
+  requires the explicit stop reason, chain continuation, read-kmer safety, path
+  support `>= 6`, branch ratio `>= 5`, and at most one branch/second edge,
+  suppresses `partial_terminal_extension_80`, and emits
+  `partial_terminal_extension_81`. A paired negative replay with branch ratio
+  floor `7` filters the same candidate as `filtered_branch`. Full and
+  full-contained recall remain `0`, partial recall remains
+  `0.6533333333333333`, interval-25/75 recall remain `0.31` and
+  `0.04666666666666667`, k-mer recall remains `0.09855967007944176`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`; mean transcript
+  coverage improves `0.18933985057291283 -> 0.18955825079131305`. The
+  all-transcript guard passes versus Cycle158 with `1 / 300` interval
+  improvement and no regressions, and versus Cycle149 with `11 / 300` interval
+  improvements and `12 / 300` k-mer improvements. Post-refresh keeps `20`
+  terminal targets; AT4G10925.5's right gap is now `276` bases, but the next
+  right probe is `ambiguous_walk` rather than another dominant-branch candidate.
+  The next cycle should resolve that branch with paired evidence or a branch
+  ranking discriminator, while keeping AT1G30814's `1` bp and AT3G63400's
+  `10` bp right gaps on a separate tiny-gap/mate-orientation track;
 - Cycle 158 resolves the Cycle157 AT4G10925.5 right-side ambiguous branch only
   under an explicit dominant-branch guard. `bench/probe_partial_terminal_walk_extensions.py`
   now supports opt-in `--allow-dominant-branch` with
