@@ -185,6 +185,7 @@ SUMMARY_FIELDS = [
     "carrier_avoidance_ambiguous_rows",
     "carrier_avoidance_rejected_paths",
     "dropped_component_records",
+    "drop_selected_contained_terminal_records",
     "replay_records",
     "replay_bases",
     "walk_k",
@@ -688,6 +689,14 @@ def main() -> int:
             "bridges can be isoform-specific extensions of a shared terminal fragment"
         ),
     )
+    parser.add_argument(
+        "--drop-selected-contained-terminal-records",
+        action="store_true",
+        help=(
+            "drop a selected terminal source/target record only when the "
+            "materialized bridge sequence fully contains that terminal record"
+        ),
+    )
     args = parser.parse_args()
 
     if args.walk_k <= 0:
@@ -921,7 +930,11 @@ def main() -> int:
         read_trim_counts,
     )
     materialized = materialized_records(selected)
-    drops = dropped_component_records(selected, args.drop_terminal_records)
+    drops = dropped_component_records(
+        selected,
+        args.drop_terminal_records,
+        args.drop_selected_contained_terminal_records,
+    )
     write_tsv(args.out, rows, BRIDGE_FIELDS)
     if args.selected_out:
         write_tsv(args.selected_out, selected, BRIDGE_FIELDS)
@@ -2756,14 +2769,46 @@ def canonical_kmer(kmer: str) -> str:
     return kmer if kmer <= rc else rc
 
 
-def dropped_component_records(rows: list[dict[str, str]], drop_terminal_records: bool) -> set[str]:
+def dropped_component_records(
+    rows: list[dict[str, str]],
+    drop_terminal_records: bool,
+    drop_selected_contained_terminal_records: bool = False,
+) -> set[str]:
     drops: set[str] = set()
     for row in rows:
-        if drop_terminal_records or row.get("source_kind") != "terminal":
+        if (
+            drop_terminal_records
+            or row.get("source_kind") != "terminal"
+            or contained_terminal_record_drop_allowed(
+                row,
+                "source",
+                drop_selected_contained_terminal_records,
+            )
+        ):
             drops.add(row.get("source_component_record", ""))
-        if drop_terminal_records or row.get("target_kind") != "terminal":
+        if (
+            drop_terminal_records
+            or row.get("target_kind") != "terminal"
+            or contained_terminal_record_drop_allowed(
+                row,
+                "target",
+                drop_selected_contained_terminal_records,
+            )
+        ):
             drops.add(row.get("target_component_record", ""))
     return {record for record in drops if record}
+
+
+def contained_terminal_record_drop_allowed(
+    row: dict[str, str],
+    side: str,
+    enabled: bool,
+) -> bool:
+    return (
+        enabled
+        and row.get(f"{side}_kind", "") == "terminal"
+        and parse_int(row.get("terminal_record_occurrences", "0")) > 0
+    )
 
 
 def replay_output_records(
@@ -3498,6 +3543,9 @@ def summary_row(
             sum(parse_int(row.get("carrier_avoidance_rejected_paths", "0")) for row in rows)
         ),
         "dropped_component_records": str(len(drops)),
+        "drop_selected_contained_terminal_records": str(
+            args.drop_selected_contained_terminal_records
+        ).lower(),
         "replay_records": str(len(replay_records) if replay_records else ""),
         "replay_bases": str(sum(len(record.seq) for record in replay_records)) if replay_records else "",
         "walk_k": str(args.walk_k),

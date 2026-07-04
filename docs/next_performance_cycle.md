@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 244 adds a compactness-safe replay option for source-anchored
+  terminal-to-mate stitches. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now accepts `--drop-selected-contained-terminal-records`, which drops a
+  selected terminal source/target record only when the materialized bridge
+  sequence fully contains that terminal record. This is narrower than
+  `--drop-terminal-records`: terminal records are still retained by default,
+  and non-contained terminal fragments are not pruned. The intent is to keep
+  the Cycle243 recall gain while avoiding duplicate terminal records that cost
+  output bases, record inflation, and downstream memory.
+
+  The official Cycle244 replay reuses the Cycle243 source-anchored
+  zero-extension stitch settings from the Cycle242 replay, then enables
+  contained-terminal pruning. It again selects the AT5G06020
+  `terminal_mate_bridge_candidate_20` row. The materialized bridge fully
+  contains the source terminal record
+  `work|readterm-terminal-walk-select-cycle121|work|readterm-partial-terminal-stitch-cycle119|work|readterm-partial-terminal-stitch-cycle119|MinTx_cp92`
+  at offset `135`, so Cycle244 drops both the target mate
+  `partial_terminal_mate_chain_54` and that contained source terminal. This
+  reduces replay records from `306` to `305` and evaluated assembly bases from
+  `84030` to `83902` relative to Cycle243.
+
+  This is a compactness cycle rather than a new recall-gain cycle. The
+  all-transcript loss guard passes with `0` interval/k-mer/status/full losses
+  using zero required improvement rows. Full, contained, partial, interval,
+  mean coverage, k-mer recall, precision, uncontained, chimeric, and largest
+  gap metrics are unchanged from Cycle243. Record inflation improves from
+  `1.02` to `1.0166666666666666`, while preserving the Cycle243 interval-50
+  and k-mer recall gains over Cycle234.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle234 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21288303182756887 | 0.11518542668792396 | 1.0 | 0 | 0.0 | 0.9666666666666667 | 290 | 79886 | 1399.3566666666666 |
+  | Cycle243 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.02 | 306 | 84030 | 1398.9066666666668 |
+  | Cycle244 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle244/cycle244_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle244/cycle244_performance_details.tsv`.
+  The next fullization cycle should use the same contained-terminal proof to
+  allow replacement-style materialization: if the bridge contains the old
+  terminal and adds a source-anchored mate segment, MinTx can consider the
+  bridge the canonical representative, then search for a further boundary move
+  from that representative instead of carrying both records forward.
 - Cycle 243 turns the source-anchored novel-pair evidence from Cycle242 into a
   constructive stitch path. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now accepts `--allow-selected-source-anchored-zero-extension-stitch`, which

@@ -315,6 +315,15 @@ AT5G06020 stitch with `135/135` ordinary pair-supported novel k-mers,
 `48/135` source-anchored novel k-mers, and `43` bp target mate overlap. It
 raised interval-50 recall and k-mer recall while preserving k-mer precision
 `1.0`, `0` uncontained records, and path-chimeric rate `0.0`.
+When a selected terminal-to-mate bridge fully contains the terminal source or
+target record, use `--drop-selected-contained-terminal-records` instead of the
+broader `--drop-terminal-records`. This prunes only contained selected terminal
+records, leaving non-contained terminal fragments in place for isoform-specific
+extensions. In the Cycle244 replay the AT5G06020 bridge contained the source
+terminal at offset `135`, so MinTx dropped that source terminal plus the target
+mate. Recall, precision, uncontained, chimeric, and largest-gap metrics were
+unchanged from Cycle243, while record inflation fell from `1.02` to
+`1.0166666666666666` and evaluated assembly bases fell from `84030` to `83902`.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

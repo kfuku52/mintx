@@ -122,6 +122,41 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertIn("trim_left_bases=2", records[0].header)
         self.assertIn("trim_right_bases=4", records[0].header)
 
+    def test_dropped_component_records_can_drop_only_contained_terminals(self) -> None:
+        rows = [
+            {
+                "source_kind": "terminal",
+                "source_component_record": "terminalA",
+                "target_kind": "mate",
+                "target_component_record": "mate1",
+                "terminal_record_occurrences": "1",
+            },
+            {
+                "source_kind": "terminal",
+                "source_component_record": "terminalB",
+                "target_kind": "mate",
+                "target_component_record": "mate2",
+                "terminal_record_occurrences": "0",
+            },
+        ]
+
+        self.assertEqual(
+            BRIDGES.dropped_component_records(
+                rows,
+                drop_terminal_records=False,
+                drop_selected_contained_terminal_records=True,
+            ),
+            {"terminalA", "mate1", "mate2"},
+        )
+        self.assertEqual(
+            BRIDGES.dropped_component_records(
+                rows,
+                drop_terminal_records=False,
+                drop_selected_contained_terminal_records=False,
+            ),
+            {"mate1", "mate2"},
+        )
+
     def test_read_kmer_trim_finds_first_supported_left_kmer(self) -> None:
         sequence = "ACACACACGTTTGGCA"
         counts = Counter(
