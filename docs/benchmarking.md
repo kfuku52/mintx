@@ -150,6 +150,11 @@ k-mers should not be materialized unless at least one novel k-mer, or a stricter
 configured count, is supported by multiple read pairs. This keeps read-supported
 but single-fragment junctions diagnostic while allowing pair-supported right
 terminal extensions to be replayed under the usual no-regression gates.
+When relaxing the overlap threshold further, also gate on the fraction of
+component-novel k-mers with independent pair support. The absolute-count guard
+prevents wholly single-fragment novelty, while the fraction guard prevents a
+long mostly-single-fragment tail from passing because of one isolated
+multi-pair k-mer.
 
 ## Suggested Smoke Benchmark
 

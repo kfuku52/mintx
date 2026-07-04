@@ -6,6 +6,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 210 extends the independent-pair support guard in
+  `bench/materialize_terminal_read_overlap_extensions.py` with
+  `--min-selected-component-novel-pair-supported-fraction`, so lower-overlap
+  terminal extensions can require not just one independently supported novel
+  k-mer but a configurable fraction of the novel sequence to have multi-pair
+  evidence. This is aimed at the next relaxed-overlap step after Cycle209's
+  right `35` bp opening. On the Cycle209 replay, guarded left/right `35` bp
+  diagnostics found no new selectable sequence, while a right `30` bp replay
+  with pair threshold `2`, minimum pair-supported novel k-mers `1`, minimum
+  pair-supported novel fraction `0.5`, and single-pair novel allowance `2`
+  selected `4` replacements (`read406/2`, `read1691/2`, `read2749/1`, and
+  `read1366/1`, `180` extension bases total). The weakest accepted row still
+  has `8/16` component-novel k-mers supported by at least two distinct read
+  pairs. Evaluation keeps precision `1.0`, uncontained records `0`,
+  path-chimeric records `0`, records `242`, and path isoform inflation
+  `0.8066666666666666`. Versus Cycle209, mean transcript coverage improves from
+  `0.19388950222969029` to `0.19436223766743613`, and k-mer recall from
+  `0.10060801791621575` to `0.10112351878847053`; full recall,
+  truth-contained recall, full-or-contained recall, partial recall,
+  interval-25 recall, and interval-75 recall remain unchanged. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle210/cycle210_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle210/cycle210_performance_details.tsv`.
+  The next cycle should stop extending the same surface unless it creates a
+  stitchable endpoint; the better target is to build a terminal-to-terminal
+  bridge surface over the newly lengthened right anchors;
 - Cycle 209 adds a truth-free independent-pair support guard to
   `bench/materialize_terminal_read_overlap_extensions.py`. The materializer now
   records how many component-novel k-mers are supported by at least a specified

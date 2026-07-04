@@ -45,6 +45,7 @@ OUTPUT_FIELDS = [
     "component_novel_kmers",
     "component_novel_pair_support_threshold",
     "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
     "min_component_novel_pair_support",
     "read_kmer_support_k",
     "read_kmers",
@@ -70,6 +71,7 @@ SUMMARY_FIELDS = [
     "max_extension_bases_observed",
     "max_component_novel_kmers",
     "max_component_novel_pair_supported_kmers",
+    "max_component_novel_pair_supported_fraction",
     "passes",
     "overlap_pass_bases",
     "side",
@@ -79,6 +81,7 @@ SUMMARY_FIELDS = [
     "component_kmer_k",
     "component_novel_pair_support_threshold",
     "min_selected_component_novel_pair_supported_kmers",
+    "min_selected_component_novel_pair_supported_fraction",
     "max_single_pair_component_novel_kmers",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
@@ -125,6 +128,15 @@ def main() -> int:
         default=0,
         help=(
             "minimum pair-supported component-novel k-mers required before selection; "
+            "0 disables this guard"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum fraction of component-novel k-mers supported by distinct read pairs; "
             "0 disables this guard"
         ),
     )
@@ -190,6 +202,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--component-novel-pair-support-threshold must be positive")
     if args.min_selected_component_novel_pair_supported_kmers < 0:
         parser.error("--min-selected-component-novel-pair-supported-kmers must be non-negative")
+    if not 0 <= args.min_selected_component_novel_pair_supported_fraction <= 1:
+        parser.error(
+            "--min-selected-component-novel-pair-supported-fraction must be in [0, 1]"
+        )
     if args.max_single_pair_component_novel_kmers < 0:
         parser.error("--max-single-pair-component-novel-kmers must be non-negative")
     if args.read_kmer_support_k <= 0:
@@ -257,6 +273,8 @@ def materialize_passes(
                 f"extension_bases={row['extension_bases']};"
                 f"component_novel_pair_supported_kmers="
                 f"{row['component_novel_pair_supported_kmers']};"
+                f"component_novel_pair_supported_fraction="
+                f"{row['component_novel_pair_supported_fraction']};"
                 f"read_support_fraction={row['read_support_fraction']}"
             )
             used_names.add(name)
@@ -393,6 +411,7 @@ def extension_row(
             args.component_novel_pair_support_threshold
         ),
         "component_novel_pair_supported_kmers": "0",
+        "component_novel_pair_supported_fraction": "0",
         "min_component_novel_pair_support": "0",
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "read_kmers": "0",
@@ -416,6 +435,7 @@ def extension_row(
         count >= args.component_novel_pair_support_threshold
         for count in novel_pair_support_counts
     )
+    novel_pair_supported_fraction = novel_pair_supported / novel if novel else 0.0
     min_novel_pair_support = min(novel_pair_support_counts) if novel_pair_support_counts else 0
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
@@ -426,6 +446,9 @@ def extension_row(
             "component_existing_kmers": str(existing),
             "component_novel_kmers": str(novel),
             "component_novel_pair_supported_kmers": str(novel_pair_supported),
+            "component_novel_pair_supported_fraction": format_float(
+                novel_pair_supported_fraction
+            ),
             "min_component_novel_pair_support": str(min_novel_pair_support),
             "read_kmers": str(len(read_kmers)),
             "read_supported_kmers": str(supported),
@@ -448,6 +471,13 @@ def extension_row(
         and novel_pair_supported < args.min_selected_component_novel_pair_supported_kmers
     ):
         reason = "component_novel_pair_support"
+    elif (
+        args.min_selected_component_novel_pair_supported_fraction
+        and novel > args.max_single_pair_component_novel_kmers
+        and novel_pair_supported_fraction
+        < args.min_selected_component_novel_pair_supported_fraction
+    ):
+        reason = "component_novel_pair_support_fraction"
     elif support_fraction < args.min_read_kmer_support_fraction:
         reason = "read_support_fraction"
     elif sequence_present(extended, components, exclude=record.name):
@@ -572,6 +602,15 @@ def summary_row(
                 default=0,
             )
         ),
+        "max_component_novel_pair_supported_fraction": format_float(
+            max(
+                (
+                    parse_float(row.get("component_novel_pair_supported_fraction", "0"))
+                    for row in rows
+                ),
+                default=0.0,
+            )
+        ),
         "passes": str(len(pass_bases)),
         "overlap_pass_bases": ";".join(str(value) for value in pass_bases),
         "side": args.side,
@@ -584,6 +623,9 @@ def summary_row(
         ),
         "min_selected_component_novel_pair_supported_kmers": str(
             args.min_selected_component_novel_pair_supported_kmers
+        ),
+        "min_selected_component_novel_pair_supported_fraction": format_float(
+            args.min_selected_component_novel_pair_supported_fraction
         ),
         "max_single_pair_component_novel_kmers": str(
             args.max_single_pair_component_novel_kmers
@@ -628,6 +670,13 @@ def parse_int(raw: str) -> int:
         return int(float(raw))
     except (TypeError, ValueError):
         return 0
+
+
+def parse_float(raw: str) -> float:
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 if __name__ == "__main__":
