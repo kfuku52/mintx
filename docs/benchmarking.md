@@ -324,6 +324,17 @@ terminal at offset `135`, so MinTx dropped that source terminal plus the target
 mate. Recall, precision, uncontained, chimeric, and largest-gap metrics were
 unchanged from Cycle243, while record inflation fell from `1.02` to
 `1.0166666666666666` and evaluated assembly bases fell from `84030` to `83902`.
+If the bridge fully contains an ambiguous-side terminal record, prefer
+`--allow-selected-contained-terminal-boundary-extension` over the zero-extension
+bypass. This measures the longer contained prefix/suffix overhang as
+`selected_terminal_extension_bases` and applies the normal terminal-extension
+read-kmer support gates to that overhang. In the Cycle245 replay the same
+AT5G06020 row is selected without
+`--allow-selected-source-anchored-zero-extension-stitch`: it becomes one
+source-anchored contained-terminal extension row with `135` selected terminal
+extension bases and `121/121` terminal-extension read-supported k-mers. The
+assembly metrics match Cycle244, but the row is now represented as a supported
+boundary move for the next outward search.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

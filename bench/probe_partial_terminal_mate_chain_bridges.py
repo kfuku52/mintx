@@ -142,6 +142,7 @@ SUMMARY_FIELDS = [
     "selected_bridge_rows",
     "selected_terminal_bridge_rows",
     "selected_source_anchored_zero_extension_stitch_rows",
+    "selected_source_anchored_contained_terminal_extension_rows",
     "selected_terminal_boundary_extension_bases",
     "selected_added_bases",
     "selected_nonterminal_filtered_rows",
@@ -240,6 +241,7 @@ SUMMARY_FIELDS = [
     "min_selected_component_novel_source_pair_supported_kmers",
     "min_selected_component_novel_source_pair_supported_fraction",
     "allow_selected_source_anchored_zero_extension_stitch",
+    "allow_selected_contained_terminal_boundary_extension",
     "max_selected_component_novel_kmers",
     "terminal_pair_windows",
     "component_fasta",
@@ -637,6 +639,16 @@ def main() -> int:
             "source-target seed, terminal-extension, and max component-novel "
             "selection gates when its component-novel sequence has the configured "
             "ordinary and source-anchored read-pair support"
+        ),
+    )
+    parser.add_argument(
+        "--allow-selected-contained-terminal-boundary-extension",
+        action="store_true",
+        help=(
+            "for selected bridges whose terminal record is contained in the "
+            "materialized sequence but has ambiguous terminal sides, use the "
+            "longer contained prefix/suffix overhang as terminal-extension "
+            "evidence"
         ),
     )
     parser.add_argument(
@@ -2149,10 +2161,10 @@ def read_unsupported_island_trim_bases(
     if getattr(args, "selected_read_unsupported_island_trim", "none") != "terminal-extension":
         return 0, 0
     base_trim = selected_base_trim_bases(row, args, read_trim_counts)
-    bounds = terminal_extension_bounds_for_trim(row, base_trim)
+    bounds = terminal_extension_bounds_and_side_for_trim(row, base_trim, args)
     if bounds is None:
         return 0, 0
-    trimmed, extension_start, extension_end = bounds
+    trimmed, extension_start, extension_end, side = bounds
     extension = trimmed[extension_start:extension_end]
     k = getattr(args, "selected_read_kmer_support_k", 25)
     min_count = getattr(args, "selected_read_kmer_support_min_count", 1)
@@ -2163,7 +2175,6 @@ def read_unsupported_island_trim_bases(
     if not unsupported_spans:
         return 0, 0
     sequence = row.get("bridge_sequence", "")
-    side = row.get("terminal_boundary_side", "")
     if side == "right":
         retained_extension_bases = unsupported_spans[0][0]
         cut_in_trimmed = extension_start + retained_extension_bases
@@ -2243,6 +2254,7 @@ def terminal_extension_sequence(
     bounds = terminal_extension_bounds_for_trim(
         row,
         selected_trim_bases(row, args, read_trim_counts),
+        args,
     )
     if bounds is None:
         return ""
@@ -2253,29 +2265,58 @@ def terminal_extension_sequence(
 def terminal_extension_bounds_for_trim(
     row: dict[str, str],
     trim: dict[str, int],
+    args: argparse.Namespace | None = None,
 ) -> tuple[str, int, int] | None:
+    bounds = terminal_extension_bounds_and_side_for_trim(row, trim, args)
+    if bounds is None:
+        return None
+    trimmed, start, end, _side = bounds
+    return trimmed, start, end
+
+
+def terminal_extension_bounds_and_side_for_trim(
+    row: dict[str, str],
+    trim: dict[str, int],
+    args: argparse.Namespace | None = None,
+) -> tuple[str, int, int, str] | None:
     sequence = row.get("bridge_sequence", "")
     trimmed = trim_sequence_by_bases(row, trim)
     if not trimmed:
-        return None
-    side = row.get("terminal_boundary_side", "")
-    if side not in {"left", "right"}:
         return None
     offset = parse_int(row.get("terminal_record_offset", "-1")) - trim["left"]
     terminal_bases = terminal_record_bases(row)
     if terminal_bases <= 0:
         return None
+    side = row.get("terminal_boundary_side", "")
+    sides = {part for part in side.split(";") if part in {"left", "right"}}
     if side == "right":
         start = offset + terminal_bases
         end = len(trimmed)
-    else:
+        chosen_side = "right"
+    elif side == "left":
         start = 0
         end = offset
+        chosen_side = "left"
+    elif getattr(args, "allow_selected_contained_terminal_boundary_extension", False):
+        if parse_int(row.get("terminal_record_occurrences", "0")) != 1:
+            return None
+        candidates: list[tuple[int, str, int, int]] = []
+        prefix_end = offset
+        suffix_start = offset + terminal_bases
+        if "left" in sides and prefix_end > 0:
+            candidates.append((prefix_end, "left", 0, prefix_end))
+        if "right" in sides and suffix_start < len(trimmed):
+            candidates.append((len(trimmed) - suffix_start, "right", suffix_start, len(trimmed)))
+        if not candidates:
+            return None
+        _length, chosen_side, start, end = sorted(candidates, key=lambda item: (-item[0], item[1]))[0]
+    else:
+        return None
     if start < 0 or end < start or end > len(trimmed):
         return None
     if trim["left"] + len(trimmed) > len(sequence):
         return None
-    return trimmed, start, end
+    return trimmed, start, end, chosen_side
 
 
 def terminal_record_bases(row: dict[str, str]) -> int:
@@ -2619,19 +2660,20 @@ def terminal_offset_in_trimmed_bridge(
     args: argparse.Namespace,
     read_trim_counts: Counter[str] | None,
 ) -> int:
-    bounds = terminal_extension_bounds_for_trim(
+    bounds = terminal_extension_bounds_and_side_for_trim(
         row,
         selected_trim_bases(row, args, read_trim_counts),
+        args,
     )
     if bounds is None:
         return -1
-    _trimmed, extension_start, extension_end = bounds
+    _trimmed, extension_start, extension_end, side = bounds
     terminal_bases = terminal_record_bases(row)
     if terminal_bases <= 0:
         return -1
-    if row.get("terminal_boundary_side", "") == "right":
+    if side == "right":
         return extension_start - terminal_bases
-    if row.get("terminal_boundary_side", "") == "left":
+    if side == "left":
         return extension_end
     return -1
 
@@ -2851,6 +2893,16 @@ def summary_row(
         "selected_source_anchored_zero_extension_stitch_rows": str(
             sum(
                 source_anchored_zero_extension_stitch_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
+        "selected_source_anchored_contained_terminal_extension_rows": str(
+            sum(
+                source_anchored_contained_terminal_extension_selection_allowed(
                     row,
                     args,
                     read_trim_counts,
@@ -3725,6 +3777,9 @@ def summary_row(
         "allow_selected_source_anchored_zero_extension_stitch": str(
             args.allow_selected_source_anchored_zero_extension_stitch
         ).lower(),
+        "allow_selected_contained_terminal_boundary_extension": str(
+            args.allow_selected_contained_terminal_boundary_extension
+        ).lower(),
         "max_selected_component_novel_kmers": (
             ""
             if args.max_selected_component_novel_kmers is None
@@ -3780,6 +3835,35 @@ def source_anchored_zero_extension_stitch_selection_allowed(
     )
 
 
+def source_anchored_contained_terminal_extension_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(args, "allow_selected_contained_terminal_boundary_extension", False):
+        return False
+    if not terminal_bridge_row(row):
+        return False
+    if not terminal_selection_base_allowed(row, args):
+        return False
+    if not terminal_source_selection_allowed(row, args):
+        return False
+    if not source_exact_boundary_pair_support_selection_allowed(row, args):
+        return False
+    if not target_mate_source_candidate_count_selection_allowed(row, args):
+        return False
+    if not target_mate_min_overlap_selection_allowed(row, args):
+        return False
+    if selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) <= 0:
+        return False
+    if parse_int(row.get("selected_component_novel_kmers", "0")) <= 0:
+        return False
+    return (
+        component_novel_pair_support_selection_allowed(row, args)
+        and component_novel_source_pair_support_selection_allowed(row, args)
+    )
+
+
 def source_exact_boundary_pair_support_selection_allowed(
     row: dict[str, str],
     args: argparse.Namespace,
@@ -3823,6 +3907,7 @@ def source_target_seed_pair_support_selection_allowed(
         min_support is None
         or parse_int(row.get("source_target_seed_pair_support", "0")) >= min_support
         or source_anchored_zero_extension_stitch_selection_allowed(row, args)
+        or source_anchored_contained_terminal_extension_selection_allowed(row, args)
     )
 
 
@@ -3867,6 +3952,11 @@ def terminal_boundary_selection_allowed(
             args,
             read_trim_counts,
         )
+        or source_anchored_contained_terminal_extension_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     )
 
 
@@ -3881,6 +3971,11 @@ def terminal_extension_bases_selection_allowed(
         or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
         >= min_bases
         or source_anchored_zero_extension_stitch_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or source_anchored_contained_terminal_extension_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -4214,6 +4309,11 @@ def component_novel_max_selection_allowed(
             args,
             read_trim_counts,
         )
+        or source_anchored_contained_terminal_extension_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     )
 
 
@@ -4411,6 +4511,8 @@ def selection_reason(args: argparse.Namespace) -> str:
         )
     if getattr(args, "allow_selected_source_anchored_zero_extension_stitch", False):
         component_filters += ";allow_source_anchored_zero_extension_stitch"
+    if getattr(args, "allow_selected_contained_terminal_boundary_extension", False):
+        component_filters += ";allow_contained_terminal_boundary_extension"
     if args.max_selected_component_novel_kmers is not None:
         component_filters += (
             f";component_novel_kmers<={args.max_selected_component_novel_kmers}"

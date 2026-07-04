@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 245 makes the Cycle243/Cycle244 AT5G06020 stitch a real
+  terminal-extension candidate instead of only a zero-extension bypass. The
+  bridge probe now accepts
+  `--allow-selected-contained-terminal-boundary-extension`: when a selected
+  bridge fully contains a terminal record whose side annotation is ambiguous
+  (`right;left` or similar), the probe measures the longer contained
+  prefix/suffix overhang as `selected_terminal_extension_bases` and applies the
+  existing terminal-extension read-kmer support gates to that overhang. This
+  gives MinTx a truth-free way to treat a contained terminal replacement as a
+  boundary-moving representative.
+
+  The official Cycle245 replay starts from the Cycle242 replay, keeps the
+  Cycle244 target-overlap, source-anchored component-novel, and contained
+  terminal pruning settings, but disables the Cycle243 zero-extension bypass.
+  It selects the same AT5G06020 bridge through the new contained-terminal
+  extension path: `selected_source_anchored_zero_extension_stitch_rows=0`,
+  `selected_source_anchored_contained_terminal_extension_rows=1`,
+  `selected_terminal_extension_bases=135`, and terminal-extension read-kmer
+  support `121/121`. The selected bridge still has source-target seed-pair
+  support `0`, so the acceptance is driven by the source-anchored novel-pair
+  support (`48/135`) plus the fully contained terminal at offset `135`.
+
+  This is an evidence-model cycle, not a new metric-gain cycle. The emitted
+  replay is the same compact representative as Cycle244, so full, contained,
+  partial, interval, mean coverage, k-mer recall, precision, uncontained,
+  chimeric, record inflation, records, bases, and largest-gap metrics are
+  unchanged from Cycle244. The all-transcript loss guard passes with `0`
+  interval/k-mer/status/full losses using zero required improvement rows. The
+  value is that the next cycle can search outward from a bridge now recorded as
+  a `135` bp supported terminal extension, rather than from a row that looked
+  like it had no terminal movement.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle235 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21295800563953896 | 0.11521273799241429 | 1.0 | 0 | 0.0 | 0.98 | 294 | 80419 | 1399.3566666666666 |
+  | Cycle244 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+  | Cycle245 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle245/cycle245_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle245/cycle245_performance_details.tsv`.
+  The next fullization cycle should use the explicit `135` bp terminal
+  extension to regenerate terminal windows from the replacement bridge and look
+  for a further source-anchored move beyond the AT5G06020 mate segment.
 - Cycle 244 adds a compactness-safe replay option for source-anchored
   terminal-to-mate stitches. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now accepts `--drop-selected-contained-terminal-records`, which drops a
