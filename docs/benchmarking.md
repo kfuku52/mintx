@@ -113,6 +113,13 @@ Passing that gate yields
 `pair_gap_unique_read_chain_undercovered_seed_bridge_candidate`, another
 diagnostic status that needs a guarded materialization replay before it can
 affect assembly output.
+Terminal source-pair rows can also supply a smaller fullification step when the
+mate read itself overlaps the current terminal source. Treat these as
+source-overlap stitches rather than ladder segments: require an explicit
+allowed classification, a suffix-prefix overlap on the terminal side,
+positive bounded component-novel k-mers, full read-kmer support across the
+stitched record, and a guarded replay with no k-mer precision, uncontained, or
+path-chimeric regression before replacing the source record.
 
 ## Suggested Smoke Benchmark
 

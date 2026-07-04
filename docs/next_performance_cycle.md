@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 204 adds `bench/materialize_terminal_source_overlap_stitches.py`, a
+  guarded source-overlap read-stitch materializer for terminal source-pair rows.
+  This uses the same conservative idea as paired-read scaffolders in other
+  transcriptome assemblers: first require a read/mate to overlap the current
+  terminal source, then require every stitched 25-mer to be read-supported and
+  the added sequence to remain bounded by a small component-novel k-mer count.
+  For AT1G30814.2, the broader Cycle200 source-signature surface contributes
+  one accepted row: `terminal_source_pair_candidate_1`
+  (`source_signature_candidate`, focal pair `read1896`, reverse mate
+  orientation). It overlaps `pair_gap_read_chain_stitch_1` by `47` bp and
+  replaces that source with `terminal_source_overlap_stitch_1`, extending the
+  source by `28` bp while adding `28` component-novel 25-mers; all stitched
+  25-mers are read-supported. The other allowed row
+  (`noncarrier_mate_candidate`, `read289`) has no source overlap and remains
+  rejected. Evaluation keeps k-mer precision `1.0`, uncontained contigs `0`,
+  and path-chimeric records `0`. Mean transcript coverage improves from
+  `0.19322348356440672` to `0.1932822207156549` versus Cycle203, and k-mer
+  recall improves from `0.09939949269251909` to `0.09949508225823521`.
+  AT1G30814.2 interval coverage moves from `0.4908747640025173` to
+  `0.5084959093769666`, covered bases rise from `780` to `808`, and the
+  covered interval extends from `585-1212;1257-1410` to
+  `585-1240;1257-1410`. Full recall, truth-contained recall,
+  full-or-contained recall, and partial recall remain unchanged (`0.0`,
+  `0.0`, `0.0`, and `0.6533333333333333`). The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle204/cycle204_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle204/cycle204_performance_details.tsv`.
+  The next implementation should use the new stitched source plus the accepted
+  terminal pair ladder as two guarded anchors, then search for a gap-bounded
+  paired/read-chain stitch across the remaining AT1G30814.2 separation instead
+  of appending more standalone fragments;
 - Cycle 203 extends `bench/materialize_terminal_pair_ladder_segments.py` from a
   one-step paired ladder to a bounded multi-pair ladder with
   `--max-ladder-pairs`. The default remains two pairs for Cycle202-compatible
