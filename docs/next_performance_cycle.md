@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 163 closes the short residual AT4G10925.5 right gap with a
+  gap-bounded ambiguous-prefix terminal walk instead of another broad capped
+  walk. `bench/probe_partial_terminal_walk_extensions.py` now supports
+  `--allow-gap-bounded-ambiguous-prefix` and
+  `--max-ambiguous-prefix-gap-overrun-bases`, reports
+  `gap_bounded_ambiguous_prefix_rows`, and emits a right-side `walk_candidate`
+  only when an ambiguous walk has already produced enough unambiguous prefix to
+  close the reported terminal gap. The accepted probe starts from Cycle162,
+  trims the hidden `38` bp ambiguous prefix on `partial_terminal_extension_84`
+  down to the exact `36` bp right gap, and records stop reason
+  `dominant_branch_ambiguous_prefix_gap_bound`, path/read support `4`,
+  `branch_points=1`, branch ratio `6`, and second-edge count `1`. A paired
+  probe with overrun cap `1` emits `0` candidates, and a materializer replay
+  without the new stop reason filters the row as `filtered_walk_stop_reason`.
+  The accepted materialization requires chain continuation, read-kmer safety,
+  path support `>= 4`, branch ratio `>= 6`, second-best count `<= 1`,
+  gap-closed fraction `1.0`, and gap overrun `<= 0`; it suppresses
+  `partial_terminal_extension_84` and emits `partial_terminal_extension_85`.
+  Full and full-contained recall remain explicitly `0`, partial recall remains
+  `0.6533333333333333`, interval-25/75 recall remain `0.31` and
+  `0.04666666666666667`, k-mer recall remains `0.09855967007944176`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`; mean transcript
+  coverage improves `0.1902134514465137 -> 0.1903117315447938`. The
+  all-transcript guard passes versus Cycle162 with `1 / 300` interval
+  improvement and no regressions, and versus Cycle153 with `8 / 300` interval
+  improvements and `9 / 300` k-mer improvements. Post-refresh has `19`
+  terminal targets: AT4G10925.5's right gap is now `0`, but its left gap is
+  still `311` bp and the post probe sees no gap-bounded prefix candidate there.
+  The next cycle should move the partial-to-full focus to left/source-side
+  bridge, extend, or stitch evidence rather than continuing the closed right
+  terminal chain;
 - Cycle 162 adds a materializer-side terminal-gap overrun guard before applying
   the next AT4G10925.5 right-terminal extension.
   `bench/materialize_partial_terminal_extensions.py` now supports

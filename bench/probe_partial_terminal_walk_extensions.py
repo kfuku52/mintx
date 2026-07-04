@@ -57,6 +57,7 @@ SUMMARY_FIELDS = [
     "no_walk_rows",
     "ambiguous_rows",
     "dominant_branch_walk_candidate_rows",
+    "gap_bounded_ambiguous_prefix_rows",
     "top_gene",
     "top_transcript",
     "top_terminal_side",
@@ -72,6 +73,8 @@ SUMMARY_FIELDS = [
     "min_dominant_branch_edge_count",
     "min_dominant_branch_count_ratio",
     "max_dominant_branch_second_count",
+    "allow_gap_bounded_ambiguous_prefix",
+    "max_ambiguous_prefix_gap_overrun_bases",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -134,6 +137,23 @@ def main() -> int:
             "second-best edge count is at most this value"
         ),
     )
+    parser.add_argument(
+        "--allow-gap-bounded-ambiguous-prefix",
+        action="store_true",
+        help=(
+            "emit a right-side ambiguous walk prefix as a walk candidate when it "
+            "can be trimmed to exactly close the reported terminal gap"
+        ),
+    )
+    parser.add_argument(
+        "--max-ambiguous-prefix-gap-overrun-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, only emit a gap-bounded ambiguous prefix if the "
+            "observed unambiguous prefix exceeds the reported gap by at most this many bases"
+        ),
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
@@ -161,6 +181,8 @@ def main() -> int:
         parser.error("--min-dominant-branch-count-ratio must be at least 1.0")
     if args.max_dominant_branch_second_count < -1:
         parser.error("--max-dominant-branch-second-count must be at least -1")
+    if args.max_ambiguous_prefix_gap_overrun_bases < -1:
+        parser.error("--max-ambiguous-prefix-gap-overrun-bases must be at least -1")
 
     records = read_fasta_by_name(args.component_fasta)
     targets = [
@@ -225,18 +247,69 @@ def probe_row(
         walk = terminal_walk(graph, seed, args)
         extension = walk.extension
 
+    emitted_walk = gap_bounded_ambiguous_prefix(row, walk, extension, side, args)
+    emitted_extension = emitted_walk.extension if emitted_walk is not None else extension
     status = (
         "walk_candidate"
-        if walk.status == "walk" and len(extension) >= args.min_extension_bases
+        if emitted_walk is not None
+        or (walk.status == "walk" and len(extension) >= args.min_extension_bases)
         else "ambiguous_walk"
         if walk.status == "ambiguous"
         else "no_walk"
     )
-    out = result_row(row, row_index, status, seed, walk, record, args, extension)
+    out = result_row(
+        row,
+        row_index,
+        status,
+        seed,
+        emitted_walk or walk,
+        record,
+        args,
+        emitted_extension,
+    )
     if status != "walk_candidate":
         return out, None
-    extended_seq = extension + record.seq if side == "left" else record.seq + extension
+    extended_seq = (
+        emitted_extension + record.seq if side == "left" else record.seq + emitted_extension
+    )
     return out, FastaRecord(extended_header(out, row, record), extended_seq)
+
+
+def gap_bounded_ambiguous_prefix(
+    row: dict[str, str],
+    walk: TerminalWalk,
+    extension: str,
+    side: str,
+    args: argparse.Namespace,
+) -> TerminalWalk | None:
+    if not args.allow_gap_bounded_ambiguous_prefix:
+        return None
+    if side != "right" or walk.status != "ambiguous":
+        return None
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    if gap_bases < args.min_extension_bases:
+        return None
+    gap_overrun = len(extension) - gap_bases
+    if gap_overrun < 0:
+        return None
+    if (
+        args.max_ambiguous_prefix_gap_overrun_bases >= 0
+        and gap_overrun > args.max_ambiguous_prefix_gap_overrun_bases
+    ):
+        return None
+    stop_reason = "ambiguous_prefix_gap_bound"
+    if walk.branch_points:
+        stop_reason = f"dominant_branch_{stop_reason}"
+    return TerminalWalk(
+        extension[:gap_bases],
+        walk.min_edge_count,
+        "ambiguous_prefix",
+        stop_reason,
+        walk.branch_points,
+        walk.branch_min_count_ratio,
+        walk.branch_max_second_count,
+        walk.states_visited,
+    )
 
 
 def terminal_walk(
@@ -361,7 +434,9 @@ def result_row(
         "branch_min_count_ratio": (
             f"{walk.branch_min_count_ratio:.12g}" if walk.branch_points else ""
         ),
-        "branch_max_second_count": str(walk.branch_max_second_count if walk.branch_points else 0),
+        "branch_max_second_count": str(
+            walk.branch_max_second_count if walk.branch_points else 0
+        ),
         "states_visited": str(walk.states_visited),
         "record_len": str(record_len),
         "extended_len": str(extended_len),
@@ -427,6 +502,12 @@ def summary_row(
         "dominant_branch_walk_candidate_rows": str(
             sum(parse_int(row.get("branch_points", "0")) > 0 for row in selected)
         ),
+        "gap_bounded_ambiguous_prefix_rows": str(
+            sum(
+                row.get("walk_stop_reason", "").endswith("ambiguous_prefix_gap_bound")
+                for row in selected
+            )
+        ),
         "top_gene": top.get("gene_id", ""),
         "top_transcript": top.get("transcript", ""),
         "top_terminal_side": top.get("terminal_side", ""),
@@ -442,6 +523,12 @@ def summary_row(
         "min_dominant_branch_edge_count": str(args.min_dominant_branch_edge_count),
         "min_dominant_branch_count_ratio": str(args.min_dominant_branch_count_ratio),
         "max_dominant_branch_second_count": str(args.max_dominant_branch_second_count),
+        "allow_gap_bounded_ambiguous_prefix": (
+            "true" if args.allow_gap_bounded_ambiguous_prefix else "false"
+        ),
+        "max_ambiguous_prefix_gap_overrun_bases": str(
+            args.max_ambiguous_prefix_gap_overrun_bases
+        ),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),

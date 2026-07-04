@@ -4834,6 +4834,103 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 163 Performance Snapshot
+
+Cycle 163 moves the AT4G10925.5 right-side chain from broad capped walks to a
+gap-bounded ambiguous-prefix closure. `bench/probe_partial_terminal_walk_extensions.py`
+now accepts `--allow-gap-bounded-ambiguous-prefix` plus
+`--max-ambiguous-prefix-gap-overrun-bases`, reports
+`gap_bounded_ambiguous_prefix_rows`, and records the new probe settings in the
+summary TSV. The new path only emits right-side candidates when an ambiguous
+walk has already produced enough unambiguous prefix to close the reported
+terminal gap; it trims the emitted sequence to exactly that gap and marks the
+walk as `ambiguous_prefix` with an explicit
+`*_ambiguous_prefix_gap_bound` stop reason.
+
+The accepted Cycle163 replay starts from Cycle162 and converts the residual
+AT4G10925.5 right gap on `partial_terminal_extension_84`. The underlying k=21
+walk reaches `38` bp before the next branch; with a `36` bp reported right gap
+and `--max-ambiguous-prefix-gap-overrun-bases 2`, the probe emits exactly the
+36 bp prefix
+`CTTTTTCCTAATTTCTATTTGGTTTTTGGAATTGAA`. The row carries path edge/read support
+`4`, `branch_points=1`, `branch_min_count_ratio=6`,
+`branch_max_second_count=1`, and stop reason
+`dominant_branch_ambiguous_prefix_gap_bound`. A paired probe with overrun cap
+`1` emits `0` walk candidates, proving the residual closure is cap-bound.
+Materialization requires the explicit new stop reason, chain continuation,
+read-kmer safety, path support `>= 4`, branch ratio `>= 6`, second-best branch
+count `<= 1`, gap-closed fraction `1.0`, and gap overrun `<= 0`; it suppresses
+`partial_terminal_extension_84` and emits `partial_terminal_extension_85`. A
+paired materializer replay that only allows `dominant_branch_max_extension`
+filters the same row as `filtered_walk_stop_reason`.
+
+This still is not full transcript recovery, and the full/full-contained columns
+are intentionally kept in the table: both remain `0`. The concrete improvement
+is that AT4G10925.5 moves from interval coverage `0.7158067158067158` to
+`0.7452907452907452`; its right gap is closed from `36` bp to `0`, while the
+left gap remains `311` bp. Aggregate partial recall and interval-75 recall stay
+flat at `0.6533333333333333` and `0.04666666666666667`; k-mer recall also stays
+flat because the right-terminal k-mers were already represented. Mean
+transcript coverage improves
+`0.1902134514465137 -> 0.1903117315447938`, with precision,
+uncontained-contig, and path-chimeric counts preserved at `1.0`/`0`/`0`.
+
+The all-transcript guard passes versus Cycle162 with `1 / 300` interval
+improvement and no interval, k-mer, status, or full-recall regressions. Versus
+the explicit Cycle153 10-cycle baseline, Cycle163 has `8 / 300` interval
+improvements, `9 / 300` k-mer improvements, `5 / 300` largest-gap improvements,
+and no regressions. Post-Cycle163 target refresh drops to `19` terminal
+targets: AT4G10925.5 now has only the `311` bp left gap, and the post probe
+finds no further gap-bounded ambiguous-prefix candidate. The next conversion
+work should therefore switch from right-prefix closure to left/source-side
+bridge, extend, or stitch evidence for that remaining gap.
+
+Cycle 163 gap-bounded ambiguous-prefix audit:
+`work/readterm-partial-to-full-cycle163/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle163/cycle163_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle163/cycle163_performance_details.tsv`.
+Cycle 153 is the explicit 10-cycle baseline and Cycle 162 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 153 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04666666666666667 | 0.18738610736041048 | 0.09822510659943534 | 1.0 | 0 | 0 | 0.7866666666666666 | 236 | 55519 | 1414.6566666666668 |
+| 162 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1902134514465137 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57116 | 1412.8466666666666 |
+| 163 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1903117315447938 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57152 | 1412.8466666666666 |
+
+| metric | Cycle 163 current | delta Cycle 163 vs Cycle 162 | delta Cycle 163 vs Cycle 153 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | +0.00333333333333335 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1903117315447938 | +9.82800982801124e-05 | +0.00292562418438333 |
+| seed3 replay k-mer recall | 0.09855967007944176 | 0 | +0.00033456348000642 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | +0.00666666666666671 |
+| seed3 replay assembly records | 238 | 0 | +2 |
+| seed3 replay assembly bases | 57152 | +36 | +1633 |
+| seed3 replay mean largest gap bases | 1412.8466666666666 | 0 | -1.81000000000017 |
+| probe gap-bounded ambiguous-prefix rows | 1 | n/a | n/a |
+| probe overrun-cap reject walk candidates | 0 | n/a | n/a |
+| accepted materialized walk rows | 1 | n/a | n/a |
+| accepted terminal gap bases | 36 | n/a | n/a |
+| accepted gap overrun bases | 0 | n/a | n/a |
+| stop-reason reject-demo filtered rows | 1 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle162 | 1 / 300 | +1 | n/a |
+| all-transcript interval worsened rows vs Cycle162 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle162 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle153 | 8 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle153 | 9 / 300 | n/a | n/a |
+| post-refresh terminal targets | 19 | n/a | n/a |
+| post-refresh walk candidates | 3 | n/a | n/a |
+| post-refresh gap-bounded ambiguous-prefix rows | 0 | n/a | n/a |
+| post-refresh ambiguous rows | 3 | n/a | n/a |
+
 ## Cycle 162 Performance Snapshot
 
 Cycle 162 adds a terminal-gap overrun guard to the materializer before applying
