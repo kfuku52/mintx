@@ -266,6 +266,76 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         args.max_selected_component_novel_kmers = 2
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
+    def test_read_kmer_support_evidence_counts_unsupported_kmers(self) -> None:
+        args = SimpleNamespace(
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=4,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_kmer_support_k=4,
+            selected_read_kmer_support_min_count=2,
+        )
+        counts = BRIDGES.selected_read_kmer_support_counts(
+            ["AAAACCCC", "AAAACCCC"],
+            args,
+        )
+        rows = [
+            {"bridge_sequence": "AAAACCCC"},
+            {"bridge_sequence": "AAAAGGGG"},
+        ]
+
+        BRIDGES.annotate_read_kmer_support_evidence(rows, args, None, counts)
+
+        self.assertEqual(rows[0]["selected_read_kmers"], "5")
+        self.assertEqual(rows[0]["selected_read_supported_kmers"], "5")
+        self.assertEqual(rows[0]["selected_read_unsupported_kmers"], "0")
+        self.assertEqual(rows[0]["selected_read_support_fraction"], "1")
+        self.assertEqual(rows[1]["selected_read_kmers"], "5")
+        self.assertLess(float(rows[1]["selected_read_support_fraction"]), 1.0)
+        self.assertGreater(int(rows[1]["selected_read_unsupported_kmers"]), 0)
+
+    def test_read_kmer_support_filters_by_fraction_and_unsupported_kmers(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=False,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=False,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=0.9,
+            max_selected_read_unsupported_kmers=0,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            max_selected_component_novel_kmers=None,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "10",
+            "bridge_sequence": "AAAACCCCGGGG",
+            "selected_read_support_fraction": "0.8",
+            "selected_read_unsupported_kmers": "0",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "0",
+        }
+
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_read_support_fraction"] = "1.0"
+        row["selected_read_unsupported_kmers"] = "1"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_read_unsupported_kmers"] = "0"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
     def test_side_aware_left_terminal_bridge_outputs_forward_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

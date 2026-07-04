@@ -4834,6 +4834,79 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 171 Performance Snapshot
+
+Cycle 171 adds read-kmer support evidence to
+`bench/probe_partial_terminal_mate_chain_bridges.py`. Terminal mate-chain
+bridge rows now report the trimmed selected bridge sequence's read-support
+profile: `selected_read_kmer_support_k`, `selected_read_kmers`,
+`selected_read_supported_kmers`, `selected_read_unsupported_kmers`, and
+`selected_read_support_fraction`. The probe can also require
+`--min-selected-read-kmer-support-fraction` and/or
+`--max-selected-read-unsupported-kmers`, with support counted at
+`--selected-read-kmer-support-min-count`.
+
+The Cycle171 replay reuses the Cycle170 k13 terminal/mate-chain surface with
+the same read-kmer trim floor (`selected_read_kmer_trim_min_count=3`) and adds
+a matching read-support floor (`selected_read_kmer_support_min_count=3`). The
+unfiltered diagnostic surface still has `231` ready bridges, `13` terminal
+boundary pass rows, and `2` selected rows without the new guard. However, all
+`13` terminal-boundary pass rows have incomplete direct read support after
+trimming: their selected 25-mer support fractions range from `0.791111111111`
+to `0.863187588152`, with `61..142` unsupported selected 25-mers. The accepted
+Cycle171 guard uses `--min-selected-read-kmer-support-fraction 1.0`,
+`--max-selected-read-unsupported-kmers 0`,
+`--reject-selected-component-contained`, and
+`--max-selected-component-novel-kmers 0`. It selects `0` bridges; all `13`
+selection-pass rows are filtered by the read-support fraction gate before the
+component-contained/component-novel gates fire.
+
+Cycle171 is therefore another safety/diagnostic partial-to-full cycle, not a
+recall gain. Full recall, truth-contained recall, full/contained recall,
+partial recall, mean transcript coverage, k-mer recall, precision,
+uncontained, and path-chimeric are unchanged from Cycle170. The all-transcript
+no-regression guard passes versus Cycle170 with `0 / 300` interval changes and
+`0 / 300` k-mer changes. Versus the explicit Cycle161 10-cycle baseline, it
+retains `11 / 300` interval improvements and `12 / 300` k-mer improvements
+with no regressions.
+
+Cycle 171 read-support bridge audit:
+`work/readterm-partial-to-full-cycle171/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle171/cycle171_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle171/cycle171_performance_details.tsv`.
+Cycle 161 is the explicit 10-cycle baseline and Cycle 170 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 161 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1899950512281135 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57036 | 1412.8466666666666 |
+| 170 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 171 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 171 current | delta Cycle 171 vs Cycle 170 | delta Cycle 171 vs Cycle 161 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00287181391800082 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000675954786135413 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | 0 | +1810 |
+| readsupport surface ready / selection-pass / selected bridges | 231 / 13 / 2 | n/a | n/a |
+| accepted readsupport guard selected bridges | 0 | n/a | n/a |
+| readsupport guard support-fraction filtered rows | 13 | n/a | n/a |
+| readsupport guard unsupported-kmer filtered rows | 0 | n/a | n/a |
+| readsupport guard component-contained / component-novel filtered rows | 0 / 0 | n/a | n/a |
+| surface selected read-kmer trimmed rows | 2 | n/a | n/a |
+| guard status vs Cycle170 | pass | n/a | n/a |
+| guard status vs Cycle161 | pass | n/a | n/a |
+
 ## Cycle 170 Performance Snapshot
 
 Cycle 170 adds component-context evidence to

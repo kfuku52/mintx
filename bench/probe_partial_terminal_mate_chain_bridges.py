@@ -56,6 +56,11 @@ BRIDGE_FIELDS = [
     "selected_trim_right_bases",
     "selected_read_kmer_trim_left_bases",
     "selected_read_kmer_trim_right_bases",
+    "selected_read_kmer_support_k",
+    "selected_read_kmers",
+    "selected_read_supported_kmers",
+    "selected_read_unsupported_kmers",
+    "selected_read_support_fraction",
     "selected_component_kmer_k",
     "selected_component_kmers",
     "selected_component_existing_kmers",
@@ -87,6 +92,8 @@ SUMMARY_FIELDS = [
     "selected_terminal_boundary_filtered_rows",
     "selected_read_kmer_trim_required_filtered_rows",
     "selected_trim_filtered_rows",
+    "selected_read_kmer_support_fraction_filtered_rows",
+    "selected_read_kmer_unsupported_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
     "selected_component_novel_filtered_rows",
@@ -115,6 +122,10 @@ SUMMARY_FIELDS = [
     "selected_read_kmer_trim_k",
     "selected_read_kmer_trim_min_count",
     "selected_read_kmer_trim_ends",
+    "selected_read_kmer_support_k",
+    "selected_read_kmer_support_min_count",
+    "min_selected_read_kmer_support_fraction",
+    "max_selected_read_unsupported_kmers",
     "selected_component_kmer_k",
     "reject_selected_component_contained",
     "require_selected_component_novel_kmers",
@@ -240,6 +251,28 @@ def main() -> int:
         help="only select rows where optional read-kmer trimming removes at least one base",
     )
     parser.add_argument(
+        "--selected-read-kmer-support-k",
+        type=int,
+        default=25,
+        help="k-mer size used to measure read support across selected bridge candidates",
+    )
+    parser.add_argument(
+        "--selected-read-kmer-support-min-count",
+        type=int,
+        default=1,
+        help="minimum canonical read k-mer count required to mark a selected bridge k-mer supported",
+    )
+    parser.add_argument(
+        "--min-selected-read-kmer-support-fraction",
+        type=float,
+        help="minimum fraction of selected bridge k-mers that must be read-supported",
+    )
+    parser.add_argument(
+        "--max-selected-read-unsupported-kmers",
+        type=int,
+        help="maximum read-unsupported k-mers allowed in a selected bridge candidate",
+    )
+    parser.add_argument(
         "--selected-component-kmer-k",
         type=int,
         default=25,
@@ -330,6 +363,20 @@ def main() -> int:
         parser.error("--selected-read-kmer-trim-k must be positive")
     if args.selected_read_kmer_trim_min_count < 0:
         parser.error("--selected-read-kmer-trim-min-count must be non-negative")
+    if args.selected_read_kmer_support_k <= 0:
+        parser.error("--selected-read-kmer-support-k must be positive")
+    if args.selected_read_kmer_support_min_count < 0:
+        parser.error("--selected-read-kmer-support-min-count must be non-negative")
+    if (
+        args.min_selected_read_kmer_support_fraction is not None
+        and not 0 <= args.min_selected_read_kmer_support_fraction <= 1
+    ):
+        parser.error("--min-selected-read-kmer-support-fraction must be between 0 and 1")
+    if (
+        args.max_selected_read_unsupported_kmers is not None
+        and args.max_selected_read_unsupported_kmers < 0
+    ):
+        parser.error("--max-selected-read-unsupported-kmers must be non-negative")
     if args.selected_component_kmer_k <= 0:
         parser.error("--selected-component-kmer-k must be positive")
     if (
@@ -349,11 +396,18 @@ def main() -> int:
     reads = read_fastx(args.left) + read_fastx(args.right)
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
     read_trim_counts = selected_read_kmer_trim_counts(reads, args)
+    read_support_counts = selected_read_kmer_support_counts(reads, args)
 
     rows = probe_pairs(terminal_segments + mate_segments, graph, args)
     rows.sort(key=row_sort_key)
     for index, row in enumerate(rows, start=1):
         row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
+    annotate_read_kmer_support_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
     component_evidence = build_component_selection_evidence(component_records, args)
     annotate_component_selection_evidence(
         rows,
@@ -641,6 +695,11 @@ def result_row(
         "selected_trim_right_bases": "0",
         "selected_read_kmer_trim_left_bases": "0",
         "selected_read_kmer_trim_right_bases": "0",
+        "selected_read_kmer_support_k": str(args.selected_read_kmer_support_k),
+        "selected_read_kmers": "0",
+        "selected_read_supported_kmers": "0",
+        "selected_read_unsupported_kmers": "0",
+        "selected_read_support_fraction": "0",
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "selected_component_kmers": "0",
         "selected_component_existing_kmers": "0",
@@ -821,6 +880,18 @@ def selected_row_allowed(
         return False
     if len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0:
         return False
+    min_support_fraction = getattr(args, "min_selected_read_kmer_support_fraction", None)
+    if (
+        min_support_fraction is not None
+        and parse_float(row.get("selected_read_support_fraction", "0")) < min_support_fraction
+    ):
+        return False
+    max_unsupported = getattr(args, "max_selected_read_unsupported_kmers", None)
+    if (
+        max_unsupported is not None
+        and parse_int(row.get("selected_read_unsupported_kmers", "0")) > max_unsupported
+    ):
+        return False
     if (
         getattr(args, "reject_selected_component_contained", False)
         and row.get("selected_component_contained", "false") == "true"
@@ -960,6 +1031,49 @@ def selected_read_kmer_trim_counts(
         for offset in range(0, len(read) - k + 1):
             counts[canonical_kmer(read[offset : offset + k])] += 1
     return counts
+
+
+def selected_read_kmer_support_counts(
+    reads: list[str],
+    args: argparse.Namespace,
+) -> Counter[str]:
+    k = getattr(args, "selected_read_kmer_support_k", 25)
+    counts: Counter[str] = Counter()
+    for read in reads:
+        read = read.upper()
+        for offset in range(0, len(read) - k + 1):
+            kmer = read[offset : offset + k]
+            if "N" not in kmer:
+                counts[canonical_kmer(kmer)] += 1
+    return counts
+
+
+def annotate_read_kmer_support_evidence(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str],
+) -> None:
+    k = getattr(args, "selected_read_kmer_support_k", 25)
+    min_count = getattr(args, "selected_read_kmer_support_min_count", 1)
+    for row in rows:
+        sequence = trimmed_bridge_sequence(row, args, read_trim_counts)
+        row["selected_read_kmer_support_k"] = str(k)
+        if not sequence:
+            row["selected_read_kmers"] = "0"
+            row["selected_read_supported_kmers"] = "0"
+            row["selected_read_unsupported_kmers"] = "0"
+            row["selected_read_support_fraction"] = "0"
+            continue
+        kmers = sequence_kmers(sequence, k)
+        supported = sum(read_support_counts.get(kmer, 0) >= min_count for kmer in kmers)
+        unsupported = len(kmers) - supported
+        row["selected_read_kmers"] = str(len(kmers))
+        row["selected_read_supported_kmers"] = str(supported)
+        row["selected_read_unsupported_kmers"] = str(unsupported)
+        row["selected_read_support_fraction"] = (
+            f"{(supported / len(kmers)):.12g}" if kmers else "0"
+        )
 
 
 @dataclass(frozen=True)
@@ -1149,6 +1263,38 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_read_kmer_support_fraction_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and getattr(args, "min_selected_read_kmer_support_fraction", None)
+                is not None
+                and parse_float(row.get("selected_read_support_fraction", "0"))
+                < args.min_selected_read_kmer_support_fraction
+                for row in ready_rows
+            )
+        ),
+        "selected_read_kmer_unsupported_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and getattr(args, "max_selected_read_unsupported_kmers", None) is not None
+                and parse_int(row.get("selected_read_unsupported_kmers", "0"))
+                > args.max_selected_read_unsupported_kmers
+                for row in ready_rows
+            )
+        ),
         "selected_component_contained_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -1158,6 +1304,8 @@ def summary_row(
                 and terminal_boundary_selection_allowed(row, args)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
                 and args.reject_selected_component_contained
                 and row.get("selected_component_contained", "false") == "true"
                 for row in ready_rows
@@ -1172,6 +1320,8 @@ def summary_row(
                 and terminal_boundary_selection_allowed(row, args)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and args.require_selected_component_novel_kmers
                 and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
@@ -1187,6 +1337,8 @@ def summary_row(
                 and terminal_boundary_selection_allowed(row, args)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and component_novel_required_selection_allowed(row, args)
                 and args.max_selected_component_novel_kmers is not None
@@ -1239,6 +1391,20 @@ def summary_row(
         "selected_read_kmer_trim_k": str(args.selected_read_kmer_trim_k),
         "selected_read_kmer_trim_min_count": str(args.selected_read_kmer_trim_min_count),
         "selected_read_kmer_trim_ends": args.selected_read_kmer_trim_ends,
+        "selected_read_kmer_support_k": str(args.selected_read_kmer_support_k),
+        "selected_read_kmer_support_min_count": str(
+            args.selected_read_kmer_support_min_count
+        ),
+        "min_selected_read_kmer_support_fraction": (
+            ""
+            if args.min_selected_read_kmer_support_fraction is None
+            else str(args.min_selected_read_kmer_support_fraction)
+        ),
+        "max_selected_read_unsupported_kmers": (
+            ""
+            if args.max_selected_read_unsupported_kmers is None
+            else str(args.max_selected_read_unsupported_kmers)
+        ),
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "reject_selected_component_contained": (
             "true" if args.reject_selected_component_contained else "false"
@@ -1308,6 +1474,28 @@ def selected_trim_selection_allowed(
     read_trim_counts: Counter[str] | None,
 ) -> bool:
     return len(trimmed_bridge_sequence(row, args, read_trim_counts)) > 0
+
+
+def read_kmer_support_fraction_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_fraction = getattr(args, "min_selected_read_kmer_support_fraction", None)
+    return (
+        min_fraction is None
+        or parse_float(row.get("selected_read_support_fraction", "0")) >= min_fraction
+    )
+
+
+def read_kmer_unsupported_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_unsupported = getattr(args, "max_selected_read_unsupported_kmers", None)
+    return (
+        max_unsupported is None
+        or parse_int(row.get("selected_read_unsupported_kmers", "0")) <= max_unsupported
+    )
 
 
 def component_contained_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
@@ -1408,11 +1596,20 @@ def selection_reason(args: argparse.Namespace) -> str:
         component_filters += (
             f";component_novel_kmers<={args.max_selected_component_novel_kmers}"
         )
+    read_support_filters = ""
+    if args.min_selected_read_kmer_support_fraction is not None:
+        read_support_filters += (
+            f";read_kmer_support_fraction>={args.min_selected_read_kmer_support_fraction}"
+        )
+    if args.max_selected_read_unsupported_kmers is not None:
+        read_support_filters += (
+            f";read_unsupported_kmers<={args.max_selected_read_unsupported_kmers}"
+        )
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
         f"{safe}{boundary}{trim}{read_trim}{require_read_trim};"
-        f"non_overlapping_source_records{component_filters}"
+        f"non_overlapping_source_records{read_support_filters}{component_filters}"
     )
 
 
@@ -1451,8 +1648,15 @@ def join_ordered(values) -> str:
 def parse_int(raw: str) -> int:
     try:
         return int(float(raw))
-    except ValueError:
+    except (TypeError, ValueError):
         return 0
+
+
+def parse_float(raw: str) -> float:
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

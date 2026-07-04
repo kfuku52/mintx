@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 171 adds selected-bridge read-kmer support evidence to
+  `bench/probe_partial_terminal_mate_chain_bridges.py`. Terminal mate-chain
+  bridge rows now report `selected_read_kmer_support_k`,
+  `selected_read_kmers`, `selected_read_supported_kmers`,
+  `selected_read_unsupported_kmers`, and
+  `selected_read_support_fraction`, and the probe can reject rows with
+  `--min-selected-read-kmer-support-fraction` or
+  `--max-selected-read-unsupported-kmers`. Replaying the Cycle170 k13
+  terminal/mate-chain surface with the same read-kmer trim floor
+  (`selected_read_kmer_trim_min_count=3`) and a matching support floor
+  (`selected_read_kmer_support_min_count=3`) keeps the diagnostic surface at
+  `231` ready bridges, `13` terminal-boundary pass rows, and `2` selected rows
+  without the new guard. All `13` boundary-pass rows fail strict direct support:
+  selected 25-mer support fractions range from `0.791111111111` to
+  `0.863187588152`, with `61..142` unsupported selected 25-mers. The accepted
+  Cycle171 guard uses `--min-selected-read-kmer-support-fraction 1.0`,
+  `--max-selected-read-unsupported-kmers 0`,
+  `--reject-selected-component-contained`, and
+  `--max-selected-component-novel-kmers 0`, selecting `0` bridges and
+  filtering all `13` rows at the read-support fraction gate before component
+  filters fire. Full recall, truth-contained recall, full/contained recall,
+  partial recall, mean transcript coverage, k-mer recall, precision,
+  uncontained, and path-chimeric are unchanged from Cycle170. Versus Cycle161,
+  the run preserves `11 / 300` interval and `12 / 300` k-mer improvements with
+  no regressions. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle171/cycle171_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle171/cycle171_performance_details.tsv`.
+  The next cycle should not simply relax this support gate; it should localize
+  the unsupported 25-mer islands inside otherwise plausible bridge sequences,
+  then test whether trimming, splitting, or replacing only those islands can
+  convert a partial fragment into a longer truth-contained/full fragment
+  without admitting the current component-novel chimeric rows;
 - Cycle 170 adds component-context evidence to
   `bench/probe_partial_terminal_mate_chain_bridges.py`. Terminal mate-chain
   bridge rows now report `selected_component_kmers`,
