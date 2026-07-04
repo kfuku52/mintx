@@ -4834,6 +4834,92 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 169 Performance Snapshot
+
+Cycle 169 adds narrow replay filters to the terminal-extension materializer:
+`--candidate-id`, `--gene-id`, `--transcript`, and `--terminal-record`.
+These filters let a relaxed diagnostic surface be converted into a precisely
+scoped replay without hand-editing TSVs. The accepted replay uses the new
+`--gene-id AT1G30814` and `--terminal-record partial_terminal_mate_bridge_4`
+filters to isolate a shared left-side dead-end walk after Cycle168.
+
+The accepted Cycle169 materialization applies one equivalent 3-transcript
+AT1G30814 group. It extends `partial_terminal_mate_bridge_4` by `53` bp to
+`partial_terminal_extension_90`, suppresses the covered terminal record, and
+keeps the replay record count unchanged. The candidate is a
+`dominant_branch_dead_end` with `branch_points=1`, `branch_min_count_ratio=3`,
+`branch_max_second_count=1`, path/read support `1`, and read-kmer safety
+`pass` (`0` novel 25-mers, support fraction `1.0`). AT1G30814.3/.1/.2 left
+gaps each shrink by `53` bp; AT1G30814.4 gains k-mer coverage from the same
+sequence context but does not gain interval coverage.
+
+Full transcript recall, truth-contained recall, and full-or-contained recall
+remain explicitly `0`; this is another partial-depth step, not a full
+transcript conversion. The measurable gain versus Cycle168 is mean transcript
+coverage `0.19248554027303905 -> 0.1928668651461143`, k-mer recall
+`0.09905468747332881 -> 0.09923562486557717`, and mean largest gap
+`1410.8433333333332 -> 1410.3133333333333`. Precision/uncontained/path-chimeric
+remain `1.0`/`0`/`0`, and record inflation does not increase. The all
+transcript guard passes versus Cycle168 with `3 / 300` interval improvements,
+`4 / 300` k-mer improvements, and no interval, k-mer, status, or full-recall
+regressions. Versus the explicit Cycle159 10-cycle baseline, Cycle169 has
+`11 / 300` interval improvements and `12 / 300` k-mer improvements with no
+regressions.
+
+AT4G10925 remains the top backlog. Reprobing the current AT4G left exact/broad
+k13 mate-chain surface finds `17` ready bridge rows, but `0` selected rows
+under the existing terminal-boundary movement gate; the one terminal-containing
+AT4G row leaves `terminal_boundary_extension_bases=0`. Post-refresh therefore
+still has `18` terminal targets, with AT4G10925.3 left gap `169` first and
+`0` terminal-walk candidates under the stricter k=21 settings.
+
+Cycle 169 filtered terminal-walk audit:
+`work/readterm-partial-to-full-cycle169/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle169/cycle169_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle169/cycle169_performance_details.tsv`.
+Cycle 159 is the explicit 10-cycle baseline and Cycle 168 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 159 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18955825079131305 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56876 | 1412.8466666666666 |
+| 168 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19248554027303905 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58793 | 1410.8433333333332 |
+| 169 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 169 current | delta Cycle 169 vs Cycle 168 | delta Cycle 169 vs Cycle 159 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | +0.00038132487307525 | +0.00330861435480125 |
+| seed3 replay k-mer recall | 0.09923562486557717 | +0.00018093739224836 | +0.00067595478613541 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.8033333333333333 | 0 | +0.01 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | +53 | +1970 |
+| seed3 replay mean largest gap bases | 1410.3133333333333 | -0.53 | -2.5333333333333 |
+| accepted gene/transcripts | AT1G30814 / AT1G30814.3;AT1G30814.1;AT1G30814.2 | n/a | n/a |
+| accepted terminal/output | partial_terminal_mate_bridge_4 / partial_terminal_extension_90 | n/a | n/a |
+| accepted extension / remaining gap | 53 / 585 | n/a | n/a |
+| accepted branch guard | dominant_branch_dead_end, points 1, ratio 3, second 1 | n/a | n/a |
+| accepted read-kmer safety | pass, 0 novel, fraction 1.0 | n/a | n/a |
+| guard status vs Cycle168 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle168 | 3 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle168 | 4 / 0 | n/a | n/a |
+| guard status vs Cycle159 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle159 | 11 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle159 | 12 / 0 | n/a | n/a |
+| AT4G k13 ready/selected bridges | 17 / 0 | n/a | n/a |
+| post-refresh terminal targets | 18 | n/a | n/a |
+| post-refresh terminal-walk candidates | 0 | n/a | n/a |
+| next top terminal backlog | AT4G10925.3 left gap 169 | n/a | n/a |
+
 ## Cycle 168 Performance Snapshot
 
 Cycle 168 adds an explicit remaining-gap gate to terminal-extension

@@ -97,6 +97,10 @@ SUMMARY_FIELDS = [
     "allow_walk_candidates",
     "allow_walk_stop_reasons",
     "require_walk_chain_continuation",
+    "candidate_id_filters",
+    "gene_id_filters",
+    "transcript_filters",
+    "terminal_record_filters",
     "allow_read_kmer_safe",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
@@ -160,6 +164,30 @@ def main() -> int:
     parser.add_argument("--terminal-extensions", required=True, type=Path)
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
+    parser.add_argument(
+        "--candidate-id",
+        action="append",
+        default=[],
+        help="only consider this candidate_id from the terminal-extension TSV; repeatable",
+    )
+    parser.add_argument(
+        "--gene-id",
+        action="append",
+        default=[],
+        help="only consider candidate rows for this gene_id; repeatable",
+    )
+    parser.add_argument(
+        "--transcript",
+        action="append",
+        default=[],
+        help="only consider candidate rows whose transcript field contains this transcript; repeatable",
+    )
+    parser.add_argument(
+        "--terminal-record",
+        action="append",
+        default=[],
+        help="only consider candidate rows anchored on this terminal_record; repeatable",
+    )
     parser.add_argument("--left", type=Path, help="left/single-end FASTQ/FASTA reads for read-kmer safety")
     parser.add_argument("--right", type=Path, help="right paired FASTQ/FASTA reads for read-kmer safety")
     parser.add_argument("--require-safe", action=argparse.BooleanOptionalAction, default=True)
@@ -367,6 +395,7 @@ def main() -> int:
         if candidate_status_allowed(row, args.allow_walk_candidates)
         and (not args.label or row.get("label", "") == args.label)
         and (args.side == "both" or row.get("terminal_side", "") == args.side)
+        and candidate_filter_allowed(row, args)
     ]
     output, applied, suppressed = materialize(records, candidates, read_kmers, args)
     write_fasta(args.out, output)
@@ -774,6 +803,10 @@ def summary_row(
         "require_walk_chain_continuation": (
             "true" if args.require_walk_chain_continuation else "false"
         ),
+        "candidate_id_filters": ";".join(args.candidate_id),
+        "gene_id_filters": ";".join(args.gene_id),
+        "transcript_filters": ";".join(args.transcript),
+        "terminal_record_filters": ";".join(args.terminal_record),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
@@ -863,6 +896,18 @@ def candidate_status_allowed(row: dict[str, str], allow_walk_candidates: bool) -
     return row.get("status") == "candidate" or (
         allow_walk_candidates and row.get("status") == "walk_candidate"
     )
+
+
+def candidate_filter_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if args.candidate_id and row.get("candidate_id", "") not in set(args.candidate_id):
+        return False
+    if args.gene_id and row.get("gene_id", "") not in set(args.gene_id):
+        return False
+    if args.terminal_record and row.get("terminal_record", "") not in set(args.terminal_record):
+        return False
+    if args.transcript and not (split_multi(row.get("transcript", "")) & set(args.transcript)):
+        return False
+    return True
 
 
 def candidate_read_support(row: dict[str, str]) -> int:

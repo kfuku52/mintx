@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 169 adds narrow replay filters to
+  `bench/materialize_partial_terminal_extensions.py`: `--candidate-id`,
+  `--gene-id`, `--transcript`, and `--terminal-record`. This lets relaxed
+  diagnostic surfaces be replayed without hand-editing TSVs. The accepted
+  replay uses `--gene-id AT1G30814` and
+  `--terminal-record partial_terminal_mate_bridge_4` to isolate the shared
+  left-side `dominant_branch_dead_end` candidate after Cycle168. It applies
+  one equivalent 3-transcript AT1G30814 group, extends
+  `partial_terminal_mate_bridge_4` by `53` bp to
+  `partial_terminal_extension_90`, suppresses the covered terminal record, and
+  keeps record count unchanged. The candidate has `branch_points=1`,
+  `branch_min_count_ratio=3`, `branch_max_second_count=1`, path/read support
+  `1`, and read-kmer safety `pass` (`0` novel 25-mers, support fraction
+  `1.0`). Full recall, truth-contained recall, and full/contained recall
+  remain explicitly `0`; this is partial-depth movement, not full conversion.
+  Mean transcript coverage improves
+  `0.19248554027303905 -> 0.1928668651461143`, k-mer recall improves
+  `0.09905468747332881 -> 0.09923562486557717`, mean largest gap drops
+  `1410.8433333333332 -> 1410.3133333333333`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`. The guard passes
+  versus Cycle168 with `3 / 300` interval improvements and `4 / 300` k-mer
+  improvements, with no regressions, and versus Cycle159 with `11 / 300`
+  interval and `12 / 300` k-mer improvements. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle169/cycle169_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle169/cycle169_performance_details.tsv`.
+  AT4G10925 remains blocked by boundary evidence: the current k13 mate-chain
+  surface has `17` ready bridges but `0` selected rows under
+  `--require-selected-terminal-boundary-extension`; the top remaining backlog
+  is still AT4G10925.3 left gap `169`;
 - Cycle 168 adds a remaining-gap gate to terminal-extension materialization.
   `bench/materialize_partial_terminal_extensions.py` now reports
   `gap_remaining_bases` in applied TSV rows and FASTA headers, summarizes
