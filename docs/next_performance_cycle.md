@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 217 adds an ultra-low-overlap pair-evidence tier to
+  `bench/materialize_terminal_read_overlap_extensions.py`, so the terminal
+  read-overlap ladder can keep the Cycle216 `8/7` bp thresholds while requiring
+  stronger evidence for `6` bp candidates. The accepted replay starts from
+  Cycle211's micro-overlap replay and uses both-side passes
+  `20;18;15;12;10;8;7;6` with the Cycle214 chained mate-source guard, the
+  Cycle216 low-overlap guard (`<=8` bp requires `30` pair-supported
+  component-novel k-mers and fraction `0.6`), and the new ultra-low-overlap
+  guard (`<=6` bp requires `50` pair-supported component-novel k-mers and
+  fraction `0.75`). It selects `24` replacements (`1525` extension bases), one
+  more than Cycle216, and the new `6` bp row has `58/69` independently
+  pair-supported novel k-mers plus `51` mate-source k-mers. Evaluation keeps
+  k-mer precision `1.0`, uncontained records `0`, path-chimeric records `0`,
+  and record inflation `0.8666666666666667`, while raising interval-25 recall
+  from Cycle216 `0.32666666666666666` to `0.3333333333333333`
+  (`98 -> 100` transcripts), mean transcript coverage from
+  `0.20088139505361616` to `0.20120050743522852`, k-mer recall from
+  `0.10616928229305712` to `0.10640484229428614`, and mean largest gap from
+  `1407.19` to `1406.73`. Strict full, truth-contained, full-or-contained,
+  partial, interval-50, and interval-75 recall remain unchanged. The
+  per-transcript delta audit versus Cycle216 reports `2` changed transcripts,
+  both AT2G27700 isoforms, with `2` interval-improved, `0` worsened, `2`
+  k-mer-improved, `0` k-mer-worsened, `2` new interval-25 conversions, and
+  `138` fewer uncovered terminal bases. The cycle-numbered performance table
+  is `work/readterm-partial-to-full-cycle217/cycle217_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle217/cycle217_performance_details.tsv`.
+  The next cycle should stop lowering terminal overlaps until a bridge/stitch
+  proof consumes these improved low-coverage endpoints; the immediate target is
+  to convert the new interval-25/50 endpoints into interval-75 or full-containing
+  records through mate-union, terminal-to-terminal, or local path evidence;
 - Cycle 216 adds a low-overlap-specific absolute pair-supported k-mer guard to
   `bench/materialize_terminal_read_overlap_extensions.py`, complementing the
   Cycle215 fraction guard. This borrows the same conservative

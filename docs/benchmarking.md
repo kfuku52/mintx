@@ -170,6 +170,15 @@ stronger guard than fraction alone for tiny overlaps: a candidate can pass only
 when enough component-novel k-mers are independently observed by multiple read
 pairs, while weaker short-overlap rows remain diagnostic even if their
 supported fraction looks high.
+When `6` bp or shorter passes are tested, keep them in a separate
+ultra-low-overlap tier instead of tightening the whole `8/7` bp ladder.
+`--ultra-low-overlap-pair-support-max-overlap-bases`,
+`--ultra-low-overlap-min-selected-component-novel-pair-supported-kmers`, and
+`--ultra-low-overlap-min-selected-component-novel-pair-supported-fraction` let a
+new shortest pass require stronger independent pair evidence while preserving
+previously accepted longer low-overlap candidates. Promote the tier only when it
+adds interval or k-mer coverage with no precision, uncontained, path-chimeric,
+or per-transcript regression.
 For chained lower-overlap passes, also require evidence that the extension
 chain remains anchored to the source context. A record materialized earlier in
 the same run should only be extended again when either the new read's mate, or
