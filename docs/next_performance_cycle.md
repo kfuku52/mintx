@@ -6,6 +6,33 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 207 adds `bench/materialize_terminal_read_overlap_extensions.py`, a
+  general read-overlap terminal extension materializer. It indexes read
+  prefixes/suffixes at the required overlap length, then replaces source records
+  only when the selected read overlaps the requested terminal side, adds
+  bounded component-novel k-mers, has full read-kmer support, and does not
+  duplicate a previously selected source/read/sequence. A broad `both`-side
+  diagnostic found `6` possible 35 bp extensions, but the right-side candidates
+  caused `3` uncontained/path-chimeric records and k-mer precision loss. The
+  guarded Cycle207 run therefore uses the safer left-terminal surface and
+  selects two rows: `partial_terminal_extension_26` extended by `read906/1`
+  (`35` bp, `35` component-novel 25-mers) and the `MinTx_cp56` record extended
+  by `read2112/2` (`35` bp, `17` component-novel 25-mers). It rejects the
+  duplicate `read906/1` row for `MinTx_cp97` and a no-novel row for
+  `MinTx_cp98`. The guarded replay keeps precision `1.0`,
+  uncontained/path-chimeric records `0`, and record count `242`, while raising
+  mean transcript coverage from `0.1932822207156549` to
+  `0.19332888738232154` and k-mer recall from `0.09949508225823521` to
+  `0.09967260573742229` versus Cycle206. Full recall, truth-contained recall,
+  full-or-contained recall, and partial recall remain unchanged (`0.0`,
+  `0.0`, `0.0`, and `0.6533333333333333`). The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle207/cycle207_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle207/cycle207_performance_details.tsv`.
+  The next cycle should either add a truth-free right-side safety discriminator
+  before widening beyond left terminals, or use these newly extended records as
+  anchors for another partial-to-full stitch attempt;
 - Cycle 206 extends `bench/materialize_terminal_source_ladder_walk_stitches.py`
   with paired-fragment source/target thread evidence. The materializer now
   indexes read-side k-mers once, records exact terminal pair-thread support,

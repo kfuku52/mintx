@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Materialize read-overlap terminal extensions from all component records."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from collections import defaultdict
+from pathlib import Path
+
+from materialize_terminal_pair_ladder_segments import (
+    all_component_kmers,
+    format_float,
+    read_fasta,
+    read_kmer_counts,
+    read_pairs,
+    reverse_complement,
+    sequence_kmers,
+    suffix_prefix_overlap,
+)
+from materialize_terminal_source_overlap_stitches import canonical_sequence, sequence_present
+from probe_partial_terminal_walk_extensions import FastaRecord
+
+
+OUTPUT_FIELDS = [
+    "extension_id",
+    "status",
+    "materialization_ready",
+    "selected",
+    "materialize_reason",
+    "label",
+    "source_record",
+    "terminal_side",
+    "read_pair",
+    "read_name",
+    "read_orientation",
+    "overlap_bases",
+    "extension_bases",
+    "extended_bases",
+    "component_kmer_k",
+    "component_kmers",
+    "component_existing_kmers",
+    "component_novel_kmers",
+    "read_kmer_support_k",
+    "read_kmers",
+    "read_supported_kmers",
+    "read_support_fraction",
+    "materialized_record",
+    "selection_reason",
+    "extended_sequence",
+]
+
+SUMMARY_FIELDS = [
+    "label",
+    "input_records",
+    "input_bases",
+    "candidate_rows",
+    "ready_rows",
+    "selected_rows",
+    "dropped_source_records",
+    "output_records",
+    "output_bases",
+    "selected_extension_bases",
+    "max_overlap_bases",
+    "max_extension_bases_observed",
+    "max_component_novel_kmers",
+    "side",
+    "min_overlap_bases",
+    "min_extension_bases",
+    "max_extension_bases",
+    "component_kmer_k",
+    "read_kmer_support_k",
+    "min_read_kmer_support_fraction",
+    "max_selected_component_novel_kmers",
+    "component_fasta",
+    "left_reads",
+    "right_reads",
+    "out",
+    "fasta_out",
+    "replay_out",
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--left", required=True, type=Path)
+    parser.add_argument("--right", required=True, type=Path)
+    parser.add_argument("--label")
+    parser.add_argument("--side", choices=["left", "right", "both"], default="left")
+    parser.add_argument("--min-overlap-bases", type=int, default=40)
+    parser.add_argument("--min-extension-bases", type=int, default=1)
+    parser.add_argument("--max-extension-bases", type=int, default=80)
+    parser.add_argument("--component-kmer-k", type=int, default=25)
+    parser.add_argument("--read-kmer-support-k", type=int, default=25)
+    parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--fasta-out", type=Path)
+    parser.add_argument("--replay-out", type=Path)
+    args = parser.parse_args()
+    validate_args(parser, args)
+
+    components = read_fasta(args.component_fasta)
+    pairs = read_pairs(args.left, args.right)
+    component_kmers = all_component_kmers(components, args.component_kmer_k)
+    read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
+    prefix_index, suffix_index = read_terminal_indexes(pairs, args.min_overlap_bases)
+    rows = extension_rows(
+        components,
+        prefix_index,
+        suffix_index,
+        component_kmers,
+        read_support,
+        args,
+    )
+    rows.sort(key=extension_sort_key)
+    for index, row in enumerate(rows, start=1):
+        row["extension_id"] = f"terminal_read_overlap_extension_candidate_{index}"
+
+    selected = selected_rows(rows, components)
+    used_names = {record.name for record in components}
+    for index, row in enumerate(selected, start=1):
+        name = next_materialized_name(used_names, index)
+        row["selected"] = "true"
+        row["materialized_record"] = name
+        row["selection_reason"] = (
+            f"source={row['source_record']};"
+            f"side={row['terminal_side']};"
+            f"read={row['read_name']};"
+            f"overlap_bases={row['overlap_bases']};"
+            f"extension_bases={row['extension_bases']};"
+            f"read_support_fraction={row['read_support_fraction']}"
+        )
+        used_names.add(name)
+
+    drops = {row["source_record"] for row in selected}
+    replay_records = [
+        record for record in components if record.name not in drops
+    ] + materialized_records(selected)
+
+    write_tsv(args.out, rows, OUTPUT_FIELDS)
+    if args.fasta_out:
+        write_fasta_records(args.fasta_out, materialized_records(selected))
+    if args.replay_out:
+        write_fasta_records(args.replay_out, replay_records)
+    write_tsv(
+        args.summary_out,
+        [summary_row(components, rows, selected, drops, replay_records, args)],
+        SUMMARY_FIELDS,
+    )
+    return 0
+
+
+def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.min_overlap_bases <= 0:
+        parser.error("--min-overlap-bases must be positive")
+    if args.min_extension_bases <= 0:
+        parser.error("--min-extension-bases must be positive")
+    if args.max_extension_bases < args.min_extension_bases:
+        parser.error("--max-extension-bases must be at least --min-extension-bases")
+    if args.component_kmer_k <= 0:
+        parser.error("--component-kmer-k must be positive")
+    if args.read_kmer_support_k <= 0:
+        parser.error("--read-kmer-support-k must be positive")
+    if not 0 <= args.min_read_kmer_support_fraction <= 1:
+        parser.error("--min-read-kmer-support-fraction must be in [0, 1]")
+    if args.max_selected_component_novel_kmers < 0:
+        parser.error("--max-selected-component-novel-kmers must be non-negative")
+
+
+def read_terminal_indexes(pairs, min_overlap: int):
+    prefix: dict[str, list[tuple[str, str, str, str]]] = defaultdict(list)
+    suffix: dict[str, list[tuple[str, str, str, str]]] = defaultdict(list)
+    for pair in pairs:
+        for read in (pair.left, pair.right):
+            for orientation, sequence in [("+", read.seq), ("-", reverse_complement(read.seq))]:
+                if len(sequence) < min_overlap:
+                    continue
+                item = (pair.pair_id, read.name, orientation, sequence)
+                prefix[sequence[:min_overlap]].append(item)
+                suffix[sequence[-min_overlap:]].append(item)
+    return prefix, suffix
+
+
+def extension_rows(
+    components: list[FastaRecord],
+    prefix_index,
+    suffix_index,
+    component_kmers: set[str],
+    read_support,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for record in components:
+        sequence = record.seq.upper()
+        if len(sequence) < args.min_overlap_bases:
+            continue
+        if args.side in {"right", "both"}:
+            for read in prefix_index.get(sequence[-args.min_overlap_bases :], []):
+                rows.append(
+                    extension_row(
+                        record,
+                        "right",
+                        read,
+                        sequence,
+                        components,
+                        component_kmers,
+                        read_support,
+                        args,
+                    )
+                )
+        if args.side in {"left", "both"}:
+            for read in suffix_index.get(sequence[: args.min_overlap_bases], []):
+                rows.append(
+                    extension_row(
+                        record,
+                        "left",
+                        read,
+                        sequence,
+                        components,
+                        component_kmers,
+                        read_support,
+                        args,
+                    )
+                )
+    return [row for row in rows if row["materialize_reason"] != "no_overlap"]
+
+
+def extension_row(
+    record: FastaRecord,
+    side: str,
+    read: tuple[str, str, str, str],
+    source_sequence: str,
+    components: list[FastaRecord],
+    component_kmers: set[str],
+    read_support,
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    pair_id, read_name, orientation, read_sequence = read
+    if side == "right":
+        overlap = suffix_prefix_overlap(
+            source_sequence,
+            read_sequence,
+            args.min_overlap_bases,
+        )
+        extended = source_sequence + read_sequence[overlap:] if overlap else ""
+    else:
+        overlap = suffix_prefix_overlap(
+            read_sequence,
+            source_sequence,
+            args.min_overlap_bases,
+        )
+        extended = read_sequence + source_sequence[overlap:] if overlap else ""
+    extension_bases = len(read_sequence) - overlap if overlap else 0
+
+    row = {
+        "extension_id": "",
+        "status": "terminal_read_overlap_extension_candidate",
+        "materialization_ready": "false",
+        "selected": "false",
+        "materialize_reason": "no_overlap",
+        "label": args.label or "",
+        "source_record": record.name,
+        "terminal_side": side,
+        "read_pair": pair_id,
+        "read_name": read_name,
+        "read_orientation": orientation,
+        "overlap_bases": str(overlap),
+        "extension_bases": str(extension_bases),
+        "extended_bases": str(len(extended)),
+        "component_kmer_k": str(args.component_kmer_k),
+        "component_kmers": "0",
+        "component_existing_kmers": "0",
+        "component_novel_kmers": "0",
+        "read_kmer_support_k": str(args.read_kmer_support_k),
+        "read_kmers": "0",
+        "read_supported_kmers": "0",
+        "read_support_fraction": "0",
+        "materialized_record": "",
+        "selection_reason": "",
+        "extended_sequence": extended,
+    }
+    if not overlap:
+        return row
+
+    kmers = sequence_kmers(extended, args.component_kmer_k)
+    existing = len(kmers & component_kmers)
+    novel = len(kmers) - existing
+    read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
+    supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
+    support_fraction = supported / len(read_kmers) if read_kmers else 0.0
+    row.update(
+        {
+            "component_kmers": str(len(kmers)),
+            "component_existing_kmers": str(existing),
+            "component_novel_kmers": str(novel),
+            "read_kmers": str(len(read_kmers)),
+            "read_supported_kmers": str(supported),
+            "read_support_fraction": format_float(support_fraction),
+        }
+    )
+    ready = False
+    reason = "unsupported_gate"
+    if extension_bases < args.min_extension_bases:
+        reason = "short_extension"
+    elif extension_bases > args.max_extension_bases:
+        reason = "long_extension"
+    elif novel <= 0:
+        reason = "no_component_novel_kmers"
+    elif novel > args.max_selected_component_novel_kmers:
+        reason = "component_novel_kmers_too_high"
+    elif support_fraction < args.min_read_kmer_support_fraction:
+        reason = "read_support_fraction"
+    elif sequence_present(extended, components, exclude=record.name):
+        reason = "existing_sequence"
+    else:
+        ready = True
+        reason = "read_overlap_terminal_extension"
+    row["materialization_ready"] = str(ready).lower()
+    row["materialize_reason"] = reason
+    return row
+
+
+def selected_rows(rows: list[dict[str, str]], components: list[FastaRecord]) -> list[dict[str, str]]:
+    selected: list[dict[str, str]] = []
+    used_sources: set[str] = set()
+    used_reads: set[str] = set()
+    used_sequences: set[str] = set()
+    selected_records: list[FastaRecord] = []
+    for row in sorted(
+        [row for row in rows if row.get("materialization_ready") == "true"],
+        key=extension_sort_key,
+    ):
+        source = row["source_record"]
+        read_name = row["read_name"]
+        sequence = row["extended_sequence"]
+        sequence_key = canonical_sequence(sequence)
+        if source in used_sources:
+            row["materialize_reason"] = "duplicate_source_record"
+            continue
+        if read_name in used_reads:
+            row["materialize_reason"] = "duplicate_read"
+            continue
+        if sequence_key in used_sequences:
+            row["materialize_reason"] = "duplicate_extended_sequence"
+            continue
+        if sequence_present(sequence, selected_records):
+            row["materialize_reason"] = "contained_in_selected_extension"
+            continue
+        selected.append(row)
+        used_sources.add(source)
+        used_reads.add(read_name)
+        used_sequences.add(sequence_key)
+        selected_records.extend(materialized_records([row]))
+    return selected
+
+
+def extension_sort_key(row: dict[str, str]) -> tuple[int, int, int, str, str, str]:
+    return (
+        -parse_int(row.get("extension_bases", "0")),
+        -parse_int(row.get("overlap_bases", "0")),
+        -parse_int(row.get("component_novel_kmers", "0")),
+        row.get("source_record", ""),
+        row.get("terminal_side", ""),
+        row.get("read_name", ""),
+    )
+
+
+def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
+    return [
+        FastaRecord(
+            header=(
+                f"{row['materialized_record']}"
+                f" source={row['source_record']}"
+                f" side={row['terminal_side']}"
+                f" read={row['read_name']}"
+                f" read_orientation={row['read_orientation']}"
+                f" overlap_bases={row['overlap_bases']}"
+                f" extension_bases={row['extension_bases']}"
+                f" len={len(row['extended_sequence'])}"
+                f" materialized_terminal_read_overlap_extension=true"
+            ),
+            seq=row["extended_sequence"],
+        )
+        for row in rows
+    ]
+
+
+def next_materialized_name(used: set[str], start_index: int) -> str:
+    index = start_index
+    while True:
+        name = f"terminal_read_overlap_extension_{index}"
+        if name not in used:
+            return name
+        index += 1
+
+
+def summary_row(
+    components: list[FastaRecord],
+    rows: list[dict[str, str]],
+    selected: list[dict[str, str]],
+    drops: set[str],
+    replay_records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    return {
+        "label": args.label or "",
+        "input_records": str(len(components)),
+        "input_bases": str(sum(len(record.seq) for record in components)),
+        "candidate_rows": str(len(rows)),
+        "ready_rows": str(sum(row.get("materialization_ready") == "true" for row in rows)),
+        "selected_rows": str(len(selected)),
+        "dropped_source_records": str(len(drops)),
+        "output_records": str(len(replay_records)),
+        "output_bases": str(sum(len(record.seq) for record in replay_records)),
+        "selected_extension_bases": str(
+            sum(parse_int(row.get("extension_bases", "0")) for row in selected)
+        ),
+        "max_overlap_bases": str(max((parse_int(row.get("overlap_bases", "0")) for row in rows), default=0)),
+        "max_extension_bases_observed": str(
+            max((parse_int(row.get("extension_bases", "0")) for row in rows), default=0)
+        ),
+        "max_component_novel_kmers": str(
+            max((parse_int(row.get("component_novel_kmers", "0")) for row in rows), default=0)
+        ),
+        "side": args.side,
+        "min_overlap_bases": str(args.min_overlap_bases),
+        "min_extension_bases": str(args.min_extension_bases),
+        "max_extension_bases": str(args.max_extension_bases),
+        "component_kmer_k": str(args.component_kmer_k),
+        "read_kmer_support_k": str(args.read_kmer_support_k),
+        "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),
+        "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
+        "component_fasta": str(args.component_fasta),
+        "left_reads": str(args.left),
+        "right_reads": str(args.right),
+        "out": str(args.out),
+        "fasta_out": str(args.fasta_out or ""),
+        "replay_out": str(args.replay_out or ""),
+    }
+
+
+def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=fields,
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({field: row.get(field, "") for field in fields})
+
+
+def write_fasta_records(path: Path, records: list[FastaRecord]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for record in records:
+            handle.write(f">{record.header}\n")
+            for offset in range(0, len(record.seq), 80):
+                handle.write(record.seq[offset : offset + 80] + "\n")
+
+
+def parse_int(raw: str) -> int:
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

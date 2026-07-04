@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Tests for materialize_terminal_read_overlap_extensions.py."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("materialize_terminal_read_overlap_extensions.py")
+
+
+class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
+    def test_materializes_left_read_overlap_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n>other\nACAC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nAAAACCCCGGGG\n+\n############\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCCGGGG\n+\n############\n"
+                "@read2/2\nCCCCGGGG\n+\n########\n"
+            )
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "extensions.fa"
+            replay = root / "replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["materialization_ready"], "true")
+            self.assertEqual(row["selected"], "true")
+            self.assertEqual(row["terminal_side"], "left")
+            self.assertEqual(row["overlap_bases"], "4")
+            self.assertEqual(row["extension_bases"], "4")
+            self.assertEqual(row["component_novel_kmers"], "4")
+            self.assertEqual(row["read_support_fraction"], "1")
+            self.assertEqual(row["extended_sequence"], "AAAACCCCGGGG")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["dropped_source_records"], "1")
+            self.assertEqual(summary_row["selected_extension_bases"], "4")
+            self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCGGGG")
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["other", "terminal_read_overlap_extension_1"],
+            )
+
+    def test_side_filter_excludes_right_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nAAAACCCC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCCGGGG\n+\n########\n")
+            right.write_text("@read1/2\nAAAACCCCGGGG\n+\n############\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(root / "extensions.tsv"),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                    "--replay-out",
+                    str(root / "replay.fa"),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(root / "extensions.tsv"), [])
+            self.assertEqual(read_tsv(root / "summary.tsv")[0]["selected_rows"], "0")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fasta(path: Path) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    header = ""
+    parts: list[str] = []
+    with path.open() as handle:
+        for raw in handle:
+            line = raw.strip()
+            if line.startswith(">"):
+                if header:
+                    records.append((header, "".join(parts)))
+                header = line[1:]
+                parts = []
+            else:
+                parts.append(line)
+    if header:
+        records.append((header, "".join(parts)))
+    return records
+
+
+if __name__ == "__main__":
+    unittest.main()

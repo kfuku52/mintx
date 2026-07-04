@@ -132,6 +132,11 @@ for the exact terminal seeds and for bounded internal offsets. Internal-offset
 pair support can explain component proximity, but it is not sufficient evidence
 for fullification unless at least one paired fragment actually threads the
 terminal boundary seed to the target seed under the selected orientation.
+Direct terminal read-overlap extensions should also keep side-specific safety
+surfaces separate. A side that improves coverage while preserving precision and
+uncontained/path-chimeric guards can be materialized as a record replacement,
+but the opposite side should remain diagnostic until it has its own
+truth-free discriminator instead of inheriting the safe side's recommendation.
 
 ## Suggested Smoke Benchmark
 
