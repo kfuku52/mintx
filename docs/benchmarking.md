@@ -179,6 +179,17 @@ new shortest pass require stronger independent pair evidence while preserving
 previously accepted longer low-overlap candidates. Promote the tier only when it
 adds interval or k-mer coverage with no precision, uncontained, path-chimeric,
 or per-transcript regression.
+For `5/6` bp passes, also require the selected read's mate to anchor back into
+the source record before promotion. `--min-selected-mate-source-kmers`,
+`--low-overlap-min-selected-mate-source-kmers`, and
+`--ultra-low-overlap-min-selected-mate-source-kmers` set global and
+overlap-tier-specific floors for mate-source k-mer sharing. This is a
+truth-free paired/scaffold-style check: pair-supported novel k-mers show the
+new tail is observed by more than one fragment, while selected mate-source
+k-mers show the fragment is still tied to the source context. A short-overlap
+row that has strong novel-pair support but weak mate-source support should stay
+diagnostic until a bridge/stitch proof closes the gap without lowering
+per-transcript coverage.
 For chained lower-overlap passes, also require evidence that the extension
 chain remains anchored to the source context. A record materialized earlier in
 the same run should only be extended again when either the new read's mate, or

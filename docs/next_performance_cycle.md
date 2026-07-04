@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 218 adds an ultra-low-overlap mate-source anchor guard to
+  `bench/materialize_terminal_read_overlap_extensions.py`, applying the same
+  conservative paired/scaffold-supported overlap-layout logic used by other
+  assemblers to the MinTx partial-to-full terminal ladder: a `5/6` bp terminal
+  read overlap now needs both strong independently pair-supported novel k-mers
+  and a read-mate anchor back into the source record. The accepted replay starts
+  from Cycle211's micro-overlap replay and uses both-side passes
+  `20;18;15;12;10;8;7;6;5` with the Cycle214 chained mate-source guard, the
+  Cycle216 low-overlap guard (`<=8` bp requires `30` pair-supported
+  component-novel k-mers and fraction `0.6`), the Cycle217 ultra-low-overlap
+  guard (`<=6` bp requires `50` pair-supported component-novel k-mers and
+  fraction `0.75`), and the new
+  `--ultra-low-overlap-min-selected-mate-source-kmers 50` guard. It selects
+  `25` replacements (`1595` extension bases), including one new `5` bp left
+  extension with `62/70` independently pair-supported novel k-mers and `51`
+  mate-source k-mers. The symmetric `5` bp right-side candidate stays
+  diagnostic because its mate-source support is only `26`, below the new
+  threshold. Evaluation keeps k-mer precision `1.0`, uncontained records `0`,
+  path-chimeric records `0`, and record inflation `0.8666666666666667`, while
+  raising mean transcript coverage from Cycle217 `0.20120050743522852` to
+  `0.20131925213412583`, k-mer recall from `0.10640484229428614` to
+  `0.10664381620857644`, and mean largest gap from `1406.73` to
+  `1406.4966666666667`. Strict full, truth-contained, full-or-contained,
+  partial, interval-25, interval-50, and interval-75 recall remain unchanged.
+  The per-transcript delta audit versus Cycle217 reports `1` changed
+  transcript (`AT3G18710.1`), `1` interval-improved transcript, `0` worsened
+  transcripts, `1` k-mer-improved transcript, `0` k-mer-worsened transcripts,
+  and `70` fewer uncovered terminal bases; no partial target crosses a new
+  interval/full threshold. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle218/cycle218_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle218/cycle218_performance_details.tsv`.
+  The next cycle should stop treating standalone terminal growth as the main
+  lever and instead consume these mate-anchored endpoints with a bridge/stitch
+  proof that can close terminal gaps or join complementary partials into
+  interval-75/full-containing records;
 - Cycle 217 adds an ultra-low-overlap pair-evidence tier to
   `bench/materialize_terminal_read_overlap_extensions.py`, so the terminal
   read-overlap ladder can keep the Cycle216 `8/7` bp thresholds while requiring

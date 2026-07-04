@@ -50,6 +50,7 @@ OUTPUT_FIELDS = [
     "effective_min_component_novel_pair_supported_fraction",
     "min_component_novel_pair_support",
     "mate_source_kmer_k",
+    "effective_min_mate_source_kmers",
     "mate_source_kmers",
     "source_run_mate_source_kmers",
     "chain_mate_source_kmers",
@@ -96,6 +97,9 @@ SUMMARY_FIELDS = [
     "ultra_low_overlap_pair_support_max_overlap_bases",
     "ultra_low_overlap_min_selected_component_novel_pair_supported_kmers",
     "ultra_low_overlap_min_selected_component_novel_pair_supported_fraction",
+    "min_selected_mate_source_kmers",
+    "low_overlap_min_selected_mate_source_kmers",
+    "ultra_low_overlap_min_selected_mate_source_kmers",
     "max_single_pair_component_novel_kmers",
     "mate_source_kmer_k",
     "min_chained_extension_mate_source_kmers",
@@ -220,6 +224,33 @@ def main() -> int:
             "--min-selected-component-novel-pair-supported-kmers"
         ),
     )
+    parser.add_argument(
+        "--min-selected-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum k-mers shared between the selected read's mate and the "
+            "source record; 0 disables this guard"
+        ),
+    )
+    parser.add_argument(
+        "--low-overlap-min-selected-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "stronger mate-source k-mer floor for low-overlap passes; "
+            "0 disables it"
+        ),
+    )
+    parser.add_argument(
+        "--ultra-low-overlap-min-selected-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "second-tier mate-source k-mer floor for ultra-short overlap passes; "
+            "0 disables it"
+        ),
+    )
     parser.add_argument("--mate-source-kmer-k", type=int, default=25)
     parser.add_argument(
         "--min-chained-extension-mate-source-kmers",
@@ -319,6 +350,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         )
     if args.max_single_pair_component_novel_kmers < 0:
         parser.error("--max-single-pair-component-novel-kmers must be non-negative")
+    if args.min_selected_mate_source_kmers < 0:
+        parser.error("--min-selected-mate-source-kmers must be non-negative")
+    if args.low_overlap_min_selected_mate_source_kmers < 0:
+        parser.error("--low-overlap-min-selected-mate-source-kmers must be non-negative")
+    if args.ultra_low_overlap_min_selected_mate_source_kmers < 0:
+        parser.error(
+            "--ultra-low-overlap-min-selected-mate-source-kmers must be non-negative"
+        )
     if args.mate_source_kmer_k <= 0:
         parser.error("--mate-source-kmer-k must be positive")
     if args.min_chained_extension_mate_source_kmers < 0:
@@ -554,6 +593,7 @@ def extension_row(
         ),
         "min_component_novel_pair_support": "0",
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
+        "effective_min_mate_source_kmers": str(effective_min_mate_source_kmers(args)),
         "mate_source_kmers": "0",
         "source_run_mate_source_kmers": str(
             source_run_mate_source_kmers.get(record.name, 0)
@@ -593,6 +633,7 @@ def extension_row(
     )
     source_run_mate_source = source_run_mate_source_kmers.get(record.name, 0)
     chain_mate_source = max(source_run_mate_source, mate_source_kmers)
+    effective_min_mate_source = effective_min_mate_source_kmers(args)
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
     support_fraction = supported / len(read_kmers) if read_kmers else 0.0
@@ -612,6 +653,7 @@ def extension_row(
                 effective_min_fraction
             ),
             "min_component_novel_pair_support": str(min_novel_pair_support),
+            "effective_min_mate_source_kmers": str(effective_min_mate_source),
             "mate_source_kmers": str(mate_source_kmers),
             "source_run_mate_source_kmers": str(source_run_mate_source),
             "chain_mate_source_kmers": str(chain_mate_source),
@@ -642,6 +684,8 @@ def extension_row(
         and novel_pair_supported_fraction < effective_min_fraction
     ):
         reason = "component_novel_pair_support_fraction"
+    elif effective_min_mate_source and mate_source_kmers < effective_min_mate_source:
+        reason = "mate_source_anchor"
     elif support_fraction < args.min_read_kmer_support_fraction:
         reason = "read_support_fraction"
     elif (
@@ -716,6 +760,21 @@ def effective_min_pair_supported_fraction(args: argparse.Namespace) -> float:
             value,
             args.ultra_low_overlap_min_selected_component_novel_pair_supported_fraction,
         )
+    return value
+
+
+def effective_min_mate_source_kmers(args: argparse.Namespace) -> int:
+    value = args.min_selected_mate_source_kmers
+    if (
+        args.low_overlap_pair_support_max_overlap_bases
+        and args.min_overlap_bases <= args.low_overlap_pair_support_max_overlap_bases
+    ):
+        value = max(value, args.low_overlap_min_selected_mate_source_kmers)
+    if (
+        args.ultra_low_overlap_pair_support_max_overlap_bases
+        and args.min_overlap_bases <= args.ultra_low_overlap_pair_support_max_overlap_bases
+    ):
+        value = max(value, args.ultra_low_overlap_min_selected_mate_source_kmers)
     return value
 
 
@@ -882,6 +941,13 @@ def summary_row(
         ),
         "ultra_low_overlap_min_selected_component_novel_pair_supported_fraction": format_float(
             args.ultra_low_overlap_min_selected_component_novel_pair_supported_fraction
+        ),
+        "min_selected_mate_source_kmers": str(args.min_selected_mate_source_kmers),
+        "low_overlap_min_selected_mate_source_kmers": str(
+            args.low_overlap_min_selected_mate_source_kmers
+        ),
+        "ultra_low_overlap_min_selected_mate_source_kmers": str(
+            args.ultra_low_overlap_min_selected_mate_source_kmers
         ),
         "max_single_pair_component_novel_kmers": str(
             args.max_single_pair_component_novel_kmers

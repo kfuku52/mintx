@@ -637,6 +637,108 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(row["effective_min_component_novel_pair_supported_fraction"], "0.25")
             self.assertEqual(read_tsv(accepted_summary)[0]["selected_rows"], "1")
 
+    def test_ultra_low_overlap_mate_source_guard_requires_mate_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nTTTTTTTT\n+\n########\n")
+
+            rejected_out = root / "rejected.tsv"
+            rejected_summary = root / "rejected.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--min-selected-component-novel-pair-supported-kmers",
+                    "0",
+                    "--ultra-low-overlap-pair-support-max-overlap-bases",
+                    "4",
+                    "--ultra-low-overlap-min-selected-mate-source-kmers",
+                    "1",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--min-read-kmer-support-fraction",
+                    "0.5",
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(rejected_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(rejected_out)[0]
+            self.assertEqual(row["materialization_ready"], "false")
+            self.assertEqual(row["materialize_reason"], "mate_source_anchor")
+            self.assertEqual(row["mate_source_kmers"], "0")
+            self.assertEqual(row["effective_min_mate_source_kmers"], "1")
+            summary_row = read_tsv(rejected_summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "0")
+            self.assertEqual(summary_row["ultra_low_overlap_min_selected_mate_source_kmers"], "1")
+
+            right.write_text("@read1/2\nTTTTCCCC\n+\n########\n")
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--min-selected-component-novel-pair-supported-kmers",
+                    "0",
+                    "--ultra-low-overlap-pair-support-max-overlap-bases",
+                    "4",
+                    "--ultra-low-overlap-min-selected-mate-source-kmers",
+                    "1",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--min-read-kmer-support-fraction",
+                    "0.5",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(accepted_out)[0]
+            self.assertEqual(row["materialization_ready"], "true")
+            self.assertEqual(row["mate_source_kmers"], "1")
+            self.assertEqual(row["effective_min_mate_source_kmers"], "1")
+            self.assertEqual(read_tsv(accepted_summary)[0]["selected_rows"], "1")
+
     def test_materializes_chained_overlap_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
