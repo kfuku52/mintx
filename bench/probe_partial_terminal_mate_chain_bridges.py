@@ -124,6 +124,7 @@ SUMMARY_FIELDS = [
     "selected_overlap_filtered_rows",
     "selected_gap_filtered_rows",
     "selected_terminal_boundary_filtered_rows",
+    "selected_terminal_extension_bases_filtered_rows",
     "selected_read_kmer_trim_required_filtered_rows",
     "selected_trim_filtered_rows",
     "selected_read_kmer_support_fraction_filtered_rows",
@@ -162,6 +163,7 @@ SUMMARY_FIELDS = [
     "terminal_record_filters",
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
+    "min_selected_terminal_extension_bases",
     "max_extension_bases",
     "selected_trim_left_bases",
     "selected_trim_right_bases",
@@ -266,6 +268,14 @@ def main() -> int:
         "--max-selected-gap-equivalent-bases",
         type=int,
         help="maximum gap-equivalent bases allowed before a ready bridge can be selected",
+    )
+    parser.add_argument(
+        "--min-selected-terminal-extension-bases",
+        type=int,
+        help=(
+            "minimum newly added terminal-extension bases required before a "
+            "ready bridge can be selected"
+        ),
     )
     parser.add_argument("--max-extension-bases", type=int, default=80)
     parser.add_argument(
@@ -489,6 +499,11 @@ def main() -> int:
         and args.max_selected_gap_equivalent_bases < 0
     ):
         parser.error("--max-selected-gap-equivalent-bases must be non-negative")
+    if (
+        args.min_selected_terminal_extension_bases is not None
+        and args.min_selected_terminal_extension_bases < 0
+    ):
+        parser.error("--min-selected-terminal-extension-bases must be non-negative")
     if args.max_extension_bases <= 0:
         parser.error("--max-extension-bases must be positive")
     if args.selected_trim_left_bases < 0:
@@ -1366,6 +1381,17 @@ def selected_row_allowed(
         return False
     if args.require_selected_terminal_boundary_extension and (
         selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) <= 0
+    ):
+        return False
+    min_terminal_extension_bases = getattr(
+        args,
+        "min_selected_terminal_extension_bases",
+        None,
+    )
+    if (
+        min_terminal_extension_bases is not None
+        and selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
+        < min_terminal_extension_bases
     ):
         return False
     trim = selected_trim_bases(row, args, read_trim_counts)
@@ -2310,6 +2336,24 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_terminal_extension_bases_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and getattr(args, "min_selected_terminal_extension_bases", None)
+                is not None
+                and selected_terminal_extension_bases_for_selection(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                < args.min_selected_terminal_extension_bases
+                for row in ready_rows
+            )
+        ),
         "selected_read_kmer_trim_required_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -2317,6 +2361,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and args.require_selected_read_kmer_trim
                 and sum(
                     selected_trim_bases(row, args, read_trim_counts)[key]
@@ -2333,6 +2382,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0
                 for row in ready_rows
@@ -2345,6 +2399,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and getattr(args, "min_selected_read_kmer_support_fraction", None)
@@ -2361,6 +2420,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2377,6 +2441,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2395,6 +2464,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2420,6 +2494,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2446,6 +2525,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2473,6 +2557,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2498,6 +2587,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2519,6 +2613,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2541,6 +2640,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2566,6 +2670,11 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -2654,6 +2763,11 @@ def summary_row(
         "max_selected_gap_equivalent_bases": (
             "" if args.max_selected_gap_equivalent_bases is None
             else str(args.max_selected_gap_equivalent_bases)
+        ),
+        "min_selected_terminal_extension_bases": (
+            ""
+            if args.min_selected_terminal_extension_bases is None
+            else str(args.min_selected_terminal_extension_bases)
         ),
         "max_extension_bases": str(args.max_extension_bases),
         "selected_trim_left_bases": str(args.selected_trim_left_bases),
@@ -2766,6 +2880,19 @@ def terminal_boundary_selection_allowed(
     return (
         not args.require_selected_terminal_boundary_extension
         or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) > 0
+    )
+
+
+def terminal_extension_bases_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> bool:
+    min_bases = getattr(args, "min_selected_terminal_extension_bases", None)
+    return (
+        min_bases is None
+        or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
+        >= min_bases
     )
 
 
@@ -2966,6 +3093,12 @@ def selection_reason(args: argparse.Namespace) -> str:
         if args.require_selected_terminal_boundary_extension
         else ""
     )
+    min_extension_bases = getattr(args, "min_selected_terminal_extension_bases", None)
+    extension_bases = (
+        f";terminal_extension_bases>={min_extension_bases}"
+        if min_extension_bases is not None
+        else ""
+    )
     trim = ""
     if args.selected_trim_left_bases or args.selected_trim_right_bases:
         trim = (
@@ -3049,7 +3182,7 @@ def selection_reason(args: argparse.Namespace) -> str:
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
-        f"{safe}{boundary}{trim}{read_trim}{require_read_trim};"
+        f"{safe}{boundary}{extension_bases}{trim}{read_trim}{require_read_trim};"
         f"non_overlapping_source_records{read_support_filters}{component_filters}"
     )
 

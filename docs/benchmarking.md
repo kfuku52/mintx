@@ -227,6 +227,15 @@ enough component-novel fraction, bounded total component novelty, full selected
 read-kmer support, full terminal-extension read-kmer support, no selected
 component containment, and a replay-level check preserving k-mer precision,
 uncontained records, path-chimeric records, and per-transcript coverage.
+When the gap-equivalent bound is widened, also require enough newly added
+terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
+short gap-spanning local walks diagnostic while allowing scaffolding-style
+terminal-to-mate bridges that make a material terminal-boundary move. Cycle222
+uses this guard at `120` bp while raising the gap-equivalent bound to `60`;
+the accepted replay adds `783` terminal-extension bases across `5` selected
+bridges, keeps k-mer precision `1.0`, uncontained records `0`, and
+path-chimeric records `0`, but still leaves strict full/contained recall at
+`0.0`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

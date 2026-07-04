@@ -301,6 +301,57 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         args.max_selected_component_novel_kmers = 2
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
+    def test_min_terminal_extension_bases_filter_rejects_short_extensions(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            min_selected_terminal_extension_bases=11,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            selected_read_unsupported_island_trim="none",
+            min_selected_terminal_extension_read_kmer_support_fraction=None,
+            max_selected_terminal_extension_read_unsupported_kmers=None,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            avoid_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            min_selected_component_novel_fraction=None,
+            max_selected_component_novel_kmers=None,
+            require_safe=False,
+            walk_k=13,
+            ready_min_path_edge_count=2,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_record": "terminalA",
+            "target_record": "mateA",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "7",
+            "terminal_boundary_extension_bases": "10",
+            "selected_terminal_extension_bases": "10",
+            "bridge_sequence": "AAAACCCCGGGG",
+        }
+
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+        args.min_selected_terminal_extension_bases = 10
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+        self.assertIn(
+            "terminal_extension_bases>=10",
+            BRIDGES.selection_reason(args),
+        )
+
     def test_read_kmer_support_evidence_counts_unsupported_kmers(self) -> None:
         args = SimpleNamespace(
             selected_trim_left_bases=0,
@@ -1109,6 +1160,8 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
                     "4",
                     "--max-selected-gap-equivalent-bases",
                     "0",
+                    "--min-selected-terminal-extension-bases",
+                    "4",
                     "--out",
                     str(out),
                     "--summary-out",
@@ -1133,6 +1186,8 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_terminal_source_filtered_rows"], "0")
             self.assertEqual(summary_row["min_selected_overlap_equivalent_bases"], "4")
             self.assertEqual(summary_row["max_selected_gap_equivalent_bases"], "0")
+            self.assertEqual(summary_row["min_selected_terminal_extension_bases"], "4")
+            self.assertEqual(summary_row["selected_terminal_extension_bases_filtered_rows"], "0")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

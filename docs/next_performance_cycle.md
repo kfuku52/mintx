@@ -6,6 +6,54 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 222 moves the terminal-to-mate bridge replay from a very small
+  gap-bound tweak toward a scaffolding-style partial-to-full primitive:
+  `bench/probe_partial_terminal_mate_chain_bridges.py` now supports
+  `--min-selected-terminal-extension-bases` and reports
+  `selected_terminal_extension_bases_filtered_rows`. The guard lets a replay
+  widen `--max-selected-gap-equivalent-bases` only when the bridge contributes
+  a substantial newly added terminal segment, instead of accepting short
+  gap-spanning local walks just because the whole stitched record remains
+  read-supported. This borrows the useful part of Trinity/rnaSPAdes-style
+  paired-end scaffolding logic while retaining MinTx's truth-free replay
+  invariants: unique local walk, enough path-edge support, full selected
+  read-kmer support, full terminal-extension read-kmer support, component
+  novelty fraction, bounded component novelty, no selected component
+  containment, and replay-level precision/chimera checks. The official replay
+  starts from Cycle221 and uses `--max-selected-gap-equivalent-bases 60`,
+  `--min-selected-terminal-extension-bases 120`, `--max-extension-bases 160`,
+  `--min-selected-component-novel-fraction 0.2`, and
+  `--max-selected-component-novel-kmers 200`. It selects five high-gain
+  terminal-to-mate bridges (`783` selected added/terminal-extension bases)
+  while filtering `4` otherwise ready rows at the new terminal-extension floor.
+  The accepted bridges cover `AT1G19715`, `AT1G71390`, `AT2G21930`, and
+  `AT3G56070`; all selected rows have selected-read and terminal-extension
+  read-kmer support fraction `1.0`, component-novel fractions
+  `0.359459459459..0.545045045045`, and gap-equivalent lengths `15..60`.
+  Evaluation still leaves strict full, truth-contained, and
+  full-or-contained recall at `0.0`, so this is not yet the desired full
+  conversion. It does preserve k-mer precision `1.0`, uncontained records `0`,
+  and path-chimeric records `0`, while improving the partial coverage frontier:
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle212 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.32 | 0.09333333333333334 | 0.056666666666666664 | 0.19653753134567015 | 0.10339035706116707 | 1.0 | 0 | 0.0 | 0.8966666666666666 | 269 | 68436 | 1408.9633333333334 |
+  | Cycle221 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.33666666666666667 | 0.10666666666666667 | 0.056666666666666664 | 0.20342980404361938 | 0.10791037795431502 | 1.0 | 0 | 0.0 | 0.8766666666666667 | 263 | 69021 | 1405.2033333333334 |
+  | Cycle222 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.35 | 0.10666666666666667 | 0.056666666666666664 | 0.20623465743568642 | 0.11026256405354382 | 1.0 | 0 | 0.0 | 0.8933333333333333 | 268 | 70728 | 1402.9333333333334 |
+
+  The per-transcript delta audit versus Cycle221 reports `5` selected rows,
+  `783` selected added bases, `9` changed transcripts, `9` interval-improved
+  transcripts, `0` interval-worsened transcripts, `9` k-mer-improved
+  transcripts, `0` k-mer-worsened transcripts, `4` new interval-25
+  conversions, and `1366` fewer uncovered target bases. This is useful
+  terminal-gap shrinkage, but the remaining gap is still too large for full
+  recall: the next cycle should add an insert-span or isoform-context proof so
+  these extended partials can be stitched into a single full-containing record
+  rather than only adding safe terminal sequence. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle222/cycle222_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle222/cycle222_performance_details.tsv`;
 - Cycle 221 adds a component-novel fraction guard to
   `bench/probe_partial_terminal_mate_chain_bridges.py` for the terminal-to-mate
   bridge stage. The new `--min-selected-component-novel-fraction` gate rejects
