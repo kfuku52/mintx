@@ -59,6 +59,10 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
                     "4",
                     "--read-kmer-support-k",
                     "4",
+                    "--pair-thread-k",
+                    "4",
+                    "--min-terminal-pair-thread-support",
+                    "1",
                     "--out",
                     str(out),
                     "--summary-out",
@@ -78,6 +82,8 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
             self.assertEqual(row["walk_sequence"], "CCCCGGGG")
             self.assertEqual(row["path_min_edge_count"], "3")
             self.assertEqual(row["read_support_fraction"], "1")
+            self.assertEqual(row["terminal_pair_thread_support"], "2")
+            self.assertEqual(row["best_pair_thread_support"], "2")
             self.assertEqual(row["stitch_sequence"], "AAAACCCCGGGGTTTT")
 
             summary_row = read_tsv(summary)[0]
@@ -124,6 +130,10 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
                     "4",
                     "--read-kmer-support-k",
                     "4",
+                    "--pair-thread-k",
+                    "4",
+                    "--min-terminal-pair-thread-support",
+                    "1",
                     "--out",
                     str(root / "stitches.tsv"),
                     "--summary-out",
@@ -138,6 +148,7 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
             self.assertEqual(row["materialization_ready"], "false")
             self.assertEqual(row["materialize_reason"], "path_edge_count")
             self.assertEqual(row["path_min_edge_count"], "1")
+            self.assertEqual(row["terminal_pair_thread_support"], "1")
             self.assertEqual(read_tsv(root / "summary.tsv")[0]["selected_rows"], "0")
             self.assertEqual(
                 [record[0].split()[0] for record in read_fasta(root / "replay.fa")],

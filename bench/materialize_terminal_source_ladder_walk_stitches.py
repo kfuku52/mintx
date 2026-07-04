@@ -55,6 +55,15 @@ OUTPUT_FIELDS = [
     "read_kmers",
     "read_supported_kmers",
     "read_support_fraction",
+    "pair_thread_k",
+    "terminal_pair_thread_support",
+    "terminal_pair_thread_pairs",
+    "best_pair_thread_support",
+    "best_pair_thread_source_offset",
+    "best_pair_thread_target_offset",
+    "best_pair_thread_source_seed",
+    "best_pair_thread_target_seed",
+    "best_pair_thread_pairs",
     "dropped_records",
     "materialized_record",
     "selection_reason",
@@ -74,6 +83,12 @@ SUMMARY_FIELDS = [
     "max_walk_extension_bases",
     "max_component_novel_kmers",
     "max_read_support_fraction",
+    "pair_thread_k",
+    "min_terminal_pair_thread_support",
+    "terminal_pair_thread_support",
+    "best_pair_thread_support",
+    "max_pair_thread_source_offset",
+    "max_pair_thread_target_offset",
     "source_record",
     "target_record",
     "target_orientation",
@@ -120,6 +135,16 @@ def main() -> int:
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
+    parser.add_argument(
+        "--pair-thread-k",
+        type=int,
+        default=0,
+        help="k-mer size for paired-fragment source/target thread evidence; 0 disables",
+    )
+    parser.add_argument("--min-terminal-pair-thread-support", type=int, default=0)
+    parser.add_argument("--max-pair-thread-source-offset", type=int, default=120)
+    parser.add_argument("--max-pair-thread-target-offset", type=int, default=120)
+    parser.add_argument("--max-pair-thread-pairs", type=int, default=20)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
@@ -135,7 +160,7 @@ def main() -> int:
     reads = read_fastx(args.left) + read_fastx(args.right)
     graph = build_kmer_graph(reads, args.walk_k, 1, True)
 
-    row = stitch_row(component_by_name, components, component_kmers, graph, read_support, args)
+    row = stitch_row(component_by_name, components, component_kmers, pairs, graph, read_support, args)
     selected = selected_rows([row])
     used_names = {record.name for record in components}
     for index, selected_row in enumerate(selected, start=1):
@@ -192,12 +217,23 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-read-kmer-support-fraction must be in [0, 1]")
     if args.max_selected_component_novel_kmers < 0:
         parser.error("--max-selected-component-novel-kmers must be non-negative")
+    if args.pair_thread_k < 0:
+        parser.error("--pair-thread-k must be non-negative")
+    if args.min_terminal_pair_thread_support < 0:
+        parser.error("--min-terminal-pair-thread-support must be non-negative")
+    if args.max_pair_thread_source_offset < 0:
+        parser.error("--max-pair-thread-source-offset must be non-negative")
+    if args.max_pair_thread_target_offset < 0:
+        parser.error("--max-pair-thread-target-offset must be non-negative")
+    if args.max_pair_thread_pairs < 0:
+        parser.error("--max-pair-thread-pairs must be non-negative")
 
 
 def stitch_row(
     component_by_name: dict[str, FastaRecord],
     components: list[FastaRecord],
     component_kmers: set[str],
+    pairs,
     graph,
     read_support,
     args: argparse.Namespace,
@@ -220,6 +256,8 @@ def stitch_row(
     target_seed = target_sequence[: args.walk_k]
     base["source_seed"] = source_seed
     base["target_seed"] = target_seed
+    pair_thread = pair_thread_evidence(source.seq.upper(), target_sequence, pairs, args)
+    base.update(pair_thread)
     walk = find_local_walk(
         graph,
         source_seed,
@@ -269,6 +307,12 @@ def stitch_row(
         reason = "non_unique_local_walk"
     elif walk.extension_bases < args.min_extension_bases:
         reason = "short_walk_extension"
+    elif (
+        args.min_terminal_pair_thread_support > 0
+        and parse_int(base.get("terminal_pair_thread_support", "0"))
+        < args.min_terminal_pair_thread_support
+    ):
+        reason = "terminal_pair_thread_support"
     elif walk.min_edge_count < args.min_path_edge_count:
         reason = "path_edge_count"
     elif novel <= 0:
@@ -319,6 +363,15 @@ def empty_row(args: argparse.Namespace) -> dict[str, str]:
         "read_kmers": "0",
         "read_supported_kmers": "0",
         "read_support_fraction": "0",
+        "pair_thread_k": str(args.pair_thread_k),
+        "terminal_pair_thread_support": "0",
+        "terminal_pair_thread_pairs": "",
+        "best_pair_thread_support": "0",
+        "best_pair_thread_source_offset": "",
+        "best_pair_thread_target_offset": "",
+        "best_pair_thread_source_seed": "",
+        "best_pair_thread_target_seed": "",
+        "best_pair_thread_pairs": "",
         "dropped_records": "",
         "materialized_record": "",
         "selection_reason": "",
@@ -343,6 +396,126 @@ def selected_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
 
 def oriented_target_sequence(sequence: str, orientation: str) -> str:
     return reverse_complement(sequence) if orientation == "-" else sequence.upper()
+
+
+def pair_thread_evidence(
+    source_sequence: str,
+    target_sequence: str,
+    pairs,
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    k = args.pair_thread_k
+    if k <= 0 or len(source_sequence) < k or len(target_sequence) < k:
+        return {
+            "pair_thread_k": str(k),
+            "terminal_pair_thread_support": "0",
+            "terminal_pair_thread_pairs": "",
+            "best_pair_thread_support": "0",
+            "best_pair_thread_source_offset": "",
+            "best_pair_thread_target_offset": "",
+            "best_pair_thread_source_seed": "",
+            "best_pair_thread_target_seed": "",
+            "best_pair_thread_pairs": "",
+        }
+    pair_index = build_pair_thread_index(pairs, k)
+    terminal_source_seed = source_sequence[-k:]
+    terminal_target_seed = target_sequence[:k]
+    terminal_pairs = sorted(threaded_pair_ids(terminal_source_seed, terminal_target_seed, pair_index))
+
+    best_support = -1
+    best_source_offset = 0
+    best_target_offset = 0
+    best_source_seed = ""
+    best_target_seed = ""
+    best_pairs: list[str] = []
+    max_source_offset = min(args.max_pair_thread_source_offset, len(source_sequence) - k)
+    max_target_offset = min(args.max_pair_thread_target_offset, len(target_sequence) - k)
+    for source_offset in range(0, max_source_offset + 1):
+        source_end = len(source_sequence) - source_offset
+        source_start = source_end - k
+        source_seed = source_sequence[source_start:source_end]
+        for target_offset in range(0, max_target_offset + 1):
+            target_seed = target_sequence[target_offset : target_offset + k]
+            threaded = sorted(threaded_pair_ids(source_seed, target_seed, pair_index))
+            support = len(threaded)
+            rank = (
+                support,
+                -source_offset,
+                -target_offset,
+                source_seed,
+                target_seed,
+            )
+            best_rank = (
+                best_support,
+                -best_source_offset,
+                -best_target_offset,
+                best_source_seed,
+                best_target_seed,
+            )
+            if rank > best_rank:
+                best_support = support
+                best_source_offset = source_offset
+                best_target_offset = target_offset
+                best_source_seed = source_seed
+                best_target_seed = target_seed
+                best_pairs = threaded
+
+    return {
+        "pair_thread_k": str(k),
+        "terminal_pair_thread_support": str(len(terminal_pairs)),
+        "terminal_pair_thread_pairs": join_limited(terminal_pairs, args.max_pair_thread_pairs),
+        "best_pair_thread_support": str(max(best_support, 0)),
+        "best_pair_thread_source_offset": str(best_source_offset),
+        "best_pair_thread_target_offset": str(best_target_offset),
+        "best_pair_thread_source_seed": best_source_seed,
+        "best_pair_thread_target_seed": best_target_seed,
+        "best_pair_thread_pairs": join_limited(best_pairs, args.max_pair_thread_pairs),
+    }
+
+
+def build_pair_thread_index(pairs, k: int) -> dict[str, dict[str, set[str]]]:
+    left: dict[str, set[str]] = {}
+    right: dict[str, set[str]] = {}
+    for pair in pairs:
+        add_pair_kmers(left, pair.pair_id, pair.left.seq, k)
+        add_pair_kmers(right, pair.pair_id, pair.right.seq, k)
+    return {"left": left, "right": right}
+
+
+def add_pair_kmers(index: dict[str, set[str]], pair_id: str, sequence: str, k: int) -> None:
+    seen: set[str] = set()
+    for oriented in oriented_read_sequences(sequence):
+        if len(oriented) < k:
+            continue
+        for offset in range(0, len(oriented) - k + 1):
+            kmer = oriented[offset : offset + k]
+            if "N" not in kmer:
+                seen.add(kmer)
+    for kmer in seen:
+        index.setdefault(kmer, set()).add(pair_id)
+
+
+def threaded_pair_ids(
+    source_seed: str,
+    target_seed: str,
+    pair_index: dict[str, dict[str, set[str]]],
+) -> set[str]:
+    left = pair_index["left"]
+    right = pair_index["right"]
+    return (left.get(source_seed, set()) & right.get(target_seed, set())) | (
+        right.get(source_seed, set()) & left.get(target_seed, set())
+    )
+
+
+def oriented_read_sequences(sequence: str) -> tuple[str, str]:
+    seq = sequence.upper()
+    return (seq, reverse_complement(seq))
+
+
+def join_limited(values: list[str], limit: int) -> str:
+    if limit <= 0:
+        return ""
+    return ";".join(values[:limit])
 
 
 def dropped_records(rows: list[dict[str, str]]) -> set[str]:
@@ -411,6 +584,16 @@ def summary_row(
         "max_read_support_fraction": format_float(
             max((parse_float(row.get("read_support_fraction", "0")) for row in rows), default=0.0)
         ),
+        "pair_thread_k": str(args.pair_thread_k),
+        "min_terminal_pair_thread_support": str(args.min_terminal_pair_thread_support),
+        "terminal_pair_thread_support": str(
+            max((parse_int(row.get("terminal_pair_thread_support", "0")) for row in rows), default=0)
+        ),
+        "best_pair_thread_support": str(
+            max((parse_int(row.get("best_pair_thread_support", "0")) for row in rows), default=0)
+        ),
+        "max_pair_thread_source_offset": str(args.max_pair_thread_source_offset),
+        "max_pair_thread_target_offset": str(args.max_pair_thread_target_offset),
         "source_record": args.source_record,
         "target_record": args.target_record,
         "target_orientation": args.target_orientation,

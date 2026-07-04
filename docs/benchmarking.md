@@ -127,6 +127,11 @@ stitched-record read-kmer support, bounded component-novel k-mers, and the same
 guarded replay invariants before dropping both anchor records. Short-seed walks
 that only pass at low k should remain diagnostic if either path-edge support or
 read-kmer support falls below the materialization gate.
+Pair-thread support for these source-ladder joins must be reported separately
+for the exact terminal seeds and for bounded internal offsets. Internal-offset
+pair support can explain component proximity, but it is not sufficient evidence
+for fullification unless at least one paired fragment actually threads the
+terminal boundary seed to the target seed under the selected orientation.
 
 ## Suggested Smoke Benchmark
 

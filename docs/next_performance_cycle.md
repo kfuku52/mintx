@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 206 extends `bench/materialize_terminal_source_ladder_walk_stitches.py`
+  with paired-fragment source/target thread evidence. The materializer now
+  indexes read-side k-mers once, records exact terminal pair-thread support,
+  scans bounded internal source/target offsets for the best pair-threaded
+  anchor, and can require `--min-terminal-pair-thread-support` before a
+  source-ladder stitch is materialized. Replaying the Cycle205 candidate with
+  `--pair-thread-k 10` shows the important negative result: terminal
+  pair-thread support is `0`, while the best internal-offset support is `6`
+  pairs at source offset `64` and target offset `120`
+  (`read1870;read2892;read325;read349;read365;read606`). This explains why
+  the k=10 local walk is tempting but unsafe: paired evidence supports an
+  internal relationship, not the terminal boundary-to-ladder join needed for
+  fullification. The guarded replay is unchanged and rejects the row with
+  `materialize_reason=terminal_pair_thread_support`. Cycle206 is therefore flat
+  versus Cycle205: full recall `0.0`, truth-contained recall `0.0`,
+  full-or-contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1932822207156549`, k-mer recall
+  `0.09949508225823521`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle206/cycle206_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle206/cycle206_performance_details.tsv`.
+  The next mutating attempt should look outside this source-ladder edge: either
+  a different terminal read that truly crosses the boundary, or a longer
+  pair-threaded local path whose terminal pair-thread support is nonzero before
+  the low-k graph walk is considered again;
 - Cycle 205 adds `bench/materialize_terminal_source_ladder_walk_stitches.py`,
   a guarded read-graph stitch materializer between an already stitched terminal
   source and a downstream terminal-pair ladder. This cycle explicitly tested
