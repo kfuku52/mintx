@@ -6,6 +6,32 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 199 adds `bench/materialize_pair_gap_read_chain_stitches.py`, which
+  turns Cycle198's standalone read-chain bridge fragment into an exact
+  suffix-prefix stitch on the source partial record. On AT1G30814.2, the
+  accepted `115` bp `pair_gap_read_chain_segment_candidate_1` overlaps the
+  suffix of `partial_terminal_mate_bridge_5` by `98` bp and extends that source
+  by `17` bp, producing `pair_gap_read_chain_stitch_1` (`528` bp). The replay
+  drops the old source record and appends the stitched replacement, so the
+  Cycle198 coverage/k-mer gain is preserved without keeping a standalone
+  fragment record. Evaluation confirms the stitch is truth-contained with
+  truth k-mer precision `1.0`, and uncontained/path-chimeric records remain
+  `0`. Full recall, truth-contained recall, full-or-contained recall, and
+  partial recall remain unchanged (`0.0`, `0.0`, `0.0`, and
+  `0.6533333333333333`), but Cycle199 keeps Cycle198's mean transcript coverage
+  `0.19290252698794358` and k-mer recall `0.09929366138761911` while returning
+  record inflation to the Cycle189 baseline (`0.8066666666666666 ->
+  0.8033333333333333`) and evaluated records from `242` back to `241`.
+  Relative to Cycle189, this is now a compact accepted `+17` bp right extension
+  with no precision regression; relative to Cycle198, it removes one evaluated
+  record and `98` redundant evaluated bases. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle199/cycle199_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle199/cycle199_performance_details.tsv`;
+  the next implementation should use this stitched endpoint as the new source
+  for another local read-chain/terminal-window extension rather than restarting
+  from the pre-stitch partial;
 - Cycle 198 adds `bench/materialize_pair_gap_read_chain_segments.py`, a guarded
   replay materializer for read-chain-supported pair-gap subintervals. This is a
   conservative partial-to-full step modeled after overlap/string-graph
