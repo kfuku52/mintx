@@ -4834,6 +4834,94 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 155 Performance Snapshot
+
+Cycle 155 advances the partial-to-full terminal-walk route by materializing the
+post-Cycle154 AT4G10925.5 right walk under an explicit capped-walk acceptance
+guard. `bench/materialize_partial_terminal_extensions.py` now records
+`walk_stop_reason` in applied rows, reports `filtered_walk_stop_reason_rows` and
+`allow_walk_stop_reasons` in summaries, and accepts repeated
+`--allow-walk-stop-reason` values. Walk candidates remain backward-compatible
+when no stop-reason allowlist is supplied, but a bounded walk that stopped only
+because it hit `max_extension` is no longer promoted in calibrated replays
+unless that stop reason is named.
+
+The accepted replay starts from the Cycle154 terminal-source mate-bridge
+assembly and applies one AT4G10925.5 right-walk candidate from
+`partial_terminal_mate_bridge_3`. The candidate is an `80` bp k=21 walk,
+stopped by `max_extension`, with path edge count `3`, read support `3`,
+`0` novel read-observed 25-mers, read-kmer support fraction `1.0`, and a
+gap-closed fraction of `0.134` (`80 / 596`). Materialization suppresses the
+covered source terminal record `partial_terminal_mate_bridge_3`, emits
+`partial_terminal_extension_77`, keeps the record count unchanged, and adds
+`80` net assembly bases. A paired rejection replay with
+`--allow-walk-stop-reason dead_end` filters the same row as
+`filtered_walk_stop_reason` and applies `0` rows, proving the capped walk is not
+accepted implicitly.
+
+This is useful partial-to-full groundwork, not yet a strict full-length
+conversion. Full recall and full/contained recall remain `0`, partial recall
+remains `0.6533333333333333`, interval-75 recall remains
+`0.04666666666666667`, and k-mer recall remains `0.09846749442678693` versus
+Cycle154. The measurable gain is that interval-25 recall rises
+`0.30666666666666664 -> 0.31` (`92 / 300 -> 93 / 300` transcripts), mean
+transcript coverage rises
+`0.18831893558695692 -> 0.18853733580535711`, and precision,
+uncontained-contig, and path-chimeric counts remain `1.0`/`0`/`0`. The
+all-transcript guard passes versus Cycle154 with `1 / 300` interval improvement,
+`0` k-mer improvements, `1` largest-gap improvement, and no regressions. Versus
+the explicit Cycle145 10-cycle baseline, the replay has `25 / 300` interval
+improvements, `27 / 300` k-mer improvements, and no regressions.
+
+Post-Cycle155 target refresh still has `20` terminal targets: `12` left and `8`
+right. AT4G10925.5's right gap is now `516` bases on
+`partial_terminal_extension_77`, and the next k=21 terminal-walk probe again
+finds an `80` bp `max_extension` right candidate, now with path edge count `2`.
+That makes the next step a chain-continuation calibration rather than a broad
+walk relaxation. AT1G30814's `1` bp right gaps remain no-walk, and AT3G63400's
+`10` bp right gap remains no-walk, so those should move to exact tiny-gap or
+mate/orientation evidence instead of loosening the terminal-walk gate.
+
+Cycle 155 capped terminal-walk audit:
+`work/readterm-partial-to-full-cycle155/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle155/cycle155_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle155/cycle155_performance_details.tsv`.
+Cycle 145 is the explicit 10-cycle baseline and Cycle 154 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 145 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04 | 0.18539761422669337 | 0.09698927007124837 | 1.0 | 0 | 0 | 0.8133333333333334 | 244 | 55995 |
+| 154 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04666666666666667 | 0.18831893558695692 | 0.09846749442678693 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56529 |
+| 155 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18853733580535711 | 0.09846749442678693 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56609 |
+
+| metric | Cycle 155 current | delta Cycle 155 vs Cycle 154 | delta Cycle 155 vs Cycle 145 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | +0.003333333333333355 | +0.003333333333333355 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | +0.006666666666666668 |
+| seed3 replay mean transcript coverage | 0.18853733580535711 | +0.0002184002184001943 | +0.00313972157866374 |
+| seed3 replay k-mer recall | 0.09846749442678693 | 0 | +0.0014782243555385571 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | -0.020000000000000018 |
+| seed3 replay assembly records | 238 | 0 | -6 |
+| seed3 replay assembly bases | 56609 | +80 | +614 |
+| terminal-walk candidate rows | 1 | n/a | n/a |
+| terminal-walk applied rows | 1 | n/a | n/a |
+| terminal-walk allowed stop reasons | max_extension | n/a | n/a |
+| terminal-walk stop-reason reject-demo filtered rows | 1 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle154 | 1 / 300 | +1 | n/a |
+| all-transcript k-mer improved rows vs Cycle154 | 0 / 300 | 0 | n/a |
+| all-transcript interval worsened rows vs Cycle154 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle154 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle145 | 25 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle145 | 27 / 300 | n/a | n/a |
+
 ## Cycle 154 Performance Snapshot
 
 Cycle 154 resumes the terminal mate-chain route for partial-to-full conversion

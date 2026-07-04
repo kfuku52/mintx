@@ -6,6 +6,34 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 155 turns the post-Cycle154 AT4G10925.5 bounded right walk into a
+  guarded materialization instead of treating capped walks as an implicit yes.
+  `bench/materialize_partial_terminal_extensions.py` now records
+  `walk_stop_reason`, reports `filtered_walk_stop_reason_rows` and
+  `allow_walk_stop_reasons`, and accepts repeated
+  `--allow-walk-stop-reason` values. The accepted replay explicitly allows
+  `max_extension`, applies one `80` bp k=21 right-walk candidate from
+  `partial_terminal_mate_bridge_3`, requires path edge count `3`, read support
+  `3`, `0` novel read-observed 25-mers, read-kmer support fraction `1.0`, and
+  gap-closed fraction `>= 0.1`, then suppresses the covered source terminal
+  record and emits `partial_terminal_extension_77`. A paired rejection replay
+  with only `dead_end` allowed filters the same row as
+  `filtered_walk_stop_reason`, so `max_extension` walks are now opt-in in the
+  calibrated replay. Full and full-contained recall remain `0`, partial recall
+  remains `0.6533333333333333`, interval-75 recall remains
+  `0.04666666666666667`, k-mer recall remains `0.09846749442678693`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`; the concrete gain is
+  interval-25 recall `0.30666666666666664 -> 0.31` and mean transcript coverage
+  `0.18831893558695692 -> 0.18853733580535711`. The all-transcript guard passes
+  versus Cycle154 with `1 / 300` interval improvement and no regressions, and
+  versus Cycle145 with `25 / 300` interval improvements and `27 / 300` k-mer
+  improvements. Post-refresh still has `20` terminal targets; AT4G10925.5 now
+  has a `516` bp right gap and another `80` bp `max_extension` right-walk
+  candidate with path edge count `2`. The next cycle should test whether this
+  is a safe chain continuation by requiring monotonic same-terminal provenance,
+  read-kmer safety, and no all-transcript regressions, while sending AT1G30814's
+  `1` bp no-walk gaps and AT3G63400's `10` bp no-walk gap to exact tiny-gap or
+  mate/orientation evidence rather than broadening walk acceptance;
 - Cycle 154 reopens the terminal mate-chain path on the Cycle153 assembly and
   turns it into a safer partial-to-full selector. The broad pair-window probe
   supports all `20` refreshed terminal targets, extracts `52` mate-read

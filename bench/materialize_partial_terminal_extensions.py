@@ -25,6 +25,7 @@ APPLIED_FIELDS = [
     "terminal_record",
     "record_orientation",
     "terminal_side",
+    "walk_stop_reason",
     "extension_sequence",
     "extension_bases",
     "read_support",
@@ -61,6 +62,7 @@ SUMMARY_FIELDS = [
     "filtered_support_margin_rows",
     "filtered_distant_support_margin_rows",
     "filtered_path_edge_rows",
+    "filtered_walk_stop_reason_rows",
     "filtered_overlap_rows",
     "filtered_gap_closed_rows",
     "missing_record_rows",
@@ -80,6 +82,7 @@ SUMMARY_FIELDS = [
     "top_read_support",
     "require_safe",
     "allow_walk_candidates",
+    "allow_walk_stop_reasons",
     "allow_read_kmer_safe",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
@@ -148,6 +151,15 @@ def main() -> int:
         "--allow-walk-candidates",
         action="store_true",
         help="also materialize terminal walk_candidate rows from probe_partial_terminal_walk_extensions.py",
+    )
+    parser.add_argument(
+        "--allow-walk-stop-reason",
+        action="append",
+        default=[],
+        help=(
+            "when set, only walk candidates with one of these walk_stop_reason values "
+            "can be materialized; repeat for multiple reasons"
+        ),
     )
     parser.add_argument(
         "--read-kmer-safety-k",
@@ -319,6 +331,11 @@ def materialize(
                 report_row(row, "", "filtered_path_edge", "min_candidate_path_edge_count", safety)
             )
             continue
+        if not candidate_walk_stop_reason_allowed(row, args.allow_walk_stop_reason):
+            applied_rows.append(
+                report_row(row, "", "filtered_walk_stop_reason", "allow_walk_stop_reason", safety)
+            )
+            continue
         if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
             applied_rows.append(
                 report_row(row, "", "filtered_overlap", "min_candidate_overlap_bases", safety)
@@ -472,6 +489,7 @@ def report_row(
         "terminal_record": row.get("terminal_record", ""),
         "record_orientation": row.get("record_orientation", "+") or "+",
         "terminal_side": row.get("terminal_side", ""),
+        "walk_stop_reason": row.get("walk_stop_reason", ""),
         "extension_sequence": row.get("extension_sequence", ""),
         "extension_bases": row.get("extension_bases", ""),
         "read_support": str(candidate_read_support(row)),
@@ -532,6 +550,7 @@ def summary_row(
             counts.get("filtered_distant_support_margin", 0)
         ),
         "filtered_path_edge_rows": str(counts.get("filtered_path_edge", 0)),
+        "filtered_walk_stop_reason_rows": str(counts.get("filtered_walk_stop_reason", 0)),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "missing_record_rows": str(counts.get("missing_record", 0)),
@@ -558,6 +577,7 @@ def summary_row(
         "top_read_support": top.get("read_support", ""),
         "require_safe": "true" if args.require_safe else "false",
         "allow_walk_candidates": "true" if args.allow_walk_candidates else "false",
+        "allow_walk_stop_reasons": ";".join(args.allow_walk_stop_reason),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
@@ -641,6 +661,12 @@ def candidate_read_support(row: dict[str, str]) -> int:
 
 def candidate_path_edge_count(row: dict[str, str]) -> int:
     return parse_int(row.get("path_min_edge_count", "0"))
+
+
+def candidate_walk_stop_reason_allowed(row: dict[str, str], allowed: list[str]) -> bool:
+    if row.get("status") != "walk_candidate" or not allowed:
+        return True
+    return row.get("walk_stop_reason", "") in set(allowed)
 
 
 def candidate_support_margin(row: dict[str, str]) -> int:
