@@ -110,6 +110,11 @@ BRIDGE_FIELDS = [
     "pair_gap_path_low_run_count",
     "pair_gap_path_max_low_run_edges",
     "pair_gap_path_low_runs",
+    "pair_gap_path_low_run_spanning_min_flank_bases",
+    "pair_gap_path_low_run_spanning_min_pair_count",
+    "pair_gap_path_low_run_spanning_min_pair_count_required",
+    "pair_gap_path_low_run_spanning_pass",
+    "pair_gap_path_low_run_spanning_evidence",
     "pair_gap_path_edge_support_pass",
     "component_novel_kmers",
     "source_pair_selection_reason",
@@ -169,6 +174,8 @@ SUMMARY_FIELDS = [
     "min_pair_gap_path_edge_count",
     "min_pair_gap_path_edge_pairs",
     "max_pair_gap_path_low_edge_report",
+    "min_pair_gap_low_run_spanning_pairs",
+    "min_pair_gap_low_run_spanning_flank_bases",
     "max_pair_gap_path_extra_bases",
     "max_pair_gap_path_states",
     "max_pair_gap_path_paths",
@@ -293,6 +300,8 @@ def main() -> int:
     parser.add_argument("--min-pair-gap-path-edge-count", type=int, default=2)
     parser.add_argument("--min-pair-gap-path-edge-pairs", type=int, default=2)
     parser.add_argument("--max-pair-gap-path-low-edge-report", type=int, default=8)
+    parser.add_argument("--min-pair-gap-low-run-spanning-pairs", type=int, default=2)
+    parser.add_argument("--min-pair-gap-low-run-spanning-flank-bases", type=int, default=8)
     parser.add_argument("--max-pair-gap-path-extra-bases", type=int, default=10)
     parser.add_argument("--max-pair-gap-path-states", type=int, default=50000)
     parser.add_argument("--max-pair-gap-path-paths", type=int, default=32)
@@ -389,6 +398,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-pair-gap-path-edge-pairs must be non-negative")
     if args.max_pair_gap_path_low_edge_report < 0:
         parser.error("--max-pair-gap-path-low-edge-report must be non-negative")
+    if args.min_pair_gap_low_run_spanning_pairs < 0:
+        parser.error("--min-pair-gap-low-run-spanning-pairs must be non-negative")
+    if args.min_pair_gap_low_run_spanning_flank_bases < 0:
+        parser.error("--min-pair-gap-low-run-spanning-flank-bases must be non-negative")
     if args.max_pair_gap_path_extra_bases < 0:
         parser.error("--max-pair-gap-path-extra-bases must be non-negative")
     if args.max_pair_gap_path_states <= 0:
@@ -746,6 +759,15 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         "pair_gap_path_low_run_count": "0",
         "pair_gap_path_max_low_run_edges": "0",
         "pair_gap_path_low_runs": "",
+        "pair_gap_path_low_run_spanning_min_flank_bases": str(
+            args.min_pair_gap_low_run_spanning_flank_bases
+        ),
+        "pair_gap_path_low_run_spanning_min_pair_count": "0",
+        "pair_gap_path_low_run_spanning_min_pair_count_required": str(
+            args.min_pair_gap_low_run_spanning_pairs
+        ),
+        "pair_gap_path_low_run_spanning_pass": "false",
+        "pair_gap_path_low_run_spanning_evidence": "",
         "pair_gap_path_edge_support_pass": "false",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
@@ -1211,6 +1233,11 @@ def pair_gap_support(
             "path_low_run_count": 0,
             "path_max_low_run_edges": 0,
             "path_low_runs": "overlap",
+            "path_low_run_spanning_min_flank_bases": args.min_pair_gap_low_run_spanning_flank_bases,
+            "path_low_run_spanning_min_pair_count": 0,
+            "path_low_run_spanning_min_pair_count_required": args.min_pair_gap_low_run_spanning_pairs,
+            "path_low_run_spanning_pass": args.min_pair_gap_low_run_spanning_pairs == 0,
+            "path_low_run_spanning_evidence": "overlap",
             "path_edge_support_pass": args.min_pair_gap_path_edge_pairs == 0,
             "pass": True,
         }
@@ -1266,6 +1293,15 @@ def pair_gap_support(
         "path_low_run_count": path_edge_support["low_run_count"],
         "path_max_low_run_edges": path_edge_support["max_low_run_edges"],
         "path_low_runs": path_edge_support["low_runs"],
+        "path_low_run_spanning_min_flank_bases": path_edge_support[
+            "low_run_spanning_min_flank_bases"
+        ],
+        "path_low_run_spanning_min_pair_count": path_edge_support[
+            "low_run_spanning_min_pair_count"
+        ],
+        "path_low_run_spanning_min_pair_count_required": args.min_pair_gap_low_run_spanning_pairs,
+        "path_low_run_spanning_pass": path_edge_support["low_run_spanning_pass"],
+        "path_low_run_spanning_evidence": path_edge_support["low_run_spanning_evidence"],
         "path_edge_support_pass": path_edge_support["pass"],
         "pass": pass_gap,
     }
@@ -1301,6 +1337,11 @@ def empty_pair_gap(status: str) -> dict[str, int | float | bool | str]:
         "path_low_run_count": 0,
         "path_max_low_run_edges": 0,
         "path_low_runs": "",
+        "path_low_run_spanning_min_flank_bases": "",
+        "path_low_run_spanning_min_pair_count": 0,
+        "path_low_run_spanning_min_pair_count_required": "",
+        "path_low_run_spanning_pass": False,
+        "path_low_run_spanning_evidence": "",
         "path_edge_support_pass": False,
         "pass": False,
     }
@@ -1359,6 +1400,21 @@ def format_pair_gap_evidence(evidence: dict[str, int | float | bool | str]) -> d
             evidence.get("path_max_low_run_edges", 0)
         ),
         "pair_gap_path_low_runs": str(evidence.get("path_low_runs", "")),
+        "pair_gap_path_low_run_spanning_min_flank_bases": str(
+            evidence.get("path_low_run_spanning_min_flank_bases", "")
+        ),
+        "pair_gap_path_low_run_spanning_min_pair_count": str(
+            evidence.get("path_low_run_spanning_min_pair_count", 0)
+        ),
+        "pair_gap_path_low_run_spanning_min_pair_count_required": str(
+            evidence.get("path_low_run_spanning_min_pair_count_required", "")
+        ),
+        "pair_gap_path_low_run_spanning_pass": str(
+            bool(evidence.get("path_low_run_spanning_pass", False))
+        ).lower(),
+        "pair_gap_path_low_run_spanning_evidence": str(
+            evidence.get("path_low_run_spanning_evidence", "")
+        ),
         "pair_gap_path_edge_support_pass": str(
             bool(evidence.get("path_edge_support_pass", False))
         ).lower(),
@@ -1497,6 +1553,12 @@ def pair_gap_path_edge_support(
         1 for edge in edge_infos if int(edge["pair_count"]) < args.min_pair_gap_path_edge_pairs
     )
     low_runs = pair_gap_low_edge_runs(edge_infos, args)
+    low_run_spanning = pair_gap_low_run_spanning_support(
+        candidate,
+        low_runs,
+        read_records,
+        args,
+    )
     return {
         "edge_count": len(edges),
         "min_edge_pair_count": min_pair_count,
@@ -1505,6 +1567,10 @@ def pair_gap_path_edge_support(
         "low_run_count": len(low_runs),
         "max_low_run_edges": max((int(run["edge_count"]) for run in low_runs), default=0),
         "low_runs": format_pair_gap_low_edge_runs(low_runs, args),
+        "low_run_spanning_min_flank_bases": args.min_pair_gap_low_run_spanning_flank_bases,
+        "low_run_spanning_min_pair_count": low_run_spanning["min_pair_count"],
+        "low_run_spanning_pass": low_run_spanning["pass"],
+        "low_run_spanning_evidence": low_run_spanning["evidence"],
         "pass": low_edge_count == 0,
     }
 
@@ -1518,6 +1584,10 @@ def empty_pair_gap_edge_support(status: str) -> dict[str, int | bool | str]:
         "low_run_count": 0,
         "max_low_run_edges": 0,
         "low_runs": status,
+        "low_run_spanning_min_flank_bases": "",
+        "low_run_spanning_min_pair_count": 0,
+        "low_run_spanning_pass": False,
+        "low_run_spanning_evidence": status,
         "pass": False,
     }
 
@@ -1576,6 +1646,62 @@ def format_pair_gap_low_edge_runs(
             )
         )
     return ";".join(out)
+
+
+def pair_gap_low_run_spanning_support(
+    candidate: str,
+    runs: list[dict[str, int | str]],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, int | bool | str]:
+    if not runs:
+        return {
+            "min_pair_count": 0,
+            "pass": True,
+            "evidence": "",
+        }
+    flank = args.min_pair_gap_low_run_spanning_flank_bases
+    evidence: list[str] = []
+    pair_counts: list[int] = []
+    for run in runs:
+        island_start = int(run["start"])
+        island_end = int(run["end"]) + args.walk_k + 1
+        span_start = max(0, island_start - flank)
+        span_end = min(len(candidate), island_end + flank)
+        required = candidate[span_start:span_end]
+        hits: list[str] = []
+        if required:
+            for record in read_records:
+                for oriented in oriented_read_sequences(
+                    record.seq.upper(),
+                    scan_revcomp=not args.no_scan_revcomp,
+                ):
+                    if required in oriented:
+                        hits.append(record.name)
+                        break
+        pair_names = sorted({pair_base(name) for name in hits})
+        pair_counts.append(len(pair_names))
+        if len(evidence) < args.max_pair_gap_path_low_edge_report:
+            evidence.append(
+                ":".join(
+                    [
+                        f"{run['start']}-{run['end']}",
+                        f"span={span_start}-{span_end}",
+                        f"len={len(required)}",
+                        f"reads={len(hits)}",
+                        f"pairs={len(pair_names)}",
+                        ",".join(pair_names),
+                    ]
+                )
+            )
+    min_pair_count = min(pair_counts, default=0)
+    return {
+        "min_pair_count": min_pair_count,
+        "pass": all(
+            count >= args.min_pair_gap_low_run_spanning_pairs for count in pair_counts
+        ),
+        "evidence": ";".join(evidence),
+    }
 
 
 def oriented_read_sequences(read: str, scan_revcomp: bool) -> list[str]:
@@ -2069,6 +2195,12 @@ def summary_row(
         "min_pair_gap_path_edge_count": str(args.min_pair_gap_path_edge_count),
         "min_pair_gap_path_edge_pairs": str(args.min_pair_gap_path_edge_pairs),
         "max_pair_gap_path_low_edge_report": str(args.max_pair_gap_path_low_edge_report),
+        "min_pair_gap_low_run_spanning_pairs": str(
+            args.min_pair_gap_low_run_spanning_pairs
+        ),
+        "min_pair_gap_low_run_spanning_flank_bases": str(
+            args.min_pair_gap_low_run_spanning_flank_bases
+        ),
         "max_pair_gap_path_extra_bases": str(args.max_pair_gap_path_extra_bases),
         "max_pair_gap_path_states": str(args.max_pair_gap_path_states),
         "max_pair_gap_path_paths": str(args.max_pair_gap_path_paths),

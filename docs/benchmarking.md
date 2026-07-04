@@ -92,7 +92,9 @@ truth-free rejection reason for apparent partial-to-full bridges that otherwise
 look attractive by k-mer support and paired-end bracketing. The
 `pair_gap_path_low_run_*` columns group adjacent weak edges into local islands,
 which are the preferred targets for the next alternate-path or direct-overlap
-rescue.
+rescue. The `pair_gap_path_low_run_spanning_*` columns then test the direct
+overlap side of that rescue by requiring reads to span each weak island with
+flanking context.
 
 ## Suggested Smoke Benchmark
 
@@ -4876,6 +4878,64 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 194 Performance Snapshot
+
+Cycle 194 adds direct low-edge-island spanning evidence to
+`bench/probe_terminal_source_pair_seed_bridges.py`. After Cycle193 grouped the
+weak gap path into local islands, the probe now asks whether each island is
+directly spanned by reads with flanking context. This is the local read-overlap
+proof needed before an otherwise attractive partial-to-full bridge can be
+materialized.
+
+On the focused AT1G30814.2 source branch, the written-orientation replay keeps
+`terminal_source_pair_candidate_1` as
+`pair_gap_unique_undercovered_seed_bridge_candidate`. The gap remains `52` bp,
+all gap-overlapping k-mers are read-supported (`76 / 76`), full-gap direct
+spanning read count remains `0`, two independent read pairs bracket the
+interval, and the low-edge runs remain `84-88` plus `108-114`. With `8` bp
+local flank and a requirement of `2` spanning read pairs, each island still has
+only `1` spanning pair: `84-88` spans `76-113` with `read2636`, and `108-114`
+spans `100-139` with `read2659`. Diagnostic materialization again adds `1`
+uncontained and `1` path-chimeric record while leaving full/contained recall
+and mean transcript coverage unchanged. The accepted assembly remains
+Cycle193-flat.
+
+Cycle 194 low-run spanning surface:
+`work/readterm-partial-to-full-cycle194/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle194/cycle194_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle194/cycle194_performance_details.tsv`.
+Cycle 184 is the 10-cycle baseline and Cycle 193 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 184 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 193 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 194 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 194 current | delta Cycle 194 vs Cycle 193 | delta Cycle 194 vs Cycle 184 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC unique-undercovered pair-gap rows | 1 | n/a | n/a |
+| top pair gap low-run count | 2 | n/a | n/a |
+| top pair gap max low-run edges | 7 | n/a | n/a |
+| low-run spanning flank bases | 8 | n/a | n/a |
+| low-run spanning min pair count | 1 | n/a | n/a |
+| low-run spanning required pair count | 2 | n/a | n/a |
+| low-run spanning pass | false | n/a | n/a |
+| diagnostic k-mer recall | 0.09938925095333523 | 0.000153626087758055 | n/a |
+| diagnostic uncontained contigs | 1 | 1 | n/a |
+| diagnostic path-chimeric records | 1 | 1 | n/a |
+| accepted guard status vs Cycle193 | pass | n/a | n/a |
+| accepted guard status vs Cycle184 | pass | n/a | n/a |
 
 ## Cycle 193 Performance Snapshot
 

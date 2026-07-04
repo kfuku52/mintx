@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 194 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
+  direct low-edge-island spanning evidence. Cycle193 split the AT1G30814.2
+  weak gap path into two local islands (`84-88` and `108-114`); Cycle194 now
+  asks whether each island is directly spanned by reads with flanking context,
+  which is the local form of the read-overlap proof needed before a
+  partial-to-full bridge can be materialized. On AT1G30814.2, the
+  reverse-complement scan still remains ambiguous (`4` noncarrier paths, `1`
+  `ambiguous_noncarrier_walk`), while the written-orientation replay keeps
+  `terminal_source_pair_candidate_1` as
+  `pair_gap_unique_undercovered_seed_bridge_candidate`: the gap remains `52`
+  bp, all gap-overlapping k-mers are read-supported (`76 / 76`, fraction
+  `1.0`), direct full-gap spanning reads remain `0`, `2` independent read pairs
+  bracket the interval, and the low-edge runs remain `84-88` (`5` edges) plus
+  `108-114` (`7` edges). With the Cycle194 local-spanning gate (`8` bp flank,
+  required `2` read pairs), each weak island is still supported by only one
+  spanning pair: `84-88` spans `76-113` with `read2636`, and `108-114` spans
+  `100-139` with `read2659`. Diagnostic materialization is again rejected:
+  k-mer recall rises by only `0.000153626087758055`, precision stays `1.0`,
+  but uncontained and path-chimeric records both increase by `1`, while
+  full/contained recall and mean transcript coverage stay unchanged. Therefore
+  Cycle194 accepts no new materialized sequence. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle194/cycle194_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle194/cycle194_performance_details.tsv`:
+  Cycle184, Cycle193, and Cycle194 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should search
+  alternate local walks between the high-support flanks of `84-88` and
+  `108-114`, or require a second independent read/read-pair spanning each
+  island before considering any materialization;
 - Cycle 193 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
   low-edge run diagnostics for unique-undercovered gap paths. Cycle192 showed
   that the AT1G30814.2 paired-context gap path has `12` k-mer edges below the
