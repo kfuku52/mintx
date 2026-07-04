@@ -6,6 +6,58 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 241 adds selected component-novel pair-support evidence to the
+  terminal mate-chain bridge probe. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now counts component-novel k-mers in the selected bridge sequence that are
+  independently observed by at least `--min-selected-component-novel-pair-support`
+  distinct read pairs, reports
+  `selected_component_novel_pair_supported_kmers` and
+  `selected_component_novel_pair_supported_fraction`, and exposes
+  `--min-selected-component-novel-pair-supported-kmers` plus
+  `--min-selected-component-novel-pair-supported-fraction` as materialization
+  gates. This adapts the conservative paired/scaffold logic used by other
+  transcriptome assemblers to MinTx's current low-RAM replay layer: endpoint
+  seed threading proves order, while component-novel pair support proves that
+  the actually new sequence is repeatedly seen by fragments rather than being
+  a single local-walk artifact.
+
+  Starting from the Cycle240 replay, the official Cycle241 terminal-to-mate
+  bridge replay keeps the relaxed single-read-kmer-unsupported diagnostics
+  (`selected_read_kmer_support_k=15`, support fraction `0.99`,
+  unsupported k-mers `<=1`), requires source-target seed pair support `>=1`,
+  caps selected component-novel k-mers at `10`, and requires every
+  component-novel selected k-mer to have pair support `>=2` with at least one
+  supported novel k-mer. It selects no mate-chain bridge rows. The new gate
+  is nevertheless doing real work: AT1G30814's pair-threaded, low-novel
+  candidate has `selected_read_unsupported_kmers=1`,
+  `selected_component_novel_kmers=1`, but
+  `selected_component_novel_pair_supported_kmers=0`, so it is now rejected
+  before replay. Two ready rows are filtered by the component-novel pair gate,
+  three by source-target seed pair support, and none by the max component-novel
+  ceiling.
+
+  The all-transcript delta guard passes with `0` interval/k-mer/status/full
+  losses and `0` gains. This is not a headline-recall improvement cycle:
+  Cycle241 preserves Cycle240's full, contained, partial, interval, and k-mer
+  metrics exactly. Its value is narrowing the next fullization search to
+  bridge/extend/stitch candidates whose new sequence has independent paired
+  fragment support, rather than reopening the AT1G30814 and AT4G03450
+  precision regressions.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle231 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.21253759035126504 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.94 | 282 | 76003 | 1399.3566666666666 |
+  | Cycle240 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle241 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle241/cycle241_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle241/cycle241_performance_details.tsv`.
+  The next fullization cycle should use this gate as a safety floor while
+  trying a more constructive bridge/extend/stitch step: for example, require
+  pair-supported component-novel sequence across a longer terminal extension
+  or two-sided stitch, not just a one-kmer local-walk novelty blip.
 - Cycle 240 adds paired source-to-target seed threading evidence to the
   terminal mate-chain bridge probe. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now reports `source_target_seed_pair_support` for every bridge row and accepts

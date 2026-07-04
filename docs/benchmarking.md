@@ -276,6 +276,19 @@ whose k-mers are individually read-supported but whose endpoint order is not
 threaded by any paired fragment. Keep the gate paired with component-novel
 limits and the replay-level precision/uncontained/chimeric checks before
 promoting a mate-chain bridge.
+For low-novel pair-threaded mate-chain candidates, also require the new
+component-novel sequence itself to be independently supported by read pairs.
+`bench/probe_partial_terminal_mate_chain_bridges.py` reports
+`selected_component_novel_pair_supported_kmers` and
+`selected_component_novel_pair_supported_fraction`; set
+`--min-selected-component-novel-pair-support`, then gate with
+`--min-selected-component-novel-pair-supported-kmers` and/or
+`--min-selected-component-novel-pair-supported-fraction`. This is useful when
+`--max-selected-component-novel-kmers` must stay small enough to avoid chimeric
+branch copies but a single low-novel bridge still looks read-supported. In the
+Cycle241 degraded Arabidopsis replay, AT1G30814 passed endpoint and read-kmer
+relaxed checks with one component-novel k-mer, but that novel k-mer had zero
+distinct read-pair support and was rejected by this gate.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

@@ -115,6 +115,8 @@ BRIDGE_FIELDS = [
     "selected_component_existing_kmers",
     "selected_component_novel_kmers",
     "selected_component_novel_fraction",
+    "selected_component_novel_pair_supported_kmers",
+    "selected_component_novel_pair_supported_fraction",
     "selected_component_contained",
     "selected_component_containing_record_count",
     "selected_component_containing_records",
@@ -165,6 +167,7 @@ SUMMARY_FIELDS = [
     "selected_component_novel_required_filtered_rows",
     "selected_component_novel_min_filtered_rows",
     "selected_component_novel_fraction_filtered_rows",
+    "selected_component_novel_pair_support_filtered_rows",
     "selected_component_novel_filtered_rows",
     "selected_read_kmer_trimmed_rows",
     "selected_read_unsupported_island_trimmed_rows",
@@ -225,6 +228,9 @@ SUMMARY_FIELDS = [
     "gapless_component_novel_max_gap_equivalent_bases",
     "gapless_min_selected_component_novel_kmers",
     "min_selected_component_novel_fraction",
+    "min_selected_component_novel_pair_support",
+    "min_selected_component_novel_pair_supported_kmers",
+    "min_selected_component_novel_pair_supported_fraction",
     "max_selected_component_novel_kmers",
     "terminal_pair_windows",
     "component_fasta",
@@ -564,6 +570,31 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-selected-component-novel-pair-support",
+        type=int,
+        default=2,
+        help=(
+            "minimum distinct read pairs required for a component-novel k-mer "
+            "to count as pair-supported"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-component-novel-pair-supported-kmers",
+        type=int,
+        help=(
+            "minimum number of component-novel k-mers in a selected bridge "
+            "that must have distinct read-pair support"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-component-novel-pair-supported-fraction",
+        type=float,
+        help=(
+            "minimum fraction of component-novel k-mers in a selected bridge "
+            "that must have distinct read-pair support"
+        ),
+    )
+    parser.add_argument(
         "--max-selected-component-novel-kmers",
         type=int,
         help="maximum component-novel k-mers allowed in a selected bridge candidate",
@@ -748,6 +779,22 @@ def main() -> int:
         and not 0 <= args.min_selected_component_novel_fraction <= 1
     ):
         parser.error("--min-selected-component-novel-fraction must be between 0 and 1")
+    if args.min_selected_component_novel_pair_support < 0:
+        parser.error("--min-selected-component-novel-pair-support must be non-negative")
+    if (
+        args.min_selected_component_novel_pair_supported_kmers is not None
+        and args.min_selected_component_novel_pair_supported_kmers < 0
+    ):
+        parser.error(
+            "--min-selected-component-novel-pair-supported-kmers must be non-negative"
+        )
+    if (
+        args.min_selected_component_novel_pair_supported_fraction is not None
+        and not 0 <= args.min_selected_component_novel_pair_supported_fraction <= 1
+    ):
+        parser.error(
+            "--min-selected-component-novel-pair-supported-fraction must be between 0 and 1"
+        )
     if (
         args.max_selected_component_novel_kmers is not None
         and args.max_selected_component_novel_kmers < 0
@@ -773,7 +820,12 @@ def main() -> int:
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
     read_trim_counts = selected_read_kmer_trim_counts(reads, args)
     read_support_counts = selected_read_kmer_support_counts(reads, args)
-    component_evidence = build_component_selection_evidence(component_records, args)
+    component_pair_counts = selected_component_read_pair_counts(read_pairs, args)
+    component_evidence = build_component_selection_evidence(
+        component_records,
+        args,
+        component_pair_counts,
+    )
 
     rows = probe_pairs(
         terminal_segments + mate_segments,
@@ -1805,6 +1857,8 @@ def selected_row_allowed(
         < min_novel_fraction
     ):
         return False
+    if not component_novel_pair_support_selection_allowed(row, args):
+        return False
     max_novel = getattr(args, "max_selected_component_novel_kmers", None)
     if (
         max_novel is not None
@@ -1973,6 +2027,20 @@ def selected_read_kmer_support_counts(
             kmer = read[offset : offset + k]
             if "N" not in kmer:
                 counts[canonical_kmer(kmer)] += 1
+    return counts
+
+
+def selected_component_read_pair_counts(
+    read_pairs: list[tuple[str, str]],
+    args: argparse.Namespace,
+) -> Counter[str]:
+    k = getattr(args, "selected_component_kmer_k", 25)
+    counts: Counter[str] = Counter()
+    if k <= 0:
+        return counts
+    for left, right in read_pairs:
+        pair_kmers = sequence_kmers(left, k) | sequence_kmers(right, k)
+        counts.update(pair_kmers)
     return counts
 
 
@@ -2293,11 +2361,13 @@ def parse_spans(raw: str) -> list[tuple[int, int]]:
 class ComponentSelectionEvidence:
     kmers: set[str]
     sequences: list[tuple[str, str, str]]
+    read_pair_counts: Counter[str]
 
 
 def build_component_selection_evidence(
     records: list[FastaRecord],
     args: argparse.Namespace,
+    read_pair_counts: Counter[str] | None = None,
 ) -> ComponentSelectionEvidence:
     k = args.selected_component_kmer_k
     kmers: set[str] = set()
@@ -2307,7 +2377,7 @@ def build_component_selection_evidence(
         sequences.append((record.name, "+", seq))
         sequences.append((record.name, "-", reverse_complement(seq)))
         kmers.update(sequence_kmers(seq, k))
-    return ComponentSelectionEvidence(kmers, sequences)
+    return ComponentSelectionEvidence(kmers, sequences, read_pair_counts or Counter())
 
 
 def annotate_component_selection_evidence(
@@ -2324,19 +2394,31 @@ def annotate_component_selection_evidence(
             row["selected_component_existing_kmers"] = "0"
             row["selected_component_novel_kmers"] = "0"
             row["selected_component_novel_fraction"] = "0"
+            row["selected_component_novel_pair_supported_kmers"] = "0"
+            row["selected_component_novel_pair_supported_fraction"] = "0"
             row["selected_component_contained"] = "false"
             row["selected_component_containing_record_count"] = "0"
             row["selected_component_containing_records"] = ""
             continue
         kmers = sequence_kmers(sequence, args.selected_component_kmer_k)
-        existing = sum(kmer in evidence.kmers for kmer in kmers)
-        novel = len(kmers) - existing
+        novel_kmers = kmers - evidence.kmers
+        existing = len(kmers) - len(novel_kmers)
+        novel = len(novel_kmers)
+        min_pair_support = getattr(args, "min_selected_component_novel_pair_support", 2)
+        pair_supported = sum(
+            evidence.read_pair_counts.get(kmer, 0) >= min_pair_support
+            for kmer in novel_kmers
+        )
         containing_hits = component_containing_hits(sequence, evidence)
         row["selected_component_kmers"] = str(len(kmers))
         row["selected_component_existing_kmers"] = str(existing)
         row["selected_component_novel_kmers"] = str(novel)
         row["selected_component_novel_fraction"] = (
             f"{(novel / len(kmers)):.12g}" if kmers else "0"
+        )
+        row["selected_component_novel_pair_supported_kmers"] = str(pair_supported)
+        row["selected_component_novel_pair_supported_fraction"] = (
+            f"{(pair_supported / novel):.12g}" if novel else "1"
         )
         row["selected_component_contained"] = "true" if containing_hits else "false"
         row["selected_component_containing_record_count"] = str(len(containing_hits))
@@ -3130,6 +3212,7 @@ def summary_row(
                 and component_novel_required_selection_allowed(row, args)
                 and component_novel_min_selection_allowed(row, args)
                 and component_novel_fraction_selection_allowed(row, args)
+                and component_novel_pair_support_selection_allowed(row, args)
                 and args.max_selected_component_novel_kmers is not None
                 and parse_int(row.get("selected_component_novel_kmers", "0"))
                 > args.max_selected_component_novel_kmers
@@ -3163,6 +3246,49 @@ def summary_row(
                 and args.min_selected_component_novel_fraction is not None
                 and parse_float(row.get("selected_component_novel_fraction", "0"))
                 < args.min_selected_component_novel_fraction
+                for row in ready_rows
+            )
+        ),
+        "selected_component_novel_pair_support_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and terminal_extension_read_unsupported_selection_allowed(row, args)
+                and terminal_extension_carrier_duplicate_selection_allowed(row, args)
+                and component_contained_selection_allowed(row, args)
+                and component_novel_required_selection_allowed(row, args)
+                and component_novel_min_selection_allowed(row, args)
+                and component_novel_fraction_selection_allowed(row, args)
+                and (
+                    getattr(
+                        args,
+                        "min_selected_component_novel_pair_supported_kmers",
+                        None,
+                    )
+                    is not None
+                    or getattr(
+                        args,
+                        "min_selected_component_novel_pair_supported_fraction",
+                        None,
+                    )
+                    is not None
+                )
+                and not component_novel_pair_support_selection_allowed(row, args)
                 for row in ready_rows
             )
         ),
@@ -3357,6 +3483,21 @@ def summary_row(
             ""
             if args.min_selected_component_novel_fraction is None
             else format_float(args.min_selected_component_novel_fraction)
+        ),
+        "min_selected_component_novel_pair_support": str(
+            args.min_selected_component_novel_pair_support
+        ),
+        "min_selected_component_novel_pair_supported_kmers": (
+            ""
+            if args.min_selected_component_novel_pair_supported_kmers is None
+            else str(args.min_selected_component_novel_pair_supported_kmers)
+        ),
+        "min_selected_component_novel_pair_supported_fraction": (
+            ""
+            if args.min_selected_component_novel_pair_supported_fraction is None
+            else format_float(
+                args.min_selected_component_novel_pair_supported_fraction
+            )
         ),
         "max_selected_component_novel_kmers": (
             ""
@@ -3725,6 +3866,36 @@ def component_novel_fraction_selection_allowed(
     )
 
 
+def component_novel_pair_support_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_kmers = getattr(args, "min_selected_component_novel_pair_supported_kmers", None)
+    min_fraction = getattr(
+        args,
+        "min_selected_component_novel_pair_supported_fraction",
+        None,
+    )
+    if min_kmers is None and min_fraction is None:
+        return True
+    if parse_int(row.get("selected_component_novel_kmers", "0")) <= 0:
+        return True
+    return (
+        (
+            min_kmers is None
+            or parse_int(row.get("selected_component_novel_pair_supported_kmers", "0"))
+            >= min_kmers
+        )
+        and (
+            min_fraction is None
+            or parse_float(
+                row.get("selected_component_novel_pair_supported_fraction", "0")
+            )
+            >= min_fraction
+        )
+    )
+
+
 def terminal_bridge_row(row: dict[str, str]) -> bool:
     return "terminal" in {row.get("source_kind", ""), row.get("target_kind", "")}
 
@@ -3866,6 +4037,31 @@ def selection_reason(args: argparse.Namespace) -> str:
         component_filters += (
             f";component_novel_fraction>="
             f"{format_float(min_novel_fraction)}"
+        )
+    min_novel_pair_kmers = getattr(
+        args,
+        "min_selected_component_novel_pair_supported_kmers",
+        None,
+    )
+    min_novel_pair_fraction = getattr(
+        args,
+        "min_selected_component_novel_pair_supported_fraction",
+        None,
+    )
+    if min_novel_pair_kmers is not None:
+        component_filters += (
+            ";component_novel_pair_supported_kmers>="
+            f"{min_novel_pair_kmers}"
+        )
+    if min_novel_pair_fraction is not None:
+        component_filters += (
+            ";component_novel_pair_supported_fraction>="
+            f"{format_float(min_novel_pair_fraction)}"
+        )
+    if min_novel_pair_kmers is not None or min_novel_pair_fraction is not None:
+        component_filters += (
+            ";component_novel_pair_support>="
+            f"{args.min_selected_component_novel_pair_support}"
         )
     if args.max_selected_component_novel_kmers is not None:
         component_filters += (

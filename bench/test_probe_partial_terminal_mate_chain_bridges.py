@@ -457,6 +457,63 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         row["selected_component_novel_kmers"] = "4"
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
+    def test_component_novel_pair_support_gate_counts_distinct_pairs(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=False,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=False,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            selected_component_kmer_k=4,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            min_selected_component_novel_kmers=None,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=None,
+            min_selected_component_novel_pair_support=2,
+            min_selected_component_novel_pair_supported_kmers=1,
+            min_selected_component_novel_pair_supported_fraction=1.0,
+            max_selected_component_novel_kmers=None,
+        )
+        read_pairs = [
+            ("AAAACCCCGTTT", "TTTT"),
+            ("CCCGTTTGGGG", "AAAA"),
+        ]
+        pair_counts = BRIDGES.selected_component_read_pair_counts(read_pairs, args)
+        evidence = BRIDGES.build_component_selection_evidence(
+            [BRIDGES.FastaRecord("component1", "AAAACCCC")],
+            args,
+            pair_counts,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "bridge_sequence": "AAAACCCCGTTT",
+        }
+
+        BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
+
+        novel = int(row["selected_component_novel_kmers"])
+        self.assertGreater(novel, 0)
+        self.assertEqual(row["selected_component_novel_pair_supported_kmers"], str(novel))
+        self.assertEqual(row["selected_component_novel_pair_supported_fraction"], "1")
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.min_selected_component_novel_pair_support = 3
+        BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
+
+        self.assertEqual(row["selected_component_novel_pair_supported_kmers"], "0")
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
     def test_min_terminal_extension_bases_filter_rejects_short_extensions(self) -> None:
         args = SimpleNamespace(
             require_selected_terminal_bridge=True,
