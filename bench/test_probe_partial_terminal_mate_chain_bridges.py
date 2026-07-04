@@ -4,17 +4,123 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 SCRIPT = Path(__file__).with_name("probe_partial_terminal_mate_chain_bridges.py")
+if str(SCRIPT.parent) not in sys.path:
+    sys.path.insert(0, str(SCRIPT.parent))
+MODULE_SPEC = importlib.util.spec_from_file_location(
+    "probe_partial_terminal_mate_chain_bridges_for_test",
+    SCRIPT,
+)
+BRIDGES = importlib.util.module_from_spec(MODULE_SPEC)
+sys.modules[MODULE_SPEC.name] = BRIDGES
+assert MODULE_SPEC.loader is not None
+MODULE_SPEC.loader.exec_module(BRIDGES)
 
 
 class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
+    def test_terminal_boundary_extension_gate_rejects_redundant_left_target(self) -> None:
+        terminal = BRIDGES.Segment(
+            kind="terminal",
+            record="terminalA",
+            component_record="terminalA",
+            seq="AAAACCC",
+            terminal_sides="left",
+            label="seedA",
+            gene_id="gene1",
+            transcripts="tx1",
+            guard_roles="",
+        )
+        mate = BRIDGES.Segment(
+            kind="mate",
+            record="mate1",
+            component_record="mate1",
+            seq="TTTAAA",
+            terminal_sides="",
+            label="seedA",
+            gene_id="gene1",
+            transcripts="tx1",
+            guard_roles="",
+        )
+
+        extended = BRIDGES.terminal_boundary_info(
+            BRIDGES.OrientedSegment(mate, "+", "TTTAAA"),
+            BRIDGES.OrientedSegment(terminal, "-", "GGGTTTT"),
+            "TTTAAAACCC",
+        )
+        self.assertEqual(extended["terminal_boundary_side"], "left")
+        self.assertEqual(extended["terminal_record_offset"], "3")
+        self.assertEqual(extended["terminal_boundary_extension_bases"], "3")
+
+        redundant = BRIDGES.terminal_boundary_info(
+            BRIDGES.OrientedSegment(mate, "+", "GGG"),
+            BRIDGES.OrientedSegment(terminal, "-", "GGGTTTT"),
+            "AAAACCCGGG",
+        )
+        self.assertEqual(redundant["terminal_record_offset"], "0")
+        self.assertEqual(redundant["terminal_boundary_extension_bases"], "0")
+
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "terminal",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "0",
+            "bridge_sequence": "AAACCC",
+        }
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+        row["terminal_boundary_extension_bases"] = "3"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.selected_trim_left_bases = 2
+        args.selected_trim_right_bases = 2
+        row["bridge_sequence"] = "ACG"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+    def test_materialized_records_apply_selected_end_trim(self) -> None:
+        row = {
+            "materialized_record": "bridge1",
+            "bridged_bases": "10",
+            "label": "seedA",
+            "gene_id": "gene1",
+            "source_component_record": "terminalA",
+            "source_orientation": "+",
+            "target_component_record": "mate1",
+            "target_orientation": "+",
+            "walk_k": "5",
+            "walk_extension_bases": "2",
+            "overlap_equivalent_bases": "3",
+            "path_min_edge_count": "1",
+            "bridge_sequence": "NNAAAACCCC",
+            "selected_trim_left_bases": "2",
+            "selected_trim_right_bases": "4",
+        }
+
+        records = BRIDGES.materialized_records([row])
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].seq, "AAAA")
+        self.assertIn("len=4", records[0].header)
+        self.assertIn("trim_left_bases=2", records[0].header)
+        self.assertIn("trim_right_bases=4", records[0].header)
+
     def test_side_aware_left_terminal_bridge_outputs_forward_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

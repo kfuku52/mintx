@@ -48,6 +48,13 @@ BRIDGE_FIELDS = [
     "states_visited",
     "bridged_bases",
     "bridge_sequence",
+    "terminal_boundary_side",
+    "terminal_record_offset",
+    "terminal_record_occurrences",
+    "terminal_boundary_extension_bases",
+    "selected_trim_left_bases",
+    "selected_trim_right_bases",
+    "materialized_bases",
     "materialization_ready",
     "selected",
     "materialized_record",
@@ -69,6 +76,8 @@ SUMMARY_FIELDS = [
     "selected_terminal_source_filtered_rows",
     "selected_overlap_filtered_rows",
     "selected_gap_filtered_rows",
+    "selected_terminal_boundary_filtered_rows",
+    "selected_trim_filtered_rows",
     "no_local_walk_rows",
     "ambiguous_rows",
     "state_limit_rows",
@@ -81,11 +90,14 @@ SUMMARY_FIELDS = [
     "ready_min_path_edge_count",
     "require_selected_terminal_bridge",
     "require_selected_terminal_source",
+    "require_selected_terminal_boundary_extension",
     "terminal_orientations",
     "terminal_record_filters",
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
     "max_extension_bases",
+    "selected_trim_left_bases",
+    "selected_trim_right_bases",
     "terminal_pair_windows",
     "component_fasta",
     "mate_chains",
@@ -149,6 +161,14 @@ def main() -> int:
         help="only select materialization rows whose source segment is a terminal record",
     )
     parser.add_argument(
+        "--require-selected-terminal-boundary-extension",
+        action="store_true",
+        help=(
+            "only select terminal bridges whose emitted forward sequence moves the "
+            "terminal boundary for the terminal side"
+        ),
+    )
+    parser.add_argument(
         "--min-selected-overlap-equivalent-bases",
         type=int,
         default=0,
@@ -160,6 +180,18 @@ def main() -> int:
         help="maximum gap-equivalent bases allowed before a ready bridge can be selected",
     )
     parser.add_argument("--max-extension-bases", type=int, default=80)
+    parser.add_argument(
+        "--selected-trim-left-bases",
+        type=int,
+        default=0,
+        help="trim this many bases from the left end of selected bridge materializations",
+    )
+    parser.add_argument(
+        "--selected-trim-right-bases",
+        type=int,
+        default=0,
+        help="trim this many bases from the right end of selected bridge materializations",
+    )
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
     parser.add_argument(
@@ -222,6 +254,10 @@ def main() -> int:
         parser.error("--max-selected-gap-equivalent-bases must be non-negative")
     if args.max_extension_bases <= 0:
         parser.error("--max-extension-bases must be positive")
+    if args.selected_trim_left_bases < 0:
+        parser.error("--selected-trim-left-bases must be non-negative")
+    if args.selected_trim_right_bases < 0:
+        parser.error("--selected-trim-right-bases must be non-negative")
     if args.max_paths <= 0:
         parser.error("--max-paths must be positive")
 
@@ -473,6 +509,7 @@ def result_row(
     overlap_equivalent = max(0, args.walk_k - extension) if walk else 0
     gap_equivalent = max(0, extension - args.walk_k) if walk else 0
     sequence = output_bridge_sequence(source, target, walk.sequence, args.walk_k) if walk else ""
+    boundary = terminal_boundary_info(source, target, sequence)
     ready = (
         status == "local_walk_bridge"
         and walk is not None
@@ -507,6 +544,13 @@ def result_row(
         "states_visited": str(walk.states_visited if walk else 0),
         "bridged_bases": str(len(sequence)),
         "bridge_sequence": sequence,
+        "terminal_boundary_side": boundary["terminal_boundary_side"],
+        "terminal_record_offset": boundary["terminal_record_offset"],
+        "terminal_record_occurrences": boundary["terminal_record_occurrences"],
+        "terminal_boundary_extension_bases": boundary["terminal_boundary_extension_bases"],
+        "selected_trim_left_bases": "0",
+        "selected_trim_right_bases": "0",
+        "materialized_bases": "",
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
         "materialized_record": "",
@@ -534,6 +578,68 @@ def terminal_output_orientation(segment: OrientedSegment) -> str:
     return segment.orientation if segment.segment.kind == "terminal" else "+"
 
 
+def terminal_boundary_info(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    sequence: str,
+) -> dict[str, str]:
+    terminal_segments = [
+        oriented
+        for oriented in (source, target)
+        if oriented.segment.kind == "terminal"
+    ]
+    if len(terminal_segments) != 1 or not sequence:
+        return empty_terminal_boundary_info()
+    terminal = terminal_segments[0].segment
+    sides = [side for side in terminal.terminal_sides.split(";") if side]
+    side = sides[0] if len(sides) == 1 else ";".join(sides)
+    offsets = sequence_offsets(sequence.upper(), terminal.seq.upper())
+    if not offsets:
+        return {
+            "terminal_boundary_side": side,
+            "terminal_record_offset": "-1",
+            "terminal_record_occurrences": "0",
+            "terminal_boundary_extension_bases": "0",
+        }
+    if side == "left":
+        offset = max(offsets)
+        extension_bases = offset
+    elif side == "right":
+        offset = min(offsets)
+        extension_bases = len(sequence) - offset - len(terminal.seq)
+    else:
+        offset = min(offsets)
+        extension_bases = 0
+    return {
+        "terminal_boundary_side": side,
+        "terminal_record_offset": str(offset),
+        "terminal_record_occurrences": str(len(offsets)),
+        "terminal_boundary_extension_bases": str(max(0, extension_bases)),
+    }
+
+
+def empty_terminal_boundary_info() -> dict[str, str]:
+    return {
+        "terminal_boundary_side": "",
+        "terminal_record_offset": "",
+        "terminal_record_occurrences": "0",
+        "terminal_boundary_extension_bases": "0",
+    }
+
+
+def sequence_offsets(sequence: str, needle: str) -> list[int]:
+    if not needle:
+        return []
+    offsets: list[int] = []
+    start = 0
+    while True:
+        idx = sequence.find(needle, start)
+        if idx < 0:
+            return offsets
+        offsets.append(idx)
+        start = idx + 1
+
+
 def select_materialization_rows(
     rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -557,6 +663,9 @@ def select_materialization_rows(
         if source in used_records or target in used_records:
             continue
         row["selected"] = "true"
+        row["selected_trim_left_bases"] = str(args.selected_trim_left_bases)
+        row["selected_trim_right_bases"] = str(args.selected_trim_right_bases)
+        row["materialized_bases"] = str(len(trimmed_bridge_sequence(row, args)))
         output_name, next_name_index = next_materialized_record_name(
             used_output_names,
             next_name_index,
@@ -594,14 +703,30 @@ def selected_row_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
         > args.max_selected_gap_equivalent_bases
     ):
         return False
+    if (
+        args.require_selected_terminal_boundary_extension
+        and parse_int(row.get("terminal_boundary_extension_bases", "0")) <= 0
+    ):
+        return False
+    if len(trimmed_bridge_sequence(row, args)) <= 0:
+        return False
     return True
 
 
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
     records: list[FastaRecord] = []
     for row in rows:
+        sequence = selected_bridge_sequence(row)
+        trim_left = parse_int(row.get("selected_trim_left_bases", "0"))
+        trim_right = parse_int(row.get("selected_trim_right_bases", "0"))
+        trim_note = ""
+        if trim_left or trim_right:
+            trim_note = (
+                f" trim_left_bases={trim_left}"
+                f" trim_right_bases={trim_right}"
+            )
         header = (
-            f"{row['materialized_record']} len={row['bridged_bases']}"
+            f"{row['materialized_record']} len={len(sequence)}"
             f" materialized_partial_terminal_mate_bridge=true"
             f" label={row['label']}"
             f" gene_id={row['gene_id']}"
@@ -613,9 +738,31 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             f" walk_extension_bases={row['walk_extension_bases']}"
             f" overlap_equivalent_bases={row['overlap_equivalent_bases']}"
             f" path_min_edge_count={row['path_min_edge_count']}"
+            f"{trim_note}"
         )
-        records.append(FastaRecord(header, row["bridge_sequence"]))
+        records.append(FastaRecord(header, sequence))
     return records
+
+
+def selected_bridge_sequence(row: dict[str, str]) -> str:
+    left = parse_int(row.get("selected_trim_left_bases", "0"))
+    right = parse_int(row.get("selected_trim_right_bases", "0"))
+    return trim_sequence(row.get("bridge_sequence", ""), left, right)
+
+
+def trimmed_bridge_sequence(row: dict[str, str], args: argparse.Namespace) -> str:
+    return trim_sequence(
+        row.get("bridge_sequence", ""),
+        args.selected_trim_left_bases,
+        args.selected_trim_right_bases,
+    )
+
+
+def trim_sequence(sequence: str, left: int, right: int) -> str:
+    end = len(sequence) - right if right else len(sequence)
+    if left < 0 or right < 0 or left >= end:
+        return ""
+    return sequence[left:end]
 
 
 def dropped_component_records(rows: list[dict[str, str]], drop_terminal_records: bool) -> set[str]:
@@ -690,11 +837,32 @@ def summary_row(
             sum(
                 terminal_selection_base_allowed(row, args)
                 and terminal_source_selection_allowed(row, args)
-                and parse_int(row.get("overlap_equivalent_bases", "0"))
-                >= args.min_selected_overlap_equivalent_bases
+                and terminal_overlap_selection_allowed(row, args)
                 and args.max_selected_gap_equivalent_bases is not None
                 and parse_int(row.get("gap_equivalent_bases", "0"))
                 > args.max_selected_gap_equivalent_bases
+                for row in ready_rows
+            )
+        ),
+        "selected_terminal_boundary_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and args.require_selected_terminal_boundary_extension
+                and parse_int(row.get("terminal_boundary_extension_bases", "0")) <= 0
+                for row in ready_rows
+            )
+        ),
+        "selected_trim_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and len(trimmed_bridge_sequence(row, args)) <= 0
                 for row in ready_rows
             )
         ),
@@ -714,6 +882,9 @@ def summary_row(
         "require_selected_terminal_source": (
             "true" if args.require_selected_terminal_source else "false"
         ),
+        "require_selected_terminal_boundary_extension": (
+            "true" if args.require_selected_terminal_boundary_extension else "false"
+        ),
         "terminal_orientations": args.terminal_orientations,
         "terminal_record_filters": ";".join(args.terminal_record),
         "min_selected_overlap_equivalent_bases": str(
@@ -724,6 +895,8 @@ def summary_row(
             else str(args.max_selected_gap_equivalent_bases)
         ),
         "max_extension_bases": str(args.max_extension_bases),
+        "selected_trim_left_bases": str(args.selected_trim_left_bases),
+        "selected_trim_right_bases": str(args.selected_trim_right_bases),
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
         "mate_chains": str(args.mate_chains),
@@ -743,6 +916,25 @@ def terminal_selection_base_allowed(row: dict[str, str], args: argparse.Namespac
 
 def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
     return not args.require_selected_terminal_source or row.get("source_kind", "") == "terminal"
+
+
+def terminal_overlap_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return parse_int(row.get("overlap_equivalent_bases", "0")) >= args.min_selected_overlap_equivalent_bases
+
+
+def terminal_gap_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return (
+        args.max_selected_gap_equivalent_bases is None
+        or parse_int(row.get("gap_equivalent_bases", "0"))
+        <= args.max_selected_gap_equivalent_bases
+    )
+
+
+def terminal_boundary_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return (
+        not args.require_selected_terminal_boundary_extension
+        or parse_int(row.get("terminal_boundary_extension_bases", "0")) > 0
+    )
 
 
 def terminal_bridge_row(row: dict[str, str]) -> bool:
@@ -794,9 +986,20 @@ def find_component_record(records: list[FastaRecord], wanted: str) -> FastaRecor
 
 def selection_reason(args: argparse.Namespace) -> str:
     safe = ";safe_rows>=1" if args.require_safe else ""
+    boundary = (
+        ";terminal_boundary_extension_bases>0"
+        if args.require_selected_terminal_boundary_extension
+        else ""
+    )
+    trim = ""
+    if args.selected_trim_left_bases or args.selected_trim_right_bases:
+        trim = (
+            f";trim_left_bases={args.selected_trim_left_bases}"
+            f";trim_right_bases={args.selected_trim_right_bases}"
+        )
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
-        f"path_min_edge_count>={args.ready_min_path_edge_count}{safe};"
+        f"path_min_edge_count>={args.ready_min_path_edge_count}{safe}{boundary}{trim};"
         "non_overlapping_source_records"
     )
 

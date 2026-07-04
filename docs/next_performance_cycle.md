@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 166 moves the partial-to-full bridge path from safe no-op mate bridges
+  to a boundary-moving, trimmed materialization. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now reports terminal-boundary placement for each emitted bridge
+  (`terminal_boundary_side`, `terminal_record_offset`,
+  `terminal_record_occurrences`, `terminal_boundary_extension_bases`) and can
+  require `--require-selected-terminal-boundary-extension`, which filters
+  terminal-containing bridges that do not move the requested terminal boundary.
+  The probe also supports `--selected-trim-left-bases` and
+  `--selected-trim-right-bases` for selected materializations, recording the
+  trim in selected TSV rows and FASTA headers. Broad Cycle166 left/right
+  boundary replays are rejected as unsafe (`2 / 2` and `1 / 1`
+  uncontained/path-chimeric), while the AT1G30814 right bridge is safe but
+  no-op when the terminal is retained. The accepted replay narrows to the
+  AT1G30814 left bridge from `partial_terminal_extension_74` to
+  `partial_terminal_mate_single_16`, requires a real left-boundary movement
+  (`84` bp), trims the `38` bp uncontained prefix, and materializes a `510` bp
+  truth-contained bridge. Full recall, truth-contained recall, and
+  full/contained recall remain explicitly `0`; partial recall remains
+  `0.6533333333333333`. The gain is partial-depth movement:
+  interval-75 recall improves
+  `0.05333333333333334 -> 0.056666666666666664`, mean transcript coverage
+  improves `0.19151186232594844 -> 0.19184282353654203`, k-mer recall improves
+  `0.09889764747250947 -> 0.09905468747332881`, mean largest gap drops
+  `1411.3033333333333 -> 1410.8433333333332`, and precision/uncontained/path
+  chimeric remain `1.0`/`0`/`0`. The all-transcript guard passes versus
+  Cycle165 with `3 / 300` interval improvements, `4 / 300` k-mer improvements,
+  and no regressions, and versus the explicit Cycle156 10-cycle baseline with
+  `11 / 300` interval and `12 / 300` k-mer improvements. Post-refresh still
+  has `19` terminal targets and the post terminal-walk probe has `0`
+  candidates (`13` no-walk, `6` ambiguous). The next cycle should turn the
+  trim evidence into a truth-free end-trim/safety selector and then return to
+  the remaining AT4G10925 left bridge backlog;
 - Cycle 165 consumes the remaining small AT3G63400 left dead-end terminal walk
   under a new materializer cap instead of broadening dead-end acceptance.
   `bench/materialize_partial_terminal_extensions.py` now supports

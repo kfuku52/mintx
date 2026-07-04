@@ -4834,6 +4834,99 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 166 Performance Snapshot
+
+Cycle 166 moves the partial-to-full bridge path from "safe but no-gain" terminal
+mate bridges to boundary-moving, trimmed materializations. The mate-chain bridge
+probe now reports where the selected terminal record lands inside the emitted
+forward bridge (`terminal_boundary_side`, `terminal_record_offset`,
+`terminal_record_occurrences`, and `terminal_boundary_extension_bases`) and can
+require `--require-selected-terminal-boundary-extension` before a row is
+materialized. This rejects rows that contain the terminal but only extend the
+wrong side or re-materialize already covered downstream sequence.
+
+The same probe now also has explicit selected-end trim controls:
+`--selected-trim-left-bases` and `--selected-trim-right-bases`. These trims are
+recorded in selected TSV rows and materialized FASTA headers, and are applied
+only to selected bridge materializations. In the accepted Cycle166 replay, the
+AT1G30814 left terminal bridge from `partial_terminal_extension_74` to
+`partial_terminal_mate_single_16` moves the left boundary by `84` bases, but the
+first `38` bases form a novel uncontained prefix. Trimming that prefix leaves a
+`510` bp truth-contained bridge that safely extends AT1G30814.1/.2/.3 interval
+coverage while preserving the shared terminal record.
+
+The broad negative controls explain the new gate. A broad left boundary replay
+selects two AT1G30814 bridges but creates `2` uncontained/path-chimeric records.
+A broad right boundary replay selects AT1G30814 plus AT3G63400 and creates `1`
+uncontained/path-chimeric record. Keeping the AT1G30814 right terminal bridge
+without dropping the terminal is safe but no-op: k-mer recall and mean coverage
+do not move. The accepted left trimmed replay is the first Cycle166 materialized
+candidate that improves partial coverage with precision `1.0` and
+uncontained/path-chimeric `0`/`0`.
+
+Full transcript recall, truth-contained full recall, and full-or-contained
+recall remain explicitly `0`; this is still partial-to-longer-partial movement,
+not a full transcript conversion. The measurable gain is local but real:
+interval-75 recall improves from Cycle165 `0.05333333333333334` to Cycle166
+`0.056666666666666664`, mean transcript coverage improves
+`0.19151186232594844 -> 0.19184282353654203`, k-mer recall improves
+`0.09889764747250947 -> 0.09905468747332881`, and mean largest gap drops
+`1411.3033333333333 -> 1410.8433333333332`. AT1G30814.1/.2/.3 each shrink
+their left largest gap by `46` bp; AT1G30814.4 improves only in k-mer coverage.
+
+The all-transcript guard passes versus Cycle165 with `3 / 300` interval
+improvements, `4 / 300` k-mer improvements, and no interval, k-mer, status, or
+full-recall regressions. Versus the explicit Cycle156 10-cycle baseline,
+Cycle166 has `11 / 300` interval improvements and `12 / 300` k-mer improvements
+with no regressions. Post-refresh still has `19` terminal targets. The post
+terminal-walk probe still has `0` candidates (`13` no-walk and `6` ambiguous),
+so the next cycle should turn this trimmed bridge into a truth-free trim/safety
+selector and then attack the remaining AT4G10925 left bridge backlog.
+
+Cycle 166 boundary-moving trimmed mate-bridge audit:
+`work/readterm-partial-to-full-cycle166/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle166/cycle166_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle166/cycle166_performance_details.tsv`.
+Cycle 156 is the explicit 10-cycle baseline and Cycle 165 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 156 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18875573602375736 | 0.09846749442678693 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56689 | 1413.6233333333332 |
+| 165 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.05333333333333334 | 0.19151186232594844 | 0.09889764747250947 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57251 | 1411.3033333333333 |
+| 166 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19184282353654203 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.7966666666666666 | 239 | 57761 | 1410.8433333333332 |
+
+| metric | Cycle 166 current | delta Cycle 166 vs Cycle 165 | delta Cycle 166 vs Cycle 156 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | +0.00333333333333333 | +0.01 |
+| seed3 replay mean transcript coverage | 0.19184282353654203 | +0.000330961210593589 | +0.00308708751278466 |
+| seed3 replay k-mer recall | 0.09905468747332881 | +0.000157040000819342 | +0.000587193046541881 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7966666666666666 | +0.0033333333333333 | +0.0033333333333333 |
+| seed3 replay assembly records | 239 | +1 | +1 |
+| seed3 replay assembly bases | 57761 | +510 | +1072 |
+| seed3 replay mean largest gap bases | 1410.8433333333332 | -0.460000000000036 | -2.77999999999997 |
+| accepted gene/transcripts | AT1G30814 / AT1G30814.3;AT1G30814.1;AT1G30814.2 | n/a | n/a |
+| accepted boundary extension / trim-left / materialized bases | 84 / 38 / 510 | n/a | n/a |
+| guard status vs Cycle165 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle165 | 3 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle165 | 4 / 0 | n/a | n/a |
+| guard status vs Cycle156 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle156 | 11 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle156 | 12 / 0 | n/a | n/a |
+| broad left boundary replay uncontained/path-chimeric | 2 / 2 | n/a | n/a |
+| broad right boundary replay uncontained/path-chimeric | 1 / 1 | n/a | n/a |
+| post-refresh terminal targets | 19 | n/a | n/a |
+| post-refresh terminal-walk candidates | 0 | n/a | n/a |
+
 ## Cycle 165 Performance Snapshot
 
 Cycle 165 adds a small-extension cap to the terminal-extension materializer so
