@@ -4834,6 +4834,83 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 170 Performance Snapshot
+
+Cycle 170 adds component-context evidence to
+`bench/probe_partial_terminal_mate_chain_bridges.py`. Terminal mate-chain
+bridge rows now report whether the trimmed selected bridge sequence is already
+contained in an input component record, plus selected component k-mer counts:
+`selected_component_kmers`, `selected_component_existing_kmers`,
+`selected_component_novel_kmers`, `selected_component_novel_fraction`, and
+`selected_component_contained`. The probe also accepts
+`--reject-selected-component-contained`,
+`--require-selected-component-novel-kmers`, and
+`--max-selected-component-novel-kmers`.
+
+The broad Cycle170 k13 terminal/mate-chain surface has `18` terminal
+pair-window candidates, `67` mate-read candidates, `33` mate-chain records,
+and `231` ready local bridges. Without the new component guard, `13` rows pass
+the terminal-boundary selection filters and the conflict resolver selects `2`
+AT1G30814 bridges. The first selected bridge is fully component-contained
+(`541 / 541` selected 25-mers already in the component set, `0` novel, contained
+in `partial_internal_bridge_10` and `partial_terminal_mate_bridge_1`) and adds
+no transcript coverage. The second selected bridge carries `25` component-novel
+25-mers; replaying the broad set creates `1` uncontained/path-chimeric record
+and still produces no interval, k-mer, or full-recall gain. The accepted
+Cycle170 guard therefore uses `--reject-selected-component-contained` plus
+`--max-selected-component-novel-kmers 0`, selecting `0` bridges. It records
+`3` component-contained filtered rows and `10` component-novel filtered rows.
+
+AT4G10925 remains blocked: the current all-terminal k13 surface still has one
+AT4G terminal bridge candidate, but it leaves
+`terminal_boundary_extension_bases=0` and is filtered by the terminal-boundary
+movement gate. A relaxed k13 terminal-walk probe finds `0` walk candidates.
+Cycle170 is therefore a guard/diagnostic cycle, not a recall-improving replay:
+full recall, truth-contained recall, full/contained recall, partial recall,
+mean transcript coverage, k-mer recall, precision, uncontained, and path
+chimeric are unchanged from Cycle169. The all-transcript no-regression guard
+passes versus Cycle169 with `0 / 300` interval and k-mer changes; versus the
+explicit Cycle160 10-cycle baseline, Cycle170 keeps the accumulated `11 / 300`
+interval and `12 / 300` k-mer improvements.
+
+Cycle 170 component-evidence audit:
+`work/readterm-partial-to-full-cycle170/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle170/cycle170_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle170/cycle170_performance_details.tsv`.
+Cycle 160 is the explicit 10-cycle baseline and Cycle 169 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 160 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18977665100971328 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56956 | 1412.8466666666666 |
+| 169 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 170 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 170 current | delta Cycle 170 vs Cycle 169 | delta Cycle 170 vs Cycle 160 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00309021413640104 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000675954786135413 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | 0 | +1890 |
+| broad ready / selection-pass / selected bridges | 231 / 13 / 2 | n/a | n/a |
+| broad selected component-contained / novel-kmer profile | 1 / 0;25 | n/a | n/a |
+| rejected broad replay uncontained contigs | 1 | n/a | n/a |
+| accepted component-guard selected bridges | 0 | n/a | n/a |
+| component-guard contained / novel filtered rows | 3 / 10 | n/a | n/a |
+| AT4G ready / selected terminal bridges | 1 / 0 | n/a | n/a |
+| relaxed k13 terminal-walk candidates | 0 | n/a | n/a |
+| guard status vs Cycle169 | pass | n/a | n/a |
+| guard status vs Cycle160 | pass | n/a | n/a |
+
 ## Cycle 169 Performance Snapshot
 
 Cycle 169 adds narrow replay filters to the terminal-extension materializer:

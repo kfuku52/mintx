@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 170 adds component-context evidence to
+  `bench/probe_partial_terminal_mate_chain_bridges.py`. Terminal mate-chain
+  bridge rows now report `selected_component_kmers`,
+  `selected_component_existing_kmers`, `selected_component_novel_kmers`,
+  `selected_component_novel_fraction`, and
+  `selected_component_contained`, and the probe can reject rows with
+  `--reject-selected-component-contained`,
+  `--require-selected-component-novel-kmers`, or
+  `--max-selected-component-novel-kmers`. The broad current k13 surface has
+  `18` terminal pair-window candidates, `67` mate-read candidates, `33`
+  mate-chain records, and `231` ready bridges. Without the new component
+  guard, `13` rows pass selection and `2` AT1G30814 rows are selected: one is
+  fully component-contained (`541 / 541` selected 25-mers already present,
+  `0` novel) and adds no transcript coverage, while the other carries `25`
+  component-novel 25-mers and replay creates `1` uncontained/path-chimeric
+  record without interval, k-mer, or full-recall gain. The accepted Cycle170
+  guard uses `--reject-selected-component-contained` and
+  `--max-selected-component-novel-kmers 0`, selecting `0` bridges and filtering
+  `3` component-contained rows plus `10` component-novel rows. Full recall,
+  truth-contained recall, full/contained recall, partial recall, mean
+  transcript coverage, k-mer recall, precision, uncontained, and path-chimeric
+  are unchanged from Cycle169; this is a guard/diagnostic cycle, not a recall
+  gain. Versus Cycle160, the run preserves the accumulated `11 / 300` interval
+  and `12 / 300` k-mer improvements with no regressions. The cycle-numbered
+  performance table is
+  `work/readterm-partial-to-full-cycle170/cycle170_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle170/cycle170_performance_details.tsv`.
+  AT4G10925 remains blocked: the current all-terminal k13 surface has one
+  AT4G terminal bridge candidate but `terminal_boundary_extension_bases=0`,
+  and the relaxed k13 terminal-walk probe has `0` walk candidates. The next
+  cycle should either turn AT4G's mate-before-terminal evidence into a true
+  upstream boundary movement or add an additional truth-free safety signal for
+  component-novel terminal/mate bridges before allowing any nonzero novel
+  component-kmer replay;
 - Cycle 169 adds narrow replay filters to
   `bench/materialize_partial_terminal_extensions.py`: `--candidate-id`,
   `--gene-id`, `--transcript`, and `--terminal-record`. This lets relaxed

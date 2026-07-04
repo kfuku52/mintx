@@ -56,6 +56,12 @@ BRIDGE_FIELDS = [
     "selected_trim_right_bases",
     "selected_read_kmer_trim_left_bases",
     "selected_read_kmer_trim_right_bases",
+    "selected_component_kmer_k",
+    "selected_component_kmers",
+    "selected_component_existing_kmers",
+    "selected_component_novel_kmers",
+    "selected_component_novel_fraction",
+    "selected_component_contained",
     "materialized_bases",
     "materialization_ready",
     "selected",
@@ -81,6 +87,9 @@ SUMMARY_FIELDS = [
     "selected_terminal_boundary_filtered_rows",
     "selected_read_kmer_trim_required_filtered_rows",
     "selected_trim_filtered_rows",
+    "selected_component_contained_filtered_rows",
+    "selected_component_novel_required_filtered_rows",
+    "selected_component_novel_filtered_rows",
     "selected_read_kmer_trimmed_rows",
     "no_local_walk_rows",
     "ambiguous_rows",
@@ -106,6 +115,10 @@ SUMMARY_FIELDS = [
     "selected_read_kmer_trim_k",
     "selected_read_kmer_trim_min_count",
     "selected_read_kmer_trim_ends",
+    "selected_component_kmer_k",
+    "reject_selected_component_contained",
+    "require_selected_component_novel_kmers",
+    "max_selected_component_novel_kmers",
     "terminal_pair_windows",
     "component_fasta",
     "mate_chains",
@@ -226,6 +239,27 @@ def main() -> int:
         action="store_true",
         help="only select rows where optional read-kmer trimming removes at least one base",
     )
+    parser.add_argument(
+        "--selected-component-kmer-k",
+        type=int,
+        default=25,
+        help="k-mer size used to measure selected bridge novelty versus component records",
+    )
+    parser.add_argument(
+        "--reject-selected-component-contained",
+        action="store_true",
+        help="reject selected bridge candidates already contained in an input component record",
+    )
+    parser.add_argument(
+        "--require-selected-component-novel-kmers",
+        action="store_true",
+        help="only select bridge candidates with at least one k-mer absent from input components",
+    )
+    parser.add_argument(
+        "--max-selected-component-novel-kmers",
+        type=int,
+        help="maximum component-novel k-mers allowed in a selected bridge candidate",
+    )
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
     parser.add_argument(
@@ -296,6 +330,13 @@ def main() -> int:
         parser.error("--selected-read-kmer-trim-k must be positive")
     if args.selected_read_kmer_trim_min_count < 0:
         parser.error("--selected-read-kmer-trim-min-count must be non-negative")
+    if args.selected_component_kmer_k <= 0:
+        parser.error("--selected-component-kmer-k must be positive")
+    if (
+        args.max_selected_component_novel_kmers is not None
+        and args.max_selected_component_novel_kmers < 0
+    ):
+        parser.error("--max-selected-component-novel-kmers must be non-negative")
     if args.max_paths <= 0:
         parser.error("--max-paths must be positive")
 
@@ -313,6 +354,13 @@ def main() -> int:
     rows.sort(key=row_sort_key)
     for index, row in enumerate(rows, start=1):
         row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
+    component_evidence = build_component_selection_evidence(component_records, args)
+    annotate_component_selection_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        component_evidence,
+    )
 
     selected = select_materialization_rows(
         rows,
@@ -593,6 +641,12 @@ def result_row(
         "selected_trim_right_bases": "0",
         "selected_read_kmer_trim_left_bases": "0",
         "selected_read_kmer_trim_right_bases": "0",
+        "selected_component_kmer_k": str(args.selected_component_kmer_k),
+        "selected_component_kmers": "0",
+        "selected_component_existing_kmers": "0",
+        "selected_component_novel_kmers": "0",
+        "selected_component_novel_fraction": "0",
+        "selected_component_contained": "false",
         "materialized_bases": "",
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
@@ -767,6 +821,22 @@ def selected_row_allowed(
         return False
     if len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0:
         return False
+    if (
+        getattr(args, "reject_selected_component_contained", False)
+        and row.get("selected_component_contained", "false") == "true"
+    ):
+        return False
+    if (
+        getattr(args, "require_selected_component_novel_kmers", False)
+        and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
+    ):
+        return False
+    max_novel = getattr(args, "max_selected_component_novel_kmers", None)
+    if (
+        max_novel is not None
+        and parse_int(row.get("selected_component_novel_kmers", "0")) > max_novel
+    ):
+        return False
     return True
 
 
@@ -890,6 +960,67 @@ def selected_read_kmer_trim_counts(
         for offset in range(0, len(read) - k + 1):
             counts[canonical_kmer(read[offset : offset + k])] += 1
     return counts
+
+
+@dataclass(frozen=True)
+class ComponentSelectionEvidence:
+    kmers: set[str]
+    sequences: list[str]
+
+
+def build_component_selection_evidence(
+    records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> ComponentSelectionEvidence:
+    k = args.selected_component_kmer_k
+    kmers: set[str] = set()
+    sequences: list[str] = []
+    for record in records:
+        seq = record.seq.upper()
+        sequences.append(seq)
+        sequences.append(reverse_complement(seq))
+        kmers.update(sequence_kmers(seq, k))
+    return ComponentSelectionEvidence(kmers, sequences)
+
+
+def annotate_component_selection_evidence(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    evidence: ComponentSelectionEvidence,
+) -> None:
+    for row in rows:
+        sequence = trimmed_bridge_sequence(row, args, read_trim_counts)
+        row["selected_component_kmer_k"] = str(args.selected_component_kmer_k)
+        if not sequence:
+            row["selected_component_kmers"] = "0"
+            row["selected_component_existing_kmers"] = "0"
+            row["selected_component_novel_kmers"] = "0"
+            row["selected_component_novel_fraction"] = "0"
+            row["selected_component_contained"] = "false"
+            continue
+        kmers = sequence_kmers(sequence, args.selected_component_kmer_k)
+        existing = sum(kmer in evidence.kmers for kmer in kmers)
+        novel = len(kmers) - existing
+        contained = any(sequence in component for component in evidence.sequences)
+        row["selected_component_kmers"] = str(len(kmers))
+        row["selected_component_existing_kmers"] = str(existing)
+        row["selected_component_novel_kmers"] = str(novel)
+        row["selected_component_novel_fraction"] = (
+            f"{(novel / len(kmers)):.12g}" if kmers else "0"
+        )
+        row["selected_component_contained"] = "true" if contained else "false"
+
+
+def sequence_kmers(sequence: str, k: int) -> set[str]:
+    seq = sequence.upper()
+    if k <= 0 or len(seq) < k:
+        return set()
+    return {
+        canonical_kmer(seq[offset : offset + k])
+        for offset in range(0, len(seq) - k + 1)
+        if "N" not in seq[offset : offset + k]
+    }
 
 
 def canonical_kmer(kmer: str) -> str:
@@ -1018,6 +1149,52 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_component_contained_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and args.reject_selected_component_contained
+                and row.get("selected_component_contained", "false") == "true"
+                for row in ready_rows
+            )
+        ),
+        "selected_component_novel_required_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and component_contained_selection_allowed(row, args)
+                and args.require_selected_component_novel_kmers
+                and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
+                for row in ready_rows
+            )
+        ),
+        "selected_component_novel_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and component_contained_selection_allowed(row, args)
+                and component_novel_required_selection_allowed(row, args)
+                and args.max_selected_component_novel_kmers is not None
+                and parse_int(row.get("selected_component_novel_kmers", "0"))
+                > args.max_selected_component_novel_kmers
+                for row in ready_rows
+            )
+        ),
         "selected_read_kmer_trimmed_rows": str(
             sum(
                 parse_int(row.get("selected_read_kmer_trim_left_bases", "0")) > 0
@@ -1062,6 +1239,18 @@ def summary_row(
         "selected_read_kmer_trim_k": str(args.selected_read_kmer_trim_k),
         "selected_read_kmer_trim_min_count": str(args.selected_read_kmer_trim_min_count),
         "selected_read_kmer_trim_ends": args.selected_read_kmer_trim_ends,
+        "selected_component_kmer_k": str(args.selected_component_kmer_k),
+        "reject_selected_component_contained": (
+            "true" if args.reject_selected_component_contained else "false"
+        ),
+        "require_selected_component_novel_kmers": (
+            "true" if args.require_selected_component_novel_kmers else "false"
+        ),
+        "max_selected_component_novel_kmers": (
+            ""
+            if args.max_selected_component_novel_kmers is None
+            else str(args.max_selected_component_novel_kmers)
+        ),
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
         "mate_chains": str(args.mate_chains),
@@ -1111,6 +1300,31 @@ def read_kmer_trim_required_selection_allowed(
         return True
     trim = selected_trim_bases(row, args, read_trim_counts)
     return trim["read_left"] + trim["read_right"] > 0
+
+
+def selected_trim_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> bool:
+    return len(trimmed_bridge_sequence(row, args, read_trim_counts)) > 0
+
+
+def component_contained_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return (
+        not getattr(args, "reject_selected_component_contained", False)
+        or row.get("selected_component_contained", "false") != "true"
+    )
+
+
+def component_novel_required_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        not getattr(args, "require_selected_component_novel_kmers", False)
+        or parse_int(row.get("selected_component_novel_kmers", "0")) > 0
+    )
 
 
 def terminal_bridge_row(row: dict[str, str]) -> bool:
@@ -1185,11 +1399,20 @@ def selection_reason(args: argparse.Namespace) -> str:
         if args.require_selected_read_kmer_trim
         else ""
     )
+    component_filters = ""
+    if args.reject_selected_component_contained:
+        component_filters += ";reject_component_contained"
+    if args.require_selected_component_novel_kmers:
+        component_filters += ";component_novel_kmers>0"
+    if args.max_selected_component_novel_kmers is not None:
+        component_filters += (
+            f";component_novel_kmers<={args.max_selected_component_novel_kmers}"
+        )
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
         f"{safe}{boundary}{trim}{read_trim}{require_read_trim};"
-        "non_overlapping_source_records"
+        f"non_overlapping_source_records{component_filters}"
     )
 
 

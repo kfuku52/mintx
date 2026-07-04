@@ -202,6 +202,70 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             [],
         )
 
+    def test_component_selection_evidence_marks_contained_and_novel_kmers(self) -> None:
+        args = SimpleNamespace(
+            selected_component_kmer_k=4,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+        )
+        evidence = BRIDGES.build_component_selection_evidence(
+            [BRIDGES.FastaRecord("component1", "AAAACCCCGGGG")],
+            args,
+        )
+        rows = [
+            {"bridge_sequence": "AACCCCGG"},
+            {"bridge_sequence": "AACCCCTT"},
+        ]
+
+        BRIDGES.annotate_component_selection_evidence(rows, args, None, evidence)
+
+        self.assertEqual(rows[0]["selected_component_contained"], "true")
+        self.assertEqual(rows[0]["selected_component_novel_kmers"], "0")
+        self.assertEqual(rows[1]["selected_component_contained"], "false")
+        self.assertGreater(int(rows[1]["selected_component_novel_kmers"]), 0)
+
+    def test_component_selection_filters_reject_contained_and_too_novel_rows(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=False,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=False,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            reject_selected_component_contained=True,
+            require_selected_component_novel_kmers=False,
+            max_selected_component_novel_kmers=None,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "10",
+            "bridge_sequence": "AAAACCCCGGGG",
+            "selected_component_contained": "true",
+            "selected_component_novel_kmers": "0",
+        }
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.reject_selected_component_contained = False
+        args.require_selected_component_novel_kmers = True
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_kmers"] = "3"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.max_selected_component_novel_kmers = 2
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
     def test_side_aware_left_terminal_bridge_outputs_forward_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
