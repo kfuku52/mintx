@@ -4834,6 +4834,90 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 168 Performance Snapshot
+
+Cycle 168 adds an explicit remaining-gap gate to terminal-extension
+materialization. `bench/materialize_partial_terminal_extensions.py` now reports
+`gap_remaining_bases` in applied TSV rows and FASTA headers, summarizes
+`top_gap_remaining_bases`, and accepts
+`--max-candidate-gap-remaining-bases` to reject walk candidates that still leave
+too much of the reported terminal gap after extension. This turns the
+Cycle167/168 chain-continuation replay into a measurable gap-closing selector
+instead of another generic max-extension append.
+
+The accepted Cycle168 replay starts from the Cycle167 final assembly and
+continues the AT3G63400.4 right-side chain under
+`--require-walk-chain-continuation`, read-kmer safety, gap overrun `0`, and
+remaining-gap caps. Round 1 extends `partial_terminal_extension_87` by `80` bp
+to `partial_terminal_extension_88`, leaving `116` bp of right gap. Round 2
+then uses a dominant-branch max-extension candidate with `branch_points=2`,
+`branch_min_count_ratio=4`, `branch_max_second_count=1`, and read-kmer safety
+`pass` (`0` novel 25-mers, support fraction `1.0`) to add the exact remaining
+`116` bp and emit `partial_terminal_extension_89` with
+`gap_remaining_bases=0`. AT3G63400.4 right gap moves from Cycle167 `196` bp to
+`0` bp, and its interval coverage moves
+`0.1520112254443405 -> 0.24368568755846587`.
+
+Full transcript recall, truth-contained recall, and full-or-contained recall
+remain explicitly `0`; this closes one side of one partial transcript but does
+not yet produce a full transcript because AT3G63400.4 still has a `1617` bp
+left gap. The global gain is therefore still partial-depth movement: mean
+transcript coverage improves
+`0.19217995873265864 -> 0.19248554027303905` versus Cycle167, while
+precision/uncontained/path-chimeric remain `1.0`/`0`/`0` and record inflation
+does not increase. The all-transcript guard passes versus Cycle167 with
+`1 / 300` interval improvements, `0` interval regressions, `0` k-mer
+regressions, and `0` full-recall losses. Versus the explicit Cycle158
+10-cycle baseline, Cycle168 has `11 / 300` interval improvements and `12 / 300`
+k-mer improvements with no regressions.
+
+Cycle 168 chain-continuation gap-closing audit:
+`work/readterm-partial-to-full-cycle168/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle168/cycle168_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle168/cycle168_performance_details.tsv`.
+Cycle 158 is the explicit 10-cycle baseline and Cycle 167 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 158 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18933985057291283 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56796 | 1412.9966666666667 |
+| 167 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19217995873265864 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58597 | 1410.8433333333332 |
+| 168 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.19248554027303905 | 0.09905468747332881 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58793 | 1410.8433333333332 |
+
+| metric | Cycle 168 current | delta Cycle 168 vs Cycle 167 | delta Cycle 168 vs Cycle 158 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.19248554027303905 | +0.00030558154038041 | +0.00314568970012622 |
+| seed3 replay k-mer recall | 0.09905468747332881 | 0 | +0.00049501739388705 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.8033333333333333 | 0 | +0.01 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58793 | +196 | +1997 |
+| seed3 replay mean largest gap bases | 1410.8433333333332 | 0 | -2.1533333333335 |
+| accepted chain rounds | 2 | n/a | n/a |
+| round1 extension / remaining gap | 80 / 116 | n/a | n/a |
+| round2 extension / remaining gap | 116 / 0 | n/a | n/a |
+| round2 branch guard | dominant_branch_max_extension, points 2, ratio 4, second 1 | n/a | n/a |
+| accepted gene/transcript | AT3G63400 / AT3G63400.4 | n/a | n/a |
+| AT3G63400.4 right gap | 0 | -196 | n/a |
+| guard status vs Cycle167 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle167 | 1 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle167 | 0 / 0 | n/a | n/a |
+| guard status vs Cycle158 | pass | n/a | n/a |
+| interval improved/worsened rows vs Cycle158 | 11 / 0 | n/a | n/a |
+| k-mer improved/worsened rows vs Cycle158 | 12 / 0 | n/a | n/a |
+| post-refresh terminal targets | 18 | n/a | n/a |
+| post-refresh terminal-walk candidates | 0 | n/a | n/a |
+| next top terminal backlog | AT4G10925.3 left gap 169 | n/a | n/a |
+
 ## Cycle 167 Performance Snapshot
 
 Cycle 167 converts the Cycle166 truth-guided trim into a truth-free selected

@@ -6,6 +6,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 168 adds a remaining-gap gate to terminal-extension materialization.
+  `bench/materialize_partial_terminal_extensions.py` now reports
+  `gap_remaining_bases` in applied TSV rows and FASTA headers, summarizes
+  `top_gap_remaining_bases`, and accepts
+  `--max-candidate-gap-remaining-bases` to reject walk candidates that still
+  leave too much of the reported terminal gap after extension. The accepted
+  replay starts from Cycle167, requires AT3G63400.4 right-side chain
+  continuation, read-kmer safety, gap overrun `0`, and remaining-gap caps.
+  Round 1 extends `partial_terminal_extension_87` by `80` bp to
+  `partial_terminal_extension_88`, leaving `116` bp. Round 2 uses a
+  `dominant_branch_max_extension` candidate with `branch_points=2`,
+  `branch_min_count_ratio=4`, `branch_max_second_count=1`, and read-kmer
+  safety `pass` (`0` novel 25-mers, support fraction `1.0`) to add the exact
+  remaining `116` bp and emit `partial_terminal_extension_89` with
+  `gap_remaining_bases=0`. AT3G63400.4 right gap moves
+  `196 -> 0`, and interval coverage moves
+  `0.1520112254443405 -> 0.24368568755846587`. Full recall,
+  truth-contained recall, and full/contained recall remain explicitly `0`
+  because the same transcript still has a `1617` bp left gap; this is a
+  one-side gap closure, not a full transcript conversion. Mean transcript
+  coverage improves
+  `0.19217995873265864 -> 0.19248554027303905`, while interval-75 recall and
+  k-mer recall remain `0.056666666666666664` and `0.09905468747332881`, and
+  precision/uncontained/path-chimeric remain `1.0`/`0`/`0`. The guard passes
+  versus Cycle167 with `1 / 300` interval improvements and no interval, k-mer,
+  status, or full-recall regressions, and versus Cycle158 with `11 / 300`
+  interval and `12 / 300` k-mer improvements. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle168/cycle168_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle168/cycle168_performance_details.tsv`.
+  Post-refresh has `18` terminal targets and `0` terminal-walk candidates
+  under the stricter k=21 settings; AT4G10925.3 left gap `169` is again the
+  top backlog, while AT3G63400.4 now needs a left-side bridge/extend/stitch;
 - Cycle 167 turns the Cycle166 truth-guided trim into a truth-free selected
   read-kmer end-trim selector for terminal mate-chain bridges.
   `bench/probe_partial_terminal_mate_chain_bridges.py` now supports
