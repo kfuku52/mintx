@@ -363,6 +363,20 @@ It raises interval-25 recall from `0.36333333333333334` to
 `0.214881073199733` with precision `1.0`, `0` uncontained records, and
 path-chimeric rate `0.0`; record inflation rises to `1.02` because the terminal
 target is deliberately retained.
+Paired mate-chain bridges are a separate scaffold-style evidence surface, not a
+terminal-extension shortcut. `--allow-selected-paired-mate-chain-bridge` is the
+narrow Cycle248 opt-in for mate-source to mate-target rows: the bridge must have
+no terminal record occurrence, zero selected terminal-extension bases, nonzero
+component-novel k-mers, perfect bridge read-kmer support, no component
+containment, enough total mate source-candidate count, at least one chained
+mate-overlap side, and the normal component-novel paired/source-paired support
+gates. This lets one AT4G35440 singleton-to-chain mate bridge through while the
+unsafe high-novel AT4G03450 terminal-to-singleton diagnostic remains rejected.
+The Cycle248 replay improves mean transcript coverage from `0.214881073199733`
+to `0.2149934596194692`, k-mer recall from `0.11613790843202387` to
+`0.11628812060672063`, and mean largest gap from `1398.4866666666667` to
+`1398.3333333333333`, with k-mer precision `1.0`, `0` uncontained records, and
+path-chimeric rate `0.0`.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

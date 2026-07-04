@@ -6,6 +6,60 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 248 adds a paired mate-chain bridge gate, borrowing the conservative
+  part of Trinity/rnaSPAdes-style paired scaffolding without accepting broad
+  singleton terminal extensions. Regenerating the terminal/mate surface from
+  the Cycle247 replay gives the same `376` terminal targets and `375`
+  pair-window candidates, but `421` mate-sequence candidates. The new opt-in
+  `--allow-selected-paired-mate-chain-bridge` lets mate-to-mate rows bypass the
+  terminal-source and terminal-extension gates only when there is no terminal
+  record in the materialized bridge, both endpoints are mate-derived, one side
+  has chained mate-overlap support, the total mate source-candidate count meets
+  the configured floor, the bridge is fully read-kmer supported, the component
+  is not contained, and the component-novel bases pass the existing paired and
+  source-paired novelty gates.
+
+  The official Cycle248 replay starts from the Cycle247 retained-terminal-target
+  replay and enables the paired mate-chain bridge gate with total mate
+  source-candidate count `>=3` and max mate-chain overlap `>=20`. It selects one
+  AT4G35440 mate-to-mate bridge
+  (`partial_terminal_mate_single_294` to `partial_terminal_mate_chain_38`) with
+  `229` materialized bases, `215/215` read-supported bridge k-mers, `44`
+  component-novel k-mers, `31/44` paired-supported component-novel k-mers, and
+  `31/44` source-paired component-novel k-mers. The selected row has no
+  terminal record occurrence and is not a terminal-extension materialization;
+  it drops the two mate-chain/singleton source records and emits one paired
+  bridge record.
+
+  This is again a partial-to-full conversion step rather than a full-recall
+  jump. Full, contained, and full+contained recall remain `0`, and partial
+  transcript recall remains `0.6533333333333333`, but mean transcript coverage
+  increases from `0.214881073199733` to `0.2149934596194692`, k-mer recall
+  increases from `0.11613790843202387` to `0.11628812060672063`, and mean
+  largest gap falls from `1398.4866666666667` to `1398.3333333333333`. K-mer
+  precision remains `1.0`, uncontained contigs remain `0`, and path-chimeric
+  rate remains `0.0`. The all-transcript delta guard passes with `2`
+  interval-improved rows, `2` k-mer-improved rows, `0` interval/k-mer/status/full
+  losses, and AT4G35440.1/2 each gain `44` covered bases. A high-novel
+  AT4G03450 terminal-to-singleton diagnostic was rejected because it introduced
+  one uncontained/path-chimeric record and lowered k-mer precision to
+  `0.9992962702322308`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle238 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13333333333333333 | 0.06 | 0.21345866082202405 | 0.11555071538548199 | 1.0 | 0 | 0.0 | 1.0133333333333334 | 304 | 83439 | 1399.3566666666666 |
+  | Cycle247 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.214881073199733 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.02 | 306 | 84385 | 1398.4866666666667 |
+  | Cycle248 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.2149934596194692 | 0.11628812060672063 | 1.0 | 0 | 0.0 | 1.0233333333333334 | 307 | 84614 | 1398.3333333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle248/cycle248_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle248/cycle248_performance_details.tsv`.
+  The next fullization cycle should use the AT4G35440 paired bridge as a new
+  two-sided anchor: either regenerate terminal windows around the new bridge
+  record or add a truth-free mate-chain bridge compaction/extension guard that
+  requires a second independent chained mate side before accepting more
+  singleton-supported mate-to-mate rows.
 - Cycle 247 adds a retained-terminal-target zero-novel bridge path for the
   refreshed terminal-mate surface. Cycle246 showed that dropping a contained
   terminal target for a zero-novel mate-to-terminal bridge can lose isoform
