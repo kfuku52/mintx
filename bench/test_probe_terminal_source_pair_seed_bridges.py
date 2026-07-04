@@ -88,7 +88,7 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["seed_bridge_candidate_rows"], "1")
             self.assertEqual(summary_row["carrier_duplicate_walk_rows"], "1")
 
-    def test_rejects_seed_walk_with_unsupported_terminal_prefix_junction(self) -> None:
+    def test_promotes_read_context_when_terminal_prefix_junction_is_unsupported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             component = root / "components.fa"
@@ -138,8 +138,68 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             )
 
             row = read_tsv(out)[0]
-            self.assertEqual(row["status"], "junction_unsupported_seed_bridge")
+            self.assertEqual(row["status"], "read_context_seed_bridge_candidate")
             self.assertEqual(row["junction_read_support_pass"], "false")
+            self.assertEqual(row["read_context_support_pass"], "true")
+            self.assertEqual(row["read_context_best_read"], "r1")
+            self.assertEqual(row["read_context_best_left_bases"], "4")
+            self.assertEqual(row["read_context_best_right_bridge_bases"], "11")
+            self.assertIn("TTTTCCCCGG", row["read_context_sequence"])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["read_context_seed_bridge_candidate_rows"], "1")
+
+    def test_rejects_seed_walk_without_read_context_rescue(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "components.fa"
+            component.write_text(">terminalA\nAAAACCCC\n")
+            source_pairs = root / "pairs.tsv"
+            source_pairs.write_text(
+                "candidate_id\tclassification\tlabel\tgene_id\ttranscript\tterminal_record\t"
+                "terminal_side\tboundary_kmers\tmate_read_names\tmate_sequence_bases\t"
+                "mate_sequence\tcomponent_novel_kmers\tselection_reason\n"
+                "pair_bad_junction\tnoncarrier_mate_candidate\tcycleX\tgene1\ttx1\t"
+                "terminalA\tright\tCCCC\tr1/2\t8\tTATATATA\t4\tseeded\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@r1\nCCCCGGATATATATA\n+\n###############\n")
+            right.write_text("@r1\nTATATATA\n+\n########\n")
+            out = root / "bridges.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--source-pairs",
+                    str(source_pairs),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--terminal-record",
+                    "terminalA",
+                    "--walk-k",
+                    "4",
+                    "--junction-k",
+                    "8",
+                    "--max-extension-bases",
+                    "40",
+                    "--no-scan-revcomp",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "junction_unsupported_seed_bridge")
+            self.assertEqual(row["read_context_support_pass"], "false")
             self.assertLess(
                 int(row["junction_read_supported_kmers"]),
                 int(row["junction_context_kmers"]),

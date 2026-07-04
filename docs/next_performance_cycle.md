@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 187 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
+  read-context rescue surface for pair-seed bridges whose already-emitted
+  terminal prefix fails the junction k-mer support gate. The probe now scans
+  reads containing the terminal boundary and the bridge prefix, records the best
+  alternate boundary-left context, and distinguishes
+  `read_context_seed_bridge_candidate` from plain
+  `junction_unsupported_seed_bridge`. On AT1G30814.2, the reverse-complement
+  scan remains ambiguous (`4` noncarrier paths, `1`
+  `ambiguous_noncarrier_walk`), but the written-orientation replay now moves
+  `terminal_source_pair_candidate_1` from Cycle186's unsupported-junction class
+  to `read_context_seed_bridge_candidate`: `2` noncarrier paths, best extension
+  `162` bp, `2` read-context candidates, best read `read1896/1`, `14` left
+  context bases, `35` bridge-matching right bases, and read-context junction
+  support fraction `1.0` versus the emitted-prefix junction support fraction
+  `0.666666666667`. `terminal_source_pair_candidate_2` remains
+  `no_seed_bridge`. A diagnostic materialization of the best read-context
+  sequence is still rejected: it preserves precision at `1.0` and raises k-mer
+  recall by `0.000153626087758`, but it adds `1` uncontained and `1`
+  path-chimeric record while full/contained recall and mean transcript coverage
+  stay unchanged. Therefore Cycle187 accepts no new materialized sequence. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle187/cycle187_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle187/cycle187_performance_details.tsv`:
+  Cycle177, Cycle186, and Cycle187 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should score
+  pair-seed paths by paired-end consistency and isoform-local branch order
+  before extending past the read-supported context, because the current
+  read-context bridge has perfect k-mer support but fails as an ordered
+  contained path;
 - Cycle 186 adds `bench/probe_terminal_source_pair_seed_bridges.py`, a
   paired-read seed bridge probe for the Cycle185 noncarrier mate-read surface.
   The probe borrows the mature assembler pattern of read-pair anchored graph

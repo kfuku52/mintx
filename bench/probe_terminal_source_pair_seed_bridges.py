@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,6 @@ from probe_partial_terminal_walk_extensions import (
     FastaRecord,
     build_kmer_graph,
     read_fasta,
-    read_fastx,
     reverse_complement,
     write_tsv,
 )
@@ -58,6 +58,16 @@ BRIDGE_FIELDS = [
     "junction_read_supported_kmers",
     "junction_read_support_fraction",
     "junction_read_support_pass",
+    "read_context_candidate_count",
+    "read_context_support_pass",
+    "read_context_best_read",
+    "read_context_best_orientation",
+    "read_context_best_left_bases",
+    "read_context_best_right_bridge_bases",
+    "read_context_junction_context_kmers",
+    "read_context_junction_read_supported_kmers",
+    "read_context_junction_read_support_fraction",
+    "read_context_sequence",
     "component_novel_kmers",
     "source_pair_selection_reason",
     "selection_reason",
@@ -69,6 +79,7 @@ SUMMARY_FIELDS = [
     "candidate_rows",
     "attempted_rows",
     "seed_bridge_candidate_rows",
+    "read_context_seed_bridge_candidate_rows",
     "ambiguous_noncarrier_walk_rows",
     "junction_unsupported_seed_bridge_rows",
     "carrier_duplicate_walk_rows",
@@ -94,6 +105,7 @@ SUMMARY_FIELDS = [
     "carrier_duplicate_min_match_fraction",
     "junction_k",
     "min_junction_read_kmer_support_fraction",
+    "min_read_context_right_bases",
     "mate_seed_mode",
     "source_pairs",
     "component_fasta",
@@ -129,6 +141,26 @@ class CarrierMatch:
     bases: int
     fraction: float
     duplicate: bool
+
+
+@dataclass(frozen=True)
+class ReadRecord:
+    name: str
+    seq: str
+
+
+@dataclass(frozen=True)
+class ReadContextEvidence:
+    read_name: str
+    orientation: str
+    left_bases: int
+    right_bridge_bases: int
+    context_kmers: int
+    supported_kmers: int
+    support_fraction: float
+    sequence: str
+    candidate_count: int
+    passed: bool
 
 
 def main() -> int:
@@ -167,6 +199,12 @@ def main() -> int:
     parser.add_argument("--junction-k", type=int, default=25)
     parser.add_argument("--min-junction-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument(
+        "--min-read-context-right-bases",
+        type=int,
+        default=9,
+        help="minimum bridge-matching bases after the boundary in a read-context candidate",
+    )
+    parser.add_argument(
         "--no-scan-revcomp",
         action="store_true",
         help="only scan read sequences as written when building the read graph",
@@ -183,7 +221,8 @@ def main() -> int:
     record_by_name = {record.name: record for record in records}
     carriers = carrier_records(record_by_name, args.carrier_record)
 
-    reads = read_fastx(args.left) + read_fastx(args.right)
+    read_records = read_fastx_records(args.left) + read_fastx_records(args.right)
+    reads = [record.seq for record in read_records]
     read_kmers = build_read_kmer_set(reads, args.junction_k)
     graph = build_kmer_graph(
         reads,
@@ -193,7 +232,7 @@ def main() -> int:
     )
 
     out_rows = [
-        probe_row(row, row_index, record_by_name, carriers, graph, read_kmers, args)
+        probe_row(row, row_index, record_by_name, carriers, graph, read_kmers, read_records, args)
         for row_index, row in enumerate(candidate_rows, start=1)
     ]
     write_tsv(args.out, out_rows, BRIDGE_FIELDS)
@@ -230,6 +269,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--junction-k must be non-negative")
     if not 0 <= args.min_junction_read_kmer_support_fraction <= 1:
         parser.error("--min-junction-read-kmer-support-fraction must be in [0, 1]")
+    if args.min_read_context_right_bases < 0:
+        parser.error("--min-read-context-right-bases must be non-negative")
 
 
 def filtered_candidate_rows(
@@ -272,6 +313,7 @@ def probe_row(
     carriers: list[FastaRecord],
     graph: dict[str, dict[str, int]],
     read_kmers: set[str],
+    read_records: list[ReadRecord],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     terminal_name = row.get("terminal_record", "")
@@ -329,12 +371,20 @@ def probe_row(
     status = "no_seed_bridge"
     selection_reason = "no read-graph walk from terminal boundary to noncarrier mate seed"
     junction = junction_read_support(terminal, row, best, read_kmers, args) if best else {}
+    read_context = (
+        read_context_junction_support(best, read_kmers, read_records, args) if best else {}
+    )
     if best is not None:
         ready_extensions = unique_maximal_candidate_extensions(ready, args.walk_k)
         if len(ready_extensions) > args.max_ready_noncarrier_paths:
             status = "ambiguous_noncarrier_walk"
             selection_reason = (
                 "multiple noncarrier read-graph walks reach mate seeds; keep as probe-only"
+            )
+        elif ready and read_context.get("pass", False) and junction and not junction.get("pass", False):
+            status = "read_context_seed_bridge_candidate"
+            selection_reason = (
+                "read-supported alternate boundary-left context rescues the seed-bridge junction"
             )
         elif ready and junction and not junction.get("pass", False):
             status = "junction_unsupported_seed_bridge"
@@ -385,6 +435,7 @@ def probe_row(
             }
         )
         out.update(format_junction_evidence(junction))
+        out.update(format_read_context_evidence(read_context))
     return out
 
 
@@ -429,6 +480,16 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         "junction_read_supported_kmers": "0",
         "junction_read_support_fraction": "0",
         "junction_read_support_pass": "false",
+        "read_context_candidate_count": "0",
+        "read_context_support_pass": "false",
+        "read_context_best_read": "",
+        "read_context_best_orientation": "",
+        "read_context_best_left_bases": "0",
+        "read_context_best_right_bridge_bases": "0",
+        "read_context_junction_context_kmers": "0",
+        "read_context_junction_read_supported_kmers": "0",
+        "read_context_junction_read_support_fraction": "0",
+        "read_context_sequence": "",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
         "selection_reason": "",
@@ -606,6 +667,158 @@ def format_junction_evidence(evidence: dict[str, int | float | bool]) -> dict[st
     }
 
 
+def read_context_junction_support(
+    candidate: tuple[WalkPath, str, TargetSeed, CarrierMatch],
+    read_kmers: set[str],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, int | float | bool | str]:
+    path, boundary, target, _match = candidate
+    extension = candidate_extension_sequence(path, target, args.walk_k)
+    contexts: list[ReadContextEvidence] = []
+    for record in read_records:
+        oriented = [("+", record.seq.upper())]
+        if not args.no_scan_revcomp:
+            rc = reverse_complement(record.seq.upper())
+            if rc != record.seq.upper():
+                oriented.append(("-", rc))
+        for orientation, sequence in oriented:
+            offset = sequence.find(boundary)
+            while offset >= 0:
+                right_bases = matching_prefix_bases(
+                    sequence[offset + len(boundary) :],
+                    extension,
+                )
+                left_start = max(0, offset - max(args.junction_k - 1, 0))
+                left_context = sequence[left_start:offset]
+                if right_bases >= args.min_read_context_right_bases and left_context:
+                    context = score_read_context(
+                        record.name,
+                        orientation,
+                        left_context,
+                        boundary,
+                        extension,
+                        right_bases,
+                        read_kmers,
+                        args,
+                    )
+                    contexts.append(context)
+                offset = sequence.find(boundary, offset + 1)
+    if not contexts:
+        return {
+            "candidate_count": 0,
+            "pass": False,
+            "read_name": "",
+            "orientation": "",
+            "left_bases": 0,
+            "right_bridge_bases": 0,
+            "context_kmers": 0,
+            "supported_kmers": 0,
+            "support_fraction": 0.0,
+            "sequence": "",
+        }
+    contexts.sort(key=read_context_sort_key)
+    best = contexts[0]
+    return {
+        "candidate_count": len(contexts),
+        "pass": best.passed,
+        "read_name": best.read_name,
+        "orientation": best.orientation,
+        "left_bases": best.left_bases,
+        "right_bridge_bases": best.right_bridge_bases,
+        "context_kmers": best.context_kmers,
+        "supported_kmers": best.supported_kmers,
+        "support_fraction": best.support_fraction,
+        "sequence": best.sequence,
+    }
+
+
+def score_read_context(
+    read_name: str,
+    orientation: str,
+    left_context: str,
+    boundary: str,
+    extension: str,
+    right_bases: int,
+    read_kmers: set[str],
+    args: argparse.Namespace,
+) -> ReadContextEvidence:
+    sequence = left_context + boundary + extension
+    boundary_end = len(left_context) + len(boundary)
+    context = junction_context_kmers(sequence, boundary_end, args.junction_k)
+    supported = sum(1 for kmer in context if canonical_kmer(kmer) in read_kmers)
+    fraction = supported / len(context) if context else 1.0
+    passed = (
+        bool(context)
+        and fraction >= args.min_junction_read_kmer_support_fraction
+        and right_bases >= args.min_read_context_right_bases
+    )
+    return ReadContextEvidence(
+        read_name=read_name,
+        orientation=orientation,
+        left_bases=len(left_context),
+        right_bridge_bases=right_bases,
+        context_kmers=len(context),
+        supported_kmers=supported,
+        support_fraction=fraction,
+        sequence=sequence,
+        candidate_count=1,
+        passed=passed,
+    )
+
+
+def read_context_sort_key(context: ReadContextEvidence) -> tuple[int, float, int, int, int, str]:
+    return (
+        -int(context.passed),
+        -context.support_fraction,
+        -context.supported_kmers,
+        -context.right_bridge_bases,
+        -context.left_bases,
+        context.read_name,
+    )
+
+
+def format_read_context_evidence(
+    evidence: dict[str, int | float | bool | str],
+) -> dict[str, str]:
+    return {
+        "read_context_candidate_count": str(evidence.get("candidate_count", 0)),
+        "read_context_support_pass": str(bool(evidence.get("pass", False))).lower(),
+        "read_context_best_read": str(evidence.get("read_name", "")),
+        "read_context_best_orientation": str(evidence.get("orientation", "")),
+        "read_context_best_left_bases": str(evidence.get("left_bases", 0)),
+        "read_context_best_right_bridge_bases": str(evidence.get("right_bridge_bases", 0)),
+        "read_context_junction_context_kmers": str(evidence.get("context_kmers", 0)),
+        "read_context_junction_read_supported_kmers": str(evidence.get("supported_kmers", 0)),
+        "read_context_junction_read_support_fraction": format_float(
+            float(evidence.get("support_fraction", 0.0))
+        ),
+        "read_context_sequence": str(evidence.get("sequence", "")),
+    }
+
+
+def matching_prefix_bases(left: str, right: str) -> int:
+    count = 0
+    for left_base, right_base in zip(left, right):
+        if left_base != right_base:
+            break
+        count += 1
+    return count
+
+
+def junction_context_kmers(sequence: str, boundary_end: int, k: int) -> list[str]:
+    if k <= 0:
+        return []
+    starts = range(max(0, boundary_end - k + 1), boundary_end)
+    return [
+        sequence[start : start + k]
+        for start in starts
+        if start + k <= len(sequence)
+        and start < boundary_end
+        and start + k > boundary_end
+    ]
+
+
 def dedupe_path_candidates(
     candidates: list[tuple[WalkPath, str, TargetSeed, CarrierMatch]],
 ) -> list[tuple[WalkPath, str, TargetSeed, CarrierMatch]]:
@@ -737,6 +950,9 @@ def summary_row(
         "candidate_rows": str(len(candidate_rows)),
         "attempted_rows": str(len(out_rows)),
         "seed_bridge_candidate_rows": str(count_status(out_rows, "seed_bridge_candidate")),
+        "read_context_seed_bridge_candidate_rows": str(
+            count_status(out_rows, "read_context_seed_bridge_candidate")
+        ),
         "ambiguous_noncarrier_walk_rows": str(count_status(out_rows, "ambiguous_noncarrier_walk")),
         "junction_unsupported_seed_bridge_rows": str(
             count_status(out_rows, "junction_unsupported_seed_bridge")
@@ -774,6 +990,7 @@ def summary_row(
         "min_junction_read_kmer_support_fraction": format_float(
             args.min_junction_read_kmer_support_fraction
         ),
+        "min_read_context_right_bases": str(args.min_read_context_right_bases),
         "mate_seed_mode": args.mate_seed_mode,
         "source_pairs": str(args.source_pairs),
         "component_fasta": str(args.component_fasta),
@@ -788,7 +1005,12 @@ def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
     ranked = [
         row
         for row in rows
-        if row.get("status", "") in {"seed_bridge_candidate", "ambiguous_noncarrier_walk"}
+        if row.get("status", "")
+        in {
+            "seed_bridge_candidate",
+            "read_context_seed_bridge_candidate",
+            "ambiguous_noncarrier_walk",
+        }
     ]
     if not ranked:
         ranked = rows
@@ -811,6 +1033,55 @@ def count_status(rows: list[dict[str, str]], status: str) -> int:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def read_fastx_records(path: Path) -> list[ReadRecord]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_records(handle)
+        return read_fasta_records(handle)
+
+
+def open_text_maybe_gzip(path: Path):
+    return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
+
+
+def read_fastq_records(handle) -> list[ReadRecord]:
+    reads: list[ReadRecord] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(ReadRecord(name[1:].strip().split()[0], seq))
+
+
+def read_fasta_records(handle) -> list[ReadRecord]:
+    records: list[ReadRecord] = []
+    header = ""
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if header:
+                records.append(ReadRecord(header, "".join(parts).upper()))
+            header = line[1:].strip().split()[0]
+            parts = []
+        else:
+            parts.append(line)
+    if header:
+        records.append(ReadRecord(header, "".join(parts).upper()))
+    return records
 
 
 def split_values(raw: str) -> list[str]:

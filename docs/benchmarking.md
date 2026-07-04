@@ -59,6 +59,11 @@ junction. `bench/probe_terminal_source_pair_seed_bridges.py` records all three
 signals with explicit cycle-numbered summaries; a bridge that only improves
 k-mer recall while adding uncontained/path-chimeric records stays rejected even
 when the mate read itself is a noncarrier partial-to-full clue.
+When the emitted-prefix junction fails but a read-supported alternate
+boundary-left context passes, treat `read_context_seed_bridge_candidate` as a
+path-ordering surface, not as materialization-ready output. The next gate must
+show paired-end consistency and isoform-local branch order before appending the
+context-plus-bridge sequence to an assembly FASTA.
 
 ## Suggested Smoke Benchmark
 
