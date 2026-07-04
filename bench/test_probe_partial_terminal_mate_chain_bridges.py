@@ -1430,6 +1430,95 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["min_selected_terminal_extension_bases"], "4")
             self.assertEqual(summary_row["selected_terminal_extension_bases_filtered_rows"], "0")
 
+    def test_source_target_seed_pair_support_gate_requires_paired_thread(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">terminalA\nAAAACCCC\n>mate1\nGGGGTTTT\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_side\tterminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\t"
+                "right\tterminalA\t+\n"
+            )
+            chains = root / "chains.tsv"
+            chains.write_text(
+                "output_id\tstatus\tlabel\tgene_id\ttranscripts\tguard_roles\n"
+                "mate1\tunchained\tseedA\tgene1\ttx1\tsafe\n"
+            )
+            chain_fasta = root / "chains.fa"
+            chain_fasta.write_text(">mate1\nGGGGTTTT\n")
+            left = root / "left.fq"
+            left.write_text("@r1\nAAAACCCCGGGGTTTT\n+\n################\n")
+            right = root / "right.fq"
+            right.write_text("@r1\nGGGGAAAA\n+\n########\n")
+            out = root / "bridges.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            base_cmd = [
+                sys.executable,
+                str(SCRIPT),
+                "--terminal-pair-windows",
+                str(windows),
+                "--component-fasta",
+                str(component),
+                "--mate-chains",
+                str(chains),
+                "--mate-chain-fasta",
+                str(chain_fasta),
+                "--label",
+                "seedA",
+                "--left",
+                str(left),
+                "--right",
+                str(right),
+                "--walk-k",
+                "4",
+                "--ready-min-path-edge-count",
+                "1",
+                "--max-extension-bases",
+                "8",
+                "--require-selected-terminal-bridge",
+                "--require-selected-terminal-source",
+                "--require-selected-terminal-boundary-extension",
+                "--min-selected-source-target-seed-pair-support",
+                "1",
+                "--out",
+                str(out),
+                "--summary-out",
+                str(summary),
+                "--selected-out",
+                str(selected),
+            ]
+            subprocess.run(base_cmd, check=True)
+
+            selected_rows = read_tsv(selected)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["source_target_seed_pair_support"], "1")
+            self.assertIn(
+                "source_target_seed_pair_support>=1",
+                selected_rows[0]["selection_reason"],
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_bridge_rows"], "1")
+            self.assertEqual(
+                summary_row["selected_source_target_seed_pair_support_filtered_rows"], "0"
+            )
+            self.assertEqual(summary_row["min_selected_source_target_seed_pair_support"], "1")
+
+            right.write_text("@r1\nTTTTAAAA\n+\n########\n")
+            subprocess.run(base_cmd, check=True)
+
+            self.assertEqual(read_tsv(selected), [])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selection_candidate_rows"], "2")
+            self.assertEqual(summary_row["selection_pass_rows"], "0")
+            self.assertEqual(
+                summary_row["selected_source_target_seed_pair_support_filtered_rows"], "1"
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

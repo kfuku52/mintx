@@ -6,6 +6,48 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 240 adds paired source-to-target seed threading evidence to the
+  terminal mate-chain bridge probe. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now reports `source_target_seed_pair_support` for every bridge row and accepts
+  `--min-selected-source-target-seed-pair-support` as a materialization gate.
+  The count requires one mate of a read pair to support the source walk seed and
+  the other mate to support the target walk seed, using the same
+  reverse-complement scanning mode as the read graph. This is a truth-free
+  paired-scaffold-style order proof layered on top of local read-walk support.
+
+  Starting from the Cycle239 replay, Cycle240 regenerated terminal targets,
+  pair windows, mate sequences, and mate chains. The refreshed surface has
+  `376` terminal targets, `375` exact-boundary pair-window rows, `371` mate
+  sequence candidates, and `252` mate-chain/singleton records. A relaxed
+  terminal-to-mate bridge replay selected one AT4G03450 row and raised k-mer
+  recall, but k-mer precision fell to `0.9992934734610969`, with
+  `1` uncontained/path-chimeric record. The new pair-thread gate explains why:
+  that `85` bp AT4G03450 row has `source_target_seed_pair_support=0`.
+
+  The official Cycle240 bridge replay keeps the relaxed endpoint/read-kmer
+  checks, adds `--min-selected-source-target-seed-pair-support 1`, and caps
+  selected component-novel k-mers at `10`. It selects no mate-chain bridge rows:
+  `3` ready rows are filtered by source-target seed pair support and `1` by
+  component-novel count. The all-transcript delta guard passes with `0`
+  interval/k-mer/status/full losses and `0` gains. This is deliberately a
+  safety cycle rather than a metric-gain cycle: it prevents the next
+  partial-to-full bridge attempt from promoting read-supported but misordered
+  AT4G03450 sequence.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle230 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2124977635114382 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9366666666666666 | 281 | 75813 | 1399.3566666666666 |
+  | Cycle239 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle240 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle240/cycle240_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle240/cycle240_performance_details.tsv`.
+  The next fullization cycle should combine this pair-thread order proof with
+  a less brittle component-novel discriminator, so rows like AT1G30814's
+  low-novel, pair-threaded terminal mate candidate can be tested without
+  reopening the AT4G03450 precision regression.
 - Cycle 239 adds a secondary high-absolute component-novel pair-support gate
   for partial-terminal extension materialization. This keeps the Cycle238
   fraction-first rule as the primary promotion path, but lets a candidate pass

@@ -53,6 +53,7 @@ BRIDGE_FIELDS = [
     "target_mate_status",
     "target_mate_source_candidate_count",
     "target_mate_min_overlap_bases",
+    "source_target_seed_pair_support",
     "walk_k",
     "source_seed",
     "target_seed",
@@ -143,6 +144,7 @@ SUMMARY_FIELDS = [
     "selected_source_exact_boundary_pair_support_filtered_rows",
     "selected_target_mate_source_candidate_count_filtered_rows",
     "selected_target_mate_min_overlap_filtered_rows",
+    "selected_source_target_seed_pair_support_filtered_rows",
     "selected_overlap_filtered_rows",
     "selected_gap_filtered_rows",
     "selected_terminal_boundary_filtered_rows",
@@ -190,6 +192,7 @@ SUMMARY_FIELDS = [
     "min_selected_source_exact_boundary_pair_support",
     "min_selected_target_mate_source_candidate_count",
     "min_selected_target_mate_min_overlap_bases",
+    "min_selected_source_target_seed_pair_support",
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
     "min_selected_terminal_extension_bases",
@@ -315,6 +318,15 @@ def main() -> int:
         help=(
             "minimum reciprocal-best overlap inside the target mate chain required "
             "before a selected bridge can be materialized"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-source-target-seed-pair-support",
+        type=int,
+        help=(
+            "minimum number of read pairs with one mate supporting the source "
+            "walk seed and the other supporting the target walk seed before a "
+            "selected bridge can be materialized"
         ),
     )
     parser.add_argument(
@@ -632,6 +644,11 @@ def main() -> int:
     ):
         parser.error("--min-selected-target-mate-min-overlap-bases must be non-negative")
     if (
+        args.min_selected_source_target_seed_pair_support is not None
+        and args.min_selected_source_target_seed_pair_support < 0
+    ):
+        parser.error("--min-selected-source-target-seed-pair-support must be non-negative")
+    if (
         args.min_selected_terminal_extension_bases is not None
         and args.min_selected_terminal_extension_bases < 0
     ):
@@ -749,7 +766,10 @@ def main() -> int:
     mate_fasta = {record.name: record for record in read_fasta(args.mate_chain_fasta)}
     terminal_segments = build_terminal_segments(terminal_rows, component_records)
     mate_segments = build_mate_segments(mate_rows, mate_fasta, component_records, args)
-    reads = read_fastx(args.left) + read_fastx(args.right)
+    left_reads = read_fastx(args.left)
+    right_reads = read_fastx(args.right)
+    reads = left_reads + right_reads
+    read_pairs = list(zip(left_reads, right_reads, strict=False))
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
     read_trim_counts = selected_read_kmer_trim_counts(reads, args)
     read_support_counts = selected_read_kmer_support_counts(reads, args)
@@ -762,6 +782,7 @@ def main() -> int:
         read_trim_counts,
         read_support_counts,
         component_evidence,
+        read_pairs,
     )
     rows.sort(key=row_sort_key)
     for index, row in enumerate(rows, start=1):
@@ -927,6 +948,7 @@ def probe_pairs(
     read_trim_counts: Counter[str] | None = None,
     read_support_counts: Counter[str] | None = None,
     component_evidence: ComponentSelectionEvidence | None = None,
+    read_pairs: list[tuple[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     oriented = oriented_segments(segments, args)
@@ -943,6 +965,7 @@ def probe_pairs(
                     read_trim_counts,
                     read_support_counts,
                     component_evidence,
+                    read_pairs,
                 )
             )
     return rows
@@ -988,6 +1011,35 @@ def eligible_pair(source: OrientedSegment, target: OrientedSegment) -> bool:
     return True
 
 
+def source_target_seed_pair_support(
+    source_seed: str,
+    target_seed: str,
+    read_pairs: list[tuple[str, str]],
+    scan_revcomp: bool,
+) -> int:
+    if not source_seed or not target_seed:
+        return 0
+    return sum(
+        (
+            read_contains_seed(left, source_seed, scan_revcomp)
+            and read_contains_seed(right, target_seed, scan_revcomp)
+        )
+        or (
+            read_contains_seed(right, source_seed, scan_revcomp)
+            and read_contains_seed(left, target_seed, scan_revcomp)
+        )
+        for left, right in read_pairs
+    )
+
+
+def read_contains_seed(read: str, seed: str, scan_revcomp: bool) -> bool:
+    read = read.upper()
+    seed = seed.upper()
+    if seed in read:
+        return True
+    return scan_revcomp and reverse_complement(seed) in read
+
+
 def probe_pair(
     source: OrientedSegment,
     target: OrientedSegment,
@@ -996,9 +1048,10 @@ def probe_pair(
     read_trim_counts: Counter[str] | None = None,
     read_support_counts: Counter[str] | None = None,
     component_evidence: ComponentSelectionEvidence | None = None,
+    read_pairs: list[tuple[str, str]] | None = None,
 ) -> dict[str, str]:
     if len(source.seq) < args.walk_k or len(target.seq) < args.walk_k:
-        return result_row(source, target, "seed_too_short", "", "", None, args)
+        return result_row(source, target, "seed_too_short", "", "", None, args, read_pairs)
     source_seed = source.seq[-args.walk_k :]
     target_seed = target.seq[: args.walk_k]
     walk = find_local_walk(
@@ -1010,9 +1063,27 @@ def probe_pair(
         args.max_paths,
     )
     if walk is None:
-        return result_row(source, target, "no_local_walk", source_seed, target_seed, None, args)
+        return result_row(
+            source,
+            target,
+            "no_local_walk",
+            source_seed,
+            target_seed,
+            None,
+            args,
+            read_pairs,
+        )
     if walk.state_limit_hit:
-        return result_row(source, target, "state_limit", source_seed, target_seed, walk, args)
+        return result_row(
+            source,
+            target,
+            "state_limit",
+            source_seed,
+            target_seed,
+            walk,
+            args,
+            read_pairs,
+        )
     if walk.paths_found > 1:
         row = result_row(
             source,
@@ -1022,6 +1093,7 @@ def probe_pair(
             target_seed,
             walk,
             args,
+            read_pairs,
         )
         return carrier_avoiding_result_row(
             row,
@@ -1034,9 +1106,19 @@ def probe_pair(
             read_trim_counts,
             read_support_counts,
             component_evidence,
+            read_pairs,
         )
     status = "local_walk_bridge"
-    row = result_row(source, target, status, source_seed, target_seed, walk, args)
+    row = result_row(
+        source,
+        target,
+        status,
+        source_seed,
+        target_seed,
+        walk,
+        args,
+        read_pairs,
+    )
     return carrier_avoiding_result_row(
         row,
         source,
@@ -1048,6 +1130,7 @@ def probe_pair(
         read_trim_counts,
         read_support_counts,
         component_evidence,
+        read_pairs,
     )
 
 
@@ -1059,6 +1142,7 @@ def result_row(
     target_seed: str,
     walk,
     args: argparse.Namespace,
+    read_pairs: list[tuple[str, str]] | None = None,
 ) -> dict[str, str]:
     extension = walk.extension_bases if walk else 0
     overlap_equivalent = max(0, args.walk_k - extension) if walk else 0
@@ -1112,6 +1196,14 @@ def result_row(
         "target_mate_status": target.segment.mate_status,
         "target_mate_source_candidate_count": target.segment.mate_source_candidate_count,
         "target_mate_min_overlap_bases": target.segment.mate_min_overlap_bases,
+        "source_target_seed_pair_support": str(
+            source_target_seed_pair_support(
+                source_seed,
+                target_seed,
+                read_pairs or [],
+                getattr(args, "scan_revcomp_reads", True),
+            )
+        ),
         "walk_k": str(args.walk_k),
         "source_seed": source_seed,
         "target_seed": target_seed,
@@ -1196,6 +1288,7 @@ def carrier_avoiding_result_row(
     read_trim_counts: Counter[str] | None,
     read_support_counts: Counter[str] | None,
     component_evidence: ComponentSelectionEvidence | None,
+    read_pairs: list[tuple[str, str]] | None = None,
 ) -> dict[str, str]:
     if (
         not getattr(args, "avoid_selected_terminal_extension_carrier_duplicate", False)
@@ -1288,6 +1381,7 @@ def carrier_avoidance_candidate_rows(
     read_trim_counts: Counter[str] | None,
     read_support_counts: Counter[str],
     component_evidence: ComponentSelectionEvidence,
+    read_pairs: list[tuple[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     walks = find_local_walk_candidates(
         graph,
@@ -1307,6 +1401,7 @@ def carrier_avoidance_candidate_rows(
             target_seed,
             walk,
             args,
+            read_pairs,
         )
         for walk in walks
         if not walk.state_limit_hit
@@ -2577,6 +2672,18 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_source_target_seed_pair_support_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and source_exact_boundary_pair_support_selection_allowed(row, args)
+                and target_mate_source_candidate_count_selection_allowed(row, args)
+                and target_mate_min_overlap_selection_allowed(row, args)
+                and args.min_selected_source_target_seed_pair_support is not None
+                and not source_target_seed_pair_support_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
         "selected_overlap_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -3139,6 +3246,11 @@ def summary_row(
             if args.min_selected_target_mate_min_overlap_bases is None
             else str(args.min_selected_target_mate_min_overlap_bases)
         ),
+        "min_selected_source_target_seed_pair_support": (
+            ""
+            if args.min_selected_source_target_seed_pair_support is None
+            else str(args.min_selected_source_target_seed_pair_support)
+        ),
         "min_selected_overlap_equivalent_bases": str(
             args.min_selected_overlap_equivalent_bases
         ),
@@ -3306,6 +3418,17 @@ def target_mate_min_overlap_selection_allowed(
     )
 
 
+def source_target_seed_pair_support_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_support = getattr(args, "min_selected_source_target_seed_pair_support", None)
+    return (
+        min_support is None
+        or parse_int(row.get("source_target_seed_pair_support", "0")) >= min_support
+    )
+
+
 def terminal_endpoint_evidence_selection_allowed(
     row: dict[str, str],
     args: argparse.Namespace,
@@ -3314,6 +3437,7 @@ def terminal_endpoint_evidence_selection_allowed(
         source_exact_boundary_pair_support_selection_allowed(row, args)
         and target_mate_source_candidate_count_selection_allowed(row, args)
         and target_mate_min_overlap_selection_allowed(row, args)
+        and source_target_seed_pair_support_selection_allowed(row, args)
     )
 
 
@@ -3713,6 +3837,15 @@ def selection_reason(args: argparse.Namespace) -> str:
     )
     if min_target_overlap is not None:
         endpoint_filters += f";target_mate_min_overlap_bases>={min_target_overlap}"
+    min_seed_pair_support = getattr(
+        args,
+        "min_selected_source_target_seed_pair_support",
+        None,
+    )
+    if min_seed_pair_support is not None:
+        endpoint_filters += (
+            f";source_target_seed_pair_support>={min_seed_pair_support}"
+        )
     component_filters = ""
     if args.reject_selected_component_contained:
         component_filters += ";reject_component_contained"

@@ -267,6 +267,15 @@ enough component-novel fraction, bounded total component novelty, full selected
 read-kmer support, full terminal-extension read-kmer support, no selected
 component containment, and a replay-level check preserving k-mer precision,
 uncontained records, path-chimeric records, and per-transcript coverage.
+Terminal-to-mate bridge probes should also report paired order evidence between
+the source and target seeds. Use
+`--min-selected-source-target-seed-pair-support` when a local read-walk bridge
+is otherwise materialization-ready: one mate must support the source walk seed
+and the other mate must support the target walk seed. This catches bridge rows
+whose k-mers are individually read-supported but whose endpoint order is not
+threaded by any paired fragment. Keep the gate paired with component-novel
+limits and the replay-level precision/uncontained/chimeric checks before
+promoting a mate-chain bridge.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style
