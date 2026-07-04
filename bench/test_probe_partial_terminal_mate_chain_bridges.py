@@ -320,6 +320,133 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(profile["selected_read_supported_prefix_bases"], "4")
         self.assertEqual(profile["selected_read_supported_suffix_bases"], "4")
 
+    def test_terminal_extension_support_is_measured_apart_from_terminal_body(self) -> None:
+        args = SimpleNamespace(
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=4,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_kmer_support_k=4,
+            selected_read_kmer_support_min_count=2,
+            selected_read_unsupported_island_trim="none",
+        )
+        row = {
+            "bridge_sequence": "AAAACCCCGGGG",
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_bases": "8",
+            "target_bases": "4",
+            "terminal_boundary_side": "right",
+            "terminal_record_offset": "0",
+        }
+        counts = Counter()
+        for kmer in ("GGGG",):
+            counts[BRIDGES.canonical_kmer(kmer)] = 2
+
+        BRIDGES.annotate_read_kmer_support_evidence([row], args, None, counts)
+        self.assertLess(float(row["selected_read_support_fraction"]), 1.0)
+
+        BRIDGES.annotate_terminal_extension_read_kmer_support_evidence(
+            [row],
+            args,
+            None,
+            counts,
+        )
+
+        self.assertEqual(row["selected_terminal_extension_bases"], "4")
+        self.assertEqual(row["selected_terminal_extension_read_support_fraction"], "1")
+        self.assertEqual(row["selected_terminal_extension_read_unsupported_kmers"], "0")
+
+    def test_unsupported_island_trim_keeps_right_terminal_extension_prefix(self) -> None:
+        args = SimpleNamespace(
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=4,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_kmer_support_k=4,
+            selected_read_kmer_support_min_count=2,
+            selected_read_unsupported_island_trim="terminal-extension",
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            min_selected_terminal_extension_read_kmer_support_fraction=None,
+            max_selected_terminal_extension_read_unsupported_kmers=None,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            max_selected_component_novel_kmers=None,
+        )
+        row = {
+            "materialization_ready": "true",
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_component_record": "terminalA",
+            "target_component_record": "mateA",
+            "source_bases": "8",
+            "target_bases": "4",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_side": "right",
+            "terminal_record_offset": "0",
+            "terminal_boundary_extension_bases": "12",
+            "path_min_edge_count": "1",
+            "source_orientation": "+",
+            "target_orientation": "+",
+            "source_record": "terminalA",
+            "target_record": "mateA",
+            "bridge_sequence": "TTTTGGGGAAAACCCCGGGG",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "0",
+        }
+        counts = Counter()
+        extension = "AAAACCCCGGGG"
+        for offset in range(0, 5):
+            counts[BRIDGES.canonical_kmer(extension[offset : offset + 4])] = 2
+
+        BRIDGES.annotate_read_unsupported_island_trim([row], args, None, counts)
+        trim = BRIDGES.selected_trim_bases(row, args, None)
+
+        self.assertEqual(row["selected_read_unsupported_island_trim_right_bases"], "7")
+        self.assertEqual(trim["right"], 7)
+        self.assertEqual(BRIDGES.trim_sequence_by_bases(row, trim), "TTTTGGGGAAAAC")
+
+        BRIDGES.annotate_terminal_extension_read_kmer_support_evidence(
+            [row],
+            args,
+            None,
+            counts,
+        )
+        self.assertEqual(row["selected_terminal_extension_bases"], "5")
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+    def test_right_terminal_extension_bounds_survive_left_end_trim(self) -> None:
+        args = SimpleNamespace(
+            selected_trim_left_bases=2,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=4,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+        )
+        row = {
+            "bridge_sequence": "AAAACCCCGGGG",
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_bases": "8",
+            "target_bases": "4",
+            "terminal_boundary_side": "right",
+            "terminal_record_offset": "0",
+        }
+
+        self.assertEqual(BRIDGES.terminal_extension_sequence(row, args, None), "GGGG")
+
     def test_read_kmer_support_filters_by_fraction_and_unsupported_kmers(self) -> None:
         args = SimpleNamespace(
             require_selected_terminal_bridge=False,

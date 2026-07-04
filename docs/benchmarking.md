@@ -4834,6 +4834,86 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 173 Performance Snapshot
+
+Cycle 173 moves the Cycle172 unsupported-island diagnostic into a
+terminal-extension-specific bridge operation. Instead of requiring read-kmer
+support across the whole selected bridge, which also scores older component
+sequence, `bench/probe_partial_terminal_mate_chain_bridges.py` now measures
+the newly added terminal-extension segment separately:
+`selected_terminal_extension_bases`,
+`selected_terminal_extension_read_kmers`,
+`selected_terminal_extension_read_supported_kmers`,
+`selected_terminal_extension_read_unsupported_kmers`,
+`selected_terminal_extension_read_support_fraction`,
+`selected_terminal_extension_read_unsupported_base_spans`,
+`selected_terminal_extension_read_supported_prefix_bases`, and
+`selected_terminal_extension_read_supported_suffix_bases`.
+It also records `selected_read_unsupported_island_trim_left_bases` and
+`selected_read_unsupported_island_trim_right_bases`.
+
+The new `--selected-read-unsupported-island-trim terminal-extension` mode clips
+only the read-unsupported island inside the newly added terminal-extension
+sequence, preserving the terminal-adjacent supported flank. This is the
+truth-free version of the read/path-support idea used by larger transcriptome
+assemblers: keep supported local path sequence, but do not let an unsupported
+internal island promote a whole bridge. Selection can now also require
+`--min-selected-terminal-extension-read-kmer-support-fraction` and
+`--max-selected-terminal-extension-read-unsupported-kmers`.
+
+On the same Cycle170 k13 terminal/mate-chain surface, Cycle173 finds the next
+blocking distinction. The probe still has `231` ready bridges. Of those, `198`
+are non-terminal rows, `27` terminal rows lose all selected terminal-extension
+bases after island trimming, and `6` right-boundary rows retain a read-supported
+terminal extension with `0` extension-unsupported k-mers. All `6` are
+component-contained after the island trim, so the accepted guard keeps
+`--reject-selected-component-contained` and selects `0` bridges. This means the
+current safe clipped flanks are real read-supported sequence, but they do not
+add non-contained assembly information yet.
+
+Cycle173 is therefore another full-conversion diagnostic, not a recall gain.
+Full recall, truth-contained recall, full/contained recall, partial recall,
+mean transcript coverage, k-mer recall, precision, uncontained, and
+path-chimeric are unchanged from Cycle172. The no-regression guard passes
+versus Cycle172 with `0 / 300` interval changes and `0 / 300` k-mer changes.
+Versus the explicit Cycle163 10-cycle baseline, Cycle173 keeps `11 / 300`
+interval improvements and `12 / 300` k-mer improvements with no regressions.
+
+Cycle 173 terminal-extension island-trim audit:
+`work/readterm-partial-to-full-cycle173/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle173/cycle173_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle173/cycle173_performance_details.tsv`.
+Cycle 163 is the explicit 10-cycle baseline and Cycle 172 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 163 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.1903117315447938 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 57152 | 1412.8466666666666 |
+| 172 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 173 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 173 current | delta Cycle 173 vs Cycle 172 | delta Cycle 173 vs Cycle 163 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | +0.01 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | +0.00255513360132051 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | +0.000675954786135413 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | +3 |
+| seed3 replay assembly bases | 58846 | 0 | +1694 |
+| island-trim ready / selection-pass / selected bridges | 231 / 0 / 0 | n/a | n/a |
+| terminal-boundary filtered rows | 27 | n/a | n/a |
+| component-contained filtered rows | 6 | n/a | n/a |
+| component-novel filtered rows | 0 | n/a | n/a |
+| guard status vs Cycle172 | pass | n/a | n/a |
+| guard status vs Cycle163 | pass | n/a | n/a |
+
 ## Cycle 172 Performance Snapshot
 
 Cycle 172 turns the Cycle171 read-support gate into a localization diagnostic

@@ -6,6 +6,43 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 173 turns the Cycle172 unsupported-island coordinates into a
+  terminal-extension-specific operation. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now separates support for the newly added terminal-extension segment from
+  support for the whole selected bridge, reporting
+  `selected_terminal_extension_bases`,
+  `selected_terminal_extension_read_kmers`,
+  `selected_terminal_extension_read_supported_kmers`,
+  `selected_terminal_extension_read_unsupported_kmers`,
+  `selected_terminal_extension_read_support_fraction`,
+  `selected_terminal_extension_read_unsupported_base_spans`,
+  `selected_terminal_extension_read_supported_prefix_bases`, and
+  `selected_terminal_extension_read_supported_suffix_bases`. The probe also
+  records `selected_read_unsupported_island_trim_left_bases` and
+  `selected_read_unsupported_island_trim_right_bases`, and accepts
+  `--selected-read-unsupported-island-trim terminal-extension` to keep only the
+  terminal-adjacent supported flank when an unsupported island appears inside
+  the new extension. On the current k13 terminal/mate-chain surface, this
+  converts the Cycle172 "whole bridge has internal unsupported sequence"
+  finding into a sharper result: `231` bridges are ready, `27` terminal rows
+  lose all selected terminal-extension bases after island trim, and `6`
+  right-boundary rows retain read-supported terminal-extension sequence with
+  `0` extension-unsupported k-mers. All `6` are component-contained after the
+  trim, so the accepted guard keeps `--reject-selected-component-contained`,
+  selects `0` bridges, and remains performance-flat versus Cycle172. Full
+  recall, truth-contained recall, full/contained recall, partial recall, mean
+  transcript coverage, k-mer recall, precision, uncontained, and path-chimeric
+  are unchanged from Cycle172; versus Cycle163 the run preserves `11 / 300`
+  interval and `12 / 300` k-mer improvements with no regressions. The
+  cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle173/cycle173_performance_summary.tsv`
+  with details in
+  `work/readterm-partial-to-full-cycle173/cycle173_performance_details.tsv`.
+  The next cycle should explain the `6` component-contained clipped extensions:
+  identify the containing record(s), compare their truth gaps against the
+  terminal source, and attempt a replacement/stitch only when the containing
+  record can serve as a true fullification carrier rather than a duplicate
+  contained fragment;
 - Cycle 172 localizes the read-support failure mode that blocked Cycle171.
   `bench/probe_partial_terminal_mate_chain_bridges.py` now reports half-open
   coordinates for read-unsupported selected bridge k-mers:

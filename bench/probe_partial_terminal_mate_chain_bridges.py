@@ -56,6 +56,8 @@ BRIDGE_FIELDS = [
     "selected_trim_right_bases",
     "selected_read_kmer_trim_left_bases",
     "selected_read_kmer_trim_right_bases",
+    "selected_read_unsupported_island_trim_left_bases",
+    "selected_read_unsupported_island_trim_right_bases",
     "selected_read_kmer_support_k",
     "selected_read_kmers",
     "selected_read_supported_kmers",
@@ -69,6 +71,14 @@ BRIDGE_FIELDS = [
     "selected_read_longest_unsupported_base_span_bases",
     "selected_read_supported_prefix_bases",
     "selected_read_supported_suffix_bases",
+    "selected_terminal_extension_bases",
+    "selected_terminal_extension_read_kmers",
+    "selected_terminal_extension_read_supported_kmers",
+    "selected_terminal_extension_read_unsupported_kmers",
+    "selected_terminal_extension_read_support_fraction",
+    "selected_terminal_extension_read_unsupported_base_spans",
+    "selected_terminal_extension_read_supported_prefix_bases",
+    "selected_terminal_extension_read_supported_suffix_bases",
     "selected_component_kmer_k",
     "selected_component_kmers",
     "selected_component_existing_kmers",
@@ -104,10 +114,13 @@ SUMMARY_FIELDS = [
     "selected_read_kmer_unsupported_filtered_rows",
     "selected_read_internal_unsupported_filtered_rows",
     "selected_read_longest_unsupported_filtered_rows",
+    "selected_terminal_extension_read_support_fraction_filtered_rows",
+    "selected_terminal_extension_read_unsupported_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
     "selected_component_novel_filtered_rows",
     "selected_read_kmer_trimmed_rows",
+    "selected_read_unsupported_island_trimmed_rows",
     "no_local_walk_rows",
     "ambiguous_rows",
     "state_limit_rows",
@@ -138,6 +151,9 @@ SUMMARY_FIELDS = [
     "max_selected_read_unsupported_kmers",
     "max_selected_read_internal_unsupported_base_spans",
     "max_selected_read_longest_unsupported_base_span_bases",
+    "selected_read_unsupported_island_trim",
+    "min_selected_terminal_extension_read_kmer_support_fraction",
+    "max_selected_terminal_extension_read_unsupported_kmers",
     "selected_component_kmer_k",
     "reject_selected_component_contained",
     "require_selected_component_novel_kmers",
@@ -301,6 +317,31 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--selected-read-unsupported-island-trim",
+        choices=["none", "terminal-extension"],
+        default="none",
+        help=(
+            "optionally trim selected bridges at the first read-unsupported "
+            "island inside the newly added terminal-extension sequence"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-terminal-extension-read-kmer-support-fraction",
+        type=float,
+        help=(
+            "minimum read-kmer support fraction across the newly added "
+            "terminal-extension sequence after selected trimming"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-terminal-extension-read-unsupported-kmers",
+        type=int,
+        help=(
+            "maximum read-unsupported k-mers allowed across the newly added "
+            "terminal-extension sequence after selected trimming"
+        ),
+    )
+    parser.add_argument(
         "--selected-component-kmer-k",
         type=int,
         default=25,
@@ -417,6 +458,20 @@ def main() -> int:
         parser.error(
             "--max-selected-read-longest-unsupported-base-span-bases must be non-negative"
         )
+    if (
+        args.min_selected_terminal_extension_read_kmer_support_fraction is not None
+        and not 0 <= args.min_selected_terminal_extension_read_kmer_support_fraction <= 1
+    ):
+        parser.error(
+            "--min-selected-terminal-extension-read-kmer-support-fraction must be between 0 and 1"
+        )
+    if (
+        args.max_selected_terminal_extension_read_unsupported_kmers is not None
+        and args.max_selected_terminal_extension_read_unsupported_kmers < 0
+    ):
+        parser.error(
+            "--max-selected-terminal-extension-read-unsupported-kmers must be non-negative"
+        )
     if args.selected_component_kmer_k <= 0:
         parser.error("--selected-component-kmer-k must be positive")
     if (
@@ -443,6 +498,24 @@ def main() -> int:
     for index, row in enumerate(rows, start=1):
         row["bridge_id"] = f"terminal_mate_bridge_candidate_{index}"
     annotate_read_kmer_support_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_read_unsupported_island_trim(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_read_kmer_support_evidence(
+        rows,
+        args,
+        read_trim_counts,
+        read_support_counts,
+    )
+    annotate_terminal_extension_read_kmer_support_evidence(
         rows,
         args,
         read_trim_counts,
@@ -735,6 +808,8 @@ def result_row(
         "selected_trim_right_bases": "0",
         "selected_read_kmer_trim_left_bases": "0",
         "selected_read_kmer_trim_right_bases": "0",
+        "selected_read_unsupported_island_trim_left_bases": "0",
+        "selected_read_unsupported_island_trim_right_bases": "0",
         "selected_read_kmer_support_k": str(args.selected_read_kmer_support_k),
         "selected_read_kmers": "0",
         "selected_read_supported_kmers": "0",
@@ -748,6 +823,14 @@ def result_row(
         "selected_read_longest_unsupported_base_span_bases": "0",
         "selected_read_supported_prefix_bases": "0",
         "selected_read_supported_suffix_bases": "0",
+        "selected_terminal_extension_bases": "0",
+        "selected_terminal_extension_read_kmers": "0",
+        "selected_terminal_extension_read_supported_kmers": "0",
+        "selected_terminal_extension_read_unsupported_kmers": "0",
+        "selected_terminal_extension_read_support_fraction": "0",
+        "selected_terminal_extension_read_unsupported_base_spans": "",
+        "selected_terminal_extension_read_supported_prefix_bases": "0",
+        "selected_terminal_extension_read_supported_suffix_bases": "0",
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "selected_component_kmers": "0",
         "selected_component_existing_kmers": "0",
@@ -873,6 +956,15 @@ def select_materialization_rows(
         row["selected_trim_right_bases"] = str(trim["right"])
         row["selected_read_kmer_trim_left_bases"] = str(trim["read_left"])
         row["selected_read_kmer_trim_right_bases"] = str(trim["read_right"])
+        row["selected_read_unsupported_island_trim_left_bases"] = str(
+            trim["island_left"]
+        )
+        row["selected_read_unsupported_island_trim_right_bases"] = str(
+            trim["island_right"]
+        )
+        row["selected_terminal_extension_bases"] = str(
+            selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
+        )
         row["materialized_bases"] = str(len(trim_sequence_by_bases(row, trim)))
         output_name, next_name_index = next_materialized_record_name(
             used_output_names,
@@ -915,9 +1007,8 @@ def selected_row_allowed(
         > args.max_selected_gap_equivalent_bases
     ):
         return False
-    if (
-        args.require_selected_terminal_boundary_extension
-        and parse_int(row.get("terminal_boundary_extension_bases", "0")) <= 0
+    if args.require_selected_terminal_boundary_extension and (
+        selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) <= 0
     ):
         return False
     trim = selected_trim_bases(row, args, read_trim_counts)
@@ -962,6 +1053,32 @@ def selected_row_allowed(
         > max_longest_span
     ):
         return False
+    min_terminal_extension_fraction = getattr(
+        args,
+        "min_selected_terminal_extension_read_kmer_support_fraction",
+        None,
+    )
+    if (
+        min_terminal_extension_fraction is not None
+        and parse_float(
+            row.get("selected_terminal_extension_read_support_fraction", "0")
+        )
+        < min_terminal_extension_fraction
+    ):
+        return False
+    max_terminal_extension_unsupported = getattr(
+        args,
+        "max_selected_terminal_extension_read_unsupported_kmers",
+        None,
+    )
+    if (
+        max_terminal_extension_unsupported is not None
+        and parse_int(
+            row.get("selected_terminal_extension_read_unsupported_kmers", "0")
+        )
+        > max_terminal_extension_unsupported
+    ):
+        return False
     if (
         getattr(args, "reject_selected_component_contained", False)
         and row.get("selected_component_contained", "false") == "true"
@@ -993,6 +1110,14 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
                 f" trim_left_bases={trim_left}"
                 f" trim_right_bases={trim_right}"
             )
+        island_left = parse_int(row.get("selected_read_unsupported_island_trim_left_bases", "0"))
+        island_right = parse_int(row.get("selected_read_unsupported_island_trim_right_bases", "0"))
+        island_note = ""
+        if island_left or island_right:
+            island_note = (
+                f" island_trim_left_bases={island_left}"
+                f" island_trim_right_bases={island_right}"
+            )
         header = (
             f"{row['materialized_record']} len={len(sequence)}"
             f" materialized_partial_terminal_mate_bridge=true"
@@ -1006,7 +1131,7 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             f" walk_extension_bases={row['walk_extension_bases']}"
             f" overlap_equivalent_bases={row['overlap_equivalent_bases']}"
             f" path_min_edge_count={row['path_min_edge_count']}"
-            f"{trim_note}"
+            f"{trim_note}{island_note}"
         )
         records.append(FastaRecord(header, sequence))
     return records
@@ -1035,6 +1160,21 @@ def selected_trim_bases(
     args: argparse.Namespace,
     read_trim_counts: Counter[str] | None = None,
 ) -> dict[str, int]:
+    trim = selected_base_trim_bases(row, args, read_trim_counts)
+    island_left = parse_int(row.get("selected_read_unsupported_island_trim_left_bases", "0"))
+    island_right = parse_int(row.get("selected_read_unsupported_island_trim_right_bases", "0"))
+    trim["left"] = max(trim["left"], island_left)
+    trim["right"] = max(trim["right"], island_right)
+    trim["island_left"] = island_left
+    trim["island_right"] = island_right
+    return trim
+
+
+def selected_base_trim_bases(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> dict[str, int]:
     read_left, read_right = read_kmer_trim_bases(
         row.get("bridge_sequence", ""),
         getattr(args, "selected_read_kmer_trim_k", 25),
@@ -1049,6 +1189,8 @@ def selected_trim_bases(
         "right": right,
         "read_left": read_left,
         "read_right": read_right,
+        "island_left": 0,
+        "island_right": 0,
     }
 
 
@@ -1133,6 +1275,161 @@ def annotate_read_kmer_support_evidence(
             row.update(empty_read_kmer_support_profile())
             continue
         row.update(read_kmer_support_profile(sequence, k, min_count, read_support_counts))
+
+
+def annotate_read_unsupported_island_trim(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str],
+) -> None:
+    for row in rows:
+        left, right = read_unsupported_island_trim_bases(
+            row,
+            args,
+            read_trim_counts,
+            read_support_counts,
+        )
+        row["selected_read_unsupported_island_trim_left_bases"] = str(left)
+        row["selected_read_unsupported_island_trim_right_bases"] = str(right)
+
+
+def read_unsupported_island_trim_bases(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str],
+) -> tuple[int, int]:
+    if getattr(args, "selected_read_unsupported_island_trim", "none") != "terminal-extension":
+        return 0, 0
+    base_trim = selected_base_trim_bases(row, args, read_trim_counts)
+    bounds = terminal_extension_bounds_for_trim(row, base_trim)
+    if bounds is None:
+        return 0, 0
+    trimmed, extension_start, extension_end = bounds
+    extension = trimmed[extension_start:extension_end]
+    k = getattr(args, "selected_read_kmer_support_k", 25)
+    min_count = getattr(args, "selected_read_kmer_support_min_count", 1)
+    profile = read_kmer_support_profile(extension, k, min_count, read_support_counts)
+    unsupported_spans = parse_spans(
+        profile["selected_read_unsupported_base_spans"]
+    )
+    if not unsupported_spans:
+        return 0, 0
+    sequence = row.get("bridge_sequence", "")
+    side = row.get("terminal_boundary_side", "")
+    if side == "right":
+        retained_extension_bases = unsupported_spans[0][0]
+        cut_in_trimmed = extension_start + retained_extension_bases
+        cut_in_original = base_trim["left"] + cut_in_trimmed
+        return 0, max(0, len(sequence) - cut_in_original)
+    if side == "left":
+        retained_extension_start = unsupported_spans[-1][1]
+        cut_in_trimmed = extension_start + retained_extension_start
+        cut_in_original = base_trim["left"] + cut_in_trimmed
+        return max(0, cut_in_original), 0
+    return 0, 0
+
+
+def annotate_terminal_extension_read_kmer_support_evidence(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str],
+) -> None:
+    k = getattr(args, "selected_read_kmer_support_k", 25)
+    min_count = getattr(args, "selected_read_kmer_support_min_count", 1)
+    for row in rows:
+        extension = terminal_extension_sequence(row, args, read_trim_counts)
+        row["selected_terminal_extension_bases"] = str(len(extension))
+        profile = (
+            read_kmer_support_profile(extension, k, min_count, read_support_counts)
+            if extension
+            else empty_read_kmer_support_profile()
+        )
+        row["selected_terminal_extension_read_kmers"] = profile["selected_read_kmers"]
+        row["selected_terminal_extension_read_supported_kmers"] = profile[
+            "selected_read_supported_kmers"
+        ]
+        row["selected_terminal_extension_read_unsupported_kmers"] = profile[
+            "selected_read_unsupported_kmers"
+        ]
+        row["selected_terminal_extension_read_support_fraction"] = profile[
+            "selected_read_support_fraction"
+        ]
+        row["selected_terminal_extension_read_unsupported_base_spans"] = profile[
+            "selected_read_unsupported_base_spans"
+        ]
+        row["selected_terminal_extension_read_supported_prefix_bases"] = profile[
+            "selected_read_supported_prefix_bases"
+        ]
+        row["selected_terminal_extension_read_supported_suffix_bases"] = profile[
+            "selected_read_supported_suffix_bases"
+        ]
+
+
+def terminal_extension_sequence(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> str:
+    bounds = terminal_extension_bounds_for_trim(
+        row,
+        selected_trim_bases(row, args, read_trim_counts),
+    )
+    if bounds is None:
+        return ""
+    trimmed, start, end = bounds
+    return trimmed[start:end]
+
+
+def terminal_extension_bounds_for_trim(
+    row: dict[str, str],
+    trim: dict[str, int],
+) -> tuple[str, int, int] | None:
+    sequence = row.get("bridge_sequence", "")
+    trimmed = trim_sequence_by_bases(row, trim)
+    if not trimmed:
+        return None
+    side = row.get("terminal_boundary_side", "")
+    if side not in {"left", "right"}:
+        return None
+    offset = parse_int(row.get("terminal_record_offset", "-1")) - trim["left"]
+    terminal_bases = terminal_record_bases(row)
+    if terminal_bases <= 0:
+        return None
+    if side == "right":
+        start = offset + terminal_bases
+        end = len(trimmed)
+    else:
+        start = 0
+        end = offset
+    if start < 0 or end < start or end > len(trimmed):
+        return None
+    if trim["left"] + len(trimmed) > len(sequence):
+        return None
+    return trimmed, start, end
+
+
+def terminal_record_bases(row: dict[str, str]) -> int:
+    if row.get("source_kind", "") == "terminal":
+        return parse_int(row.get("source_bases", "0"))
+    if row.get("target_kind", "") == "terminal":
+        return parse_int(row.get("target_bases", "0"))
+    return 0
+
+
+def selected_terminal_extension_bases_for_selection(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> int:
+    if row.get("selected_terminal_extension_bases", "") != "":
+        return parse_int(row.get("selected_terminal_extension_bases", "0"))
+    extension = terminal_extension_sequence(row, args, read_trim_counts)
+    if extension:
+        return len(extension)
+    return parse_int(row.get("terminal_boundary_extension_bases", "0"))
 
 
 def empty_read_kmer_support_profile() -> dict[str, str]:
@@ -1240,6 +1537,19 @@ def merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 def format_spans(spans: list[tuple[int, int]]) -> str:
     return ";".join(f"{start}:{end}" for start, end in spans)
+
+
+def parse_spans(raw: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for part in raw.split(";"):
+        if not part:
+            continue
+        try:
+            start_raw, end_raw = part.split(":", 1)
+            spans.append((int(start_raw), int(end_raw)))
+        except ValueError:
+            continue
+    return spans
 
 
 @dataclass(frozen=True)
@@ -1397,7 +1707,12 @@ def summary_row(
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
                 and args.require_selected_terminal_boundary_extension
-                and parse_int(row.get("terminal_boundary_extension_bases", "0")) <= 0
+                and selected_terminal_extension_bases_for_selection(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                <= 0
                 for row in ready_rows
             )
         ),
@@ -1407,7 +1722,7 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and args.require_selected_read_kmer_trim
                 and sum(
                     selected_trim_bases(row, args, read_trim_counts)[key]
@@ -1423,7 +1738,7 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0
                 for row in ready_rows
@@ -1435,7 +1750,7 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and getattr(args, "min_selected_read_kmer_support_fraction", None)
@@ -1451,7 +1766,7 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -1467,7 +1782,7 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -1485,7 +1800,7 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
@@ -1504,19 +1819,74 @@ def summary_row(
                 for row in ready_rows
             )
         ),
-        "selected_component_contained_filtered_rows": str(
+        "selected_terminal_extension_read_support_fraction_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
                 and read_kmer_unsupported_selection_allowed(row, args)
                 and read_kmer_internal_unsupported_selection_allowed(row, args)
                 and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and getattr(
+                    args,
+                    "min_selected_terminal_extension_read_kmer_support_fraction",
+                    None,
+                )
+                is not None
+                and parse_float(
+                    row.get("selected_terminal_extension_read_support_fraction", "0")
+                )
+                < args.min_selected_terminal_extension_read_kmer_support_fraction
+                for row in ready_rows
+            )
+        ),
+        "selected_terminal_extension_read_unsupported_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and getattr(
+                    args,
+                    "max_selected_terminal_extension_read_unsupported_kmers",
+                    None,
+                )
+                is not None
+                and parse_int(
+                    row.get("selected_terminal_extension_read_unsupported_kmers", "0")
+                )
+                > args.max_selected_terminal_extension_read_unsupported_kmers
+                for row in ready_rows
+            )
+        ),
+        "selected_component_contained_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
+                and selected_trim_selection_allowed(row, args, read_trim_counts)
+                and read_kmer_support_fraction_selection_allowed(row, args)
+                and read_kmer_unsupported_selection_allowed(row, args)
+                and read_kmer_internal_unsupported_selection_allowed(row, args)
+                and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and terminal_extension_read_unsupported_selection_allowed(row, args)
                 and args.reject_selected_component_contained
                 and row.get("selected_component_contained", "false") == "true"
                 for row in ready_rows
@@ -1528,13 +1898,15 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
                 and read_kmer_unsupported_selection_allowed(row, args)
                 and read_kmer_internal_unsupported_selection_allowed(row, args)
                 and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and terminal_extension_read_unsupported_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and args.require_selected_component_novel_kmers
                 and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
@@ -1547,13 +1919,15 @@ def summary_row(
                 and terminal_source_selection_allowed(row, args)
                 and terminal_overlap_selection_allowed(row, args)
                 and terminal_gap_selection_allowed(row, args)
-                and terminal_boundary_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_trim_required_selection_allowed(row, args, read_trim_counts)
                 and selected_trim_selection_allowed(row, args, read_trim_counts)
                 and read_kmer_support_fraction_selection_allowed(row, args)
                 and read_kmer_unsupported_selection_allowed(row, args)
                 and read_kmer_internal_unsupported_selection_allowed(row, args)
                 and read_kmer_longest_unsupported_selection_allowed(row, args)
+                and terminal_extension_read_support_fraction_selection_allowed(row, args)
+                and terminal_extension_read_unsupported_selection_allowed(row, args)
                 and component_contained_selection_allowed(row, args)
                 and component_novel_required_selection_allowed(row, args)
                 and args.max_selected_component_novel_kmers is not None
@@ -1566,6 +1940,16 @@ def summary_row(
             sum(
                 parse_int(row.get("selected_read_kmer_trim_left_bases", "0")) > 0
                 or parse_int(row.get("selected_read_kmer_trim_right_bases", "0")) > 0
+                for row in selected
+            )
+        ),
+        "selected_read_unsupported_island_trimmed_rows": str(
+            sum(
+                parse_int(row.get("selected_read_unsupported_island_trim_left_bases", "0")) > 0
+                or parse_int(
+                    row.get("selected_read_unsupported_island_trim_right_bases", "0")
+                )
+                > 0
                 for row in selected
             )
         ),
@@ -1630,6 +2014,17 @@ def summary_row(
             if args.max_selected_read_longest_unsupported_base_span_bases is None
             else str(args.max_selected_read_longest_unsupported_base_span_bases)
         ),
+        "selected_read_unsupported_island_trim": args.selected_read_unsupported_island_trim,
+        "min_selected_terminal_extension_read_kmer_support_fraction": (
+            ""
+            if args.min_selected_terminal_extension_read_kmer_support_fraction is None
+            else str(args.min_selected_terminal_extension_read_kmer_support_fraction)
+        ),
+        "max_selected_terminal_extension_read_unsupported_kmers": (
+            ""
+            if args.max_selected_terminal_extension_read_unsupported_kmers is None
+            else str(args.max_selected_terminal_extension_read_unsupported_kmers)
+        ),
         "selected_component_kmer_k": str(args.selected_component_kmer_k),
         "reject_selected_component_contained": (
             "true" if args.reject_selected_component_contained else "false"
@@ -1675,10 +2070,14 @@ def terminal_gap_selection_allowed(row: dict[str, str], args: argparse.Namespace
     )
 
 
-def terminal_boundary_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+def terminal_boundary_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+) -> bool:
     return (
         not args.require_selected_terminal_boundary_extension
-        or parse_int(row.get("terminal_boundary_extension_bases", "0")) > 0
+        or selected_terminal_extension_bases_for_selection(row, args, read_trim_counts) > 0
     )
 
 
@@ -1752,6 +2151,38 @@ def read_kmer_longest_unsupported_selection_allowed(
         max_longest is None
         or parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0"))
         <= max_longest
+    )
+
+
+def terminal_extension_read_support_fraction_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    min_fraction = getattr(
+        args,
+        "min_selected_terminal_extension_read_kmer_support_fraction",
+        None,
+    )
+    return (
+        min_fraction is None
+        or parse_float(row.get("selected_terminal_extension_read_support_fraction", "0"))
+        >= min_fraction
+    )
+
+
+def terminal_extension_read_unsupported_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_unsupported = getattr(
+        args,
+        "max_selected_terminal_extension_read_unsupported_kmers",
+        None,
+    )
+    return (
+        max_unsupported is None
+        or parse_int(row.get("selected_terminal_extension_read_unsupported_kmers", "0"))
+        <= max_unsupported
     )
 
 
@@ -1871,6 +2302,30 @@ def selection_reason(args: argparse.Namespace) -> str:
         read_support_filters += (
             ";read_longest_unsupported_base_span_bases<="
             f"{args.max_selected_read_longest_unsupported_base_span_bases}"
+        )
+    if getattr(args, "selected_read_unsupported_island_trim", "none") != "none":
+        read_support_filters += (
+            f";read_unsupported_island_trim={args.selected_read_unsupported_island_trim}"
+        )
+    min_extension_fraction = getattr(
+        args,
+        "min_selected_terminal_extension_read_kmer_support_fraction",
+        None,
+    )
+    if min_extension_fraction is not None:
+        read_support_filters += (
+            ";terminal_extension_read_kmer_support_fraction>="
+            f"{min_extension_fraction}"
+        )
+    max_extension_unsupported = getattr(
+        args,
+        "max_selected_terminal_extension_read_unsupported_kmers",
+        None,
+    )
+    if max_extension_unsupported is not None:
+        read_support_filters += (
+            ";terminal_extension_read_unsupported_kmers<="
+            f"{max_extension_unsupported}"
         )
     return (
         f"walk_k={args.walk_k};unique_local_walk;"
