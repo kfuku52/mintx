@@ -9,9 +9,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 SCRIPT = Path(__file__).with_name("probe_terminal_source_pair_seed_bridges.py")
+sys.path.insert(0, str(SCRIPT.parent))
+import probe_terminal_source_pair_seed_bridges as bridge_probe  # noqa: E402
 
 
 class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
@@ -368,9 +371,21 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
                 "10-12:span=2-22:pairs=2",
                 row["pair_gap_path_low_run_pair_thread_evidence"],
             )
+            self.assertEqual(row["pair_gap_path_low_run_read_chain_pass"], "false")
+            self.assertEqual(row["pair_gap_path_low_run_read_chain_pair_count"], "0")
+            self.assertIn(
+                "target=0-22:chain=none:reads=0:pairs=0",
+                row["pair_gap_path_low_run_read_chain_evidence"],
+            )
             self.assertIn("r1:", row["pair_gap_bridging_pairs"])
             self.assertIn("r2:", row["pair_gap_bridging_pairs"])
             summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "pair_gap_unique_read_chain_undercovered_seed_bridge_candidate_rows"
+                ],
+                "0",
+            )
             self.assertEqual(
                 summary_row[
                     "pair_gap_unique_threaded_undercovered_seed_bridge_candidate_rows"
@@ -477,12 +492,48 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             self.assertEqual(row["pair_gap_path_low_run_local_path_evidence"], "")
             self.assertEqual(row["pair_gap_path_low_run_pair_thread_pass"], "true")
             self.assertEqual(row["pair_gap_path_low_run_pair_thread_evidence"], "")
+            self.assertEqual(row["pair_gap_path_low_run_read_chain_pass"], "true")
+            self.assertEqual(row["pair_gap_path_low_run_read_chain_evidence"], "")
             self.assertEqual(row["pair_gap_path_edge_support_pass"], "true")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(
                 summary_row["pair_gap_unique_path_seed_bridge_candidate_rows"],
                 "1",
             )
+
+    def test_low_run_read_chain_uses_overlapping_spanning_reads(self) -> None:
+        candidate = "AAAACCCCGGGGTTTT"
+        runs = [
+            {"start": 4, "end": 5},
+            {"start": 8, "end": 9},
+        ]
+        reads = [
+            bridge_probe.ReadRecord("chain1/1", candidate[0:12]),
+            bridge_probe.ReadRecord("chain2/1", candidate[4:16]),
+        ]
+        args = SimpleNamespace(
+            walk_k=4,
+            min_pair_gap_low_run_spanning_flank_bases=2,
+            pair_gap_placement_k=4,
+            min_pair_gap_placement_match_bases=4,
+            no_scan_revcomp=True,
+            min_pair_gap_low_run_read_chain_pairs=2,
+            min_pair_gap_low_run_read_chain_overlap_bases=4,
+        )
+
+        evidence = bridge_probe.pair_gap_low_run_read_chain_support(
+            candidate,
+            runs,
+            reads,
+            args,
+        )
+
+        self.assertEqual(evidence["pair_count"], 2)
+        self.assertEqual(evidence["covered_bases"], 14)
+        self.assertEqual(evidence["span"], "0-16")
+        self.assertEqual(evidence["pass"], True)
+        self.assertIn("target=2-16:chain=0-16:reads=2:pairs=2", evidence["evidence"])
+        self.assertIn("min_overlap=8", evidence["evidence"])
 
     def test_rejects_seed_walk_without_read_context_rescue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

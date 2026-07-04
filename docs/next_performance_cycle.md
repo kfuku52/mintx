@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 197 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
+  low-edge-island read-chain evidence. Cycle196 showed that paired-end mates do
+  not locally thread the AT1G30814.2 weak islands, so Cycle197 checks whether
+  direct-spanning reads from separate fragments can be placed on the candidate
+  and chained by overlap across the whole weak-island cluster. On AT1G30814.2,
+  the reverse-complement scan still remains ambiguous (`4` noncarrier paths,
+  `1` `ambiguous_noncarrier_walk`), while the written-orientation replay moves
+  `terminal_source_pair_candidate_1` to
+  `pair_gap_unique_read_chain_undercovered_seed_bridge_candidate`: the gap
+  remains `52` bp, low-edge runs remain `84-88` (`5` edges) and `108-114` (`7`
+  edges), local-path proof still passes, direct per-island spanning remains one
+  pair each, and local pair-thread support remains `0`. The new positive signal
+  is the read chain itself: `read2636/1` places at `49-124`, `read2659/1`
+  places at `89-164`, they overlap by `35` bases, and together they cover the
+  weak-island cluster `76-139` with `2` read pairs. Cycle197 still accepts no
+  new materialized sequence because the prior diagnostic materialization of
+  this candidate added an uncontained/path-chimeric record; however, this is
+  the first recent low-run cycle that turns the blocker from "no local support"
+  into "read-threaded support exists, but materialization must be made
+  isoform-safe." The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle197/cycle197_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle197/cycle197_performance_details.tsv`:
+  Cycle187, Cycle196, and Cycle197 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should materialize
+  only the read-chain-supported subinterval or add an isoform-local containment
+  guard around the existing bridge candidate before replaying the stitched
+  sequence;
 - Cycle 196 extends `bench/probe_terminal_source_pair_seed_bridges.py` with
   low-edge-island pair-thread evidence. This is the paired-end scaffold side of
   the Cycle194/195 evidence stack: after direct spanning and local-path proof,

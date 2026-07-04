@@ -125,6 +125,12 @@ BRIDGE_FIELDS = [
     "pair_gap_path_low_run_pair_thread_min_pair_count_required",
     "pair_gap_path_low_run_pair_thread_pass",
     "pair_gap_path_low_run_pair_thread_evidence",
+    "pair_gap_path_low_run_read_chain_min_overlap_bases",
+    "pair_gap_path_low_run_read_chain_pair_count",
+    "pair_gap_path_low_run_read_chain_covered_bases",
+    "pair_gap_path_low_run_read_chain_span",
+    "pair_gap_path_low_run_read_chain_pass",
+    "pair_gap_path_low_run_read_chain_evidence",
     "pair_gap_path_edge_support_pass",
     "component_novel_kmers",
     "source_pair_selection_reason",
@@ -141,6 +147,7 @@ SUMMARY_FIELDS = [
     "read_pair_context_seed_bridge_candidate_rows",
     "pair_gap_supported_seed_bridge_candidate_rows",
     "pair_gap_unique_path_seed_bridge_candidate_rows",
+    "pair_gap_unique_read_chain_undercovered_seed_bridge_candidate_rows",
     "pair_gap_unique_threaded_undercovered_seed_bridge_candidate_rows",
     "pair_gap_unique_undercovered_seed_bridge_candidate_rows",
     "pair_gap_unique_low_support_seed_bridge_candidate_rows",
@@ -190,6 +197,8 @@ SUMMARY_FIELDS = [
     "min_pair_gap_low_run_local_path_flank_bases",
     "min_pair_gap_low_run_pair_thread_pairs",
     "min_pair_gap_low_run_pair_thread_flank_bases",
+    "min_pair_gap_low_run_read_chain_pairs",
+    "min_pair_gap_low_run_read_chain_overlap_bases",
     "max_pair_gap_path_extra_bases",
     "max_pair_gap_path_states",
     "max_pair_gap_path_paths",
@@ -319,6 +328,8 @@ def main() -> int:
     parser.add_argument("--min-pair-gap-low-run-local-path-flank-bases", type=int, default=8)
     parser.add_argument("--min-pair-gap-low-run-pair-thread-pairs", type=int, default=2)
     parser.add_argument("--min-pair-gap-low-run-pair-thread-flank-bases", type=int, default=8)
+    parser.add_argument("--min-pair-gap-low-run-read-chain-pairs", type=int, default=2)
+    parser.add_argument("--min-pair-gap-low-run-read-chain-overlap-bases", type=int, default=16)
     parser.add_argument("--max-pair-gap-path-extra-bases", type=int, default=10)
     parser.add_argument("--max-pair-gap-path-states", type=int, default=50000)
     parser.add_argument("--max-pair-gap-path-paths", type=int, default=32)
@@ -425,6 +436,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-pair-gap-low-run-pair-thread-pairs must be non-negative")
     if args.min_pair_gap_low_run_pair_thread_flank_bases < 0:
         parser.error("--min-pair-gap-low-run-pair-thread-flank-bases must be non-negative")
+    if args.min_pair_gap_low_run_read_chain_pairs < 0:
+        parser.error("--min-pair-gap-low-run-read-chain-pairs must be non-negative")
+    if args.min_pair_gap_low_run_read_chain_overlap_bases < 0:
+        parser.error("--min-pair-gap-low-run-read-chain-overlap-bases must be non-negative")
     if args.max_pair_gap_path_extra_bases < 0:
         parser.error("--max-pair-gap-path-extra-bases must be non-negative")
     if args.max_pair_gap_path_states <= 0:
@@ -576,6 +591,22 @@ def probe_row(
             status = "pair_gap_unique_path_seed_bridge_candidate"
             selection_reason = (
                 "multiple read pairs and a unique read-graph path support the candidate gap"
+            )
+        elif (
+            ready
+            and read_context.get("pass", False)
+            and paired_context.get("pass", False)
+            and pair_gap.get("bridging_pair_pass", False)
+            and pair_gap.get("path_candidate_match", False)
+            and not pair_gap.get("path_edge_support_pass", False)
+            and pair_gap.get("path_low_run_local_path_pass", False)
+            and pair_gap.get("path_low_run_read_chain_pass", False)
+            and junction
+            and not junction.get("pass", False)
+        ):
+            status = "pair_gap_unique_read_chain_undercovered_seed_bridge_candidate"
+            selection_reason = (
+                "candidate low-support gap islands are locally unique and read-threaded"
             )
         elif (
             ready
@@ -823,6 +854,14 @@ def base_row(row: dict[str, str], status: str, args: argparse.Namespace) -> dict
         ),
         "pair_gap_path_low_run_pair_thread_pass": "false",
         "pair_gap_path_low_run_pair_thread_evidence": "",
+        "pair_gap_path_low_run_read_chain_min_overlap_bases": str(
+            args.min_pair_gap_low_run_read_chain_overlap_bases
+        ),
+        "pair_gap_path_low_run_read_chain_pair_count": "0",
+        "pair_gap_path_low_run_read_chain_covered_bases": "0",
+        "pair_gap_path_low_run_read_chain_span": "",
+        "pair_gap_path_low_run_read_chain_pass": "false",
+        "pair_gap_path_low_run_read_chain_evidence": "",
         "pair_gap_path_edge_support_pass": "false",
         "component_novel_kmers": row.get("component_novel_kmers", ""),
         "source_pair_selection_reason": row.get("selection_reason", ""),
@@ -1304,6 +1343,12 @@ def pair_gap_support(
             "path_low_run_pair_thread_min_pair_count_required": args.min_pair_gap_low_run_pair_thread_pairs,
             "path_low_run_pair_thread_pass": args.min_pair_gap_low_run_pair_thread_pairs == 0,
             "path_low_run_pair_thread_evidence": "overlap",
+            "path_low_run_read_chain_min_overlap_bases": args.min_pair_gap_low_run_read_chain_overlap_bases,
+            "path_low_run_read_chain_pair_count": 0,
+            "path_low_run_read_chain_covered_bases": 0,
+            "path_low_run_read_chain_span": "overlap",
+            "path_low_run_read_chain_pass": args.min_pair_gap_low_run_read_chain_pairs == 0,
+            "path_low_run_read_chain_evidence": "overlap",
             "path_edge_support_pass": args.min_pair_gap_path_edge_pairs == 0,
             "pass": True,
         }
@@ -1393,6 +1438,22 @@ def pair_gap_support(
         "path_low_run_pair_thread_evidence": path_edge_support[
             "low_run_pair_thread_evidence"
         ],
+        "path_low_run_read_chain_min_overlap_bases": path_edge_support[
+            "low_run_read_chain_min_overlap_bases"
+        ],
+        "path_low_run_read_chain_pair_count": path_edge_support[
+            "low_run_read_chain_pair_count"
+        ],
+        "path_low_run_read_chain_covered_bases": path_edge_support[
+            "low_run_read_chain_covered_bases"
+        ],
+        "path_low_run_read_chain_span": path_edge_support[
+            "low_run_read_chain_span"
+        ],
+        "path_low_run_read_chain_pass": path_edge_support["low_run_read_chain_pass"],
+        "path_low_run_read_chain_evidence": path_edge_support[
+            "low_run_read_chain_evidence"
+        ],
         "path_edge_support_pass": path_edge_support["pass"],
         "pass": pass_gap,
     }
@@ -1443,6 +1504,12 @@ def empty_pair_gap(status: str) -> dict[str, int | float | bool | str]:
         "path_low_run_pair_thread_min_pair_count_required": "",
         "path_low_run_pair_thread_pass": False,
         "path_low_run_pair_thread_evidence": "",
+        "path_low_run_read_chain_min_overlap_bases": "",
+        "path_low_run_read_chain_pair_count": 0,
+        "path_low_run_read_chain_covered_bases": 0,
+        "path_low_run_read_chain_span": "",
+        "path_low_run_read_chain_pass": False,
+        "path_low_run_read_chain_evidence": "",
         "path_edge_support_pass": False,
         "pass": False,
     }
@@ -1545,6 +1612,24 @@ def format_pair_gap_evidence(evidence: dict[str, int | float | bool | str]) -> d
         ).lower(),
         "pair_gap_path_low_run_pair_thread_evidence": str(
             evidence.get("path_low_run_pair_thread_evidence", "")
+        ),
+        "pair_gap_path_low_run_read_chain_min_overlap_bases": str(
+            evidence.get("path_low_run_read_chain_min_overlap_bases", "")
+        ),
+        "pair_gap_path_low_run_read_chain_pair_count": str(
+            evidence.get("path_low_run_read_chain_pair_count", 0)
+        ),
+        "pair_gap_path_low_run_read_chain_covered_bases": str(
+            evidence.get("path_low_run_read_chain_covered_bases", 0)
+        ),
+        "pair_gap_path_low_run_read_chain_span": str(
+            evidence.get("path_low_run_read_chain_span", "")
+        ),
+        "pair_gap_path_low_run_read_chain_pass": str(
+            bool(evidence.get("path_low_run_read_chain_pass", False))
+        ).lower(),
+        "pair_gap_path_low_run_read_chain_evidence": str(
+            evidence.get("path_low_run_read_chain_evidence", "")
         ),
         "pair_gap_path_edge_support_pass": str(
             bool(evidence.get("path_edge_support_pass", False))
@@ -1703,6 +1788,12 @@ def pair_gap_path_edge_support(
         read_records,
         args,
     )
+    low_run_read_chain = pair_gap_low_run_read_chain_support(
+        candidate,
+        low_runs,
+        read_records,
+        args,
+    )
     return {
         "edge_count": len(edges),
         "min_edge_pair_count": min_pair_count,
@@ -1726,6 +1817,12 @@ def pair_gap_path_edge_support(
         "low_run_pair_thread_min_pair_count": low_run_pair_thread["min_pair_count"],
         "low_run_pair_thread_pass": low_run_pair_thread["pass"],
         "low_run_pair_thread_evidence": low_run_pair_thread["evidence"],
+        "low_run_read_chain_min_overlap_bases": args.min_pair_gap_low_run_read_chain_overlap_bases,
+        "low_run_read_chain_pair_count": low_run_read_chain["pair_count"],
+        "low_run_read_chain_covered_bases": low_run_read_chain["covered_bases"],
+        "low_run_read_chain_span": low_run_read_chain["span"],
+        "low_run_read_chain_pass": low_run_read_chain["pass"],
+        "low_run_read_chain_evidence": low_run_read_chain["evidence"],
         "pass": low_edge_count == 0,
     }
 
@@ -1752,6 +1849,12 @@ def empty_pair_gap_edge_support(status: str) -> dict[str, int | bool | str]:
         "low_run_pair_thread_min_pair_count": 0,
         "low_run_pair_thread_pass": False,
         "low_run_pair_thread_evidence": status,
+        "low_run_read_chain_min_overlap_bases": "",
+        "low_run_read_chain_pair_count": 0,
+        "low_run_read_chain_covered_bases": 0,
+        "low_run_read_chain_span": status,
+        "low_run_read_chain_pass": False,
+        "low_run_read_chain_evidence": status,
         "pass": False,
     }
 
@@ -2043,6 +2146,185 @@ def pair_gap_low_run_pair_thread_support(
         ),
         "evidence": ";".join(evidence),
     }
+
+
+def pair_gap_low_run_read_chain_support(
+    candidate: str,
+    runs: list[dict[str, int | str]],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> dict[str, int | bool | str]:
+    if not runs:
+        return {
+            "pair_count": 0,
+            "covered_bases": 0,
+            "span": "",
+            "pass": True,
+            "evidence": "",
+        }
+    flank = args.min_pair_gap_low_run_spanning_flank_bases
+    target_start = min(max(0, int(run["start"]) - flank) for run in runs)
+    target_end = max(
+        min(len(candidate), int(run["end"]) + args.walk_k + 1 + flank)
+        for run in runs
+    )
+    placements = pair_gap_low_run_spanning_read_placements(
+        candidate,
+        runs,
+        read_records,
+        args,
+    )
+    best_chain = best_read_overlap_chain(
+        placements,
+        target_start,
+        target_end,
+        args.min_pair_gap_low_run_read_chain_overlap_bases,
+    )
+    if best_chain:
+        chain_start = min(placement.candidate_start for _name, placement in best_chain)
+        chain_end = max(placement.candidate_end for _name, placement in best_chain)
+        pair_count = len({pair_base(name) for name, _placement in best_chain})
+        covered_bases = max(0, min(chain_end, target_end) - max(chain_start, target_start))
+        min_overlap = min_read_chain_overlap(best_chain)
+        evidence_reads = ",".join(
+            f"{name}@{placement.candidate_start}-{placement.candidate_end}:{placement.orientation}"
+            for name, placement in best_chain
+        )
+        evidence = ":".join(
+            [
+                f"target={target_start}-{target_end}",
+                f"chain={chain_start}-{chain_end}",
+                f"reads={len(best_chain)}",
+                f"pairs={pair_count}",
+                f"min_overlap={min_overlap}",
+                evidence_reads,
+            ]
+        )
+    else:
+        chain_start = 0
+        chain_end = 0
+        pair_count = 0
+        covered_bases = 0
+        evidence = f"target={target_start}-{target_end}:chain=none:reads=0:pairs=0"
+    target_covered = best_chain and chain_start <= target_start and chain_end >= target_end
+    passed = (
+        bool(target_covered)
+        and pair_count >= args.min_pair_gap_low_run_read_chain_pairs
+    )
+    return {
+        "pair_count": pair_count,
+        "covered_bases": covered_bases,
+        "span": f"{chain_start}-{chain_end}" if best_chain else "",
+        "pass": passed,
+        "evidence": evidence,
+    }
+
+
+def pair_gap_low_run_spanning_read_placements(
+    candidate: str,
+    runs: list[dict[str, int | str]],
+    read_records: list[ReadRecord],
+    args: argparse.Namespace,
+) -> list[tuple[str, ReadPlacement]]:
+    flank = args.min_pair_gap_low_run_spanning_flank_bases
+    index = candidate_kmer_index(candidate, args.pair_gap_placement_k)
+    placements: dict[str, ReadPlacement] = {}
+    for run in runs:
+        island_start = int(run["start"])
+        island_end = int(run["end"]) + args.walk_k + 1
+        span_start = max(0, island_start - flank)
+        span_end = min(len(candidate), island_end + flank)
+        required = candidate[span_start:span_end]
+        if not required:
+            continue
+        for record in read_records:
+            if not read_contains_required(
+                record.seq.upper(),
+                required,
+                scan_revcomp=not args.no_scan_revcomp,
+            ):
+                continue
+            placement = best_seeded_read_placement(
+                candidate,
+                record.seq.upper(),
+                index,
+                args.pair_gap_placement_k,
+            )
+            if placement.match_bases < args.min_pair_gap_placement_match_bases:
+                continue
+            previous = placements.get(record.name)
+            if previous is None or placement.match_bases > previous.match_bases:
+                placements[record.name] = placement
+    return sorted(
+        placements.items(),
+        key=lambda item: (
+            item[1].candidate_start,
+            -item[1].candidate_end,
+            item[0],
+        ),
+    )
+
+
+def read_contains_required(read: str, required: str, scan_revcomp: bool) -> bool:
+    for oriented in oriented_read_sequences(read, scan_revcomp=scan_revcomp):
+        if required in oriented:
+            return True
+    return False
+
+
+def best_read_overlap_chain(
+    placements: list[tuple[str, ReadPlacement]],
+    target_start: int,
+    target_end: int,
+    min_overlap: int,
+) -> list[tuple[str, ReadPlacement]]:
+    best: list[tuple[str, ReadPlacement]] = []
+    for index, first in enumerate(placements):
+        chain = [first]
+        chain_end = first[1].candidate_end
+        for item in placements[index + 1 :]:
+            _name, placement = item
+            if placement.candidate_start > chain_end - min_overlap:
+                continue
+            if placement.candidate_end <= chain_end:
+                continue
+            chain.append(item)
+            chain_end = placement.candidate_end
+            if chain[0][1].candidate_start <= target_start and chain_end >= target_end:
+                break
+        if read_chain_sort_key(chain, target_start, target_end) > read_chain_sort_key(
+            best,
+            target_start,
+            target_end,
+        ):
+            best = chain
+    return best
+
+
+def read_chain_sort_key(
+    chain: list[tuple[str, ReadPlacement]],
+    target_start: int,
+    target_end: int,
+) -> tuple[int, int, int, int]:
+    if not chain:
+        return (0, 0, 0, 0)
+    chain_start = min(placement.candidate_start for _name, placement in chain)
+    chain_end = max(placement.candidate_end for _name, placement in chain)
+    target_covered = int(chain_start <= target_start and chain_end >= target_end)
+    covered_bases = max(0, min(chain_end, target_end) - max(chain_start, target_start))
+    pair_count = len({pair_base(name) for name, _placement in chain})
+    return (target_covered, covered_bases, pair_count, chain_end - chain_start)
+
+
+def min_read_chain_overlap(chain: list[tuple[str, ReadPlacement]]) -> int:
+    if len(chain) < 2:
+        return 0
+    overlaps: list[int] = []
+    previous_end = chain[0][1].candidate_end
+    for _name, placement in chain[1:]:
+        overlaps.append(max(0, previous_end - placement.candidate_start))
+        previous_end = max(previous_end, placement.candidate_end)
+    return min(overlaps, default=0)
 
 
 def seeded_read_placements_by_pair(
@@ -2495,6 +2777,12 @@ def summary_row(
         "pair_gap_unique_path_seed_bridge_candidate_rows": str(
             count_status(out_rows, "pair_gap_unique_path_seed_bridge_candidate")
         ),
+        "pair_gap_unique_read_chain_undercovered_seed_bridge_candidate_rows": str(
+            count_status(
+                out_rows,
+                "pair_gap_unique_read_chain_undercovered_seed_bridge_candidate",
+            )
+        ),
         "pair_gap_unique_threaded_undercovered_seed_bridge_candidate_rows": str(
             count_status(
                 out_rows,
@@ -2585,6 +2873,12 @@ def summary_row(
         "min_pair_gap_low_run_pair_thread_flank_bases": str(
             args.min_pair_gap_low_run_pair_thread_flank_bases
         ),
+        "min_pair_gap_low_run_read_chain_pairs": str(
+            args.min_pair_gap_low_run_read_chain_pairs
+        ),
+        "min_pair_gap_low_run_read_chain_overlap_bases": str(
+            args.min_pair_gap_low_run_read_chain_overlap_bases
+        ),
         "max_pair_gap_path_extra_bases": str(args.max_pair_gap_path_extra_bases),
         "max_pair_gap_path_states": str(args.max_pair_gap_path_states),
         "max_pair_gap_path_paths": str(args.max_pair_gap_path_paths),
@@ -2609,6 +2903,7 @@ def best_output_row(rows: list[dict[str, str]]) -> dict[str, str]:
             "read_pair_context_seed_bridge_candidate",
             "pair_gap_supported_seed_bridge_candidate",
             "pair_gap_unique_path_seed_bridge_candidate",
+            "pair_gap_unique_read_chain_undercovered_seed_bridge_candidate",
             "pair_gap_unique_threaded_undercovered_seed_bridge_candidate",
             "pair_gap_unique_undercovered_seed_bridge_candidate",
             "pair_gap_unique_low_support_seed_bridge_candidate",

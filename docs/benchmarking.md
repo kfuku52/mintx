@@ -105,7 +105,14 @@ low-support local path. When local-path and pair-thread checks both pass but
 edge-level support remains low, the diagnostic status becomes
 `pair_gap_unique_threaded_undercovered_seed_bridge_candidate`; this is still
 not materialization-ready unless the guarded replay shows no precision or path
-chimerism regression.
+chimerism regression. The `pair_gap_path_low_run_read_chain_*` columns test the
+read-threading side: direct-spanning reads from separate fragments are placed
+on the candidate and chained by overlap to see whether they cover the whole
+weak-island cluster even when no single read spans the entire placed-pair gap.
+Passing that gate yields
+`pair_gap_unique_read_chain_undercovered_seed_bridge_candidate`, another
+diagnostic status that needs a guarded materialization replay before it can
+affect assembly output.
 
 ## Suggested Smoke Benchmark
 
@@ -4889,6 +4896,67 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 197 Performance Snapshot
+
+Cycle 197 adds low-edge-island read-chain evidence to
+`bench/probe_terminal_source_pair_seed_bridges.py`. Cycle196 showed that the
+existing paired-end mates do not locally thread the weak islands. Cycle197
+therefore tests the other read-threading route used by graph assemblers:
+whether the direct-spanning reads for separate weak islands can be placed on
+the candidate and chained by sufficient overlap to cover the whole weak-island
+cluster.
+
+On the focused AT1G30814.2 source branch, the written-orientation replay now
+moves `terminal_source_pair_candidate_1` from
+`pair_gap_unique_undercovered_seed_bridge_candidate` to
+`pair_gap_unique_read_chain_undercovered_seed_bridge_candidate`. The two weak
+islands remain `84-88` and `108-114`, and direct per-island spanning is still
+only `1` pair each. However, the direct-spanning reads themselves form a
+read-threaded chain: `read2636/1` places at `49-124`, `read2659/1` places at
+`89-164`, they overlap by `35` bases, and the chain covers the weak-island
+cluster `76-139` with `2` read pairs. This is the first positive bridge-order
+signal in the recent low-run series. It is still diagnostic because previous
+materialization of the same candidate added an uncontained/path-chimeric
+record, so Cycle197 accepts no new sequence and keeps the assembly
+Cycle196-flat.
+
+Cycle 197 low-run read-chain surface:
+`work/readterm-partial-to-full-cycle197/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle197/cycle197_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle197/cycle197_performance_details.tsv`.
+Cycle 187 is the 10-cycle baseline and Cycle 196 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 187 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 196 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 197 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 197 current | delta Cycle 197 vs Cycle 196 | delta Cycle 197 vs Cycle 187 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC unique-read-chain-undercovered rows | 1 | n/a | n/a |
+| no-RC unique-undercovered pair-gap rows | 0 | n/a | n/a |
+| low-run local-path pass | true | n/a | n/a |
+| low-run spanning min pair count | 1 | n/a | n/a |
+| low-run pair-thread min pair count | 0 | n/a | n/a |
+| low-run read-chain pair count | 2 | n/a | n/a |
+| low-run read-chain covered bases | 63 | n/a | n/a |
+| low-run read-chain span | 49-164 | n/a | n/a |
+| low-run read-chain pass | true | n/a | n/a |
+| accepted guard status vs Cycle196 | pass | n/a | n/a |
+| accepted guard status vs Cycle187 | pass | n/a | n/a |
 
 ## Cycle 196 Performance Snapshot
 
