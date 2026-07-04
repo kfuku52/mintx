@@ -147,6 +147,18 @@ promotion, require gap-closed fraction `1.0`, gap remaining `0`, gap overrun
 `mate_containment_bypass_reason=exact_closed_read_kmer_safe`. Promote such a
 replay only when the all-transcript delta guard reports no interval, k-mer,
 status, or full-recall losses.
+Singleton terminal-gap closures need a mate-confirmed support bypass rather
+than a broad read-support relaxation. Keep the official read-support and
+support-margin thresholds at their normal values, and only enable
+`--allow-exact-closed-read-kmer-safe-mate-confirmed-singleton` when the row is
+`near_closed_read_kmer_safe`, has exactly one supporting read, has at least one
+contained mate, has positive support and distant-support margins, and closes the
+terminal gap with no remaining or overrun bases. Record the decision with
+`support_bypass_reason=exact_closed_read_kmer_safe_mate_confirmed_singleton`.
+For internal singleton exact-gap bridges, do not promote read-spanning evidence
+alone: diagnostics can improve k-mer coverage while introducing uncontained or
+path-chimeric records. Add an extra truth-free discriminator before relaxing
+the internal bridge selector below the paired or multi-read support surface.
 When a side passes those guards, lower-overlap terminal extensions can be
 tested as sequential passes rather than as one broad relaxed sweep. Each pass
 must recompute component-novel k-mers from the active replay, materialize only

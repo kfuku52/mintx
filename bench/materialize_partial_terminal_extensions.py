@@ -50,6 +50,7 @@ APPLIED_FIELDS = [
     "novel_extension_context_kmers",
     "extension_read_kmer_support_fraction",
     "read_kmer_safe_promotion_reason",
+    "support_bypass_reason",
     "mate_containment_bypass_reason",
     "reject_reason",
 ]
@@ -96,6 +97,8 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_promoted_rows",
     "near_closed_read_kmer_safe_rows",
     "applied_near_closed_read_kmer_safe_rows",
+    "support_bypassed_rows",
+    "applied_support_bypassed_rows",
     "mate_containment_bypassed_rows",
     "applied_mate_containment_bypassed_rows",
     "top_gene",
@@ -117,6 +120,7 @@ SUMMARY_FIELDS = [
     "terminal_record_filters",
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
+    "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
     "min_near_closed_read_kmer_safe_gap_closed_fraction",
     "max_near_closed_read_kmer_safe_gap_remaining_bases",
@@ -230,6 +234,15 @@ def main() -> int:
         help=(
             "let exact gap-closing near-closed read-kmer-safe candidates pass the "
             "mate_containment_support gate while recording the bypass reason"
+        ),
+    )
+    parser.add_argument(
+        "--allow-exact-closed-read-kmer-safe-mate-confirmed-singleton",
+        action="store_true",
+        help=(
+            "let singleton read-supported candidates pass read/support-margin gates "
+            "only when read-kmer safety passes, the candidate exactly closes its "
+            "terminal gap, and at least one supporting mate is contained"
         ),
     )
     parser.add_argument(
@@ -524,17 +537,32 @@ def materialize(
         if read_kmer_promotion_reason:
             row = dict(row)
             row["read_kmer_safe_promotion_reason"] = read_kmer_promotion_reason
-        if candidate_read_support(row) < args.min_candidate_read_support:
+        support_bypass_reason = ""
+        if candidate_support_gate_would_fail(row, args):
+            support_bypass_reason = support_gate_bypass_reason(row, safety, args)
+            if support_bypass_reason:
+                row = dict(row)
+                row["support_bypass_reason"] = support_bypass_reason
+        if (
+            candidate_read_support(row) < args.min_candidate_read_support
+            and not support_bypass_reason
+        ):
             applied_rows.append(
                 report_row(row, "", "filtered_support", "min_candidate_read_support", safety)
             )
             continue
-        if candidate_support_margin(row) < args.min_candidate_support_margin:
+        if (
+            candidate_support_margin(row) < args.min_candidate_support_margin
+            and not support_bypass_reason
+        ):
             applied_rows.append(
                 report_row(row, "", "filtered_support_margin", "min_candidate_support_margin", safety)
             )
             continue
-        if candidate_distant_support_margin(row) < args.min_candidate_distant_support_margin:
+        if (
+            candidate_distant_support_margin(row) < args.min_candidate_distant_support_margin
+            and not support_bypass_reason
+        ):
             applied_rows.append(
                 report_row(
                     row,
@@ -804,6 +832,42 @@ def read_kmer_safe_promotion_reason(
     return "near_closed_read_kmer_safe"
 
 
+def candidate_support_gate_would_fail(row: dict[str, str], args: argparse.Namespace) -> bool:
+    return (
+        candidate_read_support(row) < args.min_candidate_read_support
+        or candidate_support_margin(row) < args.min_candidate_support_margin
+        or candidate_distant_support_margin(row) < args.min_candidate_distant_support_margin
+    )
+
+
+def support_gate_bypass_reason(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> str:
+    if not args.allow_exact_closed_read_kmer_safe_mate_confirmed_singleton:
+        return ""
+    if row.get("read_kmer_safe_promotion_reason", "") != "near_closed_read_kmer_safe":
+        return ""
+    if args.read_kmer_safety_k <= 0 or not safety.passes:
+        return ""
+    if candidate_read_support(row) != 1:
+        return ""
+    if candidate_support_margin(row) < 1:
+        return ""
+    if candidate_distant_support_margin(row) < 1:
+        return ""
+    if candidate_mate_containment_support(row) < 1:
+        return ""
+    if candidate_gap_closed_fraction(row) < 1.0:
+        return ""
+    if candidate_gap_remaining_bases(row) != 0:
+        return ""
+    if candidate_gap_overrun_bases(row) != 0:
+        return ""
+    return "exact_closed_read_kmer_safe_mate_confirmed_singleton"
+
+
 def mate_containment_bypass_reason(
     row: dict[str, str],
     safety: ReadKmerSafety,
@@ -904,6 +968,7 @@ def report_row(
         "novel_extension_context_kmers": str(safety.novel_kmers),
         "extension_read_kmer_support_fraction": f"{safety.support_fraction:.12g}",
         "read_kmer_safe_promotion_reason": row.get("read_kmer_safe_promotion_reason", ""),
+        "support_bypass_reason": row.get("support_bypass_reason", ""),
         "mate_containment_bypass_reason": row.get("mate_containment_bypass_reason", ""),
         "reject_reason": reject_reason,
     }
@@ -934,6 +999,11 @@ def summary_row(
         row
         for row in applied_rows
         if row.get("read_kmer_safe_promotion_reason", "") == "near_closed_read_kmer_safe"
+    ]
+    support_bypassed = [
+        row
+        for row in applied_rows
+        if row.get("support_bypass_reason", "") != ""
     ]
     mate_containment_bypassed = [
         row
@@ -1008,6 +1078,10 @@ def summary_row(
         "applied_near_closed_read_kmer_safe_rows": str(
             sum(row.get("status") == "applied" for row in near_closed_read_kmer_safe)
         ),
+        "support_bypassed_rows": str(len(support_bypassed)),
+        "applied_support_bypassed_rows": str(
+            sum(row.get("status") == "applied" for row in support_bypassed)
+        ),
         "mate_containment_bypassed_rows": str(len(mate_containment_bypassed)),
         "applied_mate_containment_bypassed_rows": str(
             sum(row.get("status") == "applied" for row in mate_containment_bypassed)
@@ -1036,6 +1110,11 @@ def summary_row(
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "allow_near_closed_read_kmer_safe": (
             "true" if args.allow_near_closed_read_kmer_safe else "false"
+        ),
+        "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton": (
+            "true"
+            if args.allow_exact_closed_read_kmer_safe_mate_confirmed_singleton
+            else "false"
         ),
         "allow_exact_closed_read_kmer_safe_mate_bypass": (
             "true" if args.allow_exact_closed_read_kmer_safe_mate_bypass else "false"

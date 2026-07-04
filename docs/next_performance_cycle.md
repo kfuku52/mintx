@@ -6,6 +6,63 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 236 adds a mate-confirmed singleton support bypass for exact terminal
+  closures to `bench/materialize_partial_terminal_extensions.py`. This keeps
+  the normal read-support and support-margin gates in place, but an opt-in
+  `--allow-exact-closed-read-kmer-safe-mate-confirmed-singleton` row can pass
+  those support gates when all of the following truth-free checks agree:
+  extension-boundary read-kmer safety passes, the row was promoted as
+  `near_closed_read_kmer_safe`, read support is exactly `1`, support and
+  distant-support margins are at least `1`, mate-containment support is at
+  least `1`, and the candidate closes the terminal gap exactly with
+  `gap_remaining_bases=0` and `gap_overrun_bases=0`. Applied rows report
+  `support_bypass_reason=exact_closed_read_kmer_safe_mate_confirmed_singleton`,
+  and summaries report support-bypass counts plus the enabled flag.
+
+  Starting from the Cycle235 replay, Cycle236 regenerated terminal targets and
+  terminal-extension candidates from the active replay instead of reusing the
+  Cycle233 candidate surface. The accepted replay keeps the Cycle235 exact
+  terminal-closure gates: read-kmer safety at `k=15`, no novel extension
+  context k-mers, read support threshold `2`, support margin `2`, distant
+  support margin `2`, mate-containment support `1`, overlap at least `20`,
+  gap-closed fraction `1.0`, gap overrun `0`, gap remaining `0`, and overrun
+  trimming at `30` bases. The new singleton support bypass applies two
+  grouped right-terminal exact closures: AT1G79700.3/AT1G79700.4 gain `7`
+  bases on a `7` bp right-terminal gap, and AT1G19715.1 gains `21` bases on a
+  `21` bp right-terminal gap after trimming a small overrun. Both rows have
+  read support `1`, mate-containment support `1`, read-kmer safety `pass`, and
+  `support_bypass_reason=exact_closed_read_kmer_safe_mate_confirmed_singleton`.
+
+  The all-transcript delta guard passes with `3` interval-improved transcripts,
+  `0` interval/k-mer/status/full losses, maximum interval gain
+  `0.00986842105263158`, and the k-mer-improvement requirement explicitly set
+  to `0` for this interval-only terminal cleanup. A broader diagnostic that
+  selected singleton exact internal bridges improved k-mer coverage but dropped
+  k-mer precision to `0.9985242466279035`, created `2` uncontained contigs, and
+  raised path-chimeric rate to `0.006711409395973154`; that internal singleton
+  path remains rejected until a truth-free discriminator separates the
+  truth-contained AT2G22320/AT4G29810 bridges from the uncontained
+  AT1G04850/AT5G27680 bridges.
+
+  Full, contained, full-or-contained, partial, and interval-25/50/75 recall
+  remain unchanged from Cycle235. Mean transcript coverage rises from
+  `0.21295800563953896` to `0.21303658413817567`, while k-mer recall remains
+  `0.11521273799241429`, k-mer precision remains `1.0`, uncontained records
+  remain `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle226 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21078205179951867 | 0.11316097624257901 | 1.0 | 0 | 0.0 | 0.9033333333333333 | 271 | 72360 | 1399.6 |
+  | Cycle235 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21295800563953896 | 0.11521273799241429 | 1.0 | 0 | 0.0 | 0.98 | 294 | 80419 | 1399.3566666666666 |
+  | Cycle236 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21303658413817567 | 0.11521273799241429 | 1.0 | 0 | 0.0 | 0.9866666666666667 | 296 | 81088 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle236/cycle236_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle236/cycle236_performance_details.tsv`.
+  The next fullization cycle should focus on a discriminator for singleton
+  internal exact-gap bridges, because that diagnostic is the first recent
+  surface to move k-mer coverage materially but currently fails precision.
 - Cycle 235 adds an exact-closed read-kmer-safe mate-containment bypass to
   `bench/materialize_partial_terminal_extensions.py`. This borrows the
   conservative part of paired/scaffold and overlap-layout logic used by other
