@@ -171,6 +171,206 @@ class MaterializeTerminalBranchPreservingBridgesTest(unittest.TestCase):
             self.assertEqual(row["candidate_bases"], "12")
             self.assertEqual(row["branch_extension_bases"], "4")
 
+    def test_candidate_id_filter_has_specific_summary_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            assembly.write_text(
+                ">source\n"
+                "AAAACCCC\n"
+            )
+            bridges = root / "bridges.tsv"
+            bridges.write_text(
+                bridge_header()
+                + bridge_row(
+                    bridge_id="bridge1",
+                    source_record="source",
+                    bridge_sequence="AAAACCCCGGGG",
+                    extension_bases=4,
+                )
+                + bridge_row(
+                    bridge_id="bridge2",
+                    source_record="source",
+                    bridge_sequence="AAAACCCCTTTT",
+                    extension_bases=4,
+                )
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--bridges",
+                    str(bridges),
+                    "--candidate-id",
+                    "bridge2",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_candidate_id_rows")
+            self.assertEqual(rows[1]["status"], "applied")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_candidate_id_rows"], "1")
+            self.assertEqual(summary_row["filtered_source_rows"], "0")
+
+    def test_validation_tsv_filters_unvalidated_branches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            assembly.write_text(
+                ">source\n"
+                "AAAACCCC\n"
+            )
+            bridges = root / "bridges.tsv"
+            bridges.write_text(
+                bridge_header()
+                + bridge_row(
+                    bridge_id="bridge1",
+                    source_record="source",
+                    bridge_sequence="AAAACCCCGGGG",
+                    extension_bases=4,
+                )
+                + bridge_row(
+                    bridge_id="bridge2",
+                    source_record="source",
+                    bridge_sequence="AAAACCCCTTTT",
+                    extension_bases=4,
+                )
+                + bridge_row(
+                    bridge_id="bridge3",
+                    source_record="source",
+                    bridge_sequence="AAAACCCCAAAG",
+                    extension_bases=4,
+                )
+            )
+            validation = root / "validation.tsv"
+            validation.write_text(
+                validation_header()
+                + validation_row(
+                    "bridge1",
+                    "validated_branch",
+                    "passes_read_novel_tail_validation",
+                )
+                + validation_row(
+                    "bridge2",
+                    "reject_existing_carrier_branch",
+                    "carrier_duplicate_extension",
+                )
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--bridges",
+                    str(bridges),
+                    "--validation",
+                    str(validation),
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(
+                [record[0] for record in read_fasta(out)],
+                ["source", "terminal_branch_preserving_bridge_1"],
+            )
+            rows = read_tsv(applied)
+            self.assertEqual([row["status"] for row in rows], [
+                "applied",
+                "filtered_validation_rows",
+                "filtered_missing_validation_rows",
+            ])
+            self.assertEqual(rows[0]["validation_recommendation"], "validated_branch")
+            self.assertEqual(rows[1]["validation_reason"], "carrier_duplicate_extension")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["validation_rows"], "2")
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["filtered_validation_rows"], "1")
+            self.assertEqual(summary_row["filtered_missing_validation_rows"], "1")
+
+    def test_custom_validation_acceptance_overrides_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            assembly.write_text(
+                ">source\n"
+                "AAAACCCC\n"
+            )
+            bridges = root / "bridges.tsv"
+            bridges.write_text(
+                bridge_header()
+                + bridge_row(
+                    bridge_id="bridge1",
+                    source_record="source",
+                    bridge_sequence="AAAACCCCGGGG",
+                    extension_bases=4,
+                )
+            )
+            validation = root / "validation.tsv"
+            validation.write_text(
+                validation_header()
+                + validation_row(
+                    "bridge1",
+                    "validated_branch",
+                    "passes_read_novel_tail_validation",
+                )
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--bridges",
+                    str(bridges),
+                    "--validation",
+                    str(validation),
+                    "--validation-accept-recommendation",
+                    "manual_pass",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(applied)[0]
+            self.assertEqual(row["status"], "filtered_validation_rows")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["validation_accept_recommendations"], "manual_pass")
+            self.assertEqual(summary_row["applied_rows"], "0")
+
 
 def bridge_header() -> str:
     return "\t".join(
@@ -222,6 +422,20 @@ def bridge_row(
             "true",
         ]
     ) + "\n"
+
+
+def validation_header() -> str:
+    return "\t".join(
+        [
+            "bridge_id",
+            "validation_recommendation",
+            "validation_reason",
+        ]
+    ) + "\n"
+
+
+def validation_row(bridge_id: str, recommendation: str, reason: str) -> str:
+    return "\t".join([bridge_id, recommendation, reason]) + "\n"
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

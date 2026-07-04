@@ -4834,6 +4834,61 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 180 Performance Snapshot
+
+Cycle 180 moves the Cycle179 branch-validation audit into the branch
+materialization path. `bench/materialize_terminal_branch_preserving_bridges.py`
+now accepts `--validation` plus `--validation-accept-recommendation` and only
+materializes candidates whose `validation_recommendation` passes the configured
+gate, defaulting to `validated_branch`. This makes the branch-aware,
+read-supported fullification rule executable rather than merely diagnostic:
+future terminal bridge candidates can be appended only after they avoid
+existing-carrier duplication and unsupported novel-tail evidence.
+
+Replaying the five Cycle179 full-bridge candidates through the new gate selects
+no rows: `5 / 5` are filtered by validation as
+`reject_unsupported_novel_tail`, with `0` added records and `0` added bases.
+The gate therefore preserves the Cycle179 accepted assembly exactly, while
+recording the rejection at materialization time instead of relying on an
+external audit. Candidate-id filtering is now also reported separately as
+`filtered_candidate_id_rows`, so focused branch worklists are easier to read.
+
+Cycle 180 validation-gated materialization:
+`work/readterm-partial-to-full-cycle180/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle180/cycle180_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle180/cycle180_performance_details.tsv`.
+Cycle 170 is the explicit 10-cycle baseline and Cycle 179 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 170 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 179 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 180 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 180 current | delta Cycle 180 vs Cycle 179 | delta Cycle 180 vs Cycle 170 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay truth-contained recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_75 recall | 0.056666666666666664 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay assembly records | 241 | 0 | 0 |
+| seed3 replay assembly bases | 58846 | 0 | 0 |
+| materializer validation rows | 5 | n/a | n/a |
+| materializer accepted recommendation | validated_branch | n/a | n/a |
+| materializer applied rows | 0 | n/a | n/a |
+| materializer filtered validation rows | 5 | n/a | n/a |
+| materializer filtered candidate-id rows | 2519 | n/a | n/a |
+| accepted guard status vs Cycle179 | pass | n/a | n/a |
+| accepted guard status vs Cycle170 | pass | n/a | n/a |
+
 ## Cycle 179 Performance Snapshot
 
 Cycle 179 adds the second truth-free validation layer for terminal

@@ -6,6 +6,26 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 180 promotes the Cycle179 branch-validation audit into the
+  branch-preserving materializer. `bench/materialize_terminal_branch_preserving_bridges.py`
+  now accepts `--validation` plus `--validation-accept-recommendation`, defaulting
+  to `validated_branch`, and records both validation-filtered rows and focused
+  candidate-id filtering separately. Running the five Cycle179 full-bridge
+  AT1G30814 candidates through this executable gate applies `0` rows, filters
+  `5 / 5` by validation, and adds `0` records / `0` bases. The accepted assembly
+  remains Cycle179/Cycle170-flat: full recall `0.0`, full/contained recall
+  `0.0`, partial recall `0.6533333333333333`, mean transcript coverage
+  `0.1928668651461143`, k-mer recall `0.09923562486557717`, precision `1.0`,
+  and `0` uncontained/path-chimeric records. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle180/cycle180_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle180/cycle180_performance_details.tsv`.
+  The next implementation should stop spending cycles on these five rejected
+  bridges and instead generate an alternate AT1G30814.2-preserving worklist:
+  keep the source branch signature, require zero carrier-duplicate signal, and
+  search only extensions whose read-supported terminal segment can be connected
+  without unsupported novel-tail bases;
 - Cycle 179 adds the read/novel-kmer validation layer that Cycle178 left open.
   The new `bench/summarize_terminal_branch_validation.py` joins truth-free
   carrier-branch proxy rows back to the original terminal bridge read-support

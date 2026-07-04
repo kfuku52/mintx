@@ -13,6 +13,8 @@ APPLIED_FIELDS = [
     "applied_id",
     "status",
     "bridge_id",
+    "validation_recommendation",
+    "validation_reason",
     "gene_id",
     "transcripts",
     "terminal_record",
@@ -42,6 +44,7 @@ SUMMARY_FIELDS = [
     "output_bases",
     "added_records",
     "added_bases",
+    "filtered_candidate_id_rows",
     "filtered_not_ready_rows",
     "filtered_source_rows",
     "filtered_side_rows",
@@ -54,6 +57,10 @@ SUMMARY_FIELDS = [
     "filtered_duplicate_sequence_rows",
     "out",
     "applied_out",
+    "validation_rows",
+    "validation_accept_recommendations",
+    "filtered_validation_rows",
+    "filtered_missing_validation_rows",
 ]
 
 
@@ -85,6 +92,20 @@ def main() -> int:
     parser.add_argument("--max-component-novel-kmers", type=int, default=0)
     parser.add_argument("--dedupe-sequence", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument(
+        "--validation",
+        type=Path,
+        help=(
+            "optional terminal branch validation TSV; when present, only rows with "
+            "--validation-accept-recommendation are materialized"
+        ),
+    )
+    parser.add_argument(
+        "--validation-accept-recommendation",
+        action="append",
+        default=None,
+        help="validation_recommendation value accepted for materialization",
+    )
+    parser.add_argument(
         "--extension-mode",
         choices=["bridge", "selected-terminal"],
         default="bridge",
@@ -103,11 +124,16 @@ def main() -> int:
         parser.error("--min-terminal-extension-read-support-fraction must be in [0, 1]")
     if args.max_component_novel_kmers < 0:
         parser.error("--max-component-novel-kmers must be non-negative")
+    if args.validation_accept_recommendation is None:
+        args.validation_accept_recommendation = ["validated_branch"]
 
     records = read_fasta(args.assembly)
     records_by_name = {record.name: record for record in records}
     existing_sequences = {record.seq for record in records}
     bridge_rows = read_tsv(args.bridges)
+    validation_by_bridge = (
+        keyed_rows(read_tsv(args.validation), "bridge_id") if args.validation else {}
+    )
     output_records = list(records)
     applied_rows: list[dict[str, str]] = []
     filter_counts: dict[str, int] = {}
@@ -119,6 +145,7 @@ def main() -> int:
             row,
             records_by_name,
             existing_sequences,
+            validation_by_bridge.get(row.get("bridge_id", "")),
             args,
             applied_count + 1,
         )
@@ -137,7 +164,18 @@ def main() -> int:
     write_tsv(args.applied_out, applied_rows, APPLIED_FIELDS)
     write_tsv(
         args.summary_out,
-        [summary_row(records, output_records, bridge_rows, applied_count, added_bases, filter_counts, args)],
+        [
+            summary_row(
+                records,
+                output_records,
+                bridge_rows,
+                validation_by_bridge,
+                applied_count,
+                added_bases,
+                filter_counts,
+                args,
+            )
+        ],
         SUMMARY_FIELDS,
     )
     print(args.out)
@@ -150,6 +188,7 @@ def prepare_candidate(
     row: dict[str, str],
     records_by_name: dict[str, FastaRecord],
     existing_sequences: set[str],
+    validation: dict[str, str] | None,
     args: argparse.Namespace,
     applied_index: int,
 ) -> dict[str, str]:
@@ -158,7 +197,16 @@ def prepare_candidate(
     target_record = mate_component_record(row)
     sequence = candidate_sequence(row, records_by_name, args)
     output_record = f"{args.label}_{applied_index}"
-    reject_reason = candidate_reject_reason(row, terminal_record, terminal_side, sequence, records_by_name, existing_sequences, args)
+    reject_reason = candidate_reject_reason(
+        row,
+        terminal_record,
+        terminal_side,
+        sequence,
+        records_by_name,
+        existing_sequences,
+        validation,
+        args,
+    )
     status = "applied" if not reject_reason else reject_reason
     source_bases = len(records_by_name[terminal_record].seq) if terminal_record in records_by_name else 0
     branch_extension_bases = branch_extension_length(
@@ -170,6 +218,8 @@ def prepare_candidate(
         "applied_id": str(applied_index),
         "status": status,
         "bridge_id": row.get("bridge_id", ""),
+        "validation_recommendation": (validation or {}).get("validation_recommendation", ""),
+        "validation_reason": (validation or {}).get("validation_reason", ""),
         "gene_id": row.get("gene_id", ""),
         "transcripts": row.get("transcripts", ""),
         "terminal_record": terminal_record,
@@ -202,14 +252,21 @@ def candidate_reject_reason(
     sequence: str,
     records_by_name: dict[str, FastaRecord],
     existing_sequences: set[str],
+    validation: dict[str, str] | None,
     args: argparse.Namespace,
 ) -> str:
     if args.candidate_id and row.get("bridge_id", "") not in set(args.candidate_id):
-        return "filtered_source_rows"
+        return "filtered_candidate_id_rows"
     if args.source_record and terminal_record not in set(args.source_record):
         return "filtered_source_rows"
     if row.get("materialization_ready", "") != "true":
         return "filtered_not_ready_rows"
+    if args.validation:
+        if validation is None:
+            return "filtered_missing_validation_rows"
+        accept_recommendations = set(args.validation_accept_recommendation)
+        if validation.get("validation_recommendation", "") not in accept_recommendations:
+            return "filtered_validation_rows"
     if args.side != "both" and terminal_side != args.side:
         return "filtered_side_rows"
     if parse_int(row.get("selected_terminal_extension_bases", "0")) < args.min_terminal_extension_bases:
@@ -305,6 +362,7 @@ def summary_row(
     input_records: list[FastaRecord],
     output_records: list[FastaRecord],
     bridge_rows: list[dict[str, str]],
+    validation_by_bridge: dict[str, dict[str, str]],
     applied_count: int,
     added_bases: int,
     filter_counts: dict[str, int],
@@ -319,6 +377,7 @@ def summary_row(
         "output_bases": str(sum(len(record.seq) for record in output_records)),
         "added_records": str(applied_count),
         "added_bases": str(added_bases),
+        "filtered_candidate_id_rows": str(filter_counts.get("filtered_candidate_id_rows", 0)),
         "filtered_not_ready_rows": str(filter_counts.get("filtered_not_ready_rows", 0)),
         "filtered_source_rows": str(filter_counts.get("filtered_source_rows", 0)),
         "filtered_side_rows": str(filter_counts.get("filtered_side_rows", 0)),
@@ -331,6 +390,14 @@ def summary_row(
         "filtered_duplicate_sequence_rows": str(filter_counts.get("filtered_duplicate_sequence_rows", 0)),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
+        "validation_rows": str(len(validation_by_bridge)),
+        "validation_accept_recommendations": ";".join(args.validation_accept_recommendation)
+        if args.validation
+        else "",
+        "filtered_validation_rows": str(filter_counts.get("filtered_validation_rows", 0)),
+        "filtered_missing_validation_rows": str(
+            filter_counts.get("filtered_missing_validation_rows", 0)
+        ),
     }
 
 
@@ -367,6 +434,10 @@ def write_fasta(path: Path, records: list[FastaRecord]) -> None:
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def keyed_rows(rows: list[dict[str, str]], key: str) -> dict[str, dict[str, str]]:
+    return {row.get(key, ""): row for row in rows if row.get(key, "")}
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], fields: list[str]) -> None:
