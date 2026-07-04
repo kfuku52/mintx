@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 234 adds a narrower terminal-extension role bypass for near-closed
+  partial endpoints. `bench/materialize_partial_terminal_extensions.py` now
+  accepts `--allow-near-closed-read-kmer-safe`,
+  `--min-near-closed-read-kmer-safe-gap-closed-fraction`, and
+  `--max-near-closed-read-kmer-safe-gap-remaining-bases`. A non-`safe` terminal
+  candidate can pass the role gate only when extension-boundary read-kmer safety
+  passes and the candidate closes enough of its reported terminal gap within
+  the configured remaining-gap cap. Applied rows report
+  `read_kmer_safe_promotion_reason`, and summaries report near-closed
+  promotion counts plus the promotion thresholds. This replaces a broad
+  `--no-require-safe` diagnostic with a specific, auditable partial-to-full
+  terminal rescue path.
+
+  Starting from the Cycle233 replay, `bench/summarize_partial_terminal_targets.py`
+  produced `384` terminal targets and `bench/probe_partial_terminal_extensions.py`
+  found `254` read-supported terminal-extension candidates. The accepted
+  Cycle234 replay keeps `--require-safe` enabled, uses read-kmer safety at
+  `k=15`, read support `2`, support margin `2`, distant support margin `2`,
+  mate-containment support `1`, overlap at least `20`, gap-closed fraction
+  `0.8`, gap overrun at most `20`, gap remaining at most `20`, and
+  `--allow-near-closed-read-kmer-safe` with the same `0.8`/`20` near-closed
+  promotion thresholds. It applies two right-terminal extensions:
+  AT1G56233.1 gains `14` bases on a `16` bp terminal gap, and AT3G28960.4
+  closes a `2` bp terminal gap. Both rows pass extension read-kmer safety with
+  `0` novel context k-mers and
+  `read_kmer_safe_promotion_reason=near_closed_read_kmer_safe`.
+
+  The all-transcript delta guard passes with `2` interval-improved transcripts,
+  `1` k-mer-improved transcript, `0` interval/k-mer/status/full losses, and a
+  maximum interval gain of `0.0417910447761194`. Full, contained,
+  full-or-contained, partial, and interval-25/50/75 recall remain unchanged
+  from Cycle233. Mean transcript coverage rises from `0.21273847900114978` to
+  `0.21288303182756887`, and k-mer recall rises from `0.1151376319050659` to
+  `0.11518542668792396`, with k-mer precision `1.0`, uncontained records `0`,
+  and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle224 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12333333333333334 | 0.056666666666666664 | 0.21048516178408147 | 0.11292200232828871 | 1.0 | 0 | 0.0 | 0.9 | 270 | 71924 | 1399.6433333333334 |
+  | Cycle233 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21273847900114978 | 0.1151376319050659 | 1.0 | 0 | 0.0 | 0.96 | 288 | 79179 | 1399.3566666666666 |
+  | Cycle234 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21288303182756887 | 0.11518542668792396 | 1.0 | 0 | 0.0 | 0.9666666666666667 | 290 | 79886 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle234/cycle234_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle234/cycle234_performance_details.tsv`.
+  The next cycle still needs a larger bridge/extend/stitch step: the
+  high-coverage terminal-extend bucket remains `25` left-side and `1`
+  right-side transcripts, and the accepted near-closed rescue is useful cleanup
+  rather than a full-recall breakthrough.
 - Cycle 233 adds an opt-in short exact-gap internal bridge rescue to
   `bench/select_partial_internal_bridge_candidates.py`. The selector now emits
   a `selection_mode` for each selected group and supports

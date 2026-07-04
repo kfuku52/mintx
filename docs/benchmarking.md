@@ -446,6 +446,32 @@ rises to `0.21273847900114978`, and k-mer recall rises to
 `0.1151376319050659`, with k-mer precision `1.0`, `0` uncontained, and `0`
 path-chimeric records. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle233/cycle233_performance_summary.tsv`.
+Cycle234 adds a narrow read-kmer-safe role bypass for near-closed terminal
+extensions. `bench/materialize_partial_terminal_extensions.py` now accepts
+`--allow-near-closed-read-kmer-safe`,
+`--min-near-closed-read-kmer-safe-gap-closed-fraction`, and
+`--max-near-closed-read-kmer-safe-gap-remaining-bases`. Non-`safe` terminal
+extension candidates can pass the role gate only when extension-boundary
+read-kmer safety passes and the candidate nearly closes its reported terminal
+gap within the configured remaining-gap cap. Applied rows report
+`read_kmer_safe_promotion_reason`, and summaries report near-closed promotion
+counts and thresholds. Reprobing the Cycle233 replay produced `254`
+read-supported terminal-extension candidates from `384` terminal targets. The
+accepted Cycle234 replay keeps `--require-safe`, read-kmer safety at `k=15`,
+read support `2`, support/distant margins `2`, mate-containment support `1`,
+overlap at least `20`, gap-closed fraction `0.8`, gap overrun at most `20`, gap
+remaining at most `20`, and near-closed promotion thresholds `0.8`/`20`. It
+applies two right-terminal extensions, AT1G56233.1 (`14` bp on a `16` bp gap)
+and AT3G28960.4 (`2` bp on a `2` bp gap), both with `0` novel read-kmer context
+and `read_kmer_safe_promotion_reason=near_closed_read_kmer_safe`. The
+all-transcript delta guard passes with `2` interval-improved transcripts, `1`
+k-mer-improved transcript, and no interval/k-mer/status/full-loss regressions.
+Full, contained, full+contained, partial, and interval-25/50/75 recall remain
+unchanged from Cycle233; mean transcript coverage rises to
+`0.21288303182756887` and k-mer recall rises to `0.11518542668792396`, with
+k-mer precision `1.0`, `0` uncontained, and `0` path-chimeric records. The
+cycle-numbered table is
+`work/readterm-partial-to-full-cycle234/cycle234_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

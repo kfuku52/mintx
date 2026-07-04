@@ -49,6 +49,7 @@ APPLIED_FIELDS = [
     "extension_context_kmers",
     "novel_extension_context_kmers",
     "extension_read_kmer_support_fraction",
+    "read_kmer_safe_promotion_reason",
     "reject_reason",
 ]
 
@@ -92,6 +93,8 @@ SUMMARY_FIELDS = [
     "applied_calibration_rows",
     "read_kmer_safe_rows",
     "read_kmer_safety_promoted_rows",
+    "near_closed_read_kmer_safe_rows",
+    "applied_near_closed_read_kmer_safe_rows",
     "top_gene",
     "top_transcripts",
     "top_terminal_record",
@@ -110,6 +113,9 @@ SUMMARY_FIELDS = [
     "transcript_filters",
     "terminal_record_filters",
     "allow_read_kmer_safe",
+    "allow_near_closed_read_kmer_safe",
+    "min_near_closed_read_kmer_safe_gap_closed_fraction",
+    "max_near_closed_read_kmer_safe_gap_remaining_bases",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
     "max_extension_novel_read_kmers",
@@ -205,6 +211,29 @@ def main() -> int:
         "--allow-read-kmer-safe",
         action="store_true",
         help="allow non-safe-role candidates when extension-boundary k-mers pass read-kmer safety",
+    )
+    parser.add_argument(
+        "--allow-near-closed-read-kmer-safe",
+        action="store_true",
+        help=(
+            "allow non-safe-role candidates only when extension-boundary k-mers "
+            "pass read-kmer safety and the candidate nearly closes its terminal gap"
+        ),
+    )
+    parser.add_argument(
+        "--min-near-closed-read-kmer-safe-gap-closed-fraction",
+        type=float,
+        default=1.0,
+        help="minimum gap-closed fraction for --allow-near-closed-read-kmer-safe",
+    )
+    parser.add_argument(
+        "--max-near-closed-read-kmer-safe-gap-remaining-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum remaining terminal-gap bases for --allow-near-closed-read-kmer-safe; "
+            "-1 disables the remaining-gap cap"
+        ),
     )
     parser.add_argument(
         "--allow-walk-candidates",
@@ -389,6 +418,10 @@ def main() -> int:
 
     if args.read_kmer_safety_k < 0:
         parser.error("--read-kmer-safety-k must be non-negative")
+    if args.min_near_closed_read_kmer_safe_gap_closed_fraction < 0:
+        parser.error("--min-near-closed-read-kmer-safe-gap-closed-fraction must be non-negative")
+    if args.max_near_closed_read_kmer_safe_gap_remaining_bases < -1:
+        parser.error("--max-near-closed-read-kmer-safe-gap-remaining-bases must be at least -1")
     if args.min_candidate_read_support < 0:
         parser.error("--min-candidate-read-support must be non-negative")
     if args.min_candidate_support_margin < 0:
@@ -475,12 +508,10 @@ def materialize(
         row = trim_candidate_extension_to_gap(row, args.max_candidate_trim_overrun_bases)
         seq = extended_sequence(terminal_seq, row)
         safety = extension_read_kmer_safety(terminal_seq, row, read_kmers, args)
-        read_kmer_promoted = (
-            args.allow_read_kmer_safe
-            and args.read_kmer_safety_k > 0
-            and safety.passes
-            and not has_role(row, "safe")
-        )
+        read_kmer_promotion_reason = read_kmer_safe_promotion_reason(row, safety, args)
+        if read_kmer_promotion_reason:
+            row = dict(row)
+            row["read_kmer_safe_promotion_reason"] = read_kmer_promotion_reason
         if candidate_read_support(row) < args.min_candidate_read_support:
             applied_rows.append(
                 report_row(row, "", "filtered_support", "min_candidate_read_support", safety)
@@ -596,7 +627,7 @@ def materialize(
                 )
             )
             continue
-        if args.require_safe and not has_role(row, "safe") and not read_kmer_promoted:
+        if args.require_safe and not has_role(row, "safe") and not read_kmer_promotion_reason:
             applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required", safety))
             continue
         if args.read_kmer_safety_k > 0 and not safety.passes:
@@ -735,6 +766,28 @@ def extension_context(terminal_seq: str, row: dict[str, str], k: int) -> str:
     return terminal_seq[-flank:] + extension
 
 
+def read_kmer_safe_promotion_reason(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> str:
+    if has_role(row, "safe") or args.read_kmer_safety_k <= 0 or not safety.passes:
+        return ""
+    if args.allow_read_kmer_safe:
+        return "read_kmer_safe"
+    if not args.allow_near_closed_read_kmer_safe:
+        return ""
+    if (
+        candidate_gap_closed_fraction(row)
+        < args.min_near_closed_read_kmer_safe_gap_closed_fraction
+    ):
+        return ""
+    max_remaining = args.max_near_closed_read_kmer_safe_gap_remaining_bases
+    if max_remaining >= 0 and candidate_gap_remaining_bases(row) > max_remaining:
+        return ""
+    return "near_closed_read_kmer_safe"
+
+
 def extended_sequence(terminal_seq: str, row: dict[str, str]) -> str:
     extension = row.get("extension_sequence", "").upper()
     if not extension:
@@ -814,6 +867,7 @@ def report_row(
         "extension_context_kmers": str(safety.context_kmers),
         "novel_extension_context_kmers": str(safety.novel_kmers),
         "extension_read_kmer_support_fraction": f"{safety.support_fraction:.12g}",
+        "read_kmer_safe_promotion_reason": row.get("read_kmer_safe_promotion_reason", ""),
         "reject_reason": reject_reason,
     }
 
@@ -838,6 +892,11 @@ def summary_row(
         row
         for row in applied_rows
         if parse_int(row.get("extension_trimmed_overrun_bases", "0")) > 0
+    ]
+    near_closed_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "") == "near_closed_read_kmer_safe"
     ]
     return {
         "input_records": str(len(input_records)),
@@ -903,6 +962,10 @@ def summary_row(
                 for row in applied
             )
         ),
+        "near_closed_read_kmer_safe_rows": str(len(near_closed_read_kmer_safe)),
+        "applied_near_closed_read_kmer_safe_rows": str(
+            sum(row.get("status") == "applied" for row in near_closed_read_kmer_safe)
+        ),
         "top_gene": top.get("gene_id", ""),
         "top_transcripts": top.get("transcripts", ""),
         "top_terminal_record": top.get("terminal_record", ""),
@@ -925,6 +988,15 @@ def summary_row(
         "transcript_filters": ";".join(args.transcript),
         "terminal_record_filters": ";".join(args.terminal_record),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
+        "allow_near_closed_read_kmer_safe": (
+            "true" if args.allow_near_closed_read_kmer_safe else "false"
+        ),
+        "min_near_closed_read_kmer_safe_gap_closed_fraction": str(
+            args.min_near_closed_read_kmer_safe_gap_closed_fraction
+        ),
+        "max_near_closed_read_kmer_safe_gap_remaining_bases": str(
+            args.max_near_closed_read_kmer_safe_gap_remaining_bases
+        ),
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
         "max_extension_novel_read_kmers": str(args.max_extension_novel_read_kmers),
