@@ -56,6 +56,8 @@ OUTPUT_FIELDS = [
     "mate_source_kmers",
     "source_run_mate_source_kmers",
     "chain_mate_source_kmers",
+    "source_existing_terminal_read_overlap_extension",
+    "effective_min_existing_extension_mate_source_kmers",
     "read_kmer_support_k",
     "read_kmers",
     "read_supported_kmers",
@@ -109,6 +111,7 @@ SUMMARY_FIELDS = [
     "max_single_pair_component_novel_kmers",
     "mate_source_kmer_k",
     "min_chained_extension_mate_source_kmers",
+    "min_existing_extension_mate_source_kmers",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
@@ -306,6 +309,16 @@ def main() -> int:
             "pair or the inherited extension chain to its source"
         ),
     )
+    parser.add_argument(
+        "--min-existing-extension-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "for source records that are already terminal_read_overlap_extension "
+            "materializations from a previous replay, require the selected read "
+            "pair's mate to share at least this many k-mers with the source"
+        ),
+    )
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
@@ -424,6 +437,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--mate-source-kmer-k must be positive")
     if args.min_chained_extension_mate_source_kmers < 0:
         parser.error("--min-chained-extension-mate-source-kmers must be non-negative")
+    if args.min_existing_extension_mate_source_kmers < 0:
+        parser.error("--min-existing-extension-mate-source-kmers must be non-negative")
     if args.read_kmer_support_k <= 0:
         parser.error("--read-kmer-support-k must be positive")
     if not 0 <= args.min_read_kmer_support_fraction <= 1:
@@ -665,6 +680,12 @@ def extension_row(
             source_run_mate_source_kmers.get(record.name, 0)
         ),
         "chain_mate_source_kmers": str(source_run_mate_source_kmers.get(record.name, 0)),
+        "source_existing_terminal_read_overlap_extension": str(
+            existing_terminal_read_overlap_extension(record.name)
+        ).lower(),
+        "effective_min_existing_extension_mate_source_kmers": str(
+            args.min_existing_extension_mate_source_kmers
+        ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "read_kmers": "0",
         "read_supported_kmers": "0",
@@ -730,6 +751,12 @@ def extension_row(
             "mate_source_kmers": str(mate_source_kmers),
             "source_run_mate_source_kmers": str(source_run_mate_source),
             "chain_mate_source_kmers": str(chain_mate_source),
+            "source_existing_terminal_read_overlap_extension": str(
+                existing_terminal_read_overlap_extension(record.name)
+            ).lower(),
+            "effective_min_existing_extension_mate_source_kmers": str(
+                args.min_existing_extension_mate_source_kmers
+            ),
             "read_kmers": str(len(read_kmers)),
             "read_supported_kmers": str(supported),
             "read_support_fraction": format_float(support_fraction),
@@ -767,6 +794,12 @@ def extension_row(
         and chain_mate_source < args.min_chained_extension_mate_source_kmers
     ):
         reason = "chained_extension_mate_source_anchor"
+    elif (
+        args.min_existing_extension_mate_source_kmers
+        and existing_terminal_read_overlap_extension(record.name)
+        and mate_source_kmers < args.min_existing_extension_mate_source_kmers
+    ):
+        reason = "existing_extension_mate_source_anchor"
     elif sequence_present(extended, components, exclude=record.name):
         reason = "existing_sequence"
     else:
@@ -800,6 +833,10 @@ def count_mate_source_kmers(pair, read_name: str, source_sequence: str, k: int) 
         k,
     )
     return len(source_kmers & mate_kmers)
+
+
+def existing_terminal_read_overlap_extension(record_name: str) -> bool:
+    return record_name.startswith("terminal_read_overlap_extension_")
 
 
 def effective_min_pair_supported_kmers(args: argparse.Namespace) -> int:
@@ -1069,6 +1106,9 @@ def summary_row(
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "min_chained_extension_mate_source_kmers": str(
             args.min_chained_extension_mate_source_kmers
+        ),
+        "min_existing_extension_mate_source_kmers": str(
+            args.min_existing_extension_mate_source_kmers
         ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),

@@ -6,6 +6,49 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 225 makes the iterative read-overlap path safer across cycle
+  boundaries. Cycle224's run-local
+  `--min-chained-extension-mate-source-kmers` guard only applies to terminal
+  read-overlap records materialized earlier in the same invocation; once those
+  records become the next cycle's input FASTA, they look like ordinary source
+  records. `bench/materialize_terminal_read_overlap_extensions.py` therefore
+  adds `--min-existing-extension-mate-source-kmers`, which recognizes prior
+  `terminal_read_overlap_extension_*` sources and requires the selected read
+  pair's mate to anchor back into that existing extension before another
+  overlap step can be selected. This is the cross-cycle counterpart of the
+  paired/scaffold-supported overlap-layout guard: if MinTx keeps walking a
+  partial terminal through short reads, each step still needs a mate/source
+  tether rather than only a terminal overlap.
+
+  Starting from Cycle224's official replay, the guarded repeat overlap ladder
+  uses the Cycle224 fraction guards plus
+  `--min-existing-extension-mate-source-kmers 40`. It selects one prior-extension
+  source, `terminal_read_overlap_extension_38`, extended by
+  `terminal_read_overlap_extension_30` with `18` bp overlap, `57` added bases,
+  `1.0` pair-supported novel fraction, and `51` mate-source k-mers. Evaluation
+  keeps strict full, truth-contained, and full-or-contained recall at `0.0`,
+  but preserves k-mer precision `1.0`, uncontained records `0`, and
+  path-chimeric records `0`, while converting one more transcript above
+  interval-50 and removing `57` target uncovered/terminal-gap bases. A follow-up
+  terminal-to-mate probe on the Cycle225 endpoints found `146` ready local-walk
+  bridge rows but `0` rows passed all selection guards, so no extra mate bridge
+  was promoted this cycle.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle215 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3233333333333333 | 0.09333333333333334 | 0.056666666666666664 | 0.1989766879398654 | 0.10534652924528624 | 1.0 | 0 | 0.0 | 0.8666666666666667 | 260 | 67510 | 1407.6033333333332 |
+  | Cycle224 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12333333333333334 | 0.056666666666666664 | 0.21048516178408147 | 0.11292200232828871 | 1.0 | 0 | 0.0 | 0.9 | 270 | 71924 | 1399.6433333333334 |
+  | Cycle225 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21072843963299312 | 0.11311659537278224 | 1.0 | 0 | 0.0 | 0.9 | 270 | 71981 | 1399.6433333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle225/cycle225_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle225/cycle225_performance_details.tsv`.
+  The next cycle should inspect the `146` ready-but-filtered Cycle225
+  terminal-to-mate rows, especially the component-contained and terminal-source
+  filtered classes, to find a truth-free way to promote a bridge that can move
+  interval-75 or full/contained recall rather than only adding one more safe
+  overlap step;
 - Cycle 224 pushes the partial-to-full route through a guarded
   read-overlap-then-mate-bridge step, borrowing the useful conservative piece
   of overlap-layout/read-thread assemblers without giving up MinTx's low-RAM

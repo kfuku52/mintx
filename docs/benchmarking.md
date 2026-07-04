@@ -269,6 +269,21 @@ interval-50 recall rises from `0.10666666666666667` to
 `0.20664066221221322` to `0.21048516178408147`, and mean largest gap drops to
 `1399.6433333333334`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle224/cycle224_performance_summary.tsv`.
+Cycle225 extends that guard across cycle boundaries. Prior
+`terminal_read_overlap_extension_*` records are ordinary FASTA sources by the
+next cycle, so `bench/materialize_terminal_read_overlap_extensions.py` now has
+`--min-existing-extension-mate-source-kmers` to require the selected read pair's
+mate to re-anchor into an already materialized terminal read-overlap extension
+before it can be extended again. Starting from Cycle224, the guarded repeat
+ladder with threshold `40` selects one `18` bp-overlap, `57` bp extension of
+`terminal_read_overlap_extension_38`; the selected row has pair-supported novel
+fraction `1.0` and `51` mate-source k-mers. Full/contained recall remains
+`0.0`, but interval-50 recall rises from Cycle224 `0.12333333333333334` to
+Cycle225 `0.12666666666666668`, mean transcript coverage rises to
+`0.21072843963299312`, k-mer recall rises to `0.11311659537278224`, and k-mer
+precision, uncontained records, and path-chimeric records remain
+`1.0`, `0`, and `0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle225/cycle225_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can
