@@ -144,6 +144,7 @@ SUMMARY_FIELDS = [
     "selected_source_anchored_zero_extension_stitch_rows",
     "selected_source_anchored_contained_terminal_extension_rows",
     "selected_low_novel_seed_pair_terminal_extension_rows",
+    "selected_retained_terminal_target_zero_novel_bridge_rows",
     "selected_terminal_boundary_extension_bases",
     "selected_added_bases",
     "selected_nonterminal_filtered_rows",
@@ -245,6 +246,9 @@ SUMMARY_FIELDS = [
     "allow_selected_contained_terminal_boundary_extension",
     "allow_selected_low_novel_seed_pair_terminal_extension",
     "max_selected_low_novel_seed_pair_component_novel_kmers",
+    "allow_selected_retained_terminal_target_zero_novel_bridge",
+    "max_selected_retained_terminal_target_gap_bases",
+    "min_selected_retained_terminal_target_exact_boundary_pair_support",
     "max_selected_component_novel_kmers",
     "terminal_pair_windows",
     "component_fasta",
@@ -675,6 +679,34 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-selected-retained-terminal-target-zero-novel-bridge",
+        action="store_true",
+        help=(
+            "allow a mate-to-terminal bridge with zero component-novel k-mers "
+            "and perfect read-kmer support to bypass terminal-source and "
+            "terminal-extension gates only when selected contained terminal "
+            "records are retained in the replay"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-retained-terminal-target-gap-bases",
+        type=int,
+        default=1,
+        help=(
+            "maximum target terminal gap bases allowed by "
+            "--allow-selected-retained-terminal-target-zero-novel-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-retained-terminal-target-exact-boundary-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum exact-boundary read-pair support required on the retained "
+            "target terminal record"
+        ),
+    )
+    parser.add_argument(
         "--max-selected-component-novel-kmers",
         type=int,
         help="maximum component-novel k-mers allowed in a selected bridge candidate",
@@ -909,6 +941,13 @@ def main() -> int:
     if args.max_selected_low_novel_seed_pair_component_novel_kmers < 0:
         parser.error(
             "--max-selected-low-novel-seed-pair-component-novel-kmers must be non-negative"
+        )
+    if args.max_selected_retained_terminal_target_gap_bases < 0:
+        parser.error("--max-selected-retained-terminal-target-gap-bases must be non-negative")
+    if args.min_selected_retained_terminal_target_exact_boundary_pair_support < 0:
+        parser.error(
+            "--min-selected-retained-terminal-target-exact-boundary-pair-support "
+            "must be non-negative"
         )
     if args.max_paths <= 0:
         parser.error("--max-paths must be positive")
@@ -1844,7 +1883,7 @@ def selected_row_allowed(
 ) -> bool:
     if args.require_selected_terminal_bridge and not terminal_bridge_row(row):
         return False
-    if args.require_selected_terminal_source and row.get("source_kind", "") != "terminal":
+    if not terminal_source_selection_allowed(row, args):
         return False
     if not terminal_endpoint_evidence_selection_allowed(row, args):
         return False
@@ -2947,6 +2986,16 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_retained_terminal_target_zero_novel_bridge_rows": str(
+            sum(
+                retained_terminal_target_zero_novel_bridge_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
         "selected_terminal_boundary_extension_bases": str(
             sum(
                 parse_int(row.get("selected_terminal_extension_bases", "0"))
@@ -3823,6 +3872,15 @@ def summary_row(
         "max_selected_low_novel_seed_pair_component_novel_kmers": str(
             args.max_selected_low_novel_seed_pair_component_novel_kmers
         ),
+        "allow_selected_retained_terminal_target_zero_novel_bridge": str(
+            args.allow_selected_retained_terminal_target_zero_novel_bridge
+        ).lower(),
+        "max_selected_retained_terminal_target_gap_bases": str(
+            args.max_selected_retained_terminal_target_gap_bases
+        ),
+        "min_selected_retained_terminal_target_exact_boundary_pair_support": str(
+            args.min_selected_retained_terminal_target_exact_boundary_pair_support
+        ),
         "max_selected_component_novel_kmers": (
             ""
             if args.max_selected_component_novel_kmers is None
@@ -3846,7 +3904,11 @@ def terminal_selection_base_allowed(row: dict[str, str], args: argparse.Namespac
 
 
 def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
-    return not args.require_selected_terminal_source or row.get("source_kind", "") == "terminal"
+    return (
+        not args.require_selected_terminal_source
+        or row.get("source_kind", "") == "terminal"
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
+    )
 
 
 def source_anchored_zero_extension_stitch_selection_allowed(
@@ -3964,6 +4026,53 @@ def low_novel_seed_pair_terminal_extension_selection_allowed(
     return parse_int(row.get("selected_component_novel_kmers", "0")) <= max_novel
 
 
+def retained_terminal_target_zero_novel_bridge_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(args, "allow_selected_retained_terminal_target_zero_novel_bridge", False):
+        return False
+    if getattr(args, "drop_selected_contained_terminal_records", False):
+        return False
+    if row.get("source_kind", "") != "mate" or row.get("target_kind", "") != "terminal":
+        return False
+    if parse_int(row.get("terminal_record_occurrences", "0")) <= 0:
+        return False
+    if parse_int(row.get("selected_terminal_extension_bases", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_component_novel_kmers", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_unsupported_kmers", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0")) != 0:
+        return False
+    if row.get("selected_component_contained", "false") == "true":
+        return False
+    if (
+        parse_int(row.get("target_terminal_gap_bases", "0"))
+        > args.max_selected_retained_terminal_target_gap_bases
+    ):
+        return False
+    if (
+        parse_int(row.get("target_terminal_exact_boundary_pair_support", "0"))
+        < args.min_selected_retained_terminal_target_exact_boundary_pair_support
+    ):
+        return False
+    min_seed_pair_support = getattr(
+        args,
+        "min_selected_source_target_seed_pair_support",
+        None,
+    )
+    return (
+        min_seed_pair_support is None
+        or parse_int(row.get("source_target_seed_pair_support", "0"))
+        >= min_seed_pair_support
+    )
+
+
 def source_exact_boundary_pair_support_selection_allowed(
     row: dict[str, str],
     args: argparse.Namespace,
@@ -3973,6 +4082,7 @@ def source_exact_boundary_pair_support_selection_allowed(
         min_support is None
         or parse_int(row.get("source_terminal_exact_boundary_pair_support", "0"))
         >= min_support
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
     )
 
 
@@ -3984,6 +4094,7 @@ def target_mate_source_candidate_count_selection_allowed(
     return (
         min_count is None
         or parse_int(row.get("target_mate_source_candidate_count", "0")) >= min_count
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
     )
 
 
@@ -3996,6 +4107,7 @@ def target_mate_min_overlap_selection_allowed(
         min_overlap is None
         or parse_int(row.get("target_mate_min_overlap_bases", "0")) >= min_overlap
         or low_novel_seed_pair_terminal_extension_selection_allowed(row, args)
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
     )
 
 
@@ -4009,6 +4121,7 @@ def source_target_seed_pair_support_selection_allowed(
         or parse_int(row.get("source_target_seed_pair_support", "0")) >= min_support
         or source_anchored_zero_extension_stitch_selection_allowed(row, args)
         or source_anchored_contained_terminal_extension_selection_allowed(row, args)
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
     )
 
 
@@ -4058,6 +4171,11 @@ def terminal_boundary_selection_allowed(
             args,
             read_trim_counts,
         )
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     )
 
 
@@ -4077,6 +4195,11 @@ def terminal_extension_bases_selection_allowed(
             read_trim_counts,
         )
         or source_anchored_contained_terminal_extension_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -4245,6 +4368,7 @@ def terminal_extension_read_support_fraction_selection_allowed(
         or parse_float(row.get("selected_terminal_extension_read_support_fraction", "0"))
         >= min_fraction
         or source_anchored_zero_extension_stitch_selection_allowed(row, args)
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
     )
 
 
@@ -4262,6 +4386,7 @@ def terminal_extension_read_unsupported_selection_allowed(
         or parse_int(row.get("selected_terminal_extension_read_unsupported_kmers", "0"))
         <= max_unsupported
         or source_anchored_zero_extension_stitch_selection_allowed(row, args)
+        or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
     )
 
 
@@ -4623,6 +4748,14 @@ def selection_reason(args: argparse.Namespace) -> str:
             ";allow_low_novel_seed_pair_terminal_extension"
             f"<= {args.max_selected_low_novel_seed_pair_component_novel_kmers}"
         ).replace("<= ", "<=")
+    if getattr(args, "allow_selected_retained_terminal_target_zero_novel_bridge", False):
+        component_filters += (
+            ";allow_retained_terminal_target_zero_novel_bridge"
+            f";retained_terminal_target_gap<="
+            f"{args.max_selected_retained_terminal_target_gap_bases}"
+            ";retained_terminal_target_exact_boundary_pair_support>="
+            f"{args.min_selected_retained_terminal_target_exact_boundary_pair_support}"
+        )
     if args.max_selected_component_novel_kmers is not None:
         component_filters += (
             f";component_novel_kmers<={args.max_selected_component_novel_kmers}"

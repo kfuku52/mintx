@@ -6,6 +6,54 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 247 adds a retained-terminal-target zero-novel bridge path for the
+  refreshed terminal-mate surface. Cycle246 showed that dropping a contained
+  terminal target for a zero-novel mate-to-terminal bridge can lose isoform
+  interval coverage even when the new record is fully read-supported. The new
+  opt-in `--allow-selected-retained-terminal-target-zero-novel-bridge` therefore
+  only bypasses the terminal-source and terminal-extension gates for
+  mate-to-terminal rows when the terminal target is retained in the replay
+  (`--drop-selected-contained-terminal-records` must be off), the materialized
+  bridge contains the target terminal, has zero component-novel k-mers, has zero
+  read-unsupported k-mers, passes source-target seed-pair support, and keeps the
+  retained target terminal gap at or below the configured bound.
+
+  The official Cycle247 replay starts from the Cycle246 replay, regenerates the
+  same terminal surface (`376` terminal targets, `375` pair-window candidates,
+  `419` mate-sequence candidates, `299` mate-chain/singleton records), and
+  enables the retained-terminal-target path with a target-gap bound of `1` and
+  exact-boundary pair support of `1`. It selects one AT1G30814
+  mate-to-terminal bridge (`partial_terminal_mate_single_223` to
+  `partial_terminal_mate_bridge_2`) with `483` materialized bases, `469/469`
+  read-supported bridge k-mers, `0` component-novel k-mers, and
+  `source_target_seed_pair_support=1`. Only the mate singleton is dropped; the
+  terminal target is retained.
+
+  This is a small partial-recall gain rather than a full-recall gain. Full and
+  contained recall remain `0`, and partial transcript recall remains
+  `0.6533333333333333`, but interval-25 recall increases from
+  `0.36333333333333334` to `0.36666666666666664`, mean transcript coverage
+  increases from `0.2145945793388872` to `0.214881073199733`, and mean largest
+  gap falls from `1398.9066666666668` to `1398.4866666666667`. K-mer precision
+  stays `1.0`, uncontained contigs stay `0`, and path-chimeric rate stays
+  `0.0`. The all-transcript delta guard passes with `1` interval-improved row,
+  `0` interval/k-mer/status/full losses, and AT1G30814.4 gains `126` covered
+  bases.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle237 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21319554675012686 | 0.1154482979936433 | 1.0 | 0 | 0.0 | 0.9933333333333333 | 298 | 81748 | 1399.3566666666666 |
+  | Cycle246 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+  | Cycle247 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.214881073199733 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.02 | 306 | 84385 | 1398.4866666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle247/cycle247_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle247/cycle247_performance_details.tsv`.
+  The next fullization cycle should try to convert this retained bridge into a
+  compact replacement only when a truth-free coverage proxy proves no isoform
+  interval is lost, or use it as the new AT1G30814.4 anchor for another outward
+  terminal/mate search.
 - Cycle 246 regenerates the partial-to-full terminal surface from the Cycle245
   replay and adds a deliberately narrow singleton-mate terminal-extension gate.
   The refreshed Cycle245 replay surface again has `376` terminal targets and

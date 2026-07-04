@@ -347,6 +347,22 @@ precision loss plus uncontained/chimeric records. The strict Cycle246 replay
 therefore selects no rows: AT1G30814 has only one component-novel k-mer, but it
 also has one read-unsupported bridge/terminal-extension k-mer, so the new gate
 rejects it and preserves Cycle245's precision and recall metrics.
+For mate-to-terminal rows where the materialized bridge already contains the
+terminal target, keep the terminal target unless a separate compactness proxy
+proves it can be dropped.
+`--allow-selected-retained-terminal-target-zero-novel-bridge` is the narrow
+Cycle247 opt-in for this case: it bypasses the terminal-source and
+terminal-extension gates only for mate-source to terminal-target rows when
+`--drop-selected-contained-terminal-records` is off, the bridge has zero
+component-novel k-mers, zero read-unsupported k-mers, source-target seed-pair
+support, target exact-boundary support, and a retained target-terminal gap at or
+below the configured bound. In the Cycle247 replay this admits one AT1G30814
+bridge with `483` materialized bases and `469/469` bridge read-supported k-mers.
+It raises interval-25 recall from `0.36333333333333334` to
+`0.36666666666666664` and mean transcript coverage from `0.2145945793388872` to
+`0.214881073199733` with precision `1.0`, `0` uncontained records, and
+path-chimeric rate `0.0`; record inflation rises to `1.02` because the terminal
+target is deliberately retained.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style
