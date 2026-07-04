@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 190 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
+  multi-pair gap-bridge evidence surface for paired-context seed bridges. This
+  borrows the assembler pattern used by paired-end path/scaffold disambiguation:
+  place each read and mate on the candidate sequence using seeded exact matches,
+  group placements by read pair, and count pairs where one mate anchors left of
+  the candidate gap while the other anchors right of it. On AT1G30814.2, the
+  reverse-complement scan remains ambiguous (`4` noncarrier paths, `1`
+  `ambiguous_noncarrier_walk`), while the written-orientation replay moves
+  `terminal_source_pair_candidate_1` from Cycle189's
+  `pair_gap_unsupported_seed_bridge_candidate` to
+  `pair_gap_multipair_seed_bridge_candidate`: the ordered pair gap is still
+  `52` bp, gap-overlapping k-mers remain fully read-supported (`76 / 76`,
+  fraction `1.0`), direct gap-spanning reads remain `0`, but `2` independent
+  read pairs (`read1320`, `read1896`) bracket the same interval. The diagnostic
+  materialization is still rejected: k-mer recall rises by only
+  `0.000153626087758055`, precision stays `1.0`, but uncontained and
+  path-chimeric records both increase by `1`, while full/contained recall and
+  mean transcript coverage stay unchanged. Therefore Cycle190 accepts no new
+  materialized sequence. The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle190/cycle190_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle190/cycle190_performance_details.tsv`:
+  Cycle180, Cycle189, and Cycle190 are flat at full recall `0.0`,
+  full/contained recall `0.0`, partial recall `0.6533333333333333`, mean
+  transcript coverage `0.1928668651461143`, k-mer recall
+  `0.09923562486557717`, precision `1.0`, and `0`
+  uncontained/path-chimeric records. The next implementation should turn this
+  multipair diagnostic into a materialization-safe proof by adding an
+  isoform-local branch-order check, requiring a direct read-overlap/spanning
+  observation across the gap, or scoring a unique path through the graph before
+  emitting the stitched sequence;
 - Cycle 189 extends `bench/probe_terminal_source_pair_seed_bridges.py` with a
   pair-gap support gate for paired-context seed bridges. The probe now measures
   the candidate interval between the placed context read and mate read, counts

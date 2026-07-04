@@ -230,6 +230,89 @@ class ProbeTerminalSourcePairSeedBridgesTest(unittest.TestCase):
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["pair_gap_unsupported_seed_bridge_candidate_rows"], "1")
 
+    def test_marks_multipair_pair_gap_bridge_without_gap_spanning_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "components.fa"
+            component.write_text(">terminalA\nAAAACCCC\n")
+            source_pairs = root / "pairs.tsv"
+            source_pairs.write_text(
+                "candidate_id\tclassification\tlabel\tgene_id\ttranscript\tterminal_record\t"
+                "terminal_side\tboundary_kmers\tmate_read_names\tmate_sequence_bases\t"
+                "mate_sequence\tcomponent_novel_kmers\tselection_reason\n"
+                "pair_multi_gap\tnoncarrier_mate_candidate\tcycleX\tgene1\ttx1\t"
+                "terminalA\tright\tCCCC\tr1/2\t8\tTATATATA\t4\tseeded\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@r1/1\nTTTTCCCCGG\n+\n##########\n"
+                "@r2/1\nTTTTCCCCGG\n+\n##########\n"
+                "@path1\nCCCCGGAAAA\n+\n##########\n"
+                "@path2\nGGAAAATATA\n+\n##########\n"
+            )
+            right.write_text(
+                "@r1/2\nTATATATA\n+\n########\n"
+                "@r2/2\nTATATATA\n+\n########\n"
+            )
+            out = root / "bridges.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--source-pairs",
+                    str(source_pairs),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--terminal-record",
+                    "terminalA",
+                    "--walk-k",
+                    "4",
+                    "--junction-k",
+                    "8",
+                    "--min-junction-read-kmer-support-fraction",
+                    "0.7",
+                    "--min-read-context-right-bases",
+                    "2",
+                    "--min-pair-context-match-bases",
+                    "4",
+                    "--min-pair-mate-match-bases",
+                    "4",
+                    "--pair-gap-support-k",
+                    "4",
+                    "--pair-gap-placement-k",
+                    "4",
+                    "--min-pair-gap-placement-match-bases",
+                    "4",
+                    "--max-extension-bases",
+                    "40",
+                    "--no-scan-revcomp",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "pair_gap_multipair_seed_bridge_candidate")
+            self.assertEqual(row["paired_context_order_pass"], "true")
+            self.assertEqual(row["pair_gap_support_pass"], "false")
+            self.assertEqual(row["pair_gap_bridging_pair_count"], "2")
+            self.assertEqual(row["pair_gap_bridging_pair_support_pass"], "true")
+            self.assertIn("r1:", row["pair_gap_bridging_pairs"])
+            self.assertIn("r2:", row["pair_gap_bridging_pairs"])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["pair_gap_multipair_seed_bridge_candidate_rows"], "1")
+            self.assertEqual(summary_row["pair_gap_unsupported_seed_bridge_candidate_rows"], "0")
+
     def test_rejects_seed_walk_without_read_context_rescue(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

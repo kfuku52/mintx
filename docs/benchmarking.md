@@ -73,8 +73,13 @@ guarded replay.
 `pair_gap_unsupported_seed_bridge_candidate` means gap-overlapping k-mers can
 all be present while no read directly spans the interval between the placed
 paired reads. Treat that as a de Bruijn-path surface only; do not promote it
-until a direct spanning read, multiple consistent pairs, or an isoform-local
-branch-order proof closes the gap.
+until additional evidence closes the gap.
+`pair_gap_multipair_seed_bridge_candidate` is the next diagnostic state:
+multiple read pairs consistently bracket the same gap, but no read directly
+observes the sequence across it. This can prioritize a candidate for the next
+fullification cycle, but materialization still needs a direct spanning/overlap
+observation or an isoform-local branch-order proof that selects a unique graph
+path through the gap.
 
 ## Suggested Smoke Benchmark
 
@@ -4858,6 +4863,62 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 190 Performance Snapshot
+
+Cycle 190 adds a multi-pair gap-bridge evidence layer to
+`bench/probe_terminal_source_pair_seed_bridges.py`. The probe now places reads
+and mates on a candidate bridge with seeded exact matches, groups placements by
+read pair, and reports pairs that bracket the interval between the ordered
+context read and mate. This mirrors the paired-end path/scaffold logic used by
+other transcriptome assemblers, but keeps it diagnostic until the candidate
+gap is closed by direct read overlap/spanning evidence or a unique
+isoform-local branch order.
+
+On the focused AT1G30814.2 source branch, the written-orientation replay moves
+`terminal_source_pair_candidate_1` from Cycle189's
+`pair_gap_unsupported_seed_bridge_candidate` to
+`pair_gap_multipair_seed_bridge_candidate`: the gap is `52` bp, all
+gap-overlapping k-mers are read-supported (`76 / 76`), direct gap-spanning read
+count is `0`, and two independent read pairs bracket the same interval
+(`read1320`, `read1896`). Diagnostic materialization is still rejected because
+it adds `1` uncontained and `1` path-chimeric record while leaving
+full/contained recall and mean transcript coverage unchanged. The accepted
+assembly remains Cycle189-flat.
+
+Cycle 190 multi-pair gap-bridge surface:
+`work/readterm-partial-to-full-cycle190/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle190/cycle190_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle190/cycle190_performance_details.tsv`.
+Cycle 180 is the 10-cycle baseline and Cycle 189 is the previous cycle.
+
+| Cycle | Role | Full recall | Truth-contained recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 180 | 10_cycle_baseline | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 189 | previous_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+| 190 | current_cycle | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.056666666666666664 | 0.1928668651461143 | 0.09923562486557717 | 1.0 | 0 | 0 | 0.8033333333333333 | 241 | 58846 | 1410.3133333333333 |
+
+| metric | Cycle 190 current | delta Cycle 190 vs Cycle 189 | delta Cycle 190 vs Cycle 180 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.1928668651461143 | 0 | 0 |
+| seed3 replay k-mer recall | 0.09923562486557717 | 0 | 0 |
+| seed3 replay precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| no-RC pair-gap multipair candidate rows | 1 | n/a | n/a |
+| top pair gap bases | 52 | n/a | n/a |
+| top pair gap read-supported k-mers | 76 | n/a | n/a |
+| top pair gap spanning read count | 0 | n/a | n/a |
+| top pair gap bridging pair count | 2 | n/a | n/a |
+| diagnostic k-mer recall | 0.09938925095333523 | 0.000153626087758055 | n/a |
+| diagnostic uncontained contigs | 1 | 1 | n/a |
+| diagnostic path-chimeric records | 1 | 1 | n/a |
+| accepted guard status vs Cycle189 | pass | n/a | n/a |
+| accepted guard status vs Cycle180 | pass | n/a | n/a |
 
 ## Cycle 185 Performance Snapshot
 
