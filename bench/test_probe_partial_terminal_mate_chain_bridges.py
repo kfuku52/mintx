@@ -193,6 +193,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0]["selected_trim_left_bases"], "8")
         self.assertEqual(selected[0]["selected_read_kmer_trim_left_bases"], "8")
+        self.assertEqual(selected[0]["added_bases"], "8")
         self.assertEqual(selected[0]["materialized_bases"], "8")
 
         args.require_selected_read_kmer_trim = True
@@ -871,6 +872,8 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["terminal_record_filters"], "terminalA")
             self.assertEqual(summary_row["input_terminal_rows"], "1")
             self.assertEqual(summary_row["selected_bridge_rows"], "1")
+            self.assertEqual(summary_row["selected_terminal_boundary_extension_bases"], "3")
+            self.assertEqual(summary_row["selected_added_bases"], "3")
 
             self.assertEqual(read_fasta(fasta)[0][1], "TTTAAAACCC")
             replay_records = read_fasta(replay)

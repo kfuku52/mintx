@@ -6340,6 +6340,22 @@ now reports where read-unsupported selected k-mers occur after trim:
 `--max-selected-read-longest-unsupported-base-span-bases`, so bridge selection
 can distinguish terminal trim debt from internal unsupported islands.
 
+For terminal-to-mate-chain bridge promotion, keep gap-spanning local walks
+bounded even when the candidate has full read-kmer support. Use
+`--max-selected-gap-equivalent-bases` together with the terminal-source,
+terminal-boundary-extension, selected read-kmer support, selected
+terminal-extension read-kmer support, component containment, and component
+novelty guards. Cycle219 shows why this scaffold-style bound matters: an
+unbounded strict diagnostic selected four read-supported bridge rows but the
+`gap_equivalent_bases=48` and `14` rows became uncontained/path-chimeric
+records. Capping the selected gap equivalent at `8` retained the two
+truth-contained terminal bridges, preserved precision/uncontained safety, and
+converted one interval-25 and one interval-50 transcript. The bridge probe now
+also writes `added_bases` for selected rows and summary totals
+`selected_terminal_boundary_extension_bases` / `selected_added_bases`, so
+terminal-mate bridge cycles can be audited with the same selected-added-base
+accounting as terminal read-overlap cycles.
+
 On the same Cycle170 k13 terminal/mate-chain surface, the unfiltered Cycle172
 diagnostic still has `231` ready bridges, `13` terminal-boundary pass rows,
 and `2` selected rows without the island guard. The new coordinates show why

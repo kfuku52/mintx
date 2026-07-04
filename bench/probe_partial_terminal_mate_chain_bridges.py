@@ -99,6 +99,7 @@ BRIDGE_FIELDS = [
     "selected_component_containing_record_count",
     "selected_component_containing_records",
     "materialized_bases",
+    "added_bases",
     "materialization_ready",
     "selected",
     "materialized_record",
@@ -116,6 +117,8 @@ SUMMARY_FIELDS = [
     "selection_pass_rows",
     "selected_bridge_rows",
     "selected_terminal_bridge_rows",
+    "selected_terminal_boundary_extension_bases",
+    "selected_added_bases",
     "selected_nonterminal_filtered_rows",
     "selected_terminal_source_filtered_rows",
     "selected_overlap_filtered_rows",
@@ -933,6 +936,7 @@ def result_row(
         "selected_component_containing_record_count": "0",
         "selected_component_containing_records": "",
         "materialized_bases": "",
+        "added_bases": "0",
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
         "materialized_record": "",
@@ -1302,6 +1306,7 @@ def select_materialization_rows(
         row["selected_terminal_extension_bases"] = str(
             selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
         )
+        row["added_bases"] = row["selected_terminal_extension_bases"]
         row["materialized_bases"] = str(len(trim_sequence_by_bases(row, trim)))
         output_name, next_name_index = next_materialized_record_name(
             used_output_names,
@@ -2223,6 +2228,15 @@ def summary_row(
         "selection_pass_rows": str(len(selection_pass_rows)),
         "selected_bridge_rows": str(len(selected)),
         "selected_terminal_bridge_rows": str(sum(terminal_bridge_row(row) for row in selected)),
+        "selected_terminal_boundary_extension_bases": str(
+            sum(
+                parse_int(row.get("selected_terminal_extension_bases", "0"))
+                for row in selected
+            )
+        ),
+        "selected_added_bases": str(
+            sum(parse_int(row.get("added_bases", "0")) for row in selected)
+        ),
         "selected_nonterminal_filtered_rows": str(
             sum(
                 args.require_selected_terminal_bridge

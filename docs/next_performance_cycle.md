@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 219 consumes Cycle218's mate-anchored endpoints with a bounded
+  terminal-to-mate-chain bridge replay instead of relaxing standalone terminal
+  overlaps again. The implementation also makes
+  `bench/probe_partial_terminal_mate_chain_bridges.py` report selected terminal
+  growth explicitly: selected bridge TSV rows now include `added_bases`, and
+  the summary reports `selected_terminal_boundary_extension_bases` plus
+  `selected_added_bases`, so downstream delta audits no longer show `0` added
+  bases for terminal-mate bridge materializations. The accepted replay starts
+  from `replay_cycle218_ultra_low_overlap_mate_source_guard.fa`, rebuilds
+  all partial terminal targets, terminal pair windows, mate sequences, and
+  reciprocal-overlap mate chains, then probes side-aware k=13 local read-graph
+  walks from terminal records to mate-chain records. Selection requires a real
+  terminal-boundary move, terminal source rows only, path edge support `>=2`,
+  full selected read-kmer support, full selected terminal-extension read-kmer
+  support, no component containment, at most `120` component-novel k-mers, and
+  the new promoted scaffold bound `--max-selected-gap-equivalent-bases 8`.
+  The unbounded strict diagnostic selected four rows and raised interval
+  coverage, but two gap-spanning rows (`gap_equivalent_bases=48` and `14`)
+  became uncontained/path-chimeric records; the accepted gap-bounded replay
+  filters those out and selects two truth-free candidates: `AT3G03272.1`
+  gains a `104` bp right terminal bridge with `12` overlap-equivalent bases
+  and `0` gap-equivalent bases, and `AT2G37678.2` gains an `83` bp left
+  terminal bridge with `8` gap-equivalent bases. Evaluation keeps strict full,
+  truth-contained, and full-or-contained recall at `0.0`, keeps partial recall
+  `0.6533333333333333`, and keeps interval-75 recall unchanged, but raises
+  interval-25 recall from Cycle218 `0.3333333333333333` to
+  `0.33666666666666667` (`100 -> 101` transcripts), interval-50 recall from
+  `0.09666666666666666` to `0.1` (`29 -> 30` transcripts), mean transcript
+  coverage from `0.20131925213412583` to `0.2020375984070496`, k-mer recall
+  from `0.10664381620857644` to `0.10728221795103766`, and mean largest gap
+  from `1406.4966666666667` to `1406.22`. K-mer precision remains `1.0`,
+  uncontained records remain `0`, and path-chimeric records remain `0`, at the
+  cost of `2` additional records and `689` bases. The per-transcript delta
+  audit versus Cycle218 reports `3` changed transcripts, `2` interval-improved
+  transcripts, `0` interval-worsened transcripts, `3` k-mer-improved
+  transcripts, `0` k-mer-worsened transcripts, `1` new interval-25 conversion,
+  `1` new interval-50 conversion, and `187` fewer uncovered terminal bases.
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle219/cycle219_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle219/cycle219_performance_details.tsv`.
+  The next cycle should use these bounded bridges as stitch/extension anchors
+  and look for interval-75 or full-containing conversions, while keeping
+  larger gap-equivalent terminal scaffolds diagnostic until an independent
+  insert-span or isoform-context proof separates true joins from chimeras;
 - Cycle 218 adds an ultra-low-overlap mate-source anchor guard to
   `bench/materialize_terminal_read_overlap_extensions.py`, applying the same
   conservative paired/scaffold-supported overlap-layout logic used by other
