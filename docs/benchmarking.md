@@ -340,6 +340,25 @@ follow-up endpoint-evidence terminal-to-mate bridge probe on the Cycle228
 replay found `145` ready rows but selected `0` bridges, so the bridge replay is
 byte-identical to the read-overlap replay. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle228/cycle228_performance_summary.tsv`.
+Cycle229 adds a paired-evidence gate to the partial terminal extension
+materializer. `bench/materialize_partial_terminal_extensions.py` now supports
+`--min-candidate-mate-containment-support` and carries
+`mate_containment_support` into applied rows and summaries. The accepted replay
+starts from Cycle228 and promotes only read-kmer-safe terminal extensions with
+read support `2`, support margin `1`, distant support margin `1`, mate
+containment support `2`, overlap at least `20`, gap-closed fraction at least
+`0.5`, gap-overrun at most `20`, and gap-remaining at most `100`. It applies
+`7` mate-contained terminal extensions (`2380` added bases) while filtering
+`24` otherwise plausible rows for insufficient mate containment. Full,
+contained, full+contained, partial, and interval-threshold recall remain
+unchanged from Cycle228, so this is not yet a fullization breakthrough. The
+accepted gain is below the thresholds: mean transcript coverage rises to
+`0.2124977635114382`, k-mer recall rises to `0.11462213103281112`, the delta
+audit reports `13` changed transcripts, `12` interval-improved transcripts,
+`0` interval-worsened transcripts, and `347` fewer target uncovered bases, with
+k-mer precision still `1.0` and `0` uncontained/path-chimeric records. The
+cycle-numbered table is
+`work/readterm-partial-to-full-cycle229/cycle229_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

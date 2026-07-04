@@ -6,6 +6,59 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 229 adds a paired-evidence gate to the partial terminal extension
+  materializer. `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--min-candidate-mate-containment-support` and records
+  `mate_containment_support` in both applied-row and summary output. This moves
+  the partial-to-full route closer to the paired-read/path-consistency logic
+  used by transcript assemblers: a terminal extension can be promoted from
+  read-kmer-safe evidence only when at least two mate-containment observations
+  also support the same extension. The goal is not to inflate contig count with
+  every local read suffix, but to use paired context to decide which already
+  recovered partials are safe to extend.
+
+  Starting from Cycle228, a broad terminal-read extension probe found `267`
+  read-supported candidate rows. A truth-free no-safe diagnostic selected `11`
+  read-kmer-safe extensions and improved coverage without precision or chimera
+  regressions, but it relied too heavily on single-read evidence. The accepted
+  Cycle229 replay therefore adds
+  `--min-candidate-mate-containment-support 2` alongside read-kmer safety
+  (`k=15`, no novel extension-context read kmers), read support `2`, support
+  margin `1`, distant support margin `1`, overlap `20`, gap-closed fraction
+  `0.5`, gap-overrun cap `20`, and gap-remaining cap `100`. It applies `7`
+  mate-contained terminal extensions (`2380` added bases) and filters `24`
+  otherwise plausible rows for insufficient mate containment.
+
+  Evaluation still keeps strict full, truth-contained, and full-or-contained
+  recall at `0.0`; partial, interval-25, interval-50, and interval-75 recall
+  also remain unchanged from Cycle228. The useful movement is below those
+  thresholds: mean transcript coverage rises from Cycle228
+  `0.2115304423488708` to `0.2124977635114382`, k-mer recall rises from
+  `0.11387789798544991` to `0.11462213103281112`, and the delta audit reports
+  `13` changed transcripts, `12` interval-improved transcripts, `0`
+  interval-worsened transcripts, `13` k-mer-improved transcripts, `0`
+  k-mer-worsened transcripts, and `347` fewer target uncovered bases. K-mer
+  precision remains `1.0`, with `0` uncontained and `0` path-chimeric records.
+  The record count rises from `274` to `281`, so the next cycle needs to turn
+  these safe terminal additions into threshold crossings rather than only adding
+  more partial variants.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle219 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.33666666666666667 | 0.1 | 0.056666666666666664 | 0.2020375984070496 | 0.10728221795103766 | 1.0 | 0 | 0 | 0.8733333333333333 | 262 | 68543 | 1406.22 |
+  | Cycle228 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2115304423488708 | 0.11387789798544991 | 1.0 | 0 | 0.0 | 0.9133333333333333 | 274 | 73433 | 1399.3566666666666 |
+  | Cycle229 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2124977635114382 | 0.11462213103281112 | 1.0 | 0 | 0.0 | 0.9366666666666666 | 281 | 75813 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle229/cycle229_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle229/cycle229_performance_details.tsv`.
+  The next cycle should focus on the high-coverage `terminal_extend` backlog
+  that remains after Cycle229 (`24` left, `1` right) plus the `13`
+  `terminal_extend_then_stitch` cases. The most direct route is to reuse the
+  mate-contained extensions as new endpoints, then require pair-window,
+  component-contained, and read-kmer-supported stitching evidence before any
+  bridge can be promoted to an official replay;
 - Cycle 228 adds an isoform-retaining short-overlap read extension mode to the
   terminal read-overlap ladder. `bench/materialize_terminal_read_overlap_extensions.py`
   now supports

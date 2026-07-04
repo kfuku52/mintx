@@ -40,6 +40,7 @@ APPLIED_FIELDS = [
     "near_conflicting_read_count",
     "distant_conflicting_read_count",
     "distant_support_margin",
+    "mate_containment_support",
     "overlap_bases",
     "output_record_name",
     "read_kmer_safety_status",
@@ -67,6 +68,7 @@ SUMMARY_FIELDS = [
     "filtered_support_rows",
     "filtered_support_margin_rows",
     "filtered_distant_support_margin_rows",
+    "filtered_mate_containment_rows",
     "filtered_path_edge_rows",
     "filtered_walk_stop_reason_rows",
     "filtered_walk_chain_continuation_rows",
@@ -93,6 +95,7 @@ SUMMARY_FIELDS = [
     "top_extension_bases",
     "top_gap_remaining_bases",
     "top_read_support",
+    "top_mate_containment_support",
     "require_safe",
     "allow_walk_candidates",
     "allow_walk_stop_reasons",
@@ -109,6 +112,7 @@ SUMMARY_FIELDS = [
     "min_candidate_read_support",
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
+    "min_candidate_mate_containment_support",
     "min_candidate_path_edge_count",
     "max_candidate_branch_points",
     "min_candidate_branch_count_ratio",
@@ -251,6 +255,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-candidate-mate-containment-support",
+        type=int,
+        default=0,
+        help=(
+            "require each read-extension candidate row to have at least this "
+            "mate_containment_support before grouping; 0 disables this paired-evidence gate"
+        ),
+    )
+    parser.add_argument(
         "--min-candidate-path-edge-count",
         type=int,
         default=0,
@@ -359,6 +372,8 @@ def main() -> int:
         parser.error("--min-candidate-support-margin must be non-negative")
     if args.min_candidate_distant_support_margin < 0:
         parser.error("--min-candidate-distant-support-margin must be non-negative")
+    if args.min_candidate_mate_containment_support < 0:
+        parser.error("--min-candidate-mate-containment-support must be non-negative")
     if args.min_candidate_path_edge_count < 0:
         parser.error("--min-candidate-path-edge-count must be non-negative")
     if args.max_candidate_branch_points < -1:
@@ -457,6 +472,17 @@ def materialize(
                     "",
                     "filtered_distant_support_margin",
                     "min_candidate_distant_support_margin",
+                    safety,
+                )
+            )
+            continue
+        if candidate_mate_containment_support(row) < args.min_candidate_mate_containment_support:
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_mate_containment",
+                    "min_candidate_mate_containment_support",
                     safety,
                 )
             )
@@ -629,6 +655,9 @@ def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
     primary["distant_support_margin"] = max_int_string(
         candidate_distant_support_margin(row) for row in rows
     )
+    primary["mate_containment_support"] = max_int_string(
+        candidate_mate_containment_support(row) for row in rows
+    )
     return primary
 
 
@@ -709,6 +738,7 @@ def report_row(
         "near_conflicting_read_count": row.get("near_conflicting_read_count", "0"),
         "distant_conflicting_read_count": str(distant_conflicting_read_count(row)),
         "distant_support_margin": str(candidate_distant_support_margin(row)),
+        "mate_containment_support": str(candidate_mate_containment_support(row)),
         "overlap_bases": row.get("overlap_bases", ""),
         "output_record_name": output_name,
         "read_kmer_safety_status": safety.status,
@@ -760,6 +790,9 @@ def summary_row(
         "filtered_distant_support_margin_rows": str(
             counts.get("filtered_distant_support_margin", 0)
         ),
+        "filtered_mate_containment_rows": str(
+            counts.get("filtered_mate_containment", 0)
+        ),
         "filtered_path_edge_rows": str(counts.get("filtered_path_edge", 0)),
         "filtered_walk_stop_reason_rows": str(counts.get("filtered_walk_stop_reason", 0)),
         "filtered_walk_chain_continuation_rows": str(
@@ -797,6 +830,7 @@ def summary_row(
         "top_extension_bases": top.get("extension_bases", ""),
         "top_gap_remaining_bases": top.get("gap_remaining_bases", ""),
         "top_read_support": top.get("read_support", ""),
+        "top_mate_containment_support": top.get("mate_containment_support", ""),
         "require_safe": "true" if args.require_safe else "false",
         "allow_walk_candidates": "true" if args.allow_walk_candidates else "false",
         "allow_walk_stop_reasons": ";".join(args.allow_walk_stop_reason),
@@ -816,6 +850,9 @@ def summary_row(
         "min_candidate_support_margin": str(args.min_candidate_support_margin),
         "min_candidate_distant_support_margin": str(
             args.min_candidate_distant_support_margin
+        ),
+        "min_candidate_mate_containment_support": str(
+            args.min_candidate_mate_containment_support
         ),
         "min_candidate_path_edge_count": str(args.min_candidate_path_edge_count),
         "max_candidate_branch_points": str(args.max_candidate_branch_points),
@@ -1022,6 +1059,10 @@ def candidate_distant_support_margin(row: dict[str, str]) -> int:
     if row.get("distant_support_margin", "") != "":
         return parse_int(row.get("distant_support_margin", "0"))
     return candidate_read_support(row) - distant_conflicting_read_count(row)
+
+
+def candidate_mate_containment_support(row: dict[str, str]) -> int:
+    return parse_int(row.get("mate_containment_support", "0"))
 
 
 def candidate_gap_closed_fraction(row: dict[str, str]) -> float:
