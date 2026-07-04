@@ -377,6 +377,26 @@ to `0.2149934596194692`, k-mer recall from `0.11613790843202387` to
 `0.11628812060672063`, and mean largest gap from `1398.4866666666667` to
 `1398.3333333333333`, with k-mer precision `1.0`, `0` uncontained records, and
 path-chimeric rate `0.0`.
+Unchained mate-singleton pairs need an even narrower promotion path than
+mate-chain bridges. `--allow-selected-seed-pair-mate-singleton-bridge` is the
+Cycle249 opt-in for mate-source to mate-target rows where both mates are
+singletons: each endpoint must have exactly one source candidate, a read pair
+must support the source and target walk seeds, the bridge must contain no
+terminal record and add no terminal-extension bases, the whole bridge must be
+fully read-kmer supported, the component must not be contained, and
+component-novel k-mers must pass both ordinary paired support and a stricter
+source-paired support floor. This borrows the useful part of transcript
+assemblers' paired-scaffold logic while keeping singleton read paths out of the
+default output unless the novel sequence is independently tied back to the
+source context. In Cycle249, thresholds of `20` source-paired component-novel
+k-mers and fraction `0.5` admit one AT3G02740 singleton-to-singleton mate
+bridge with `39` component-novel k-mers, `26/39` ordinary paired support, and
+`22/39` source-paired support. The guarded replay raises mean transcript
+coverage to `0.21513394261482674` and k-mer recall to `0.11642126321611093`,
+while preserving k-mer precision `1.0`, `0` uncontained records, and
+path-chimeric rate `0.0`; strict full/contained recall remains `0.0`, so this
+is progress on bridgeable partial coverage rather than a full-length recall
+gain.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

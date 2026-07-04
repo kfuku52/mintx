@@ -6,6 +6,61 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 249 adds a seed-pair mate-singleton bridge gate, taking another
+  conservative paired/scaffold-style step toward converting partials into
+  longer representatives. Cycle248's paired mate-chain bridge only promoted a
+  singleton-to-chain mate join. The new opt-in
+  `--allow-selected-seed-pair-mate-singleton-bridge` covers the adjacent case
+  where both endpoints are unchained mate singletons, but only when each mate
+  has exactly one source candidate, a read pair supports the source and target
+  walk seeds, the bridge has no terminal record occurrence, the terminal
+  extension length is zero, the whole bridged sequence has perfect read-kmer
+  support, the component is not contained, and the component-novel sequence is
+  independently supported by both ordinary paired k-mers and source-paired
+  component-novel k-mers.
+
+  The official Cycle249 replay starts from the Cycle248 paired mate-chain
+  replay and enables the new singleton gate with source-paired component-novel
+  support thresholds of `20` k-mers and fraction `0.5`. It selects one
+  AT3G02740 mate-to-mate bridge
+  (`partial_terminal_mate_single_99` to `partial_terminal_mate_single_294`)
+  with `198` materialized bases, `184/184` read-supported bridge k-mers, `39`
+  component-novel k-mers, `26/39` paired-supported component-novel k-mers, and
+  `22/39` source-paired component-novel k-mers. The selected row has
+  `source_target_seed_pair_support=1`, both endpoint mates are unchained
+  singletons with one source candidate each, and the replay drops the two mate
+  singleton source records while emitting one bridge record.
+
+  This is still a partial-to-full conversion step, not a full-recall
+  breakthrough. Full, contained, and full+contained recall remain `0`, and
+  thresholded partial/interval recall is unchanged from Cycle248. The accepted
+  bridge nevertheless adds true covered sequence on AT3G02740.1/2: mean
+  transcript coverage increases from `0.2149934596194692` to
+  `0.21513394261482674`, k-mer recall increases from
+  `0.11628812060672063` to `0.11642126321611093`, and k-mer precision remains
+  `1.0` with `0` uncontained records and path-chimeric rate `0.0`. The
+  all-transcript delta guard passes with `2` interval-improved rows, `2`
+  k-mer-improved rows, `0` interval/k-mer/status/full losses, and
+  AT3G02740.1/2 each gain `39` covered bases.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle239 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle248 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.2149934596194692 | 0.11628812060672063 | 1.0 | 0 | 0.0 | 1.0233333333333334 | 307 | 84614 | 1398.3333333333333 |
+  | Cycle249 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21513394261482674 | 0.11642126321611093 | 1.0 | 0 | 0.0 | 1.0266666666666666 | 308 | 84812 | 1398.3333333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle249/cycle249_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle249/cycle249_performance_details.tsv`.
+  The next fullization cycle should use the AT3G02740 bridge as a fresh
+  two-sided anchor: regenerate terminal/mate windows around the new bridge
+  record, then require a second independent outward clue before accepting more
+  singleton-based joins. The promising direction is to combine the
+  paired-scaffold evidence used here with overlap-layout style local extension:
+  a unique local walk or read-overlap continuation should be materialized only
+  if it moves the bridge boundary, keeps component-novel sequence
+  source-pair-supported, and passes the same no-regression replay guard.
 - Cycle 248 adds a paired mate-chain bridge gate, borrowing the conservative
   part of Trinity/rnaSPAdes-style paired scaffolding without accepting broad
   singleton terminal extensions. Regenerating the terminal/mate surface from
