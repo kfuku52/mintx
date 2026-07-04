@@ -660,6 +660,11 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[1]["branch_max_second_count"], "1")
             records = read_fasta(out)
             self.assertEqual(records[-1][1], "AAAACCCCGG")
+            header_attrs = fasta_header_attrs(records[-1][0])
+            self.assertEqual(header_attrs["walk_stop_reason"], "dominant_branch_max_extension")
+            self.assertEqual(header_attrs["branch_points"], "1")
+            self.assertEqual(header_attrs["branch_min_count_ratio"], "5")
+            self.assertEqual(header_attrs["branch_max_second_count"], "1")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["applied_walk_rows"], "1")
             self.assertEqual(summary_row["filtered_branch_rows"], "1")
@@ -940,6 +945,15 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
         return [dict(row) for row in csv.DictReader(handle, delimiter="\t")]
+
+
+def fasta_header_attrs(header: str) -> dict[str, str]:
+    attrs = {}
+    for part in header.split()[1:]:
+        if "=" in part:
+            key, value = part.split("=", 1)
+            attrs[key] = value
+    return attrs
 
 
 def read_fasta(path: Path) -> list[tuple[str, str]]:

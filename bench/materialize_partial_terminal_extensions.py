@@ -968,6 +968,10 @@ def extended_header(name: str, row: dict[str, str], seq_len: int) -> str:
         f" terminal_record={row.get('terminal_record', '')}"
         f" record_orientation={row.get('record_orientation', '+') or '+'}"
         f" terminal_side={row.get('terminal_side', '')}"
+        f" walk_stop_reason={row.get('walk_stop_reason', '')}"
+        f" branch_points={row.get('branch_points', '')}"
+        f" branch_min_count_ratio={row.get('branch_min_count_ratio', '')}"
+        f" branch_max_second_count={row.get('branch_max_second_count', '')}"
         f" extension_bases={row.get('extension_bases', '')}"
         f" read_support={row.get('read_support', '')}"
     )
