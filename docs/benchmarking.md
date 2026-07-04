@@ -137,6 +137,16 @@ surfaces separate. A side that improves coverage while preserving precision and
 uncontained/path-chimeric guards can be materialized as a record replacement,
 but the opposite side should remain diagnostic until it has its own
 truth-free discriminator instead of inheriting the safe side's recommendation.
+Exact terminal-gap closure can be used as a narrow exception to paired-evidence
+gates when the extension is fully read-kmer supported. This mirrors the
+conservative part of paired/scaffold and overlap-layout assemblers without
+turning MinTx into a broad low-support extender: keep the normal mate
+containment threshold enabled, require `near_closed_read_kmer_safe` role
+promotion, require gap-closed fraction `1.0`, gap remaining `0`, gap overrun
+`0`, and record the exception with
+`mate_containment_bypass_reason=exact_closed_read_kmer_safe`. Promote such a
+replay only when the all-transcript delta guard reports no interval, k-mer,
+status, or full-recall losses.
 When a side passes those guards, lower-overlap terminal extensions can be
 tested as sequential passes rather than as one broad relaxed sweep. Each pass
 must recompute component-novel k-mers from the active replay, materialize only

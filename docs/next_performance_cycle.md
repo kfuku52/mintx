@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 235 adds an exact-closed read-kmer-safe mate-containment bypass to
+  `bench/materialize_partial_terminal_extensions.py`. This borrows the
+  conservative part of paired/scaffold and overlap-layout logic used by other
+  transcriptome assemblers: paired evidence remains a normal gate, but a
+  terminal extension that is fully observed by read k-mers and exactly closes
+  the reported terminal gap can pass when mate containment is the only missing
+  signal. The new opt-in flag is
+  `--allow-exact-closed-read-kmer-safe-mate-bypass`. Applied rows report
+  `mate_containment_bypass_reason=exact_closed_read_kmer_safe`, and summaries
+  report `mate_containment_bypassed_rows`,
+  `applied_mate_containment_bypassed_rows`, plus the enabled flag. Existing
+  workflows are unchanged unless this flag is enabled.
+
+  Starting from the Cycle234 replay, the accepted Cycle235 materialization keeps
+  read-kmer safety at `k=15`, read support `2`, support margin `2`, distant
+  support margin `2`, mate-containment support `1`, overlap at least `20`,
+  gap-closed fraction `1.0`, gap overrun `0`, gap remaining `0`, and the
+  Cycle234 near-closed read-kmer-safe role promotion with exact-close
+  thresholds. It applies four right-terminal extensions that previously failed
+  only the mate-containment gate: AT2G16970.1 gains `7` bases on a `7` bp
+  terminal gap, AT2G16970.7 gains `1` base on a `1` bp terminal gap,
+  AT3G55380.2 gains `12` bases on a `12` bp terminal gap, and AT5G35715.1
+  gains `8` bases on an `8` bp terminal gap. All four have
+  `read_kmer_safe_promotion_reason=near_closed_read_kmer_safe`,
+  `mate_containment_support=0`, and
+  `mate_containment_bypass_reason=exact_closed_read_kmer_safe`.
+
+  The all-transcript delta guard passes with `4` interval-improved transcripts,
+  `1` k-mer-improved transcript, `0` interval/k-mer/status/full losses, maximum
+  interval gain `0.0120361083249749`, and maximum k-mer gain
+  `0.00534045393858477`. Full, contained, full-or-contained, partial, and
+  interval-25/50/75 recall remain unchanged from Cycle234. Mean transcript
+  coverage rises from `0.21288303182756887` to `0.21295800563953896`, and
+  k-mer recall rises from `0.11518542668792396` to
+  `0.11521273799241429`, with k-mer precision `1.0`, uncontained records `0`,
+  and path-chimeric records `0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle225 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.3566666666666667 | 0.12666666666666668 | 0.056666666666666664 | 0.21072843963299312 | 0.11311659537278224 | 1.0 | 0 | 0.0 | 0.9 | 270 | 71981 | 1399.6433333333334 |
+  | Cycle234 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21288303182756887 | 0.11518542668792396 | 1.0 | 0 | 0.0 | 0.9666666666666667 | 290 | 79886 | 1399.3566666666666 |
+  | Cycle235 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21295800563953896 | 0.11521273799241429 | 1.0 | 0 | 0.0 | 0.98 | 294 | 80419 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle235/cycle235_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle235/cycle235_performance_details.tsv`.
+  This is still a cleanup step, not the full-recall breakthrough: full recall
+  remains `0.0`, so the next cycle should use the same exact-closure
+  materialization discipline on longer bridge/extend/stitch candidates that can
+  replace or stitch already recovered partials into a single full-length path.
 - Cycle 234 adds a narrower terminal-extension role bypass for near-closed
   partial endpoints. `bench/materialize_partial_terminal_extensions.py` now
   accepts `--allow-near-closed-read-kmer-safe`,

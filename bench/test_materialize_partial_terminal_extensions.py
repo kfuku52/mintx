@@ -115,6 +115,140 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["applied_near_closed_read_kmer_safe_rows"], "1")
             self.assertEqual(summary_row["allow_near_closed_read_kmer_safe"], "true")
 
+    def test_exact_closed_read_kmer_safe_can_bypass_mate_containment_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t2\t2\t0\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-near-closed-read-kmer-safe",
+                    "--min-near-closed-read-kmer-safe-gap-closed-fraction",
+                    "1.0",
+                    "--max-near-closed-read-kmer-safe-gap-remaining-bases",
+                    "0",
+                    "--min-candidate-mate-containment-support",
+                    "1",
+                    "--allow-exact-closed-read-kmer-safe-mate-bypass",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "near_closed_read_kmer_safe",
+            )
+            self.assertEqual(
+                rows[0]["mate_containment_bypass_reason"],
+                "exact_closed_read_kmer_safe",
+            )
+            self.assertEqual(rows[0]["mate_containment_support"], "0")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_mate_containment_rows"], "0")
+            self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
+            self.assertEqual(summary_row["applied_mate_containment_bypassed_rows"], "1")
+            self.assertEqual(
+                summary_row["allow_exact_closed_read_kmer_safe_mate_bypass"],
+                "true",
+            )
+
+    def test_exact_closed_read_kmer_safe_mate_bypass_requires_exact_gap_close(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t4\t2\t0\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-near-closed-read-kmer-safe",
+                    "--min-near-closed-read-kmer-safe-gap-closed-fraction",
+                    "0.5",
+                    "--max-near-closed-read-kmer-safe-gap-remaining-bases",
+                    "2",
+                    "--min-candidate-mate-containment-support",
+                    "1",
+                    "--allow-exact-closed-read-kmer-safe-mate-bypass",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_mate_containment")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "near_closed_read_kmer_safe",
+            )
+            self.assertEqual(rows[0]["mate_containment_bypass_reason"], "")
+            self.assertEqual(rows[0]["reject_reason"], "min_candidate_mate_containment_support")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_mate_containment_rows"], "1")
+            self.assertEqual(summary_row["mate_containment_bypassed_rows"], "0")
+            self.assertEqual(summary_row["applied_mate_containment_bypassed_rows"], "0")
+
     def test_near_closed_read_kmer_safe_requires_remaining_gap_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
