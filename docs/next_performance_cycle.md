@@ -6,6 +6,31 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 205 adds `bench/materialize_terminal_source_ladder_walk_stitches.py`,
+  a guarded read-graph stitch materializer between an already stitched terminal
+  source and a downstream terminal-pair ladder. This cycle explicitly tested
+  the Cycle204 source `terminal_source_overlap_stitch_1` against
+  `terminal_pair_ladder_segment_1` in reverse-complement orientation. A k=10
+  local walk was found (`21` extension bases, one path, `248246` states), but
+  it is not safe: path minimum edge count is only `1`, stitched-record 25-mer
+  read support is `0.949494949495`, and a diagnostic forced replay would add
+  `1` uncontained/path-chimeric record and lower k-mer precision to
+  `0.9988005072140923`. The new materializer therefore rejects the row with
+  `materialize_reason=path_edge_count` and writes an unchanged replay FASTA.
+  The official guarded Cycle205 replay is flat versus Cycle204: full recall
+  `0.0`, truth-contained recall `0.0`, full-or-contained recall `0.0`,
+  partial recall `0.6533333333333333`, mean transcript coverage
+  `0.1932822207156549`, k-mer recall `0.09949508225823521`, precision `1.0`,
+  and `0` uncontained/path-chimeric records. The cycle-numbered performance
+  table is
+  `work/readterm-partial-to-full-cycle205/cycle205_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle205/cycle205_performance_details.tsv`.
+  The next fullification step should not lower the bridge seed below this
+  guard. It should instead look for an additional observed read/read-pair
+  anchor around the remaining AT1G30814.2 source-ladder gap, or use a
+  pair-threaded local path that raises the minimum edge support before any
+  source-ladder replacement is attempted again;
 - Cycle 204 adds `bench/materialize_terminal_source_overlap_stitches.py`, a
   guarded source-overlap read-stitch materializer for terminal source-pair rows.
   This uses the same conservative idea as paired-read scaffolders in other

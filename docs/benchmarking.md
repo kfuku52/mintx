@@ -120,6 +120,13 @@ allowed classification, a suffix-prefix overlap on the terminal side,
 positive bounded component-novel k-mers, full read-kmer support across the
 stitched record, and a guarded replay with no k-mer precision, uncontained, or
 path-chimeric regression before replacing the source record.
+When a source-overlap stitch and a terminal-pair ladder become adjacent
+anchors, a source-to-ladder local walk is still not materialization-ready by
+itself. Require a unique walk, a supported path minimum edge count, full
+stitched-record read-kmer support, bounded component-novel k-mers, and the same
+guarded replay invariants before dropping both anchor records. Short-seed walks
+that only pass at low k should remain diagnostic if either path-edge support or
+read-kmer support falls below the materialization gate.
 
 ## Suggested Smoke Benchmark
 
