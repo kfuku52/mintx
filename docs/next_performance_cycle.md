@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 160 resolves the next AT4G10925.5 right-side branch with a probe-side
+  alternate-edge cap. `bench/probe_partial_terminal_walk_extensions.py` now
+  supports `--max-dominant-branch-second-count` and records
+  `max_dominant_branch_second_count` in summaries, so multi-branch continuation
+  can require the second-best edge to remain singleton-like. The accepted probe
+  starts from Cycle159, allows at most `2` dominant branch points, requires
+  branch edge count `>= 3`, top/second ratio `>= 5`, and second-best count
+  `<= 1`, and emits one AT4G10925.5 right candidate from
+  `partial_terminal_extension_81`: `80` bp, two branch points, branch ratio
+  `7`, second-edge count `1`, path edge/read support `7`, stop reason
+  `dominant_branch_max_extension`, `0` novel read-observed 25-mers, and
+  read-kmer support fraction `1.0`. A paired probe with
+  `--max-dominant-branch-second-count 0` emits no walk candidate. Materialization
+  keeps the explicit stop-reason, chain-continuation, read-kmer, path-support,
+  branch-ratio, and second-count gates, suppresses
+  `partial_terminal_extension_81`, and emits `partial_terminal_extension_82`;
+  a materializer negative replay with `--max-candidate-branch-points 1` filters
+  the same row as `filtered_branch`. Full and full-contained recall remain `0`,
+  partial recall remains `0.6533333333333333`, interval-25/75 recall remain
+  `0.31` and `0.04666666666666667`, k-mer recall remains
+  `0.09855967007944176`, and precision/uncontained/path-chimeric remain
+  `1.0`/`0`/`0`; mean transcript coverage improves
+  `0.18955825079131305 -> 0.18977665100971328`. The all-transcript guard passes
+  versus Cycle159 with `1 / 300` interval improvement and no regressions, and
+  versus Cycle150 with `10 / 300` interval improvements and `12 / 300` k-mer
+  improvements. Post-refresh keeps `20` terminal targets; AT4G10925.5's right
+  gap is now `196` bases, and the next right-side dominant-branch candidate is
+  visible with `80` bp, one branch point, branch ratio `12`, second-edge count
+  `1`, and path edge count `5`. The next cycle can validate that candidate
+  under the same second-count/read-kmer/chain guards, while keeping AT1G30814's
+  `1` bp and AT3G63400's `10` bp right gaps on the tiny-gap/mate-orientation
+  track;
 - Cycle 159 continues the AT4G10925.5 right-side partial-to-full chain and
   moves dominant-branch safety into the materializer. `bench/materialize_partial_terminal_extensions.py`
   now records `branch_points`, `branch_min_count_ratio`, and

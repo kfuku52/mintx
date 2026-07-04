@@ -219,6 +219,79 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["walk_candidate_rows"], "1")
             self.assertEqual(summary_row["dominant_branch_walk_candidate_rows"], "1")
             self.assertEqual(summary_row["allow_dominant_branch"], "true")
+            self.assertEqual(summary_row["max_dominant_branch_second_count"], "-1")
+
+    def test_dominant_branch_second_count_guard_rejects_supported_alternate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nAAAACCCC\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\t\tright\t6\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text(
+                "@r1\nCCCCGAAA\n+\n########\n"
+                "@r2\nCCCCGAAA\n+\n########\n"
+                "@r3\nCCCCGAAA\n+\n########\n"
+                "@r4\nCCCCGAAA\n+\n########\n"
+                "@r5\nCCCCTAAA\n+\n########\n"
+                "@r6\nCCCCTAAA\n+\n########\n"
+            )
+            empty_reads = root / "empty.fq"
+            empty_reads.write_text("")
+            out = root / "walks.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--side",
+                    "right",
+                    "--left",
+                    str(reads),
+                    "--right",
+                    str(empty_reads),
+                    "--walk-k",
+                    "4",
+                    "--min-edge-count",
+                    "1",
+                    "--max-extension-bases",
+                    "10",
+                    "--no-scan-revcomp-reads",
+                    "--allow-dominant-branch",
+                    "--min-dominant-branch-edge-count",
+                    "3",
+                    "--min-dominant-branch-count-ratio",
+                    "1",
+                    "--max-dominant-branch-second-count",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["status"], "ambiguous_walk")
+            self.assertEqual(rows[0]["walk_stop_reason"], "branch")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["walk_candidate_rows"], "0")
+            self.assertEqual(summary_row["ambiguous_rows"], "1")
+            self.assertEqual(summary_row["max_dominant_branch_second_count"], "1")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

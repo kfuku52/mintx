@@ -4834,6 +4834,98 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 160 Performance Snapshot
+
+Cycle 160 resolves the next AT4G10925.5 right-side branch by adding a
+probe-side cap on alternate branch support. `bench/probe_partial_terminal_walk_extensions.py`
+now accepts `--max-dominant-branch-second-count` and records that threshold in
+the probe summary. This lets the probe continue through more than one locally
+dominant branch only when every accepted branch has a bounded second-best edge
+count, matching the materializer-side `--max-candidate-branch-second-count`
+guard added in Cycle159.
+
+The accepted Cycle160 probe starts from the Cycle159 assembly, allows at most
+`2` dominant branch points, requires top branch edge count `>= 3`, top/second
+ratio `>= 5`, and second-best count `<= 1`. It emits one AT4G10925.5 right
+candidate from `partial_terminal_extension_81`: an `80` bp walk with
+`branch_points=2`, `branch_min_count_ratio=7`, `branch_max_second_count=1`,
+path edge/read support `7`, stop reason `dominant_branch_max_extension`, `0`
+novel read-observed 25-mers, and read-kmer support fraction `1.0`. A paired
+probe with `--max-dominant-branch-second-count 0` emits no walk candidate, so
+the new probe guard is exercised on the real target. Materialization keeps the
+same explicit stop-reason, chain-continuation, read-kmer, path-support, branch
+ratio, and second-count gates, suppresses `partial_terminal_extension_81`, and
+emits `partial_terminal_extension_82`. A materializer rejection replay with
+`--max-candidate-branch-points 1` filters the same row as `filtered_branch`.
+
+This is still partial-to-partial extension rather than full recovery. Full
+recall and full/contained recall remain `0`, partial recall remains
+`0.6533333333333333`, interval-25/75 recall remain `0.31` and
+`0.04666666666666667`, and k-mer recall remains `0.09855967007944176` versus
+Cycle159. The concrete gain is mean transcript coverage
+`0.18955825079131305 -> 0.18977665100971328`, with precision,
+uncontained-contig, and path-chimeric counts preserved at `1.0`/`0`/`0`. The
+all-transcript guard passes versus Cycle159 with `1 / 300` interval
+improvement and no interval, k-mer, status, or full-recall regressions. Versus
+the explicit Cycle150 10-cycle baseline, Cycle160 has `10 / 300` interval
+improvements, `12 / 300` k-mer improvements, `5 / 300` largest-gap
+improvements, and no regressions.
+
+Post-Cycle160 target refresh still has `20` terminal targets. AT4G10925.5's
+right gap is now `196` bases on `partial_terminal_extension_82`, and the next
+right-side dominant-branch candidate is already visible: `80` bp, one branch
+point, branch ratio `12`, second-best count `1`, and path edge count `5`. The
+next cycle can validate that candidate with the same explicit second-count,
+branch-ratio, read-kmer, chain-continuation, and all-transcript guards, while
+keeping the weak AT3G63400 left group and AT1G30814 tiny gaps on their separate
+tracks.
+
+Cycle 160 dominant-branch second-count audit:
+`work/readterm-partial-to-full-cycle160/`. The machine-readable cycle table is
+`work/readterm-partial-to-full-cycle160/cycle160_performance_summary.tsv`, with
+details in
+`work/readterm-partial-to-full-cycle160/cycle160_performance_details.tsv`.
+Cycle 150 is the explicit 10-cycle baseline and Cycle 159 is the previous
+cycle.
+
+| Cycle | Role | Full recall | Full/contained recall | Partial recall | Interval25 recall | Interval75 recall | Mean transcript coverage | K-mer recall | Precision | Uncontained | Path chimeric | Record inflation | Records | Bases | Mean largest gap |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 150 | 10_cycle_baseline | 0.0 | 0.0 | 0.6533333333333333 | 0.30666666666666664 | 0.04666666666666667 | 0.18728804880555222 | 0.0981363448598418 | 1.0 | 0 | 0 | 0.7966666666666666 | 239 | 57192 | 1414.6566666666668 |
+| 159 | previous_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18955825079131305 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56876 | 1412.8466666666666 |
+| 160 | current_cycle | 0.0 | 0.0 | 0.6533333333333333 | 0.31 | 0.04666666666666667 | 0.18977665100971328 | 0.09855967007944176 | 1.0 | 0 | 0 | 0.7933333333333333 | 238 | 56956 | 1412.8466666666666 |
+
+| metric | Cycle 160 current | delta Cycle 160 vs Cycle 159 | delta Cycle 160 vs Cycle 150 |
+|---|---:|---:|---:|
+| seed3 replay full recall | 0.0 | 0 | 0 |
+| seed3 replay full/contained recall | 0.0 | 0 | 0 |
+| seed3 replay partial interval recall | 0.6533333333333333 | 0 | 0 |
+| seed3 replay interval_covered_25 recall | 0.31 | 0 | +0.00333333333333335 |
+| seed3 replay interval_covered_75 recall | 0.04666666666666667 | 0 | 0 |
+| seed3 replay mean transcript coverage | 0.18977665100971328 | +0.000218400218400222 | +0.00248860220416106 |
+| seed3 replay k-mer recall | 0.09855967007944176 | 0 | +0.000423325219599965 |
+| seed3 replay k-mer precision | 1.0 | 0 | 0 |
+| seed3 replay uncontained contigs | 0 | 0 | 0 |
+| seed3 replay path-chimeric records | 0 | 0 | 0 |
+| seed3 replay record/path isoform inflation | 0.7933333333333333 | 0 | -0.0033333333333333 |
+| seed3 replay assembly records | 238 | 0 | -1 |
+| seed3 replay assembly bases | 56956 | +80 | -236 |
+| seed3 replay mean largest gap bases | 1412.8466666666666 | 0 | -1.81000000000017 |
+| accepted probe dominant-branch rows | 1 | n/a | n/a |
+| accepted probe max branch points | 2 | n/a | n/a |
+| accepted probe min branch ratio | 5.0 | n/a | n/a |
+| accepted probe max second count | 1 | n/a | n/a |
+| second-count reject probe walk candidates | 0 | n/a | n/a |
+| materializer branch-points reject filtered rows | 1 | n/a | n/a |
+| all-transcript interval improved rows vs Cycle159 | 1 / 300 | +1 | n/a |
+| all-transcript interval worsened rows vs Cycle159 | 0 / 300 | 0 | n/a |
+| all-transcript k-mer worsened rows vs Cycle159 | 0 / 300 | 0 | n/a |
+| retained/improved interval rows vs Cycle150 | 10 / 300 | n/a | n/a |
+| retained/improved k-mer rows vs Cycle150 | 12 / 300 | n/a | n/a |
+| post-refresh terminal targets | 20 | n/a | n/a |
+| post-refresh walk candidates | 4 | n/a | n/a |
+| post-refresh dominant-branch walk candidates | 1 | n/a | n/a |
+| post-refresh ambiguous rows | 3 | n/a | n/a |
+
 ## Cycle 159 Performance Snapshot
 
 Cycle 159 continues the Cycle158 AT4G10925.5 right terminal-chain and moves the

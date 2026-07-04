@@ -71,6 +71,7 @@ SUMMARY_FIELDS = [
     "max_dominant_branch_points",
     "min_dominant_branch_edge_count",
     "min_dominant_branch_count_ratio",
+    "max_dominant_branch_second_count",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -124,6 +125,15 @@ def main() -> int:
     parser.add_argument("--max-dominant-branch-points", type=int, default=1)
     parser.add_argument("--min-dominant-branch-edge-count", type=int, default=2)
     parser.add_argument("--min-dominant-branch-count-ratio", type=float, default=3.0)
+    parser.add_argument(
+        "--max-dominant-branch-second-count",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, only continue through dominant branches whose "
+            "second-best edge count is at most this value"
+        ),
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
@@ -149,6 +159,8 @@ def main() -> int:
         parser.error("--min-dominant-branch-edge-count must be positive")
     if args.min_dominant_branch_count_ratio < 1.0:
         parser.error("--min-dominant-branch-count-ratio must be at least 1.0")
+    if args.max_dominant_branch_second_count < -1:
+        parser.error("--max-dominant-branch-second-count must be at least -1")
 
     records = read_fasta_by_name(args.component_fasta)
     targets = [
@@ -253,6 +265,10 @@ def terminal_walk(
                 or branch_points >= args.max_dominant_branch_points
                 or top_count < args.min_dominant_branch_edge_count
                 or ratio < args.min_dominant_branch_count_ratio
+                or (
+                    args.max_dominant_branch_second_count >= 0
+                    and second_count > args.max_dominant_branch_second_count
+                )
             ):
                 return TerminalWalk(
                     "".join(extension),
@@ -425,6 +441,7 @@ def summary_row(
         "max_dominant_branch_points": str(args.max_dominant_branch_points),
         "min_dominant_branch_edge_count": str(args.min_dominant_branch_edge_count),
         "min_dominant_branch_count_ratio": str(args.min_dominant_branch_count_ratio),
+        "max_dominant_branch_second_count": str(args.max_dominant_branch_second_count),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),
