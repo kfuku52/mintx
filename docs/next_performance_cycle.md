@@ -6,6 +6,61 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 238 extends the Cycle237 component-novel pair-support discriminator
+  from partial-internal bridges to partial-terminal extension materialization.
+  `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--allow-component-novel-pair-supported`, `--component-novel-kmer-k`,
+  `--min-component-novel-pair-support`,
+  `--min-component-novel-pair-supported-kmers`, and
+  `--min-component-novel-pair-supported-fraction`. When enabled, a non-safe
+  terminal extension can pass the safe-role gate only if its proposed extended
+  record has no component-novel k-mers, or enough component-novel k-mers are
+  independently supported by read pairs. Applied rows report
+  `component_novel_kmer_status`, `component_novel_kmers`,
+  `component_novel_pair_supported_kmers`,
+  `component_novel_pair_supported_fraction`, and
+  `component_novel_pair_support_promotion_reason`; summaries report the
+  promotion and unsafe-rejection counts.
+
+  Starting from the Cycle237 replay, Cycle238 regenerated terminal targets and
+  read-overlap terminal-extension candidates. The official replay keeps
+  terminal-boundary read-kmer safety at `k=15`, no novel extension-context
+  read k-mers, component-novel k-mers at `k=15`, minimum component-novel pair
+  support `2`, minimum supported component-novel k-mers `10`, and minimum
+  supported fraction `0.6`. It intentionally does not enable the older
+  near-closed read-kmer-safe role promotion, so the accepted rows are explained
+  by the new component-novel/pair-supported gate. Six right-terminal extension
+  groups are accepted. Five reuse only k-mers already present in the active
+  component replay (`component_novel_kmers=0`), and one AT1G52200.1 row has
+  `20/30` component-novel k-mers supported by at least two read pairs. Eight
+  otherwise plausible relaxed rows are rejected as
+  `component_novel_pair_support_unsafe`, including AT5G27680 candidates with
+  only `20/37` supported component-novel k-mers under the `0.6` fraction gate.
+
+  The all-transcript delta guard passes with `5` interval-improved transcripts,
+  `1` k-mer-improved transcript, `0` interval/k-mer/status/full losses,
+  maximum interval gain `0.0263565891472868`, and maximum k-mer gain
+  `0.0214132762312634`. Full, contained, full-or-contained, partial,
+  interval-25, and interval-75 recall remain unchanged from Cycle237.
+  Interval-50 recall rises from `0.13` to `0.13333333333333333`, mean
+  transcript coverage rises from `0.21319554675012686` to
+  `0.21345866082202405`, and k-mer recall rises from
+  `0.1154482979936433` to `0.11555071538548199`, while k-mer precision remains
+  `1.0`, uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle228 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.12666666666666668 | 0.06 | 0.2115304423488708 | 0.11387789798544991 | 1.0 | 0 | 0.0 | 0.9133333333333333 | 274 | 73433 | 1399.3566666666666 |
+  | Cycle237 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13 | 0.06 | 0.21319554675012686 | 0.1154482979936433 | 1.0 | 0 | 0.0 | 0.9933333333333333 | 298 | 81748 | 1399.3566666666666 |
+  | Cycle238 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36 | 0.13333333333333333 | 0.06 | 0.21345866082202405 | 0.11555071538548199 | 1.0 | 0 | 0.0 | 1.0133333333333334 | 304 | 83439 | 1399.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle238/cycle238_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle238/cycle238_performance_details.tsv`.
+  The next fullization cycle should use these accepted terminal extensions as
+  endpoints for the remaining `terminal_extend_then_stitch` backlog, rather
+  than only appending more one-sided partial fragments.
 - Cycle 237 adds a component-novel pair-support discriminator for low-pair
   partial-internal bridge materialization. `bench/materialize_partial_internal_bridges.py`
   now accepts `--low-pair-component-novel-pair-support-below`,

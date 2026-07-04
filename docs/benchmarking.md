@@ -503,6 +503,25 @@ unchanged from Cycle233; mean transcript coverage rises to
 k-mer precision `1.0`, `0` uncontained, and `0` path-chimeric records. The
 cycle-numbered table is
 `work/readterm-partial-to-full-cycle234/cycle234_performance_summary.tsv`.
+Cycle238 extends the component-novel pair-support guard to
+`bench/materialize_partial_terminal_extensions.py`. The materializer now
+supports `--allow-component-novel-pair-supported`,
+`--component-novel-kmer-k`, `--min-component-novel-pair-support`,
+`--min-component-novel-pair-supported-kmers`, and
+`--min-component-novel-pair-supported-fraction`. This borrows the conservative
+paired/overlap-layout idea used by other transcriptome assemblers: a
+non-`safe` terminal extension can pass the role gate only when the proposed
+extended record either introduces no k-mers absent from the active component
+replay, or introduces component-novel k-mers that are independently supported
+by enough read pairs. The Cycle238 replay starts from Cycle237, keeps
+terminal-boundary read-kmer safety at `k=15`, requires no novel extension
+context read k-mers, and uses component-novel `k=15`, pair support `2`,
+supported component-novel k-mers `10`, and supported fraction `0.6`. It applies
+`6` terminal-extension groups, rejects `8` otherwise plausible rows as
+`component_novel_pair_support_unsafe`, improves `5` transcripts by interval
+coverage and `1` by k-mer coverage, keeps k-mer precision `1.0`, and keeps
+uncontained/path-chimeric records at `0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle238/cycle238_performance_summary.tsv`.
 Read-chain bridge fragments can outlive the source record names they were first
 calibrated against, because later cycles may replace or absorb those sources.
 `bench/materialize_pair_gap_read_chain_stitches.py --source-rescue-mode` can

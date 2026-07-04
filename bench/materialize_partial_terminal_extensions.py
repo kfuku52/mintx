@@ -50,6 +50,12 @@ APPLIED_FIELDS = [
     "novel_extension_context_kmers",
     "extension_read_kmer_support_fraction",
     "read_kmer_safe_promotion_reason",
+    "component_novel_kmer_status",
+    "component_novel_kmer_k",
+    "component_novel_kmers",
+    "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
+    "component_novel_pair_support_promotion_reason",
     "support_bypass_reason",
     "mate_containment_bypass_reason",
     "reject_reason",
@@ -101,6 +107,9 @@ SUMMARY_FIELDS = [
     "applied_support_bypassed_rows",
     "mate_containment_bypassed_rows",
     "applied_mate_containment_bypassed_rows",
+    "component_novel_pair_support_unsafe_rows",
+    "component_novel_pair_support_promoted_rows",
+    "applied_component_novel_pair_support_promoted_rows",
     "top_gene",
     "top_transcripts",
     "top_terminal_record",
@@ -120,6 +129,7 @@ SUMMARY_FIELDS = [
     "terminal_record_filters",
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
+    "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
     "min_near_closed_read_kmer_safe_gap_closed_fraction",
@@ -128,6 +138,10 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_k",
     "max_extension_novel_read_kmers",
     "min_extension_read_kmer_support_fraction",
+    "component_novel_kmer_k",
+    "min_component_novel_pair_support",
+    "min_component_novel_pair_supported_kmers",
+    "min_component_novel_pair_supported_fraction",
     "min_candidate_read_support",
     "min_candidate_support_margin",
     "min_candidate_distant_support_margin",
@@ -176,10 +190,30 @@ class ReadKmerSafety:
 
 
 @dataclass(frozen=True)
+class ReadRecord:
+    name: str
+    seq: str
+
+
+@dataclass(frozen=True)
+class ComponentNovelPairEvidence:
+    status: str
+    k: int
+    novel_kmers: int
+    pair_supported_kmers: int
+    pair_supported_fraction: float
+
+    @property
+    def passes(self) -> bool:
+        return self.status == "pass"
+
+
+@dataclass(frozen=True)
 class PreparedCandidate:
     row: dict[str, str]
     seq: str
     safety: ReadKmerSafety
+    component_novel_evidence: ComponentNovelPairEvidence
 
 
 def main() -> int:
@@ -226,6 +260,15 @@ def main() -> int:
         help=(
             "allow non-safe-role candidates only when extension-boundary k-mers "
             "pass read-kmer safety and the candidate nearly closes its terminal gap"
+        ),
+    )
+    parser.add_argument(
+        "--allow-component-novel-pair-supported",
+        action="store_true",
+        help=(
+            "allow non-safe-role candidates whose extended sequence has no "
+            "component-novel k-mers or enough component-novel k-mers supported "
+            "by independent read pairs"
         ),
     )
     parser.add_argument(
@@ -298,6 +341,36 @@ def main() -> int:
     )
     parser.add_argument("--max-extension-novel-read-kmers", type=int, default=0)
     parser.add_argument("--min-extension-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
+        "--component-novel-kmer-k",
+        type=int,
+        default=0,
+        help="k-mer size for extended-record component-novel pair-support checks; 0 disables",
+    )
+    parser.add_argument(
+        "--min-component-novel-pair-support",
+        type=int,
+        default=2,
+        help="minimum distinct read pairs required for a component-novel k-mer to count as supported",
+    )
+    parser.add_argument(
+        "--min-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "when component-novel k-mers exist, require at least this many to "
+            "meet --min-component-novel-pair-support"
+        ),
+    )
+    parser.add_argument(
+        "--min-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "when component-novel k-mers exist, require this fraction to meet "
+            "--min-component-novel-pair-support"
+        ),
+    )
     parser.add_argument(
         "--min-candidate-read-support",
         type=int,
@@ -443,6 +516,16 @@ def main() -> int:
 
     if args.read_kmer_safety_k < 0:
         parser.error("--read-kmer-safety-k must be non-negative")
+    if args.component_novel_kmer_k < 0:
+        parser.error("--component-novel-kmer-k must be non-negative")
+    if args.min_component_novel_pair_support < 1:
+        parser.error("--min-component-novel-pair-support must be positive")
+    if args.min_component_novel_pair_supported_kmers < 0:
+        parser.error("--min-component-novel-pair-supported-kmers must be non-negative")
+    if args.min_component_novel_pair_supported_fraction < 0:
+        parser.error("--min-component-novel-pair-supported-fraction must be non-negative")
+    if args.allow_component_novel_pair_supported and args.component_novel_kmer_k <= 0:
+        parser.error("--allow-component-novel-pair-supported requires --component-novel-kmer-k > 0")
     if args.min_near_closed_read_kmer_safe_gap_closed_fraction < 0:
         parser.error("--min-near-closed-read-kmer-safe-gap-closed-fraction must be non-negative")
     if args.max_near_closed_read_kmer_safe_gap_remaining_bases < -1:
@@ -479,14 +562,23 @@ def main() -> int:
         parser.error("--min-equivalent-candidate-transcripts must be non-negative")
     if args.read_kmer_safety_k > 0 and not args.left and not args.right:
         parser.error("--read-kmer-safety-k requires --left or --right reads")
+    if args.component_novel_kmer_k > 0 and not args.left and not args.right:
+        parser.error("--component-novel-kmer-k requires --left or --right reads")
 
     records = read_fasta(args.component_fasta)
-    reads = []
+    read_records: list[ReadRecord] = []
     if args.left:
-        reads.extend(read_fastx(args.left))
+        read_records.extend(read_fastx_records(args.left))
     if args.right:
-        reads.extend(read_fastx(args.right))
+        read_records.extend(read_fastx_records(args.right))
+    reads = [record.seq for record in read_records]
     read_kmers = build_read_kmer_set(reads, args.read_kmer_safety_k, args.scan_revcomp_reads)
+    component_kmers = build_component_kmer_set(
+        records, args.component_novel_kmer_k, args.scan_revcomp_reads
+    )
+    read_kmer_pair_counts = build_read_kmer_pair_counts(
+        read_records, args.component_novel_kmer_k, args.scan_revcomp_reads
+    )
     candidates = [
         row
         for row in read_tsv(args.terminal_extensions)
@@ -495,7 +587,9 @@ def main() -> int:
         and (args.side == "both" or row.get("terminal_side", "") == args.side)
         and candidate_filter_allowed(row, args)
     ]
-    output, applied, suppressed = materialize(records, candidates, read_kmers, args)
+    output, applied, suppressed = materialize(
+        records, candidates, read_kmers, component_kmers, read_kmer_pair_counts, args
+    )
     write_fasta(args.out, output)
     write_tsv(args.applied_out, applied, APPLIED_FIELDS)
     write_tsv(
@@ -510,6 +604,8 @@ def materialize(
     records: list[FastaRecord],
     candidates: list[dict[str, str]],
     read_kmers: set[str],
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
     args: argparse.Namespace,
 ) -> tuple[list[FastaRecord], list[dict[str, str]], list[FastaRecord]]:
     by_name = {record.name: record for record in records}
@@ -533,10 +629,21 @@ def materialize(
         row = trim_candidate_extension_to_gap(row, args.max_candidate_trim_overrun_bases)
         seq = extended_sequence(terminal_seq, row)
         safety = extension_read_kmer_safety(terminal_seq, row, read_kmers, args)
+        component_novel_evidence = component_novel_pair_evidence(
+            seq, component_kmers, read_kmer_pair_counts, args
+        )
         read_kmer_promotion_reason = read_kmer_safe_promotion_reason(row, safety, args)
         if read_kmer_promotion_reason:
             row = dict(row)
             row["read_kmer_safe_promotion_reason"] = read_kmer_promotion_reason
+        component_novel_promotion_reason = component_novel_pair_support_promotion_reason(
+            row, component_novel_evidence, args
+        )
+        if component_novel_promotion_reason:
+            row = dict(row)
+            row["component_novel_pair_support_promotion_reason"] = (
+                component_novel_promotion_reason
+            )
         support_bypass_reason = ""
         if candidate_support_gate_would_fail(row, args):
             support_bypass_reason = support_gate_bypass_reason(row, safety, args)
@@ -548,7 +655,14 @@ def materialize(
             and not support_bypass_reason
         ):
             applied_rows.append(
-                report_row(row, "", "filtered_support", "min_candidate_read_support", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_support",
+                    "min_candidate_read_support",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if (
@@ -556,7 +670,14 @@ def materialize(
             and not support_bypass_reason
         ):
             applied_rows.append(
-                report_row(row, "", "filtered_support_margin", "min_candidate_support_margin", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_support_margin",
+                    "min_candidate_support_margin",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if (
@@ -570,6 +691,7 @@ def materialize(
                     "filtered_distant_support_margin",
                     "min_candidate_distant_support_margin",
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
@@ -583,6 +705,7 @@ def materialize(
                         "filtered_mate_containment",
                         "min_candidate_mate_containment_support",
                         safety,
+                        component_novel_evidence,
                     )
                 )
                 continue
@@ -590,12 +713,26 @@ def materialize(
             row["mate_containment_bypass_reason"] = mate_bypass_reason
         if candidate_path_edge_count(row) < args.min_candidate_path_edge_count:
             applied_rows.append(
-                report_row(row, "", "filtered_path_edge", "min_candidate_path_edge_count", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_path_edge",
+                    "min_candidate_path_edge_count",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if not candidate_walk_stop_reason_allowed(row, args.allow_walk_stop_reason):
             applied_rows.append(
-                report_row(row, "", "filtered_walk_stop_reason", "allow_walk_stop_reason", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_walk_stop_reason",
+                    "allow_walk_stop_reason",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if not candidate_walk_chain_continuation_allowed(
@@ -608,6 +745,7 @@ def materialize(
                     "filtered_walk_chain_continuation",
                     "require_walk_chain_continuation",
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
@@ -623,17 +761,32 @@ def materialize(
                     "filtered_materialized_partial_terminal_source",
                     "require_materialized_partial_terminal_source",
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
         if not candidate_branch_metadata_allowed(row, args):
             applied_rows.append(
-                report_row(row, "", "filtered_branch", "candidate_branch_metadata", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_branch",
+                    "candidate_branch_metadata",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if parse_int(row.get("overlap_bases", "0")) < args.min_candidate_overlap_bases:
             applied_rows.append(
-                report_row(row, "", "filtered_overlap", "min_candidate_overlap_bases", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_overlap",
+                    "min_candidate_overlap_bases",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if (
@@ -641,12 +794,26 @@ def materialize(
             and candidate_extension_bases(row) > args.max_candidate_extension_bases
         ):
             applied_rows.append(
-                report_row(row, "", "filtered_extension_bases", "max_candidate_extension_bases", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_extension_bases",
+                    "max_candidate_extension_bases",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if candidate_gap_closed_fraction(row) < args.min_candidate_gap_closed_fraction:
             applied_rows.append(
-                report_row(row, "", "filtered_gap_closed", "min_candidate_gap_closed_fraction", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_gap_closed",
+                    "min_candidate_gap_closed_fraction",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if (
@@ -654,7 +821,14 @@ def materialize(
             and candidate_gap_overrun_bases(row) > args.max_candidate_gap_overrun_bases
         ):
             applied_rows.append(
-                report_row(row, "", "filtered_gap_overrun", "max_candidate_gap_overrun_bases", safety)
+                report_row(
+                    row,
+                    "",
+                    "filtered_gap_overrun",
+                    "max_candidate_gap_overrun_bases",
+                    safety,
+                    component_novel_evidence,
+                )
             )
             continue
         if (
@@ -668,24 +842,63 @@ def materialize(
                     "filtered_gap_remaining",
                     "max_candidate_gap_remaining_bases",
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
-        if args.require_safe and not has_role(row, "safe") and not read_kmer_promotion_reason:
-            applied_rows.append(report_row(row, "", "filtered_role", "safe_role_required", safety))
+        if (
+            args.require_safe
+            and not has_role(row, "safe")
+            and not read_kmer_promotion_reason
+            and not component_novel_promotion_reason
+        ):
+            status = (
+                "component_novel_pair_support_unsafe"
+                if args.allow_component_novel_pair_supported
+                and args.component_novel_kmer_k > 0
+                and not component_novel_evidence.passes
+                else "filtered_role"
+            )
+            reason = (
+                "component_novel_pair_support_failed"
+                if status == "component_novel_pair_support_unsafe"
+                else "safe_role_required"
+            )
+            applied_rows.append(
+                report_row(row, "", status, reason, safety, component_novel_evidence)
+            )
             continue
         if args.read_kmer_safety_k > 0 and not safety.passes:
-            applied_rows.append(report_row(row, "", "read_kmer_unsafe", "extension_read_kmer_safety_failed", safety))
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "read_kmer_unsafe",
+                    "extension_read_kmer_safety_failed",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
             continue
         if not seq:
-            applied_rows.append(report_row(row, "", "missing_record", "empty_extension_sequence", safety))
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "missing_record",
+                    "empty_extension_sequence",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
             continue
-        prepared.append(PreparedCandidate(row, seq, safety))
+        prepared.append(PreparedCandidate(row, seq, safety, component_novel_evidence))
 
     for group in group_equivalent_candidates(prepared):
         primary = group[0]
         row = aggregate_candidate_rows([item.row for item in group])
         safety = primary.safety
+        component_novel_evidence = primary.component_novel_evidence
         if candidate_transcript_count(row) < args.min_equivalent_candidate_transcripts:
             applied_rows.append(
                 report_row(
@@ -694,11 +907,21 @@ def materialize(
                     "filtered_equivalent_transcripts",
                     "min_equivalent_candidate_transcripts",
                     safety,
+                    component_novel_evidence,
                 )
             )
             continue
         if primary.seq in seen_sequences:
-            applied_rows.append(report_row(row, "", "existing_sequence", "extended_sequence_already_present", safety))
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "existing_sequence",
+                    "extended_sequence_already_present",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
             continue
 
         applied_count += 1
@@ -706,7 +929,9 @@ def materialize(
         used_names.add(output_name)
         seen_sequences.add(primary.seq)
         output.append(FastaRecord(extended_header(output_name, row, len(primary.seq)), primary.seq))
-        applied_rows.append(report_row(row, output_name, "applied", "", safety))
+        applied_rows.append(
+            report_row(row, output_name, "applied", "", safety, component_novel_evidence)
+        )
         terminal = by_name.get(primary.row.get("terminal_record", ""))
         if (
             args.suppress_extended_terminal_records
@@ -832,6 +1057,47 @@ def read_kmer_safe_promotion_reason(
     return "near_closed_read_kmer_safe"
 
 
+def component_novel_pair_support_promotion_reason(
+    row: dict[str, str],
+    evidence: ComponentNovelPairEvidence,
+    args: argparse.Namespace,
+) -> str:
+    if has_role(row, "safe"):
+        return ""
+    if not args.allow_component_novel_pair_supported:
+        return ""
+    if args.component_novel_kmer_k <= 0 or not evidence.passes:
+        return ""
+    return "component_novel_pair_supported_terminal_extension"
+
+
+def component_novel_pair_evidence(
+    seq: str,
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
+    args: argparse.Namespace,
+) -> ComponentNovelPairEvidence:
+    k = args.component_novel_kmer_k
+    if k <= 0:
+        return ComponentNovelPairEvidence("disabled", 0, 0, 0, 1.0)
+    novel_kmers = kmers(seq, k) - component_kmers
+    if not novel_kmers:
+        return ComponentNovelPairEvidence("pass", k, 0, 0, 1.0)
+    supported = sum(
+        1
+        for mer in novel_kmers
+        if read_kmer_pair_counts.get(mer, 0) >= args.min_component_novel_pair_support
+    )
+    fraction = supported / len(novel_kmers)
+    status = (
+        "pass"
+        if supported >= args.min_component_novel_pair_supported_kmers
+        and fraction >= args.min_component_novel_pair_supported_fraction
+        else "fail"
+    )
+    return ComponentNovelPairEvidence(status, k, len(novel_kmers), supported, fraction)
+
+
 def candidate_support_gate_would_fail(row: dict[str, str], args: argparse.Namespace) -> bool:
     return (
         candidate_read_support(row) < args.min_candidate_read_support
@@ -929,8 +1195,12 @@ def report_row(
     status: str,
     reject_reason: str,
     safety: ReadKmerSafety | None = None,
+    component_novel_evidence: ComponentNovelPairEvidence | None = None,
 ) -> dict[str, str]:
     safety = safety or ReadKmerSafety("not_evaluated", 0, 0, 0, 1.0)
+    component_novel_evidence = component_novel_evidence or ComponentNovelPairEvidence(
+        "not_evaluated", 0, 0, 0, 1.0
+    )
     return {
         "applied_id": output_name,
         "status": status,
@@ -968,6 +1238,18 @@ def report_row(
         "novel_extension_context_kmers": str(safety.novel_kmers),
         "extension_read_kmer_support_fraction": f"{safety.support_fraction:.12g}",
         "read_kmer_safe_promotion_reason": row.get("read_kmer_safe_promotion_reason", ""),
+        "component_novel_kmer_status": component_novel_evidence.status,
+        "component_novel_kmer_k": str(component_novel_evidence.k),
+        "component_novel_kmers": str(component_novel_evidence.novel_kmers),
+        "component_novel_pair_supported_kmers": str(
+            component_novel_evidence.pair_supported_kmers
+        ),
+        "component_novel_pair_supported_fraction": (
+            f"{component_novel_evidence.pair_supported_fraction:.12g}"
+        ),
+        "component_novel_pair_support_promotion_reason": row.get(
+            "component_novel_pair_support_promotion_reason", ""
+        ),
         "support_bypass_reason": row.get("support_bypass_reason", ""),
         "mate_containment_bypass_reason": row.get("mate_containment_bypass_reason", ""),
         "reject_reason": reject_reason,
@@ -1009,6 +1291,11 @@ def summary_row(
         row
         for row in applied_rows
         if row.get("mate_containment_bypass_reason", "") != ""
+    ]
+    component_novel_pair_promoted = [
+        row
+        for row in applied_rows
+        if row.get("component_novel_pair_support_promotion_reason", "") != ""
     ]
     return {
         "input_records": str(len(input_records)),
@@ -1086,6 +1373,15 @@ def summary_row(
         "applied_mate_containment_bypassed_rows": str(
             sum(row.get("status") == "applied" for row in mate_containment_bypassed)
         ),
+        "component_novel_pair_support_unsafe_rows": str(
+            counts.get("component_novel_pair_support_unsafe", 0)
+        ),
+        "component_novel_pair_support_promoted_rows": str(
+            len(component_novel_pair_promoted)
+        ),
+        "applied_component_novel_pair_support_promoted_rows": str(
+            sum(row.get("status") == "applied" for row in component_novel_pair_promoted)
+        ),
         "top_gene": top.get("gene_id", ""),
         "top_transcripts": top.get("transcripts", ""),
         "top_terminal_record": top.get("terminal_record", ""),
@@ -1111,6 +1407,9 @@ def summary_row(
         "allow_near_closed_read_kmer_safe": (
             "true" if args.allow_near_closed_read_kmer_safe else "false"
         ),
+        "allow_component_novel_pair_supported": (
+            "true" if args.allow_component_novel_pair_supported else "false"
+        ),
         "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton": (
             "true"
             if args.allow_exact_closed_read_kmer_safe_mate_confirmed_singleton
@@ -1129,6 +1428,14 @@ def summary_row(
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
         "max_extension_novel_read_kmers": str(args.max_extension_novel_read_kmers),
         "min_extension_read_kmer_support_fraction": str(args.min_extension_read_kmer_support_fraction),
+        "component_novel_kmer_k": str(args.component_novel_kmer_k),
+        "min_component_novel_pair_support": str(args.min_component_novel_pair_support),
+        "min_component_novel_pair_supported_kmers": str(
+            args.min_component_novel_pair_supported_kmers
+        ),
+        "min_component_novel_pair_supported_fraction": str(
+            args.min_component_novel_pair_supported_fraction
+        ),
         "min_candidate_read_support": str(args.min_candidate_read_support),
         "min_candidate_support_margin": str(args.min_candidate_support_margin),
         "min_candidate_distant_support_margin": str(
@@ -1430,6 +1737,42 @@ def build_read_kmer_set(reads: list[str], k: int, scan_revcomp: bool) -> set[str
     return out
 
 
+def build_component_kmer_set(
+    records: Iterable[FastaRecord], k: int, scan_revcomp: bool
+) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for record in records:
+        for seq in oriented_reads(record.seq, scan_revcomp):
+            out.update(kmers(seq, k))
+    return out
+
+
+def build_read_kmer_pair_counts(
+    reads: Iterable[ReadRecord], k: int, scan_revcomp: bool
+) -> dict[str, int]:
+    if k <= 0:
+        return {}
+    pair_sets: dict[str, set[str]] = {}
+    for read in reads:
+        pair_id = read_pair_id(read.name)
+        observed: set[str] = set()
+        for seq in oriented_reads(read.seq, scan_revcomp):
+            observed.update(kmers(seq, k))
+        for mer in observed:
+            pair_sets.setdefault(mer, set()).add(pair_id)
+    return {mer: len(pair_ids) for mer, pair_ids in pair_sets.items()}
+
+
+def read_pair_id(name: str) -> str:
+    first = name.split()[0] if name.split() else name
+    for suffix in ("/1", "/2"):
+        if first.endswith(suffix):
+            return first[: -len(suffix)]
+    return first
+
+
 def kmers(seq: str, k: int) -> set[str]:
     seq = seq.upper()
     if k <= 0 or len(seq) < k:
@@ -1517,6 +1860,17 @@ def read_fastx(path: Path) -> list[str]:
         return read_fasta_sequences(handle)
 
 
+def read_fastx_records(path: Path) -> list[ReadRecord]:
+    with open_text_maybe_gzip(path) as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        if first.startswith("@"):
+            return read_fastq_records(handle)
+        return read_fasta_sequence_records(handle)
+
+
 def open_text_maybe_gzip(path: Path):
     return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
 
@@ -1535,6 +1889,20 @@ def read_fastq_sequences(handle) -> list[str]:
         reads.append(seq)
 
 
+def read_fastq_records(handle) -> list[ReadRecord]:
+    reads: list[ReadRecord] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ record")
+        reads.append(ReadRecord(name[1:].split()[0] if name.startswith("@") else name, seq))
+
+
 def read_fasta_sequences(handle) -> list[str]:
     records: list[str] = []
     parts: list[str] = []
@@ -1550,6 +1918,26 @@ def read_fasta_sequences(handle) -> list[str]:
             parts.append(line)
     if parts:
         records.append("".join(parts).upper())
+    return records
+
+
+def read_fasta_sequence_records(handle) -> list[ReadRecord]:
+    records: list[ReadRecord] = []
+    header: str | None = None
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(">"):
+            if header is not None:
+                records.append(ReadRecord(header.split()[0], "".join(parts).upper()))
+            header = line[1:]
+            parts = []
+        else:
+            parts.append(line)
+    if header is not None:
+        records.append(ReadRecord(header.split()[0], "".join(parts).upper()))
     return records
 
 
