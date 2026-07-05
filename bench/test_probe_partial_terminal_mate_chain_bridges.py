@@ -1211,6 +1211,182 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         row["selected_component_contained"] = "true"
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
+    def test_low_novel_chained_mate_bridge_bypasses_terminal_and_max_novel_gates(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            min_selected_source_exact_boundary_pair_support=2,
+            min_selected_target_mate_source_candidate_count=1,
+            min_selected_target_mate_min_overlap_bases=40,
+            min_selected_source_target_seed_pair_support=1,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=160,
+            min_selected_terminal_extension_bases=10,
+            min_selected_terminal_gap_closed_fraction=None,
+            max_selected_terminal_gap_overrun_bases=None,
+            max_selected_terminal_gap_remaining_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=1.0,
+            max_selected_read_unsupported_kmers=0,
+            max_selected_read_internal_unsupported_base_spans=0,
+            max_selected_read_longest_unsupported_base_span_bases=0,
+            selected_read_unsupported_island_trim="none",
+            min_selected_terminal_extension_read_kmer_support_fraction=0.99,
+            max_selected_terminal_extension_read_unsupported_kmers=1,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_component_contained=True,
+            require_selected_component_novel_kmers=True,
+            min_selected_component_novel_kmers=None,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=None,
+            min_selected_component_novel_pair_support=1,
+            min_selected_component_novel_pair_supported_kmers=1,
+            min_selected_component_novel_pair_supported_fraction=1.0,
+            min_selected_component_novel_source_pair_support=1,
+            min_selected_component_novel_source_pair_supported_kmers=1,
+            min_selected_component_novel_source_pair_supported_fraction=1.0,
+            max_selected_component_novel_kmers=1,
+            allow_selected_source_anchored_zero_extension_stitch=False,
+            allow_selected_contained_terminal_boundary_extension=False,
+            allow_selected_low_novel_seed_pair_terminal_extension=False,
+            max_selected_low_novel_seed_pair_component_novel_kmers=1,
+            allow_selected_retained_terminal_target_zero_novel_bridge=False,
+            max_selected_retained_terminal_target_gap_bases=1,
+            min_selected_retained_terminal_target_exact_boundary_pair_support=1,
+            allow_selected_terminal_target_pair_supported_mate_bridge=False,
+            max_selected_terminal_target_pair_supported_mate_bridge_gap_bases=30,
+            max_selected_terminal_target_pair_supported_mate_bridge_component_novel_kmers=15,
+            min_selected_terminal_target_pair_supported_mate_bridge_component_novel_pair_supported_kmers=9,
+            min_selected_terminal_target_pair_supported_mate_bridge_component_novel_pair_supported_fraction=1.0,
+            min_selected_terminal_target_pair_supported_mate_bridge_target_exact_boundary_pair_support=1,
+            min_selected_terminal_target_pair_supported_mate_bridge_chained_source_overlap_bases=60,
+            allow_selected_mate_terminal_zero_novel_extension_bridge=False,
+            max_selected_mate_terminal_zero_novel_extension_gap_bases=30,
+            min_selected_mate_terminal_zero_novel_extension_bases=100,
+            min_selected_mate_terminal_zero_novel_extension_seed_pair_support=1,
+            min_selected_mate_terminal_zero_novel_extension_target_exact_boundary_pair_support=1,
+            min_selected_mate_terminal_zero_novel_extension_chained_source_candidate_count=2,
+            min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases=50,
+            allow_selected_low_novel_chained_mate_bridge=False,
+            max_selected_low_novel_chained_mate_bridge_gap_bases=20,
+            max_selected_low_novel_chained_mate_bridge_component_novel_kmers=20,
+            min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers=10,
+            min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction=1.0,
+            min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers=10,
+            min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction=1.0,
+            min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count=2,
+            min_selected_low_novel_chained_mate_bridge_chained_overlap_bases=50,
+            allow_selected_paired_mate_chain_bridge=False,
+            min_selected_paired_mate_chain_total_source_candidate_count=3,
+            min_selected_paired_mate_chain_max_overlap_bases=20,
+            allow_selected_high_sourcepair_paired_mate_chain_bridge=False,
+            min_selected_high_sourcepair_paired_mate_chain_total_source_candidate_count=5,
+            min_selected_high_sourcepair_paired_mate_chain_min_overlap_bases=30,
+            max_selected_high_sourcepair_paired_mate_chain_component_novel_kmers=30,
+            min_selected_high_sourcepair_paired_mate_chain_component_novel_pair_supported_kmers=6,
+            min_selected_high_sourcepair_paired_mate_chain_component_novel_pair_supported_fraction=0.2,
+            min_selected_high_sourcepair_paired_mate_chain_single_source_pair_supported_kmers=20,
+            min_selected_high_sourcepair_paired_mate_chain_single_source_pair_supported_fraction=0.8,
+            allow_selected_seed_pair_mate_singleton_bridge=False,
+            min_selected_seed_pair_mate_singleton_component_novel_source_pair_supported_kmers=20,
+            min_selected_seed_pair_mate_singleton_component_novel_source_pair_supported_fraction=0.5,
+            allow_selected_low_novel_seed_pair_mate_singleton_bridge=False,
+            max_selected_low_novel_seed_pair_mate_singleton_component_novel_kmers=15,
+            min_selected_low_novel_seed_pair_mate_singleton_component_novel_pair_supported_kmers=10,
+            min_selected_low_novel_seed_pair_mate_singleton_component_novel_pair_supported_fraction=1.0,
+            min_selected_low_novel_seed_pair_mate_singleton_component_novel_source_pair_supported_kmers=10,
+            min_selected_low_novel_seed_pair_mate_singleton_component_novel_source_pair_supported_fraction=1.0,
+            allow_selected_near_gap_pair_supported_mate_singleton_bridge=False,
+            max_selected_near_gap_pair_supported_mate_singleton_gap_bases=1,
+            max_selected_near_gap_pair_supported_mate_singleton_component_novel_kmers=150,
+            min_selected_near_gap_pair_supported_mate_singleton_component_novel_pair_supported_kmers=60,
+            min_selected_near_gap_pair_supported_mate_singleton_component_novel_pair_supported_fraction=0.5,
+            allow_selected_tight_gap_pair_supported_mate_singleton_bridge=False,
+            max_selected_tight_gap_pair_supported_mate_singleton_gap_bases=20,
+            max_selected_tight_gap_pair_supported_mate_singleton_component_novel_kmers=20,
+            min_selected_tight_gap_pair_supported_mate_singleton_component_novel_pair_supported_kmers=10,
+            min_selected_tight_gap_pair_supported_mate_singleton_component_novel_pair_supported_fraction=1.0,
+            allow_selected_zero_novel_mate_chain_order_bridge=False,
+            max_selected_zero_novel_mate_chain_order_gap_bases=20,
+            min_selected_zero_novel_mate_chain_order_overlap_bases=1,
+            min_selected_zero_novel_mate_chain_order_chained_source_candidate_count=2,
+            min_selected_zero_novel_mate_chain_order_chained_overlap_bases=50,
+            allow_selected_zero_novel_contained_mate_subpath_bridge=False,
+            min_selected_zero_novel_contained_mate_subpath_gap_bases=1,
+            max_selected_zero_novel_contained_mate_subpath_gap_bases=80,
+            min_selected_zero_novel_contained_mate_subpath_bases=50,
+            min_selected_zero_novel_contained_mate_subpath_path_edge_count=2,
+            min_selected_zero_novel_contained_mate_subpath_containing_record_count=1,
+            reject_selected_zero_novel_contained_stitch_subpaths=False,
+            drop_selected_contained_terminal_records=False,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "mate",
+            "source_component_record": "partial_terminal_mate_single_163",
+            "target_component_record": "partial_terminal_mate_chain_73",
+            "source_terminal_exact_boundary_pair_support": "0",
+            "source_mate_status": "unchained",
+            "target_mate_status": "chained",
+            "source_mate_source_candidate_count": "1",
+            "source_mate_min_overlap_bases": "0",
+            "target_mate_source_candidate_count": "2",
+            "target_mate_min_overlap_bases": "58",
+            "source_target_seed_pair_support": "0",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "14",
+            "terminal_record_occurrences": "0",
+            "terminal_boundary_extension_bases": "0",
+            "selected_terminal_extension_bases": "0",
+            "bridge_sequence": "AAAACCCCGGGGTTTTAAAACCCC",
+            "selected_read_support_fraction": "1",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "0",
+            "selected_read_longest_unsupported_base_span_bases": "0",
+            "selected_terminal_extension_read_support_fraction": "0",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "17",
+            "selected_component_novel_fraction": "0.07",
+            "selected_component_novel_pair_supported_kmers": "17",
+            "selected_component_novel_pair_supported_fraction": "1",
+            "selected_component_novel_source_pair_supported_kmers": "17",
+            "selected_component_novel_source_pair_supported_fraction": "1",
+        }
+
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.allow_selected_low_novel_chained_mate_bridge = True
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_pair_supported_fraction"] = "0.99"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_pair_supported_fraction"] = "1"
+        row["selected_component_novel_kmers"] = "21"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_kmers"] = "17"
+        row["gap_equivalent_bases"] = "21"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["gap_equivalent_bases"] = "14"
+        row["target_mate_min_overlap_bases"] = "49"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["target_mate_min_overlap_bases"] = "58"
+        row["source_mate_source_candidate_count"] = "2"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
     def test_high_sourcepair_paired_mate_chain_bridge_bypasses_terminal_gates(self) -> None:
         args = SimpleNamespace(
             require_selected_terminal_bridge=True,

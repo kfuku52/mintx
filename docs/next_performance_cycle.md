@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 265 pushes the partial-to-full route toward paired-read graph stitching:
+  `bench/probe_partial_terminal_mate_chain_bridges.py` now has an opt-in
+  `--allow-selected-low-novel-chained-mate-bridge` selector for the case where
+  two already recovered mate-side partials can be joined with a small amount of
+  component-novel sequence. The rule follows the same conservative idea used by
+  transcript assemblers that resolve graph paths with read-pair evidence: require
+  a mate-to-mate bridge with one chained mate side and one singleton mate side,
+  no terminal-record occurrence, zero terminal-extension bases, no unsupported
+  read k-mers or unsupported spans, a short gap (`<=20`), only low component
+  novelty (`1..20` k-mers), and full ordinary-pair plus source-pair support for
+  every component-novel k-mer (`>=10` and fraction `1.0` for both support
+  modes). The chained side must also have at least two source candidates and at
+  least `50` bp mate-chain overlap.
+
+  Replaying the Cycle263 terminal/mate-chain surface with the Cycle264
+  mate-to-terminal zero-novel selector plus this new gate selects two bridges:
+  the previous AT1G30814 bridge and a new AT4G03450 mate-to-mate bridge,
+  `partial_terminal_mate_bridge_30`. The new bridge joins
+  `partial_terminal_mate_single_163` to `partial_terminal_mate_chain_73` with a
+  `14` bp gap-equivalent distance and `17` component-novel k-mers; all `17` are
+  ordinary-pair supported and source-pair supported. Per-record evaluation calls
+  it `truth_contained` against AT4G03450.1 with truth k-mer precision `1.0` and
+  zero novel truth-missing k-mers. AT4G03450.1 interval coverage moves
+  `0.06803023566029347 -> 0.08048021342819031`, covered bases move
+  `153 -> 181`, k-mer coverage moves `0.10966292134831461 ->
+  0.11730337078651686`, and the largest gap shrinks `1946 -> 1929` bases.
+
+  This is still a small bridge, not the fullization breakthrough: strict full,
+  contained, and full+contained recall stay at `0.0`, and the interval25/50/75
+  thresholds remain flat. The useful progress is that a non-terminal partial
+  fragment can now be extended with low-novel paired evidence while preserving
+  k-mer precision `1.0`, `0` uncontained contigs, and `0.0` path-chimeric rate.
+  Mean transcript coverage moves `0.22725435112991624 ->
+  0.22729585105580924`, k-mer recall moves `0.11832281279124945 ->
+  0.11838084931329139`, and record inflation rises one record
+  `1.0666666666666667 -> 1.07`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle255 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21712420482399328 | 0.11827843192145268 | 1.0 | 0 | 0.0 | 1.0533333333333332 | 316 | 86376 | 1398.0533333333333 |
+  | Cycle264 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22725435112991624 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88947 | 1388.3566666666666 |
+  | Cycle265 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89128 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle265/cycle265_performance_summary.tsv`,
+  with selected bridge truth details in
+  `work/readterm-partial-to-full-cycle265/cycle265_selected_candidate_truth.tsv`.
+  The next cycle should convert this from one-hop partial extension into actual
+  fullization pressure by chaining compatible truth-contained mate bridges
+  across the largest remaining gaps, while keeping the same all-novel-k-mer
+  pair/source-pair support requirement.
 - Cycle 264 adds a narrow mate-to-terminal zero-novel extension selector for the
   partial-to-full route. The Cycle263 ready surface already contained a
   truth-contained AT1G30814 candidate, but the previous gates rejected it because

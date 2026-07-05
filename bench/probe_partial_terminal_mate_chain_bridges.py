@@ -149,6 +149,7 @@ SUMMARY_FIELDS = [
     "selected_retained_terminal_target_zero_novel_bridge_rows",
     "selected_terminal_target_pair_supported_mate_bridge_rows",
     "selected_mate_terminal_zero_novel_extension_bridge_rows",
+    "selected_low_novel_chained_mate_bridge_rows",
     "selected_paired_mate_chain_bridge_rows",
     "selected_zero_novel_mate_chain_order_bridge_rows",
     "selected_zero_novel_contained_mate_subpath_bridge_rows",
@@ -276,6 +277,15 @@ SUMMARY_FIELDS = [
     "min_selected_mate_terminal_zero_novel_extension_target_exact_boundary_pair_support",
     "min_selected_mate_terminal_zero_novel_extension_chained_source_candidate_count",
     "min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases",
+    "allow_selected_low_novel_chained_mate_bridge",
+    "max_selected_low_novel_chained_mate_bridge_gap_bases",
+    "max_selected_low_novel_chained_mate_bridge_component_novel_kmers",
+    "min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers",
+    "min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction",
+    "min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers",
+    "min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction",
+    "min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count",
+    "min_selected_low_novel_chained_mate_bridge_chained_overlap_bases",
     "allow_selected_paired_mate_chain_bridge",
     "min_selected_paired_mate_chain_total_source_candidate_count",
     "min_selected_paired_mate_chain_max_overlap_bases",
@@ -900,6 +910,88 @@ def main() -> int:
         help=(
             "minimum chained mate overlap required by "
             "--allow-selected-mate-terminal-zero-novel-extension-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--allow-selected-low-novel-chained-mate-bridge",
+        action="store_true",
+        help=(
+            "allow a low-novel mate-to-mate bridge to bypass terminal and "
+            "source-target seed gates when one side is a chained mate, the "
+            "other side is a singleton mate, and every component-novel k-mer "
+            "has paired and source-paired read support"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-low-novel-chained-mate-bridge-gap-bases",
+        type=int,
+        default=20,
+        help=(
+            "maximum gap-equivalent bases allowed by "
+            "--allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-low-novel-chained-mate-bridge-component-novel-kmers",
+        type=int,
+        default=20,
+        help=(
+            "maximum component-novel k-mers allowed by "
+            "--allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-novel-chained-mate-bridge-component-novel-pair-supported-kmers",
+        type=int,
+        default=10,
+        help=(
+            "minimum ordinary pair-supported component-novel k-mers required "
+            "by --allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-novel-chained-mate-bridge-component-novel-pair-supported-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum ordinary pair-supported component-novel k-mer fraction "
+            "required by --allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-novel-chained-mate-bridge-component-novel-source-pair-supported-kmers",
+        type=int,
+        default=10,
+        help=(
+            "minimum source-paired component-novel k-mers required by "
+            "--allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-novel-chained-mate-bridge-component-novel-source-pair-supported-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum source-paired component-novel k-mer fraction required by "
+            "--allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-novel-chained-mate-bridge-chained-source-candidate-count",
+        type=int,
+        default=2,
+        help=(
+            "minimum source-candidate count on the chained mate side required "
+            "by --allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-novel-chained-mate-bridge-chained-overlap-bases",
+        type=int,
+        default=50,
+        help=(
+            "minimum chained mate overlap required by "
+            "--allow-selected-low-novel-chained-mate-bridge"
         ),
     )
     parser.add_argument(
@@ -1600,6 +1692,60 @@ def main() -> int:
     if args.min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases < 0:
         parser.error(
             "--min-selected-mate-terminal-zero-novel-extension-chained-overlap-bases "
+            "must be non-negative"
+        )
+    if args.max_selected_low_novel_chained_mate_bridge_gap_bases < 0:
+        parser.error(
+            "--max-selected-low-novel-chained-mate-bridge-gap-bases "
+            "must be non-negative"
+        )
+    if args.max_selected_low_novel_chained_mate_bridge_component_novel_kmers < 0:
+        parser.error(
+            "--max-selected-low-novel-chained-mate-bridge-component-novel-kmers "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers
+        < 0
+    ):
+        parser.error(
+            "--min-selected-low-novel-chained-mate-bridge-component-novel-pair-supported-kmers "
+            "must be non-negative"
+        )
+    if not (
+        0
+        <= args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-low-novel-chained-mate-bridge-component-novel-pair-supported-fraction "
+            "must be between 0 and 1"
+        )
+    if (
+        args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers
+        < 0
+    ):
+        parser.error(
+            "--min-selected-low-novel-chained-mate-bridge-component-novel-source-pair-supported-kmers "
+            "must be non-negative"
+        )
+    if not (
+        0
+        <= args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-low-novel-chained-mate-bridge-component-novel-source-pair-supported-fraction "
+            "must be between 0 and 1"
+        )
+    if args.min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count < 0:
+        parser.error(
+            "--min-selected-low-novel-chained-mate-bridge-chained-source-candidate-count "
+            "must be non-negative"
+        )
+    if args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases < 0:
+        parser.error(
+            "--min-selected-low-novel-chained-mate-bridge-chained-overlap-bases "
             "must be non-negative"
         )
     if args.max_selected_near_gap_pair_supported_mate_singleton_gap_bases < 0:
@@ -2755,6 +2901,7 @@ def selected_row_allowed(
     if (
         args.require_selected_terminal_bridge
         and not terminal_bridge_row(row)
+        and not low_novel_chained_mate_bridge_selection_allowed(row, args)
         and not paired_mate_chain_bridge_selection_allowed(row, args)
         and not high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         and not seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -3975,6 +4122,16 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_low_novel_chained_mate_bridge_rows": str(
+            sum(
+                low_novel_chained_mate_bridge_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
         "selected_paired_mate_chain_bridge_rows": str(
             sum(paired_mate_chain_bridge_selection_allowed(row, args) for row in selected)
         ),
@@ -4039,6 +4196,7 @@ def summary_row(
             sum(
                 args.require_selected_terminal_bridge
                 and not terminal_bridge_row(row)
+                and not low_novel_chained_mate_bridge_selection_allowed(row, args)
                 and not paired_mate_chain_bridge_selection_allowed(row, args)
                 and not high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
                 and not seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -4975,6 +5133,37 @@ def summary_row(
         "min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases": str(
             args.min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases
         ),
+        "allow_selected_low_novel_chained_mate_bridge": str(
+            args.allow_selected_low_novel_chained_mate_bridge
+        ).lower(),
+        "max_selected_low_novel_chained_mate_bridge_gap_bases": str(
+            args.max_selected_low_novel_chained_mate_bridge_gap_bases
+        ),
+        "max_selected_low_novel_chained_mate_bridge_component_novel_kmers": str(
+            args.max_selected_low_novel_chained_mate_bridge_component_novel_kmers
+        ),
+        "min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers": str(
+            args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers
+        ),
+        "min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction": (
+            format_float(
+                args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction
+            )
+        ),
+        "min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers": str(
+            args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers
+        ),
+        "min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction": (
+            format_float(
+                args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction
+            )
+        ),
+        "min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count": str(
+            args.min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count
+        ),
+        "min_selected_low_novel_chained_mate_bridge_chained_overlap_bases": str(
+            args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases
+        ),
         "allow_selected_near_gap_pair_supported_mate_singleton_bridge": str(
             args.allow_selected_near_gap_pair_supported_mate_singleton_bridge
         ).lower(),
@@ -5137,6 +5326,7 @@ def terminal_selection_base_allowed(row: dict[str, str], args: argparse.Namespac
     return (
         not args.require_selected_terminal_bridge
         or terminal_bridge_row(row)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -5155,6 +5345,7 @@ def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namesp
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -5460,6 +5651,77 @@ def mate_terminal_zero_novel_extension_bridge_selection_allowed(
     return (
         parse_int(row.get("source_mate_min_overlap_bases", "0"))
         >= args.min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases
+    )
+
+
+def low_novel_chained_mate_bridge_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(args, "allow_selected_low_novel_chained_mate_bridge", False):
+        return False
+    if row.get("source_kind", "") != "mate" or row.get("target_kind", "") != "mate":
+        return False
+    if row.get("source_component_record", "") == row.get("target_component_record", ""):
+        return False
+    if parse_int(row.get("terminal_record_occurrences", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_terminal_extension_bases", "0")) != 0:
+        return False
+    if row.get("selected_component_contained", "false") == "true":
+        return False
+    if parse_int(row.get("selected_read_unsupported_kmers", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0")) != 0:
+        return False
+    if (
+        parse_int(row.get("gap_equivalent_bases", "0"))
+        > args.max_selected_low_novel_chained_mate_bridge_gap_bases
+    ):
+        return False
+    statuses = {row.get("source_mate_status", ""), row.get("target_mate_status", "")}
+    if statuses != {"chained", "unchained"}:
+        return False
+    for side in ("source", "target"):
+        status = row.get(f"{side}_mate_status", "")
+        count = parse_int(row.get(f"{side}_mate_source_candidate_count", "0"))
+        overlap = parse_int(row.get(f"{side}_mate_min_overlap_bases", "0"))
+        if status == "chained":
+            if (
+                count
+                < args.min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count
+            ):
+                return False
+            if overlap < args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases:
+                return False
+        elif count != 1:
+            return False
+    novel_kmers = parse_int(row.get("selected_component_novel_kmers", "0"))
+    if novel_kmers <= 0:
+        return False
+    if novel_kmers > args.max_selected_low_novel_chained_mate_bridge_component_novel_kmers:
+        return False
+    if (
+        parse_int(row.get("selected_component_novel_pair_supported_kmers", "0"))
+        < args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers
+    ):
+        return False
+    if (
+        parse_float(row.get("selected_component_novel_pair_supported_fraction", "0"))
+        < args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction
+    ):
+        return False
+    if (
+        parse_int(row.get("selected_component_novel_source_pair_supported_kmers", "0"))
+        < args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers
+    ):
+        return False
+    return (
+        parse_float(row.get("selected_component_novel_source_pair_supported_fraction", "0"))
+        >= args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction
     )
 
 
@@ -6006,6 +6268,7 @@ def source_exact_boundary_pair_support_selection_allowed(
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6028,6 +6291,7 @@ def target_mate_source_candidate_count_selection_allowed(
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6051,6 +6315,7 @@ def target_mate_min_overlap_selection_allowed(
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6075,6 +6340,7 @@ def source_target_seed_pair_support_selection_allowed(
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6138,6 +6404,11 @@ def terminal_boundary_selection_allowed(
             read_trim_counts,
         )
         or terminal_target_pair_supported_mate_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or low_novel_chained_mate_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -6211,6 +6482,11 @@ def terminal_extension_bases_selection_allowed(
             read_trim_counts,
         )
         or terminal_target_pair_supported_mate_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or low_novel_chained_mate_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -6421,6 +6697,7 @@ def terminal_extension_read_support_fraction_selection_allowed(
         or source_anchored_zero_extension_stitch_selection_allowed(row, args)
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6448,6 +6725,7 @@ def terminal_extension_read_unsupported_selection_allowed(
         or source_anchored_zero_extension_stitch_selection_allowed(row, args)
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
+        or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6551,6 +6829,8 @@ def component_novel_pair_support_selection_allowed(
         return True
     if low_novel_seed_pair_terminal_extension_selection_allowed(row, args):
         return True
+    if low_novel_chained_mate_bridge_selection_allowed(row, args):
+        return True
     if high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args):
         return True
     if terminal_target_pair_supported_mate_bridge_selection_allowed(row, args):
@@ -6596,6 +6876,8 @@ def component_novel_source_pair_support_selection_allowed(
     if parse_int(row.get("selected_component_novel_kmers", "0")) <= 0:
         return True
     if low_novel_seed_pair_terminal_extension_selection_allowed(row, args):
+        return True
+    if low_novel_chained_mate_bridge_selection_allowed(row, args):
         return True
     if high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args):
         return True
@@ -6647,6 +6929,11 @@ def component_novel_max_selection_allowed(
             read_trim_counts,
         )
         or terminal_target_pair_supported_mate_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or low_novel_chained_mate_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -6926,6 +7213,26 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_mate_terminal_zero_novel_extension_chained_source_candidate_count}"
             ";mate_terminal_zero_novel_extension_chained_overlap>="
             f"{args.min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases}"
+        )
+    if getattr(args, "allow_selected_low_novel_chained_mate_bridge", False):
+        component_filters += (
+            ";allow_low_novel_chained_mate_bridge"
+            ";low_novel_chained_mate_bridge_gap<="
+            f"{args.max_selected_low_novel_chained_mate_bridge_gap_bases}"
+            ";low_novel_chained_mate_bridge_component_novel_kmers<="
+            f"{args.max_selected_low_novel_chained_mate_bridge_component_novel_kmers}"
+            ";low_novel_chained_mate_bridge_component_novel_pair_supported_kmers>="
+            f"{args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_kmers}"
+            ";low_novel_chained_mate_bridge_component_novel_pair_supported_fraction>="
+            f"{format_float(args.min_selected_low_novel_chained_mate_bridge_component_novel_pair_supported_fraction)}"
+            ";low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers>="
+            f"{args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_kmers}"
+            ";low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction>="
+            f"{format_float(args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction)}"
+            ";low_novel_chained_mate_bridge_chained_source_candidate_count>="
+            f"{args.min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count}"
+            ";low_novel_chained_mate_bridge_chained_overlap>="
+            f"{args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases}"
         )
     if getattr(args, "allow_selected_near_gap_pair_supported_mate_singleton_bridge", False):
         component_filters += (
