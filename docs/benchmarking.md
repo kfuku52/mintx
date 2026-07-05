@@ -51,6 +51,20 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle284 adds
+`bench/materialize_partial_terminal_extensions.py --allow-append-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension`
+for append-only terminal fullization after exact/chained sources have already
+created isoform-specific records. Use it when the candidate is read-kmer-safe,
+conflict-free, mate-contained, strong-pair supported, and shared by at least two
+equivalent candidate transcripts, but replacing the source risks regressing
+other isoforms. On the Cycle284 Arabidopsis degraded seed3 replay, the official
+shared-only append point applies 5 terminal groups, raises mean transcript
+coverage `0.22972027999349934 -> 0.23014938864628148`, raises truth k-mer
+recall `0.11916604931738808 -> 0.11935040062269774`, and keeps
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. The tradeoff is output growth:
+records `324 -> 329` and record inflation `1.08 -> 1.0966666666666667`.
+
 Cycle283 adds
 `bench/materialize_partial_terminal_extensions.py --allow-chained-trimmed-exact-strong-pair-read-kmer-safe-terminal-extension`
 for prefix-scoped bounded-trim exact terminal closure. Use it when a chained

@@ -6,6 +6,62 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 284 adds an append-only conflict-free shared strong-pair terminal gate
+  for the fullization surface that remains after exact isoform terminal closure.
+  The new
+  `--allow-append-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension`
+  promotion reuses the same paired-end path-threading idea that transcript
+  assemblers use to avoid committing an ambiguous branch too early: the
+  extension must be read-kmer-safe, conflict-free, mate-contained, supported by
+  a strong read pair signal, and shared by at least two equivalent candidate
+  transcripts. It also requires append mode, so a new supported terminal record
+  is added while the previous source record remains available for other
+  isoforms.
+
+  This append-only split is intentional. A Cycle284 probe that suppressed the
+  Cycle283 `AT3G28960` source after adding a 40 bp right-tail candidate
+  regressed mean transcript coverage to `0.22969751823325657` and moved
+  `AT3G28960.1` interval coverage
+  `0.41274658573596357 -> 0.40591805766312594`, with right gap `0 -> 9`.
+  Keeping the source and appending the alternate record avoided that regression.
+  A broader append-only conflict-free replay applied 8 groups and raised mean
+  coverage further (`0.2303561743524538`), but it inflated records to `332`
+  (`record_inflation=1.1066666666666667`). The official Cycle284 gate keeps the
+  shared-only point: 5 appended groups, no uncontained/path-chimeric records,
+  and no per-transcript interval regressions versus Cycle283.
+
+  The applied groups are `AT3G28960.3;AT3G28960.2` right +40 bp
+  (`support=6`, `mate=6`), `AT1G16360.4;AT1G16360.3` right +30 bp
+  (`support=6`, `mate=2`), `AT4G08535.2;AT4G08535.1` right +20 bp
+  (`support=3`, `mate=3`), `AT2G21930.1;AT2G21930.2` left +34 bp
+  (`support=3`, `mate=2`), and `AT3G55380.2;AT3G55380.1` left +20 bp
+  (`support=2`, `mate=2`).
+
+  Strict full, contained, and full+contained recall remain `0.0`, so this is
+  still a partial-to-less-partial cycle rather than the full-length breakthrough.
+  The useful movement is broader than Cycle283: mean transcript coverage rises
+  `0.22972027999349934 -> 0.23014938864628148`, truth k-mer recall rises
+  `0.11916604931738808 -> 0.11935040062269774`, precision remains `1.0`,
+  uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  Transcript-level interval gains are concentrated in 6 isoforms, led by
+  `AT1G16360.1` `0.53117206982543641 -> 0.55610972568578554`,
+  `AT2G21930.1` `0.33119200571020702 -> 0.35546038543897218`, and
+  `AT2G21930.2` `0.30933333333333335 -> 0.33200000000000002`.
+  The tradeoff is higher output size: records `324 -> 329`, assembly bases
+  `92240 -> 93726`, and record inflation `1.08 -> 1.0966666666666667`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle274 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22833427209527773 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91489 | 1387.7233333333334 |
+  | Cycle283 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22972027999349934 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.08 | 324 | 92240 | 1387.7233333333334 |
+  | Cycle284 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.23014938864628148 | 0.11935040062269774 | 1.0 | 0 | 0.0 | 1.0966666666666667 | 329 | 93726 | 1387.2633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle284/cycle284_performance_summary.tsv`.
+  The official append conflict-free shared terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle284/replay_cycle284_append_conflict_free_shared_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle284/cycle284_append_conflict_free_shared_terminal_extension.eval.tsv`.
 - Cycle 283 adds a prefix-scoped bounded-trim exact terminal-closure gate for
   the point where a read-supported chain has reached an isoform-specific end
   but the observed read overhang is longer than that isoform's remaining
