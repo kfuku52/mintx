@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 282 continues the Cycle281 chained conflict-free strong-pair source,
+  but adds an extra safety knob before using the slightly lower fractional
+  closure point. `bench/materialize_partial_terminal_extensions.py` now has
+  `--min-strong-pair-read-kmer-safe-extension-bases`, so strong-pair
+  read-kmer-safe promotions can require a minimum number of observed extension
+  bases in addition to read support, conflict absence, mate containment,
+  bounded remaining gap, and the usual grouped replay filters. This is aimed at
+  long terminal gaps where a clearly read-threaded extension can be useful even
+  when the closed fraction is only modest.
+
+  The official Cycle282 replay uses the Cycle281 chained prefix, support and
+  support margin `>=7`, distant-support margin `>=7`, mate containment support
+  `>=6`, gap-closed fraction `>=0.34`, extension bases `>=30`, remaining gap
+  `<=80`, extension length `<=40`, no overrun, and
+  `min_equivalent_candidate_transcripts=4`. It applies one grouped
+  `AT3G28960.3;AT3G28960.1;AT3G28960.2;AT3G28960.5` right-terminal
+  continuation from
+  `cycle281_chained_conflict_free_strong_pair_terminal_extension_1`. The
+  extension adds `34` bases, suppresses the Cycle281 source, has read support
+  `7`, support margin `7`, mate-containment support `6`, zero conflicting and
+  distant-conflicting reads, and leaves `65` bases on the largest reported
+  terminal gap.
+
+  Strict full, contained, and full+contained recall remain `0.0`. The useful
+  movement is still partial-to-less-partial rather than a full-length
+  conversion: truth-kmer precision stays `1.0`, uncontained contigs stay `0`,
+  path-chimeric rate stays `0.0`, and mean transcript coverage rises
+  `0.22950146009647548 -> 0.22965295956580634`. The transcript-level interval
+  gains are `AT3G28960.1`
+  `0.37253414264036416 -> 0.3983308042488619` and `AT3G28960.5`
+  `0.2838150289017341 -> 0.30346820809248554`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle272 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle281 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22950146009647548 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91776 | 1387.7233333333334 |
+  | Cycle282 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22965295956580634 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91810 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle282/cycle282_performance_summary.tsv`.
+  The official absolute-length chained conflict-free strong-pair
+  replay/evaluation is
+  `work/readterm-partial-to-full-cycle282/replay_cycle282_abslen_chained_conflict_free_strong_pair_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle282/cycle282_abslen_chained_conflict_free_strong_pair_terminal_extension.eval.tsv`.
 - Cycle 281 turns the Cycle280 conflict-free isoform-shared extension into an
   explicitly chained continuation step. This follows the paired-end
   path-threading logic used by transcript assemblers and scaffolders: extend a

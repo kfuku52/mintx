@@ -51,6 +51,18 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle282 adds
+`bench/materialize_partial_terminal_extensions.py --min-strong-pair-read-kmer-safe-extension-bases`
+for strong-pair read-kmer-safe terminal-extension promotions. Use it together
+with conflict-free support, mate containment, remaining-gap, and grouped
+isoform-sharing gates when a long terminal gap makes a clearly supported read
+extension look small by fraction alone. On the Cycle282 Arabidopsis degraded
+seed3 replay, the Cycle281 `AT3G28960` chained source extends another `34`
+bases with support `7`, mate containment `6`, and no conflicts, raising mean
+transcript coverage `0.22950146009647548 -> 0.22965295956580634` while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`.
+
 Cycle281 adds
 `bench/materialize_partial_terminal_extensions.py --allow-chained-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`
 for second-round partial-to-full terminal extension after a prior
