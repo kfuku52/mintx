@@ -554,6 +554,26 @@ PARTIAL_TO_FULL_SELECTION_PRESETS = {
         "drop_terminal_records": False,
         "drop_selected_contained_terminal_records": False,
     },
+    "degraded-terminal-mate-overlap-closed-pair-chain-v1": {
+        "terminal_orientations": "plus",
+        "mate_orientations": "both",
+        "require_safe": False,
+        "require_selected_terminal_bridge": True,
+        "min_selected_read_kmer_support_fraction": 1.0,
+        "max_selected_read_unsupported_kmers": 0,
+        "selected_read_kmer_support_k": 25,
+        "selected_read_kmer_support_min_count": 1,
+        "selected_component_kmer_k": 25,
+        "allow_selected_paired_mate_chain_bridge": True,
+        "require_selected_paired_mate_chain_bridge": True,
+        "max_selected_paired_mate_chain_gap_bases": 0,
+        "max_selected_paired_mate_chain_path_edge_count": 2,
+        "max_selected_paired_mate_chain_single_source_pair_supported_kmers": 0,
+        "min_selected_paired_mate_chain_component_novel_pair_supported_kmers": 7,
+        "min_selected_paired_mate_chain_component_novel_pair_supported_fraction": 0.3,
+        "drop_terminal_records": False,
+        "drop_selected_contained_terminal_records": False,
+    },
 }
 
 

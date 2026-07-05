@@ -6679,6 +6679,49 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 340 Performance Snapshot
+
+Cycle 340 is recorded under `work/readterm-partial-to-full-cycle340/`. The
+mutating replay is `cycle340_overlap_closed_pair_chain.replay.fa`: it starts
+from the Cycle339 paired mate-chain replay and adds the
+`degraded-terminal-mate-overlap-closed-pair-chain-v1` preset in
+`bench/probe_partial_terminal_mate_chain_bridges.py`. The preset keeps the
+paired scaffold signal used by transcript graph assemblers, but restricts this
+round to overlap-closed mate-to-mate joins: `gap_equivalent_bases=0`, at most
+two local-walk path edges, complete read-kmer support, no single-source-only
+component-novel k-mers, and at least seven paired-supported component-novel
+k-mers at fraction `0.3`.
+
+The official replay selects two paired mate-chain rows:
+`terminal_mate_bridge_candidate_146` for `AT5G07360` and
+`terminal_mate_bridge_candidate_149` for `AT4G02725`. Both selected records are
+truth-contained with truth k-mer precision `1.0`. The stricter Cycle339
+high-support preset selects no additional rows after its own replay has already
+been applied, so Cycle340 targets the smaller overlap-closed residual surface.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle330 | 330 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2475455432602682 | 0.1296911432853451 | 1.0 | 0 | 0.0 | 1.41 | 423 | 126317 | 1374.86 |
+| Cycle339 | 339 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.2509801168841485 | 0.13200577634089972 | 1.0 | 0 | 0.0 | 1.4566666666666668 | 437 | 130814 | 1371.83 |
+| Cycle340 | 340 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25102479298243596 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131150 | 1371.71 |
+
+Cycle 340 delta versus Cycle 339: selected rows `2`, selected added bases `0`,
+changed transcripts `5`, interval-improved transcripts `1`, k-mer-improved
+transcripts `5`, interval coverage delta sum `0.013403`, k-mer coverage delta
+sum `0.055243`, terminal-gap delta sum `-36`, largest-gap delta sum `-36`, and
+max terminal-gap improvement `36`. Strict full/contained recall is still flat,
+so this is a safe residual stitch toward full conversion rather than a new full
+conversion event.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.replay.fa`,
+`work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.eval.tsv`,
+`work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.selected.tsv`,
+`work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.deltas.tsv`,
+`work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle340/cycle340_performance_summary.tsv`.
+
 ## Cycle 339 Performance Snapshot
 
 Cycle 339 is recorded under `work/readterm-partial-to-full-cycle339/`. The

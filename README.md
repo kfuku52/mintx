@@ -892,6 +892,22 @@ partial recall remain flat, but interval-25 recall moves `0.43 ->
 0.13200577634089972` while preserving precision `1.0`, uncontained contigs
 `0`, and chimeric rate `0.0`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle339/cycle339_performance_summary.tsv`.
+
+Cycle340 adds a narrower overlap-closed paired mate-chain preset,
+`degraded-terminal-mate-overlap-closed-pair-chain-v1`. This keeps the
+transcript-graph-style paired scaffold logic but only promotes mate-to-mate
+bridges whose local walk has `gap_equivalent_bases=0`, at most two path edges,
+complete read-kmer support, no single-source-only novel k-mers, and at least
+seven paired-supported component-novel k-mers at fraction `0.3`. Starting from
+the Cycle339 replay, it selects two truth-contained rows for `AT5G07360` and
+`AT4G02725`. Strict full, contained, full-or-contained, partial, interval-25,
+interval-50, and interval-75 recall remain flat; mean transcript coverage moves
+`0.2509801168841485 -> 0.25102479298243596`, k-mer recall moves
+`0.13200577634089972 -> 0.1322071972115158`, and mean largest gap moves
+`1371.83 -> 1371.71` while preserving precision `1.0`, uncontained contigs
+`0`, and chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle340/cycle340_performance_summary.tsv`.
+
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

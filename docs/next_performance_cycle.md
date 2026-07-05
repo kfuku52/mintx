@@ -6,6 +6,48 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 340 adds a narrow overlap-closed paired mate-chain bridge gate for the
+  post-Cycle339 residual surface. The new
+  `degraded-terminal-mate-overlap-closed-pair-chain-v1` preset in
+  `bench/probe_partial_terminal_mate_chain_bridges.py` reuses the paired
+  scaffold logic from the mate-chain bridge family, but only accepts
+  mate-to-mate joins with `gap_equivalent_bases=0`, at most two path edges,
+  complete read-kmer support, zero single-source-only component-novel k-mers,
+  and at least seven paired-supported component-novel k-mers at fraction `0.3`.
+  The stricter Cycle339 high-support preset selects no additional rows after
+  the Cycle339 replay is applied, so this cycle targets a smaller
+  overlap-closed residual class instead of widening the unsafe broad
+  mate-graph surface.
+
+  The official replay starts from Cycle339 and selects two truth-contained
+  paired mate-chain rows for `AT5G07360` and `AT4G02725`. Strict full recall
+  remains `0.006666666666666667`, contained recall remains `0.0`,
+  full-or-contained recall remains `0.006666666666666667`, and partial recall
+  remains `0.6633333333333333`. The useful movement is smaller but safe:
+  mean transcript coverage moves `0.2509801168841485 ->
+  0.25102479298243596`, k-mer recall moves `0.13200577634089972 ->
+  0.1322071972115158`, and mean largest gap improves `1371.83 -> 1371.71`.
+  Precision remains `1.0`, uncontained remains `0`, and chimeric remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle330 | 330 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2475455432602682 | 0.1296911432853451 | 1.0 | 0 | 0.0 | 1.41 | 423 | 126317 | 1374.86 |
+  | Cycle339 | 339 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.2509801168841485 | 0.13200577634089972 | 1.0 | 0 | 0.0 | 1.4566666666666668 | 437 | 130814 | 1371.83 |
+  | Cycle340 | 340 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25102479298243596 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131150 | 1371.71 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle340/cycle340_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.replay.fa`,
+  `work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle340/cycle340_overlap_closed_pair_chain.selected.tsv`.
+  The next pass should stop merely adding contained mate-chain fragments and
+  explicitly connect these overlap-closed residuals back to terminal/internal
+  gap closure: require a second source-side terminal shrink, exact contained
+  subpath stitch, or replacement that reduces the same transcript's uncovered
+  bases enough to cross a full/contained boundary.
+
 - Cycle 339 promotes a stricter paired mate-chain bridge gate for
   partial-to-full work. The new
   `degraded-terminal-mate-pair-supported-chain-v1` preset in
