@@ -6,6 +6,55 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 322 makes the Cycle321 terminal/mate graph bridge path iterative but
+  safer. The new
+  `bench/probe_partial_terminal_mate_chain_bridges.py
+  --reject-selected-terminal-source-reverse-mate-unpaired-novel-bridge` option
+  is enabled by the `degraded-terminal-mate-graph-retain-v1` preset. It rejects
+  selected candidates whose source is a terminal record, target is a
+  reverse-oriented mate record, the materialized bridge introduces
+  component-novel k-mers, and none of those novel k-mers has read-pair support.
+
+  The official Cycle322 replay starts from the Cycle321 FASTA, regenerates
+  terminal pair windows, mate sequences, and mate chains, then reruns the
+  terminal/mate graph bridge preset. The ungated round2 diagnostic showed why
+  the new guard is needed: one AT3G48330 terminal-source reverse-mate bridge
+  introduced `21` component-novel k-mers with `0` pair-supported novel k-mers,
+  creating `1` uncontained contig and lowering precision. The guarded official
+  replay drops that row and keeps `3` selected graph-bridge records.
+
+  This is a small, honest gain rather than a full conversion: full/contained
+  recall remains `0.0`, selected added terminal-extension bases are `0`, and
+  the high-coverage terminal-extension backlog is unchanged. It still moves one
+  already recovered partial in the right direction without measured regression:
+  changed transcripts `1`, interval-improved transcripts `1`,
+  k-mer-improved transcripts `1`, interval/k-mer/status worsened transcripts
+  `0`, terminal/largest gap delta `-17`, precision `1.0`, uncontained `0`, and
+  path-chimeric rate `0.0`. Mean transcript coverage rises
+  `0.23928118344438082 -> 0.2393205079875221`, and truth k-mer recall rises
+  `0.12419132934360694 -> 0.12424936586564886`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle312 | 312 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17333333333333334 | 0.06 | 0.2358813243457999 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.1433333333333333 | 343 | 101729 | 1386.7066666666667 |
+  | Cycle321 | 321 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.23928118344438082 | 0.12419132934360694 | 1.0 | 0 | 0.0 | 1.25 | 375 | 113614 | 1383.1 |
+  | Cycle322 | 322 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.2393205079875221 | 0.12424936586564886 | 1.0 | 0 | 0.0 | 1.26 | 378 | 114322 | 1383.0433333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle322/cycle322_performance_summary.tsv`.
+  The official iterative terminal/mate graph replay and evaluation are
+  `work/readterm-partial-to-full-cycle322/cycle322_terminal_mate_graph_retain_round2.replay.fa`
+  and
+  `work/readterm-partial-to-full-cycle322/cycle322_terminal_mate_graph_retain_round2.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle322/cycle322_terminal_mate_graph_retain_round2.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle322/cycle322_terminal_mate_graph_retain_round2.deltas.summary.tsv`.
+  The next pass should not keep iterating zero-extension mate ordering. It
+  should target terminal-source boundary-moving rows whose component-novel
+  sequence has paired support, or join the `45` high-coverage left-extension
+  transcripts with mate/pair-window evidence strong enough to reduce the
+  `near_full_partial_transcripts=14` queue.
 - Cycle 321 moves the fullification work from short terminal tails into
   terminal/mate read-graph bridging. The new
   `bench/probe_partial_terminal_mate_chain_bridges.py

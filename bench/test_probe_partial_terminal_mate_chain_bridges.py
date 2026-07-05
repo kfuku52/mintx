@@ -625,6 +625,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             mate_orientations="plus",
             allow_selected_paired_mate_chain_bridge=False,
             reject_selected_reverse_mate_zero_novel_terminal_bridge=False,
+            reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge=False,
             drop_terminal_records=True,
         )
 
@@ -639,6 +640,9 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(args.max_selected_read_unsupported_kmers, 0)
         self.assertTrue(args.allow_selected_paired_mate_chain_bridge)
         self.assertTrue(args.reject_selected_reverse_mate_zero_novel_terminal_bridge)
+        self.assertTrue(
+            args.reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge
+        )
         self.assertFalse(args.drop_terminal_records)
 
     def test_reverse_mate_zero_novel_terminal_bridge_rejects_general_selection(self) -> None:
@@ -689,6 +693,58 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
         row["target_orientation"] = "+"
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+    def test_terminal_source_reverse_mate_unpaired_novel_bridge_rejects_selection(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=False,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=False,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=None,
+            max_selected_read_unsupported_kmers=None,
+            max_selected_read_internal_unsupported_base_spans=None,
+            max_selected_read_longest_unsupported_base_span_bases=None,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_reverse_mate_zero_novel_terminal_bridge=False,
+            reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge=True,
+            reject_selected_component_contained=False,
+            require_selected_component_novel_kmers=False,
+            min_selected_component_novel_kmers=None,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=None,
+            min_selected_component_novel_pair_supported_kmers=None,
+            min_selected_component_novel_pair_supported_fraction=None,
+            min_selected_component_novel_source_pair_supported_kmers=None,
+            min_selected_component_novel_source_pair_supported_fraction=None,
+            max_selected_component_novel_kmers=None,
+        )
+        row = {
+            "source_kind": "terminal",
+            "target_kind": "mate",
+            "source_component_record": "terminalA",
+            "target_component_record": "mateA",
+            "target_orientation": "-",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "0",
+            "bridge_sequence": "AAAACCCC",
+            "selected_component_novel_kmers": "21",
+            "selected_component_novel_pair_supported_kmers": "0",
+            "selected_component_contained": "false",
+        }
+
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["selected_component_novel_pair_supported_kmers"] = "1"
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
     def test_component_novel_pair_support_gate_counts_distinct_pairs(self) -> None:

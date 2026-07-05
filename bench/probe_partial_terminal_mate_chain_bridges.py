@@ -370,6 +370,7 @@ SUMMARY_FIELDS = [
     "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
     "reject_selected_reverse_mate_zero_novel_long_extension",
     "reject_selected_reverse_mate_zero_novel_terminal_bridge",
+    "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
     "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support",
     "min_selected_long_terminal_mate_extension_seed_pair_support",
     "min_selected_long_terminal_mate_extension_chained_target_candidate_count",
@@ -449,6 +450,7 @@ PARTIAL_TO_FULL_SELECTION_PRESETS = {
         "allow_selected_zero_novel_mate_chain_order_bridge": True,
         "allow_selected_zero_novel_contained_mate_subpath_bridge": True,
         "reject_selected_reverse_mate_zero_novel_terminal_bridge": True,
+        "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge": True,
         "drop_terminal_records": False,
         "drop_selected_contained_terminal_records": False,
     },
@@ -1564,6 +1566,15 @@ def main() -> int:
             "reject any selected terminal-to-mate bridge that uses a reverse-oriented "
             "mate target, introduces no component-novel k-mers, and is not already "
             "component-contained"
+        ),
+    )
+    parser.add_argument(
+        "--reject-selected-terminal-source-reverse-mate-unpaired-novel-bridge",
+        action="store_true",
+        help=(
+            "reject selected terminal-source to reverse-mate bridges when they "
+            "introduce component-novel k-mers but none of those novel k-mers has "
+            "read-pair support"
         ),
     )
     parser.add_argument(
@@ -4336,6 +4347,8 @@ def selected_row_allowed(
         return False
     if reverse_mate_zero_novel_terminal_bridge_rejected(row, args):
         return False
+    if terminal_source_reverse_mate_unpaired_novel_bridge_rejected(row, args):
+        return False
     if (
         getattr(args, "reject_selected_component_contained", False)
         and row.get("selected_component_contained", "false") == "true"
@@ -6996,6 +7009,13 @@ def summary_row(
         "reject_selected_reverse_mate_zero_novel_terminal_bridge": str(
             getattr(args, "reject_selected_reverse_mate_zero_novel_terminal_bridge", False)
         ).lower(),
+        "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge": str(
+            getattr(
+                args,
+                "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
+                False,
+            )
+        ).lower(),
         "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support": str(
             getattr(
                 args,
@@ -8044,6 +8064,24 @@ def reverse_mate_zero_novel_terminal_bridge_rejected(
         and row.get("target_orientation", "+") == "-"
         and parse_int(row.get("selected_component_novel_kmers", "0")) == 0
         and row.get("selected_component_contained", "false") != "true"
+    )
+
+
+def terminal_source_reverse_mate_unpaired_novel_bridge_rejected(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        getattr(
+            args,
+            "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
+            False,
+        )
+        and row.get("source_kind", "") == "terminal"
+        and row.get("target_kind", "") == "mate"
+        and row.get("target_orientation", "+") == "-"
+        and parse_int(row.get("selected_component_novel_kmers", "0")) > 0
+        and parse_int(row.get("selected_component_novel_pair_supported_kmers", "0")) <= 0
     )
 
 
@@ -9686,6 +9724,12 @@ def selection_reason(args: argparse.Namespace) -> str:
         )
     if getattr(args, "reject_selected_reverse_mate_zero_novel_terminal_bridge", False):
         component_filters += ";reject_reverse_mate_zero_novel_terminal_bridge"
+    if getattr(
+        args,
+        "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
+        False,
+    ):
+        component_filters += ";reject_terminal_source_reverse_mate_unpaired_novel_bridge"
     if getattr(
         args,
         "allow_selected_long_pair_supported_terminal_mate_gap_bridge",

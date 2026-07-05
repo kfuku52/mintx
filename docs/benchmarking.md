@@ -51,6 +51,34 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle322 turns the Cycle321 terminal/mate graph preset into a safer iterative
+round. `bench/probe_partial_terminal_mate_chain_bridges.py` adds
+`--reject-selected-terminal-source-reverse-mate-unpaired-novel-bridge`, and the
+`degraded-terminal-mate-graph-retain-v1` preset now enables it. The guard
+rejects terminal-source to reverse-mate bridge candidates when they introduce
+component-novel k-mers but none of those novel k-mers has read-pair support.
+This is the next unsafe class after the Cycle321 zero-novel reverse-mate
+rewiring guard: the candidate can be read-kmer supported but still lack paired
+path evidence for the newly introduced sequence.
+The official Cycle322 Arabidopsis degraded replay starts from Cycle321,
+regenerates terminal pair windows, extracts mate sequences, compacts mate
+chains, and reruns the graph-bridge preset. An ungated diagnostic selected an
+AT3G48330 terminal-source reverse-mate row with `21` component-novel k-mers and
+`0` pair-supported novel k-mers, causing `1` uncontained contig and a precision
+drop. With the new guard, the official replay selects `3` bridge records,
+keeps precision `1.0`, uncontained contigs `0`, and path-chimeric rate `0.0`.
+It improves one AT5G16970 transcript, with interval/k-mer/status worsened
+transcripts all `0`, mean transcript coverage
+`0.23928118344438082 -> 0.2393205079875221`, truth k-mer recall
+`0.12419132934360694 -> 0.12424936586564886`, and mean largest gap
+`1383.1 -> 1383.0433333333333`. Full/contained recall remains `0.0`; the
+cycle-numbered table is
+`work/readterm-partial-to-full-cycle322/cycle322_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle322/cycle322_terminal_mate_graph_retain_round2.replay.fa`
+and
+`work/readterm-partial-to-full-cycle322/cycle322_terminal_mate_graph_retain_round2.eval.tsv`.
+
 Cycle321 moves the partial-to-full work from terminal tails into terminal/mate
 read-graph bridges. `bench/probe_partial_terminal_mate_chain_bridges.py` now
 has `--partial-to-full-selection-preset
