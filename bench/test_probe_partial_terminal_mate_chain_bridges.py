@@ -56,6 +56,46 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             )
         )
 
+    def test_pair_supported_chain_preset_requires_that_family(self) -> None:
+        args = SimpleNamespace(
+            partial_to_full_selection_preset=(
+                "degraded-terminal-mate-pair-supported-chain-v1"
+            )
+        )
+
+        BRIDGES.apply_partial_to_full_selection_preset(args)
+
+        self.assertFalse(args.require_safe)
+        self.assertTrue(args.require_selected_terminal_bridge)
+        self.assertEqual(args.terminal_orientations, "plus")
+        self.assertEqual(args.mate_orientations, "both")
+        self.assertTrue(args.allow_selected_paired_mate_chain_bridge)
+        self.assertTrue(args.require_selected_paired_mate_chain_bridge)
+        self.assertEqual(args.max_selected_paired_mate_chain_gap_bases, 80)
+        self.assertEqual(args.max_selected_paired_mate_chain_path_edge_count, 2)
+        self.assertEqual(
+            args.max_selected_paired_mate_chain_single_source_pair_supported_kmers,
+            0,
+        )
+        self.assertEqual(
+            args.min_selected_paired_mate_chain_component_novel_pair_supported_kmers,
+            30,
+        )
+        self.assertEqual(
+            args.min_selected_paired_mate_chain_component_novel_pair_supported_fraction,
+            0.5,
+        )
+        self.assertFalse(
+            getattr(args, "allow_selected_zero_novel_mate_chain_order_bridge", False)
+        )
+        self.assertFalse(
+            getattr(
+                args,
+                "allow_selected_zero_novel_contained_mate_subpath_bridge",
+                False,
+            )
+        )
+
     def test_paired_mate_chain_bridge_can_require_pair_supported_near_gap(
         self,
     ) -> None:
@@ -64,6 +104,8 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             min_selected_paired_mate_chain_total_source_candidate_count=3,
             min_selected_paired_mate_chain_max_overlap_bases=50,
             max_selected_paired_mate_chain_gap_bases=2,
+            max_selected_paired_mate_chain_path_edge_count=2,
+            max_selected_paired_mate_chain_single_source_pair_supported_kmers=0,
             min_selected_paired_mate_chain_component_novel_pair_supported_kmers=100,
             min_selected_paired_mate_chain_component_novel_pair_supported_fraction=0.75,
         )
@@ -83,7 +125,9 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "target_mate_source_candidate_count": "2",
             "source_mate_min_overlap_bases": "0",
             "target_mate_min_overlap_bases": "53",
+            "path_min_edge_count": "2",
             "gap_equivalent_bases": "2",
+            "selected_component_novel_single_source_pair_supported_kmers": "0",
             "selected_component_novel_pair_supported_kmers": "118",
             "selected_component_novel_pair_supported_fraction": "0.786",
         }
@@ -99,6 +143,20 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         wide_gap = {**row, "gap_equivalent_bases": "3"}
         self.assertFalse(
             BRIDGES.paired_mate_chain_bridge_selection_allowed(wide_gap, args)
+        )
+        long_path = {**row, "path_min_edge_count": "3"}
+        self.assertFalse(
+            BRIDGES.paired_mate_chain_bridge_selection_allowed(long_path, args)
+        )
+        single_source_supported = {
+            **row,
+            "selected_component_novel_single_source_pair_supported_kmers": "1",
+        }
+        self.assertFalse(
+            BRIDGES.paired_mate_chain_bridge_selection_allowed(
+                single_source_supported,
+                args,
+            )
         )
 
     def test_low_closure_high_novel_terminal_extension_filter_is_shape_specific(

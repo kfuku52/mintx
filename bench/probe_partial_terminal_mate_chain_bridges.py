@@ -215,6 +215,7 @@ SUMMARY_FIELDS = [
     "selected_terminal_extension_read_support_fraction_filtered_rows",
     "selected_terminal_extension_read_unsupported_filtered_rows",
     "selected_terminal_extension_carrier_duplicate_filtered_rows",
+    "selected_paired_mate_chain_required_filtered_rows",
     "selected_zero_novel_mate_chain_order_required_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
@@ -434,8 +435,11 @@ SUMMARY_FIELDS = [
     "min_selected_paired_mate_chain_total_source_candidate_count",
     "min_selected_paired_mate_chain_max_overlap_bases",
     "max_selected_paired_mate_chain_gap_bases",
+    "max_selected_paired_mate_chain_path_edge_count",
+    "max_selected_paired_mate_chain_single_source_pair_supported_kmers",
     "min_selected_paired_mate_chain_component_novel_pair_supported_kmers",
     "min_selected_paired_mate_chain_component_novel_pair_supported_fraction",
+    "require_selected_paired_mate_chain_bridge",
     "allow_selected_zero_novel_mate_chain_order_bridge",
     "require_selected_zero_novel_mate_chain_order_bridge",
     "max_selected_zero_novel_mate_chain_order_gap_bases",
@@ -527,6 +531,26 @@ PARTIAL_TO_FULL_SELECTION_PRESETS = {
         "selected_component_kmer_k": 25,
         "allow_selected_zero_novel_mate_chain_order_bridge": True,
         "require_selected_zero_novel_mate_chain_order_bridge": True,
+        "drop_terminal_records": False,
+        "drop_selected_contained_terminal_records": False,
+    },
+    "degraded-terminal-mate-pair-supported-chain-v1": {
+        "terminal_orientations": "plus",
+        "mate_orientations": "both",
+        "require_safe": False,
+        "require_selected_terminal_bridge": True,
+        "min_selected_read_kmer_support_fraction": 1.0,
+        "max_selected_read_unsupported_kmers": 0,
+        "selected_read_kmer_support_k": 25,
+        "selected_read_kmer_support_min_count": 1,
+        "selected_component_kmer_k": 25,
+        "allow_selected_paired_mate_chain_bridge": True,
+        "require_selected_paired_mate_chain_bridge": True,
+        "max_selected_paired_mate_chain_gap_bases": 80,
+        "max_selected_paired_mate_chain_path_edge_count": 2,
+        "max_selected_paired_mate_chain_single_source_pair_supported_kmers": 0,
+        "min_selected_paired_mate_chain_component_novel_pair_supported_kmers": 30,
+        "min_selected_paired_mate_chain_component_novel_pair_supported_fraction": 0.5,
         "drop_terminal_records": False,
         "drop_selected_contained_terminal_records": False,
     },
@@ -2224,6 +2248,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--require-selected-paired-mate-chain-bridge",
+        action="store_true",
+        help=(
+            "require selected bridge rows to match the paired mate-chain "
+            "family, filtering generic terminal or mate rows that only pass "
+            "the broad selection gates"
+        ),
+    )
+    parser.add_argument(
         "--max-selected-paired-mate-chain-gap-bases",
         type=int,
         default=-1,
@@ -2231,6 +2264,26 @@ def main() -> int:
             "optional maximum gap-equivalent bases required by "
             "--allow-selected-paired-mate-chain-bridge; negative disables this "
             "extra gate"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-paired-mate-chain-path-edge-count",
+        type=int,
+        default=-1,
+        help=(
+            "optional maximum local-walk path edge count required by "
+            "--allow-selected-paired-mate-chain-bridge; negative disables this "
+            "extra gate"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-paired-mate-chain-single-source-pair-supported-kmers",
+        type=int,
+        default=-1,
+        help=(
+            "optional maximum component-novel k-mers supported by reads from "
+            "only one source side for --allow-selected-paired-mate-chain-bridge; "
+            "negative disables this extra gate"
         ),
     )
     parser.add_argument(
@@ -3418,6 +3471,15 @@ def main() -> int:
         parser.error("--min-selected-paired-mate-chain-max-overlap-bases must be non-negative")
     if args.max_selected_paired_mate_chain_gap_bases < -1:
         parser.error("--max-selected-paired-mate-chain-gap-bases must be at least -1")
+    if args.max_selected_paired_mate_chain_path_edge_count < -1:
+        parser.error(
+            "--max-selected-paired-mate-chain-path-edge-count must be at least -1"
+        )
+    if args.max_selected_paired_mate_chain_single_source_pair_supported_kmers < -1:
+        parser.error(
+            "--max-selected-paired-mate-chain-single-source-pair-supported-kmers "
+            "must be at least -1"
+        )
     if args.min_selected_paired_mate_chain_component_novel_pair_supported_kmers < 0:
         parser.error(
             "--min-selected-paired-mate-chain-component-novel-pair-supported-kmers "
@@ -4858,6 +4920,14 @@ def selected_row_allowed(
     read_trim_counts: Counter[str] | None = None,
 ) -> bool:
     if not selected_bridge_id_filter_allowed(row, args):
+        return False
+    if (
+        getattr(args, "require_selected_paired_mate_chain_bridge", False)
+        and not paired_mate_chain_bridge_selection_allowed(
+            row,
+            args,
+        )
+    ):
         return False
     if (
         getattr(
@@ -7032,6 +7102,13 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_paired_mate_chain_required_filtered_rows": str(
+            sum(
+                getattr(args, "require_selected_paired_mate_chain_bridge", False)
+                and not paired_mate_chain_bridge_selection_allowed(row, args)
+                for row in ready_rows
+            )
+        ),
         "selected_zero_novel_mate_chain_order_required_filtered_rows": str(
             sum(
                 getattr(
@@ -8126,6 +8203,12 @@ def summary_row(
         "max_selected_paired_mate_chain_gap_bases": str(
             args.max_selected_paired_mate_chain_gap_bases
         ),
+        "max_selected_paired_mate_chain_path_edge_count": str(
+            args.max_selected_paired_mate_chain_path_edge_count
+        ),
+        "max_selected_paired_mate_chain_single_source_pair_supported_kmers": str(
+            args.max_selected_paired_mate_chain_single_source_pair_supported_kmers
+        ),
         "min_selected_paired_mate_chain_component_novel_pair_supported_kmers": str(
             args.min_selected_paired_mate_chain_component_novel_pair_supported_kmers
         ),
@@ -8134,6 +8217,9 @@ def summary_row(
                 args.min_selected_paired_mate_chain_component_novel_pair_supported_fraction
             )
         ),
+        "require_selected_paired_mate_chain_bridge": str(
+            getattr(args, "require_selected_paired_mate_chain_bridge", False)
+        ).lower(),
         "allow_selected_zero_novel_mate_chain_order_bridge": str(
             args.allow_selected_zero_novel_mate_chain_order_bridge
         ).lower(),
@@ -9460,6 +9546,29 @@ def paired_mate_chain_bridge_selection_allowed(
         max_gap >= 0
         and parse_int(row.get("gap_equivalent_bases", "0"))
         > max_gap
+    ):
+        return False
+    max_path_edge_count = getattr(
+        args,
+        "max_selected_paired_mate_chain_path_edge_count",
+        -1,
+    )
+    if (
+        max_path_edge_count >= 0
+        and parse_int(row.get("path_min_edge_count", "0")) > max_path_edge_count
+    ):
+        return False
+    max_single_source_pair_supported = getattr(
+        args,
+        "max_selected_paired_mate_chain_single_source_pair_supported_kmers",
+        -1,
+    )
+    if (
+        max_single_source_pair_supported >= 0
+        and parse_int(
+            row.get("selected_component_novel_single_source_pair_supported_kmers", "0")
+        )
+        > max_single_source_pair_supported
     ):
         return False
     if row.get("selected_component_contained", "false") == "true":
@@ -11412,6 +11521,26 @@ def selection_reason(args: argparse.Namespace) -> str:
                 ";paired_mate_chain_gap<="
                 f"{args.max_selected_paired_mate_chain_gap_bases}"
             )
+        max_path_edge_count = getattr(
+            args,
+            "max_selected_paired_mate_chain_path_edge_count",
+            -1,
+        )
+        if max_path_edge_count >= 0:
+            paired_mate_chain_extra_filters += (
+                ";paired_mate_chain_path_edge_count<="
+                f"{max_path_edge_count}"
+            )
+        max_single_source_pair_supported = getattr(
+            args,
+            "max_selected_paired_mate_chain_single_source_pair_supported_kmers",
+            -1,
+        )
+        if max_single_source_pair_supported >= 0:
+            paired_mate_chain_extra_filters += (
+                ";paired_mate_chain_single_source_pair_supported_kmers<="
+                f"{max_single_source_pair_supported}"
+            )
         if args.min_selected_paired_mate_chain_component_novel_pair_supported_kmers > 0:
             paired_mate_chain_extra_filters += (
                 ";paired_mate_chain_component_novel_pair_supported_kmers>="
@@ -11425,6 +11554,8 @@ def selection_reason(args: argparse.Namespace) -> str:
                 ";paired_mate_chain_component_novel_pair_supported_fraction>="
                 f"{format_float(args.min_selected_paired_mate_chain_component_novel_pair_supported_fraction)}"
             )
+        if getattr(args, "require_selected_paired_mate_chain_bridge", False):
+            paired_mate_chain_extra_filters += ";require_paired_mate_chain_bridge"
         component_filters += (
             ";allow_paired_mate_chain_bridge"
             ";paired_mate_chain_total_source_candidate_count>="

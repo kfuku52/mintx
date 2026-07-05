@@ -6679,6 +6679,54 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 339 Performance Snapshot
+
+Cycle 339 is recorded under `work/readterm-partial-to-full-cycle339/`. The
+mutating replay is `cycle339_pair_supported_mate_chain.replay.fa`: it starts
+from the Cycle338 contained mate-order replay and adds a stricter paired
+mate-chain bridge preset in
+`bench/probe_partial_terminal_mate_chain_bridges.py`.
+`degraded-terminal-mate-pair-supported-chain-v1` requires selected rows to
+match the paired mate-chain bridge family via
+`--require-selected-paired-mate-chain-bridge`, caps the local walk at two path
+edges, requires at least 30 component-novel k-mers with at least 50% paired-read
+support, and rejects component-novel k-mers supported only by a single source
+side. This keeps the paired-path ordering/extension signal, but avoids the
+broad mate-graph mode that again produced unsafe uncontained records.
+
+The official replay selects four paired mate-chain rows:
+`terminal_mate_bridge_candidate_172` for `AT3G46440`,
+`terminal_mate_bridge_candidate_177` for `AT3G48480`,
+`terminal_mate_bridge_candidate_181` for `AT4G15562`, and
+`terminal_mate_bridge_candidate_300` for `AT3G44560`. All four selected records
+are truth-contained in the evaluation. A broader diagnostic selected more rows
+and moved more coverage, but admitted unsafe records, so it remains diagnostic
+only.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle329 | 329 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42333333333333334 | 0.18 | 0.06333333333333334 | 0.24505806659352847 | 0.12738333805591306 | 1.0 | 0 | 0.0 | 1.3933333333333333 | 418 | 124515 | 1379.2233333333334 |
+| Cycle338 | 338 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43 | 0.18666666666666668 | 0.06333333333333334 | 0.249513217118427 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4433333333333334 | 433 | 129822 | 1373.7766666666666 |
+| Cycle339 | 339 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.2509801168841485 | 0.13200577634089972 | 1.0 | 0 | 0.0 | 1.4566666666666668 | 437 | 130814 | 1371.83 |
+
+Cycle 339 delta versus Cycle 338: selected rows `4`, selected added bases `0`,
+changed transcripts `5`, interval-improved transcripts `5`, k-mer-improved
+transcripts `5`, interval-25 delta `+1`, interval-50 delta `+1`, interval
+coverage delta sum `0.440069`, k-mer coverage delta sum `0.427311`,
+terminal-gap delta sum `-584`, largest-gap delta sum `-584`, and max terminal
+gap improvement `145`. Strict full recall is still flat, so the result is a
+safe left-gap shrinkage step toward full conversion rather than a strict full
+conversion.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle339/cycle339_pair_supported_mate_chain.replay.fa`,
+`work/readterm-partial-to-full-cycle339/cycle339_pair_supported_mate_chain.eval.tsv`,
+`work/readterm-partial-to-full-cycle339/cycle339_pair_supported_mate_chain.selected.tsv`,
+`work/readterm-partial-to-full-cycle339/cycle339_pair_supported_mate_chain.deltas.tsv`,
+`work/readterm-partial-to-full-cycle339/cycle339_pair_supported_mate_chain.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle339/cycle339_performance_summary.tsv`.
+
 ## Cycle 338 Performance Snapshot
 
 Cycle 338 is recorded under `work/readterm-partial-to-full-cycle338/`. The

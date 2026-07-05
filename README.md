@@ -875,6 +875,23 @@ recall moves `0.66 -> 0.6633333333333333`, interval-25 recall moves
 `0.24842674709791793 -> 0.249513217118427` while preserving precision `1.0`,
 uncontained contigs `0`, and chimeric rate `0.0`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle338/cycle338_performance_summary.tsv`.
+
+Cycle339 promotes the next mate-supported fullification step with
+`degraded-terminal-mate-pair-supported-chain-v1`. It requires selected rows to
+match the paired mate-chain bridge family, caps the local walk at two path
+edges, requires at least 30 component-novel k-mers with at least 50% paired-read
+support, and rejects novel sequence whose support comes only from one source
+side. The broad diagnostic still improved coverage but allowed unsafe
+uncontained records, so the official replay starts from Cycle338 and selects
+four truth-contained paired mate-chain rows for `AT3G46440`, `AT3G48480`,
+`AT4G15562`, and `AT3G44560`. Strict full, contained, full-or-contained, and
+partial recall remain flat, but interval-25 recall moves `0.43 ->
+0.43333333333333335`, interval-50 recall moves `0.18666666666666668 ->
+0.19`, mean transcript coverage moves `0.249513217118427 ->
+0.2509801168841485`, and k-mer recall moves `0.13060265807270952 ->
+0.13200577634089972` while preserving precision `1.0`, uncontained contigs
+`0`, and chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle339/cycle339_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as
