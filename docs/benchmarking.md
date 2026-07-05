@@ -51,6 +51,40 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle321 moves the partial-to-full work from terminal tails into terminal/mate
+read-graph bridges. `bench/probe_partial_terminal_mate_chain_bridges.py` now
+has `--partial-to-full-selection-preset
+degraded-terminal-mate-graph-retain-v1`, which applies the current safe
+terminal/mate graph-walk profile: retain terminal records, use plus terminal
+anchors, require read-kmer support fraction `1.0`, require zero unsupported
+read k-mers, require source/target seed-pair support at least `1`, and enable
+the relevant terminal-target, mate-terminal, terminal-mate junction,
+paired-mate-chain, zero-novel ordering, and contained-subpath selection
+families without changing defaults. The new
+`--reject-selected-reverse-mate-zero-novel-terminal-bridge` guard rejects
+reverse-mate terminal bridges that introduce no component-novel k-mers and are
+not component-contained, the exact failure mode that can look good in k-mer
+space while emitting an uncontained path.
+The official Arabidopsis degraded replay starts from Cycle320, regenerates
+terminal pair windows and mate chains, then materializes eight graph-walk bridge
+records. Two rows add terminal extension sequence, `122` bp for AT1G52200 and
+`124` bp for AT1G04310, while retained terminal records prevent regression.
+The replay improves interval-25 recall
+`0.41333333333333333 -> 0.4166666666666667`, mean transcript coverage
+`0.23836702470583593 -> 0.23928118344438082`, truth k-mer recall
+`0.12327298673011992 -> 0.12419132934360694`, and mean largest gap
+`1384.7033333333334 -> 1383.1`. Selected rows `8`, selected added bases `246`,
+changed transcripts `6`, interval-improved transcripts `4`,
+k-mer-improved transcripts `6`, worsened transcripts `0`, precision `1.0`,
+uncontained contigs `0`, and path-chimeric rate `0.0`. Full/contained recall
+remains `0.0`, so this is measurable fullification groundwork rather than a
+strict full-length conversion. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle321/cycle321_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle321/cycle321_terminal_mate_graph_retain.replay.fa`
+and
+`work/readterm-partial-to-full-cycle321/cycle321_terminal_mate_graph_retain.eval.tsv`.
+
 Cycle320 adds an opt-in short-left terminal-walk promotion for
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension` option is

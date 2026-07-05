@@ -156,6 +156,7 @@ BRIDGE_FIELDS = [
 
 SUMMARY_FIELDS = [
     "label",
+    "partial_to_full_selection_preset",
     "input_terminal_rows",
     "terminal_segments",
     "mate_segments",
@@ -368,6 +369,7 @@ SUMMARY_FIELDS = [
     "min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction",
     "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
     "reject_selected_reverse_mate_zero_novel_long_extension",
+    "reject_selected_reverse_mate_zero_novel_terminal_bridge",
     "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support",
     "min_selected_long_terminal_mate_extension_seed_pair_support",
     "min_selected_long_terminal_mate_extension_chained_target_candidate_count",
@@ -427,6 +429,31 @@ SUMMARY_FIELDS = [
     "replay_out",
 ]
 
+PARTIAL_TO_FULL_SELECTION_PRESETS = {
+    "degraded-terminal-mate-graph-retain-v1": {
+        "terminal_orientations": "plus",
+        "mate_orientations": "both",
+        "require_safe": False,
+        "require_selected_terminal_bridge": True,
+        "min_selected_source_target_seed_pair_support": 1,
+        "min_selected_read_kmer_support_fraction": 1.0,
+        "max_selected_read_unsupported_kmers": 0,
+        "selected_read_kmer_support_k": 25,
+        "selected_read_kmer_support_min_count": 1,
+        "selected_component_kmer_k": 25,
+        "allow_selected_retained_terminal_target_zero_novel_bridge": True,
+        "allow_selected_terminal_target_pair_supported_mate_bridge": True,
+        "allow_selected_mate_terminal_zero_novel_extension_bridge": True,
+        "allow_selected_zero_novel_terminal_mate_junction_bridge": True,
+        "allow_selected_paired_mate_chain_bridge": True,
+        "allow_selected_zero_novel_mate_chain_order_bridge": True,
+        "allow_selected_zero_novel_contained_mate_subpath_bridge": True,
+        "reject_selected_reverse_mate_zero_novel_terminal_bridge": True,
+        "drop_terminal_records": False,
+        "drop_selected_contained_terminal_records": False,
+    },
+}
+
 
 @dataclass(frozen=True)
 class Segment:
@@ -462,6 +489,15 @@ def main() -> int:
     parser.add_argument("--component-fasta", required=True, type=Path)
     parser.add_argument("--mate-chains", required=True, type=Path)
     parser.add_argument("--mate-chain-fasta", required=True, type=Path)
+    parser.add_argument(
+        "--partial-to-full-selection-preset",
+        choices=["none", *PARTIAL_TO_FULL_SELECTION_PRESETS],
+        default="none",
+        help=(
+            "apply a named partial-to-full terminal/mate bridge selection profile; "
+            "explicit lower-level flags can still be used without a preset"
+        ),
+    )
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
     parser.add_argument(
@@ -1522,6 +1558,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--reject-selected-reverse-mate-zero-novel-terminal-bridge",
+        action="store_true",
+        help=(
+            "reject any selected terminal-to-mate bridge that uses a reverse-oriented "
+            "mate target, introduces no component-novel k-mers, and is not already "
+            "component-contained"
+        ),
+    )
+    parser.add_argument(
         "--min-selected-long-terminal-mate-extension-source-exact-boundary-pair-support",
         type=int,
         default=3,
@@ -1997,6 +2042,7 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+    apply_partial_to_full_selection_preset(args)
 
     if args.walk_k <= 0:
         parser.error("--walk-k must be positive")
@@ -2955,6 +3001,14 @@ def main() -> int:
         SUMMARY_FIELDS,
     )
     return 0
+
+
+def apply_partial_to_full_selection_preset(args: argparse.Namespace) -> None:
+    preset = getattr(args, "partial_to_full_selection_preset", "none")
+    if preset == "none":
+        return
+    for key, value in PARTIAL_TO_FULL_SELECTION_PRESETS[preset].items():
+        setattr(args, key, value)
 
 
 def filtered_terminal_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
@@ -4280,6 +4334,8 @@ def selected_row_allowed(
         and row.get("selected_terminal_extension_carrier_duplicate", "false") == "true"
     ):
         return False
+    if reverse_mate_zero_novel_terminal_bridge_rejected(row, args):
+        return False
     if (
         getattr(args, "reject_selected_component_contained", False)
         and row.get("selected_component_contained", "false") == "true"
@@ -5519,6 +5575,11 @@ def summary_row(
     ]
     return {
         "label": args.label or join_ordered(row.get("label", "") for row in terminal_rows),
+        "partial_to_full_selection_preset": getattr(
+            args,
+            "partial_to_full_selection_preset",
+            "none",
+        ),
         "input_terminal_rows": str(len(terminal_rows)),
         "terminal_segments": str(len(terminal_segments)),
         "mate_segments": str(len(mate_segments)),
@@ -6932,6 +6993,9 @@ def summary_row(
         "reject_selected_reverse_mate_zero_novel_long_extension": str(
             getattr(args, "reject_selected_reverse_mate_zero_novel_long_extension", True)
         ).lower(),
+        "reject_selected_reverse_mate_zero_novel_terminal_bridge": str(
+            getattr(args, "reject_selected_reverse_mate_zero_novel_terminal_bridge", False)
+        ).lower(),
         "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support": str(
             getattr(
                 args,
@@ -7961,6 +8025,20 @@ def reverse_mate_zero_novel_long_extension_rejected(
 ) -> bool:
     return (
         getattr(args, "reject_selected_reverse_mate_zero_novel_long_extension", True)
+        and row.get("source_kind", "") == "terminal"
+        and row.get("target_kind", "") == "mate"
+        and row.get("target_orientation", "+") == "-"
+        and parse_int(row.get("selected_component_novel_kmers", "0")) == 0
+        and row.get("selected_component_contained", "false") != "true"
+    )
+
+
+def reverse_mate_zero_novel_terminal_bridge_rejected(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        getattr(args, "reject_selected_reverse_mate_zero_novel_terminal_bridge", False)
         and row.get("source_kind", "") == "terminal"
         and row.get("target_kind", "") == "mate"
         and row.get("target_orientation", "+") == "-"
@@ -9606,6 +9684,8 @@ def selection_reason(args: argparse.Namespace) -> str:
             ";zero_novel_terminal_mate_junction_chained_overlap>="
             f"{args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases}"
         )
+    if getattr(args, "reject_selected_reverse_mate_zero_novel_terminal_bridge", False):
+        component_filters += ";reject_reverse_mate_zero_novel_terminal_bridge"
     if getattr(
         args,
         "allow_selected_long_pair_supported_terminal_mate_gap_bridge",

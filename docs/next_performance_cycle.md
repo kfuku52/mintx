@@ -6,6 +6,62 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 321 moves the fullification work from short terminal tails into
+  terminal/mate read-graph bridging. The new
+  `bench/probe_partial_terminal_mate_chain_bridges.py
+  --partial-to-full-selection-preset
+  degraded-terminal-mate-graph-retain-v1` profile is off unless requested. It
+  retains terminal records, uses plus terminal anchors, keeps both mate
+  orientations available, requires source/target seed-pair support at least
+  `1`, requires read-kmer support fraction `1.0` with zero unsupported read
+  k-mers, and enables the retained-terminal, terminal-target,
+  mate-terminal, terminal-mate junction, paired-mate-chain, zero-novel ordering,
+  and contained-subpath selection families together. The new
+  `--reject-selected-reverse-mate-zero-novel-terminal-bridge` guard blocks the
+  dangerous reverse-mate zero-novel terminal-to-mate rewiring case that can be
+  truth-kmer-supported but path-uncontained.
+
+  The official Cycle321 replay starts from the Cycle320 FASTA, regenerates
+  terminal pair windows and mate chains, and selects `8` graph-walk bridge
+  records. Two rows add terminal extension sequence: AT1G52200 gains `122`
+  bases and AT1G04310 gains `124` bases. Overall selected added bases are
+  `246`, changed transcripts are `6`, interval-improved transcripts are `4`,
+  k-mer-improved transcripts are `6`, and interval/k-mer/status worsened
+  transcripts are all `0`. Terminal and largest-gap deltas both improve by
+  `481` bases. Precision stays `1.0`, uncontained stays `0`, and path-chimeric
+  rate stays `0.0`.
+
+  This still does not create a strict full/contained transcript. It does,
+  however, convert the already recovered partial queue into longer,
+  pair/read-graph-supported records without breaking the previous partials:
+  interval-25 recall rises `0.41333333333333333 -> 0.4166666666666667`,
+  mean transcript coverage rises `0.23836702470583593 -> 0.23928118344438082`,
+  truth k-mer recall rises `0.12327298673011992 -> 0.12419132934360694`, and
+  mean largest gap drops `1384.7033333333334 -> 1383.1`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle311 | 311 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23576547059778402 | 0.12203373628887167 | 1.0 | 0 | 0.0 | 1.1366666666666667 | 341 | 100983 | 1386.7066666666667 |
+  | Cycle320 | 320 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23836702470583593 | 0.12327298673011992 | 1.0 | 0 | 0.0 | 1.2233333333333334 | 367 | 111412 | 1384.7033333333334 |
+  | Cycle321 | 321 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.23928118344438082 | 0.12419132934360694 | 1.0 | 0 | 0.0 | 1.25 | 375 | 113614 | 1383.1 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle321/cycle321_performance_summary.tsv`.
+  The official terminal/mate graph replay and evaluation are
+  `work/readterm-partial-to-full-cycle321/cycle321_terminal_mate_graph_retain.replay.fa`
+  and
+  `work/readterm-partial-to-full-cycle321/cycle321_terminal_mate_graph_retain.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle321/cycle321_terminal_mate_graph_retain.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle321/cycle321_terminal_mate_graph_retain.deltas.summary.tsv`.
+  The next backlog remains fullification-focused: `45` high-coverage
+  left-extension transcripts, `1` high-coverage right-extension transcript,
+  and `7` high-coverage extend-then-stitch transcripts. The next pass should
+  either require terminal-source boundary movement inside this graph-bridge
+  preset or chain the selected terminal/mate bridge records into a second
+  terminal stitch so that the `near_full_partial_transcripts=15` queue can
+  start converting into actual full/contained recovery.
 - Cycle 320 follows the Cycle319 left-terminal fullification work with a
   shorter-tail gate instead of weakening the long-left gate. The new
   `bench/materialize_partial_terminal_extensions.py
