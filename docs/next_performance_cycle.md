@@ -6,6 +6,53 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 285 adds an append-only conflict-free singleton strong-pair terminal
+  gate for the residual fullization surface after Cycle284's shared append
+  gate. The new
+  `--allow-append-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+  promotion is deliberately narrower than the older generic conflict-free long
+  strong-pair flag: it requires append mode, read-kmer safety, zero conflicting
+  and distant-conflicting read evidence, strong read and mate support, bounded
+  remaining terminal gap, and an equivalent extended-sequence group with exactly
+  one candidate transcript after grouping. That last group-level check keeps a
+  shared isoform extension from being mislabeled as a singleton just because
+  each pre-group row came from one transcript.
+
+  The Cycle285 probe over the Cycle284 replay found 205 read-supported terminal
+  extension candidates, but only 4 conflict-free support>=2/mate>=2 groups after
+  applying the strong-pair shape. The official replay keeps the higher-confidence
+  singleton point (`support>=3`, `mate>=3`, extension `>=25`, remaining gap
+  `<=500`, gap-closed fraction `>=0.05`) and appends two records:
+  `AT3G48330.1` right +36 bp from
+  `cycle279_trimmed_strong_pair_exact_terminal_extension_1` (`support=5`,
+  `mate=3`) and `AT1G74000.1` right +25 bp from
+  `terminal_read_overlap_extension_1` (`support=3`, `mate=3`). Lower-support or
+  mate-weaker residual candidates remain out of the official replay.
+
+  Strict full, contained, and full+contained recall remain `0.0`; this is still
+  incremental partial-to-less-partial work. The useful movement is that mean
+  transcript coverage rises `0.23014938864628148 -> 0.23021157770100786` and
+  truth k-mer recall rises `0.11935040062269774 -> 0.11943574844923`, while
+  precision stays `1.0`, uncontained contigs stay `0`, and path-chimeric rate
+  stays `0.0`. The interval-level gain is `AT1G74000.1`
+  `0.22014925373134328 -> 0.23880597014925373`, right gap `169 -> 144`;
+  `AT3G48330.1` contributes k-mer evidence without moving interval recall. No
+  transcript has a negative interval or k-mer delta versus Cycle284. The tradeoff
+  is output growth: records `329 -> 331`, assembly bases `93726 -> 94636`, and
+  record inflation `1.0966666666666667 -> 1.1033333333333333`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle275 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22853506277562252 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91581 | 1387.7233333333334 |
+  | Cycle284 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.23014938864628148 | 0.11935040062269774 | 1.0 | 0 | 0.0 | 1.0966666666666667 | 329 | 93726 | 1387.2633333333333 |
+  | Cycle285 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.23021157770100786 | 0.11943574844923 | 1.0 | 0 | 0.0 | 1.1033333333333333 | 331 | 94636 | 1387.2633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle285/cycle285_performance_summary.tsv`.
+  The official append conflict-free singleton terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle285/replay_cycle285_append_conflict_free_singleton_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle285/cycle285_append_conflict_free_singleton_terminal_extension.eval.tsv`.
 - Cycle 284 adds an append-only conflict-free shared strong-pair terminal gate
   for the fullization surface that remains after exact isoform terminal closure.
   The new

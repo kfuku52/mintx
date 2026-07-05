@@ -116,6 +116,8 @@ SUMMARY_FIELDS = [
     "applied_chained_trimmed_exact_strong_pair_read_kmer_safe_rows",
     "append_conflict_free_shared_strong_pair_read_kmer_safe_rows",
     "applied_append_conflict_free_shared_strong_pair_read_kmer_safe_rows",
+    "append_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
+    "applied_append_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "conflict_free_long_strong_pair_read_kmer_safe_rows",
     "applied_conflict_free_long_strong_pair_read_kmer_safe_rows",
     "chained_conflict_free_long_strong_pair_read_kmer_safe_rows",
@@ -153,6 +155,7 @@ SUMMARY_FIELDS = [
     "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension",
     "allow_chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
@@ -372,6 +375,15 @@ def main() -> int:
         help=(
             "allow conflict-free strong-pair read-kmer-safe terminal extensions "
             "only in append mode with --min-equivalent-candidate-transcripts >= 2"
+        ),
+    )
+    parser.add_argument(
+        "--allow-append-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow conflict-free strong-pair read-kmer-safe terminal extensions "
+            "only in append mode when the equivalent extended-sequence group "
+            "has exactly one candidate transcript"
         ),
     )
     parser.add_argument(
@@ -1133,6 +1145,22 @@ def materialize(
         row = aggregate_candidate_rows([item.row for item in group])
         safety = primary.safety
         component_novel_evidence = primary.component_novel_evidence
+        if (
+            row.get("read_kmer_safe_promotion_reason", "")
+            == "append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
+            and candidate_transcript_count(row) != 1
+        ):
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_equivalent_transcripts",
+                    "singleton_equivalent_candidate_transcripts",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
+            continue
         if candidate_transcript_count(row) < args.min_equivalent_candidate_transcripts:
             applied_rows.append(
                 report_row(
@@ -1315,6 +1343,13 @@ def read_kmer_safe_promotion_reason(
     ):
         return "append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension"
     if (
+        args.allow_append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
+        and append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
+            row, args
+        )
+    ):
+        return "append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
+    if (
         args.allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
         and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
     ):
@@ -1481,6 +1516,17 @@ def append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension(
     return (
         not args.suppress_extended_terminal_records
         and args.min_equivalent_candidate_transcripts >= 2
+        and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
+    )
+
+
+def append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        not args.suppress_extended_terminal_records
+        and candidate_transcript_count(row) == 1
         and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
     )
 
@@ -1774,6 +1820,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension"
     ]
+    append_conflict_free_singleton_strong_pair_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
+    ]
     conflict_free_long_strong_pair_read_kmer_safe = [
         row
         for row in applied_rows
@@ -1913,6 +1965,15 @@ def summary_row(
                 for row in append_conflict_free_shared_strong_pair_read_kmer_safe
             )
         ),
+        "append_conflict_free_singleton_strong_pair_read_kmer_safe_rows": str(
+            len(append_conflict_free_singleton_strong_pair_read_kmer_safe)
+        ),
+        "applied_append_conflict_free_singleton_strong_pair_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in append_conflict_free_singleton_strong_pair_read_kmer_safe
+            )
+        ),
         "conflict_free_long_strong_pair_read_kmer_safe_rows": str(
             len(conflict_free_long_strong_pair_read_kmer_safe)
         ),
@@ -2002,6 +2063,11 @@ def summary_row(
         "allow_append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension
+            else "false"
+        ),
+        "allow_append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
         "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (
