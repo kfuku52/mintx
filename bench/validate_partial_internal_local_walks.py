@@ -51,6 +51,8 @@ VALIDATION_FIELDS = [
     "novel_junction_context_kmers",
     "junction_read_kmer_support_fraction",
     "junction_read_kmer_safety_pass",
+    "junction_slack_applied",
+    "junction_slack_reason",
     "bridge_matches_gap",
     "final_sequence_already_present",
     "pre_junction_materialization_ready",
@@ -66,6 +68,7 @@ SUMMARY_FIELDS = [
     "validated_rows",
     "safe_validated_rows",
     "read_kmer_safety_promoted_rows",
+    "junction_slack_rows",
     "exact_gap_validated_rows",
     "materialization_ready_rows",
     "existing_sequence_ready_rows",
@@ -99,6 +102,10 @@ SUMMARY_FIELDS = [
     "junction_read_kmer_safety_k",
     "max_junction_novel_read_kmers",
     "min_junction_read_kmer_support_fraction",
+    "allow_pair_supported_junction_slack",
+    "junction_slack_min_pair_support",
+    "junction_slack_max_novel_read_kmers",
+    "junction_slack_min_read_kmer_support_fraction",
     "max_extra_extension_bases",
     "max_states",
     "validations_out",
@@ -131,6 +138,7 @@ SELECTED_FIELDS = [
     "junction_context_kmers",
     "novel_junction_context_kmers",
     "junction_read_kmer_support_fraction",
+    "junction_slack_rows",
     "transcripts",
     "guard_roles",
     "source_candidate_ids",
@@ -196,6 +204,22 @@ def main() -> int:
     parser.add_argument("--max-junction-novel-read-kmers", type=int, default=0)
     parser.add_argument("--min-junction-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument(
+        "--allow-pair-supported-junction-slack",
+        action="store_true",
+        help=(
+            "allow a small number of unsupported final-junction context k-mers "
+            "when the bridge itself is read-kmer safe and the pair-window support "
+            "is high enough"
+        ),
+    )
+    parser.add_argument("--junction-slack-min-pair-support", type=int, default=0)
+    parser.add_argument("--junction-slack-max-novel-read-kmers", type=int, default=0)
+    parser.add_argument(
+        "--junction-slack-min-read-kmer-support-fraction",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
         "--allow-read-kmer-safe",
         action="store_true",
         help=(
@@ -219,6 +243,12 @@ def main() -> int:
         parser.error("--junction-read-kmer-safety-k must be non-negative")
     if args.max_junction_novel_read_kmers < 0:
         parser.error("--max-junction-novel-read-kmers must be non-negative")
+    if args.junction_slack_min_pair_support < 0:
+        parser.error("--junction-slack-min-pair-support must be non-negative")
+    if args.junction_slack_max_novel_read_kmers < 0:
+        parser.error("--junction-slack-max-novel-read-kmers must be non-negative")
+    if not 0 <= args.junction_slack_min_read_kmer_support_fraction <= 1:
+        parser.error("--junction-slack-min-read-kmer-support-fraction must be in [0, 1]")
 
     records = read_fasta_by_name(args.component_fasta)
     rows = [
@@ -592,6 +622,31 @@ def junction_context(left_seq: str, bridge: str, right_seq: str, k: int) -> str:
     return left_seq[-flank:] + bridge.upper() + right_seq[:flank]
 
 
+def pair_supported_junction_slack(
+    source: dict[str, str],
+    bridge_safety: dict[str, int | float | bool],
+    junction_safety: dict[str, int | float | bool],
+    args: argparse.Namespace,
+) -> dict[str, bool | str]:
+    if junction_safety["pass"]:
+        return {"pass": False, "reason": "strict_junction_safety_pass"}
+    if not args.allow_pair_supported_junction_slack:
+        return {"pass": False, "reason": "junction_slack_disabled"}
+    if not bridge_safety["pass"]:
+        return {"pass": False, "reason": "bridge_read_kmer_safety_failed"}
+    pair_support = parse_int(source.get("pair_support", "0"))
+    if pair_support < args.junction_slack_min_pair_support:
+        return {"pass": False, "reason": "pair_support_below_junction_slack_min"}
+    if parse_int(str(junction_safety["novel_kmers"])) > args.junction_slack_max_novel_read_kmers:
+        return {"pass": False, "reason": "junction_slack_novel_read_kmers_too_high"}
+    if (
+        float(junction_safety["support_fraction"])
+        < args.junction_slack_min_read_kmer_support_fraction
+    ):
+        return {"pass": False, "reason": "junction_slack_support_fraction_too_low"}
+    return {"pass": True, "reason": "pair_supported_bridge_read_kmer_safe_junction_slack"}
+
+
 def kmers(seq: str, k: int) -> set[str]:
     seq = seq.upper()
     if k <= 0 or len(seq) < k:
@@ -634,6 +689,7 @@ def validation_row(
     )
     safety = bridge_read_kmer_safety(bridge, safety_kmers, args)
     junction_safety = junction_read_kmer_safety(left_seq, bridge, right_seq, junction_safety_kmers, args)
+    junction_slack = pair_supported_junction_slack(source, safety, junction_safety, args)
     safe_role = has_role(source, "safe")
     read_kmer_promoted = (
         args.allow_read_kmer_safe
@@ -661,7 +717,11 @@ def validation_row(
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
     pre_junction_ready = (exact_ready or shrink_ready) and safety["pass"]
-    ready = pre_junction_ready and junction_safety["pass"] and not final_sequence_already_present
+    ready = (
+        pre_junction_ready
+        and (junction_safety["pass"] or junction_slack["pass"])
+        and not final_sequence_already_present
+    )
     return {
         "validation_id": f"input_row_{row_index}",
         "status": status,
@@ -702,6 +762,8 @@ def validation_row(
         "novel_junction_context_kmers": str(junction_safety["novel_kmers"]),
         "junction_read_kmer_support_fraction": f"{junction_safety['support_fraction']:.12g}",
         "junction_read_kmer_safety_pass": "true" if junction_safety["pass"] else "false",
+        "junction_slack_applied": "true" if junction_slack["pass"] else "false",
+        "junction_slack_reason": str(junction_slack["reason"]),
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
         "final_sequence_already_present": "true" if final_sequence_already_present else "false",
         "pre_junction_materialization_ready": "true" if pre_junction_ready else "false",
@@ -785,6 +847,9 @@ def selected_rows(
                 "junction_read_kmer_support_fraction": row.get(
                     "junction_read_kmer_support_fraction", ""
                 ),
+                "junction_slack_rows": str(
+                    sum(item.get("junction_slack_applied") == "true" for item in group)
+                ),
                 "transcripts": unique_join(item.get("transcript", "") for item in group),
                 "guard_roles": unique_join(
                     role
@@ -823,6 +888,13 @@ def selection_reason(args: argparse.Namespace) -> str:
             f";junction_read_kmer_safety_k={args.junction_read_kmer_safety_k}"
             f";max_junction_novel_read_kmers<={args.max_junction_novel_read_kmers}"
             f";min_junction_read_kmer_support_fraction>={args.min_junction_read_kmer_support_fraction:g}"
+        )
+    if args.allow_pair_supported_junction_slack:
+        reason += (
+            f";junction_slack_pair_support>={args.junction_slack_min_pair_support}"
+            f";junction_slack_max_novel_read_kmers<={args.junction_slack_max_novel_read_kmers}"
+            f";junction_slack_min_read_kmer_support_fraction>="
+            f"{args.junction_slack_min_read_kmer_support_fraction:g}"
         )
     if args.allow_read_kmer_safe:
         return reason + ";safe_rows>=1_or_read_kmer_safety_promoted"
@@ -872,6 +944,9 @@ def summary_row(
         "read_kmer_safety_promoted_rows": str(
             sum(row.get("read_kmer_safety_promoted") == "true" for row in validations)
         ),
+        "junction_slack_rows": str(
+            sum(row.get("junction_slack_applied") == "true" for row in validations)
+        ),
         "exact_gap_validated_rows": str(
             sum(
                 row.get("status") == "validated_local_walk"
@@ -885,7 +960,10 @@ def summary_row(
         "existing_sequence_ready_rows": str(
             sum(
                 row.get("pre_junction_materialization_ready") == "true"
-                and row.get("junction_read_kmer_safety_pass") == "true"
+                and (
+                    row.get("junction_read_kmer_safety_pass") == "true"
+                    or row.get("junction_slack_applied") == "true"
+                )
                 and row.get("final_sequence_already_present") == "true"
                 for row in validations
             )
@@ -915,6 +993,7 @@ def summary_row(
             sum(
                 row.get("pre_junction_materialization_ready") == "true"
                 and row.get("junction_read_kmer_safety_pass") == "false"
+                and row.get("junction_slack_applied") == "false"
                 for row in validations
             )
         ),
@@ -945,6 +1024,14 @@ def summary_row(
         "junction_read_kmer_safety_k": str(args.junction_read_kmer_safety_k),
         "max_junction_novel_read_kmers": str(args.max_junction_novel_read_kmers),
         "min_junction_read_kmer_support_fraction": str(args.min_junction_read_kmer_support_fraction),
+        "allow_pair_supported_junction_slack": (
+            "true" if args.allow_pair_supported_junction_slack else "false"
+        ),
+        "junction_slack_min_pair_support": str(args.junction_slack_min_pair_support),
+        "junction_slack_max_novel_read_kmers": str(args.junction_slack_max_novel_read_kmers),
+        "junction_slack_min_read_kmer_support_fraction": str(
+            args.junction_slack_min_read_kmer_support_fraction
+        ),
         "max_extra_extension_bases": str(args.max_extra_extension_bases),
         "max_states": str(args.max_states),
         "validations_out": str(args.out),

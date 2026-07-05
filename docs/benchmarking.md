@@ -51,6 +51,24 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle294 adds an opt-in pair-supported junction slack to
+`bench/validate_partial_internal_local_walks.py`. Keep the default final
+junction read-kmer safety strict; enable
+`--allow-pair-supported-junction-slack` only when the bridge sequence itself is
+read-kmer safe, the pair-window support floor is explicit, and
+`--junction-slack-max-novel-read-kmers` plus
+`--junction-slack-min-read-kmer-support-fraction` are reported in the cycle
+summary. On the Arabidopsis degraded seed3 replay this promoted candidate
+local-walk bridges at `AT5G66420`, `AT3G28960`, and `AT3G55380`, after which
+`bench/materialize_partial_internal_bridges.py` applied only the component-novel
+pair-supported `AT5G66420` bridge and rejected the other two. The official
+Cycle294 point improves three partial transcripts, raises mean transcript
+coverage `0.23454002461339282 -> 0.23478809773889112`, raises truth k-mer recall
+`0.1213099867198782 -> 0.12159675541702655`, and keeps precision `1.0`,
+uncontained contigs `0`, and path-chimeric rate `0.0`. Full/contained/full+
+contained recall remain `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle294/cycle294_performance_summary.tsv`.
+
 Cycle293 starts applying that replacement discipline to the Cycle292
 partial-internal bridge replay. `bench/summarize_partial_internal_bridge_replacements.py`
 now distinguishes bridge-overlapping endpoints from ordinary non-bridge

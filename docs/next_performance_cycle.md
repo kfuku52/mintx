@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 294 adds a guarded junction-slack promotion for partial-internal local
+  walks. The new `bench/validate_partial_internal_local_walks.py
+  --allow-pair-supported-junction-slack` path keeps the default final-junction
+  read-kmer safety strict, but can promote a local walk when the bridge sequence
+  itself is read-kmer safe, the pair-window support is high enough, and the
+  final junction has only a small number of unsupported context k-mers with a
+  high support fraction. This mirrors the paired graph-threading idea used by
+  other transcript assemblers without making globally loose junction support the
+  default.
+
+  On the Cycle293 replay, the strict junction gate selected only the known
+  unsafe `AT3G55380` candidate, which the component-novel pair gate rejected.
+  The Cycle294 slack probe selected `AT5G66420`, `AT3G28960`, and `AT3G55380`;
+  materialization applied only the `AT5G66420` internal bridge (+130 bp between
+  `MinTx_cp121` and `MinTx_cp80`) and rejected the other two by component-novel
+  pair support. The official replay improves three `AT5G66420` partial
+  transcripts with no worsened transcript-level interval, k-mer, terminal-gap,
+  or largest-gap deltas. Strict full, contained, and full+contained recall are
+  still `0.0`, so this remains partial-to-less-partial movement, not yet full
+  conversion.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle284 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.23014938864628148 | 0.11935040062269774 | 1.0 | 0 | 0.0 | 1.0966666666666667 | 329 | 93726 | 1387.2633333333333 |
+  | Cycle293 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23454002461339282 | 0.1213099867198782 | 1.0 | 0 | 0.0 | 1.1533333333333333 | 346 | 100048 | 1386.9833333333333 |
+  | Cycle294 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.1566666666666667 | 347 | 100435 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle294/cycle294_performance_summary.tsv`.
+  The official junction-slack local-walk replay/evaluation is
+  `work/readterm-partial-to-full-cycle294/replay_cycle294_junction_slack_internal_bridges.fa`
+  and
+  `work/readterm-partial-to-full-cycle294/cycle294_junction_slack_internal_bridges.eval.tsv`.
+  Next cycle should pair this bridge promotion with replacement/stitch
+  consolidation so bridge records that safely cover a gap can absorb or replace
+  the adjacent partial fragments instead of only adding another partial record.
 - Cycle 293 starts the replacement/stitch half of partial-to-full conversion
   after the Cycle292 local-walk bridges. The new
   `bench/summarize_partial_internal_bridge_replacements.py` bridge-overlap
