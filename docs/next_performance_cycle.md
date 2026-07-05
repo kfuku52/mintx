@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 264 adds a narrow mate-to-terminal zero-novel extension selector for the
+  partial-to-full route. The Cycle263 ready surface already contained a
+  truth-contained AT1G30814 candidate, but the previous gates rejected it because
+  the source side was a mate-chain record and the materialized path introduced
+  zero component-novel k-mers. The new opt-in
+  `--allow-selected-mate-terminal-zero-novel-extension-bridge` rule treats this
+  as the transcript-assembler-style case where an existing-k-mer, read-pair
+  supported path can be stitched onto a terminal fragment without adding novel
+  sequence. It requires a mate-to-terminal shape, one terminal-record occurrence,
+  zero component-novel k-mers, no read-unsupported k-mers, a real terminal
+  extension, target exact-boundary pair support, source-target seed-pair support,
+  and a chained source mate with enough source candidates and overlap.
+
+  Replaying the Cycle263 terminal/mate-chain surface with this guard selects one
+  bridge: `terminal_mate_bridge_candidate_4`, materialized as a `669` bp
+  AT1G30814 path from `partial_terminal_mate_chain_26` into
+  `partial_terminal_mate_bridge_15`. The extension adds `186` terminal bases,
+  has target exact-boundary pair support `5`, source mate source-candidate count
+  `3`, chained overlap `53`, source-target seed-pair support `2`, zero component
+  novel k-mers, and per-record truth status `truth_contained` with truth k-mer
+  precision `1.0`. For AT1G30814.4, interval coverage improves
+  `0.3294679399727149 -> 0.456343792633015` and the largest gap shrinks
+  `982 -> 796` bases.
+
+  Strict full, contained, and full+contained recall remain `0.0`, so this is not
+  the fullization breakthrough yet. The useful movement is that a previously
+  fragmented transcript interval is now stitched using only existing component
+  k-mers, with no uncontained or chimeric regression. Because the selected path
+  is zero-novel, global k-mer recall does not move; the visible metric gain is
+  mean transcript coverage `0.2268314316210486 -> 0.22725435112991624` and mean
+  largest gap `1388.9766666666667 -> 1388.3566666666666`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle254 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21655991422838067 | 0.1178277953973624 | 1.0 | 0 | 0.0 | 1.05 | 315 | 86220 | 1398.0533333333333 |
+  | Cycle263 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88761 | 1388.9766666666667 |
+  | Cycle264 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22725435112991624 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88947 | 1388.3566666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle264/cycle264_performance_summary.tsv`,
+  with the selected candidate truth join in
+  `work/readterm-partial-to-full-cycle264/cycle264_selected_candidate_truth.tsv`.
+  The next cycle should reuse this zero-novel terminal-stitch pattern to search
+  for multi-step terminal completion, especially cases where adding an existing
+  k-mer path can cross the interval50/75 boundary rather than only increasing
+  mean coverage.
 - Cycle 263 keeps the partial-to-full work on the stitched-path route by
   preventing a regression that appeared after Cycle262. Regenerating the
   terminal/mate-chain surface from

@@ -3269,6 +3269,138 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         )
         self.assertFalse(BRIDGES.selected_row_allowed(stitch_absorbed, args))
 
+    def test_mate_terminal_zero_novel_extension_bypasses_source_and_novel_gates(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            require_safe=False,
+            walk_k=13,
+            ready_min_path_edge_count=2,
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_source_exact_boundary_pair_support=5,
+            min_selected_target_mate_source_candidate_count=3,
+            min_selected_target_mate_min_overlap_bases=60,
+            min_selected_source_target_seed_pair_support=1,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=160,
+            min_selected_terminal_extension_bases=25,
+            min_selected_terminal_gap_closed_fraction=None,
+            max_selected_terminal_gap_overrun_bases=None,
+            max_selected_terminal_gap_remaining_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_read_kmer_support_fraction=0.99,
+            max_selected_read_unsupported_kmers=0,
+            max_selected_read_internal_unsupported_base_spans=0,
+            max_selected_read_longest_unsupported_base_span_bases=0,
+            min_selected_terminal_extension_read_kmer_support_fraction=0.99,
+            max_selected_terminal_extension_read_unsupported_kmers=0,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_component_contained=True,
+            require_selected_component_novel_kmers=True,
+            min_selected_component_novel_kmers=20,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=0.1,
+            min_selected_component_novel_pair_support=2,
+            min_selected_component_novel_pair_supported_kmers=20,
+            min_selected_component_novel_pair_supported_fraction=1.0,
+            min_selected_component_novel_source_pair_support=2,
+            min_selected_component_novel_source_pair_supported_kmers=20,
+            min_selected_component_novel_source_pair_supported_fraction=1.0,
+            max_selected_component_novel_kmers=1,
+            allow_selected_mate_terminal_zero_novel_extension_bridge=True,
+            max_selected_mate_terminal_zero_novel_extension_gap_bases=100,
+            min_selected_mate_terminal_zero_novel_extension_bases=50,
+            min_selected_mate_terminal_zero_novel_extension_seed_pair_support=2,
+            min_selected_mate_terminal_zero_novel_extension_target_exact_boundary_pair_support=2,
+            min_selected_mate_terminal_zero_novel_extension_chained_source_candidate_count=3,
+            min_selected_mate_terminal_zero_novel_extension_chained_overlap_bases=50,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "terminal",
+            "source_component_record": "partial_terminal_mate_chain_26",
+            "target_component_record": "partial_terminal_mate_bridge_15",
+            "source_mate_status": "chained",
+            "source_mate_source_candidate_count": "3",
+            "source_mate_min_overlap_bases": "53",
+            "target_mate_source_candidate_count": "0",
+            "target_mate_min_overlap_bases": "0",
+            "source_terminal_exact_boundary_pair_support": "0",
+            "target_terminal_exact_boundary_pair_support": "5",
+            "source_target_seed_pair_support": "2",
+            "terminal_record_occurrences": "1",
+            "terminal_boundary_extension_bases": "186",
+            "selected_terminal_extension_bases": "186",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "71",
+            "path_min_edge_count": "3",
+            "bridge_sequence": "A" * 669,
+            "selected_read_support_fraction": "1",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "0",
+            "selected_read_longest_unsupported_base_span_bases": "0",
+            "selected_terminal_extension_read_support_fraction": "1",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
+            "selected_terminal_extension_carrier_duplicate": "false",
+            "selected_component_contained": "false",
+            "selected_component_novel_kmers": "0",
+            "selected_component_novel_fraction": "0",
+            "selected_component_novel_pair_supported_kmers": "0",
+            "selected_component_novel_pair_supported_fraction": "1",
+            "selected_component_novel_source_pair_supported_kmers": "0",
+            "selected_component_novel_source_pair_supported_fraction": "1",
+        }
+
+        self.assertTrue(
+            BRIDGES.mate_terminal_zero_novel_extension_bridge_selection_allowed(
+                row,
+                args,
+            )
+        )
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+        self.assertIn(
+            "allow_mate_terminal_zero_novel_extension_bridge",
+            BRIDGES.selection_reason(args),
+        )
+
+        novel = row.copy()
+        novel["selected_component_novel_kmers"] = "1"
+        self.assertFalse(
+            BRIDGES.mate_terminal_zero_novel_extension_bridge_selection_allowed(
+                novel,
+                args,
+            )
+        )
+        self.assertFalse(BRIDGES.selected_row_allowed(novel, args))
+
+        weak_boundary = row.copy()
+        weak_boundary["target_terminal_exact_boundary_pair_support"] = "1"
+        self.assertFalse(
+            BRIDGES.mate_terminal_zero_novel_extension_bridge_selection_allowed(
+                weak_boundary,
+                args,
+            )
+        )
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_boundary, args))
+
+        weak_mate = row.copy()
+        weak_mate["source_mate_min_overlap_bases"] = "49"
+        self.assertFalse(
+            BRIDGES.mate_terminal_zero_novel_extension_bridge_selection_allowed(
+                weak_mate,
+                args,
+            )
+        )
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_mate, args))
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
