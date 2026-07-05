@@ -32,6 +32,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
 
             out = root / "extensions.tsv"
+            selected_out = root / "extensions.selected.tsv"
             summary = root / "summary.tsv"
             fasta = root / "extensions.fa"
             replay = root / "replay.fa"
@@ -57,6 +58,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "4",
                     "--out",
                     str(out),
+                    "--selected-out",
+                    str(selected_out),
                     "--summary-out",
                     str(summary),
                     "--fasta-out",
@@ -77,10 +80,15 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(row["read_support_fraction"], "1")
             self.assertEqual(row["extended_sequence"], "AAAACCCCGGGG")
 
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["extension_id"], row["extension_id"])
+            self.assertEqual(selected_rows[0]["selected"], "true")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_rows"], "1")
             self.assertEqual(summary_row["dropped_source_records"], "1")
             self.assertEqual(summary_row["selected_extension_bases"], "4")
+            self.assertEqual(summary_row["selected_out"], str(selected_out))
             self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCGGGG")
             self.assertEqual(
                 [record[0].split()[0] for record in read_fasta(replay)],

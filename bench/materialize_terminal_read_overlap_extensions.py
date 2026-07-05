@@ -150,6 +150,7 @@ SUMMARY_FIELDS = [
     "left_reads",
     "right_reads",
     "out",
+    "selected_out",
     "fasta_out",
     "replay_out",
 ]
@@ -505,6 +506,7 @@ def main() -> int:
         ),
     )
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--selected-out", type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
@@ -526,6 +528,8 @@ def main() -> int:
     )
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
+    if args.selected_out:
+        write_tsv(args.selected_out, selected, OUTPUT_FIELDS)
     if args.fasta_out:
         write_fasta_records(args.fasta_out, materialized_records(selected))
     if args.replay_out:
@@ -1626,6 +1630,7 @@ def summary_row(
         "left_reads": str(args.left),
         "right_reads": str(args.right),
         "out": str(args.out),
+        "selected_out": str(args.selected_out or ""),
         "fasta_out": str(args.fasta_out or ""),
         "replay_out": str(args.replay_out or ""),
     }

@@ -632,6 +632,14 @@ Cycle297 showed that lowering full-record `--min-read-kmer-support-fraction`
 below `1.0` for those rows quickly introduces uncontained/path-chimeric terminal
 joins, so count-backed terminal overlap evidence should feed bridge/stitch or
 boundary-spanning proofs rather than global read-support relaxation.
+`bench/materialize_terminal_read_overlap_extensions.py --selected-out` writes
+only the rows that actually materialized after duplicate/source/read/sequence
+selection. Use this selected sidecar for strict-delta summaries instead of the
+full candidate TSV; candidate TSVs intentionally include rejected calibration
+rows and can overstate selected activity by orders of magnitude. Cycle302 uses
+the sidecar to show that a strict zero-novel mate-source terminal extension is
+precision-safe but transcript-metric-neutral, while broader read-support
+relaxation still creates uncontained/path-chimeric terminal joins.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

@@ -6,6 +6,49 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 302 adds a selected-row sidecar to
+  `bench/materialize_terminal_read_overlap_extensions.py` via
+  `--selected-out`, matching the bridge/stitch materializers. This keeps delta
+  guards from accidentally treating the full candidate TSV as selected activity,
+  which matters now that most terminal-ladder probes generate thousands of
+  rejected rows but only a small number of truly materialized candidates.
+
+  The official Cycle302 replay tests a narrow zero-novel terminal extension:
+  overlap `20`, extension `55` bp, full read-kmer support, mate-source support
+  `51`, `--zero-novel-reject-existing-sequence`, and minimum zero-novel
+  overlap/mate-source floors `18`/`40`. It selects one left extension from
+  `partial_terminal_mate_bridge_9` and replaces that source, raising assembly
+  bases by `55` while preserving precision `1.0`, uncontained records `0`, and
+  path-chimeric rate `0.0`. It does not improve transcript recall, mean
+  transcript coverage, k-mer recall, or any per-transcript gap metric; the
+  selected sidecar/delta summary records this as `selected_rows=1`,
+  `selected_added_bases=55`, and `changed_transcripts=0`.
+
+  A companion read-support relaxation at `min_read_kmer_support_fraction=0.98`
+  confirms why this cannot be the next broad fullification lever: even in
+  no-drop mode it selects three 5 bp-overlap extensions, all with
+  `mate_source_kmers=0`, and introduces three uncontained/path-chimeric records.
+  Adding a mate-source floor of `25` removes those unsafe rows but leaves no
+  selected novel extension. The next cycle should therefore target the
+  `45` high-coverage terminal-extend backlog with a boundary-container or
+  source-context discriminator, not a global read-support relaxation.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle292 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23454002461339282 | 0.1213099867198782 | 1.0 | 0 | 0.0 | 1.16 | 348 | 100632 | 1386.9833333333333 |
+  | Cycle301 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+  | Cycle302 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100436 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle302/cycle302_performance_summary.tsv`.
+  The official zero-novel replay/evaluation is
+  `work/readterm-partial-to-full-cycle302/replay_cycle302_zero_novel_mate_source.fa`
+  and
+  `work/readterm-partial-to-full-cycle302/cycle302_zero_novel_mate_source.eval.tsv`.
+  The selected sidecar and no-change delta guard are
+  `work/readterm-partial-to-full-cycle302/cycle302_zero_novel_mate_source.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle302/cycle302_zero_novel_mate_source.deltas.summary.tsv`.
 - Cycle 301 returns to the pair-gap/read-chain bridge that earlier cycles found
   for AT1G30814.2, and makes the materializer distinguish truly new read-chain
   sequence from evidence that has already been absorbed into the current source
