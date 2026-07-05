@@ -215,6 +215,82 @@ class ValidatePartialInternalLocalWalksTest(unittest.TestCase):
             self.assertEqual(summary_row["read_kmer_safety_promoted_rows"], "1")
             self.assertEqual(summary_row["selected_rows"], "1")
 
+    def test_component_novel_pair_support_gate_filters_low_pair_local_walk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=10 path=a\n"
+                "AAAACCCCTT\n"
+                ">right len=10 path=b\n"
+                "TTAAAAGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tgap_bases\tpair_support\tanchor_bases\t"
+                "left_anchor_offset\tright_anchor_offset\n"
+                "w1\tseedA\tgene1\ttx1\t\tpair_window_candidate\t"
+                "left\tright\t3\t5\t4\t2\t2\n"
+            )
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text("@r1/1\nCCCCTTGGGTTAAAA\n+\n###############\n")
+            right_reads.write_text("@r1/2\nTACGTACGTACGTAC\n+\n###############\n")
+            out = root / "validations.tsv"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--walk-k",
+                    "4",
+                    "--read-kmer-safety-k",
+                    "2",
+                    "--allow-read-kmer-safe",
+                    "--no-require-safe",
+                    "--low-pair-component-novel-pair-support-below",
+                    "20",
+                    "--component-novel-kmer-k",
+                    "3",
+                    "--min-component-novel-pair-support",
+                    "2",
+                    "--min-low-pair-component-novel-pair-supported-kmers",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["status"], "validated_local_walk")
+            self.assertEqual(row["bridge_sequence"], "GGG")
+            self.assertEqual(row["component_novel_kmer_status"], "fail")
+            self.assertEqual(row["component_novel_pair_supported_kmers"], "0")
+            self.assertEqual(row["component_novel_pair_support_pass"], "false")
+            self.assertEqual(row["materialization_ready"], "false")
+
+            self.assertEqual(read_tsv(selected), [])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["component_novel_pair_support_rejected_rows"], "1")
+            self.assertEqual(summary_row["materialization_ready_rows"], "0")
+            self.assertEqual(summary_row["selected_rows"], "0")
+
     def test_reports_no_walk_without_selected_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

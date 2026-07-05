@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 296 moves the component-novel read-pair discriminator one step
+  upstream into local-walk selection. `bench/validate_partial_internal_local_walks.py`
+  now accepts the same low-pair component-novel pair-support knobs used by
+  `bench/materialize_partial_internal_bridges.py` and can keep otherwise
+  read-kmer-safe local walks out of `selected.tsv` when their proposed bridged
+  record introduces component-novel k-mers with no pair support. This is a
+  selector-stage analogue of the path scoring used by paired-read transcript
+  assemblers: a walk can be unique and read-observed, but it should not become
+  materializer input when the new sequence is not supported by independent read
+  pairs.
+
+  Starting from the Cycle295 assembly, the fresh bridge-target scan found `67`
+  internal-gap targets and pair-window support for all of them. Local-walk
+  validation produced `30` exact-gap walks; without the new component-novel gate
+  it would have selected the known unsafe `AT3G28960` and `AT3G55380` bridges,
+  which the materializer again rejected with `0` pair-supported component-novel
+  k-mers. With the Cycle296 selector gate enabled, `selected_rows` is `0` and
+  `component_novel_pair_support_rejected_rows` is `3` (two `AT3G28960` rows and
+  one `AT3G55380` row after junction safety), so no unsafe bridge is forwarded.
+  The gate also annotates pair-unsupported `AT1G19715` pre-junction-ready walks
+  before the junction guard rejects them. Strict full,
+  contained, and full+contained recall remain `0.0`; this cycle improves the
+  upstream fullification filter rather than the final assembly sequence.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle286 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23036862302961447 | 0.11961327192841707 | 1.0 | 0 | 0.0 | 1.11 | 333 | 95325 | 1387.2633333333333 |
+  | Cycle295 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100178 | 1386.9833333333333 |
+  | Cycle296 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100178 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle296/cycle296_performance_summary.tsv`.
+  The official selector-gated validation/evaluation is
+  `work/readterm-partial-to-full-cycle296/cycle296_component_guard_local_walks.summary.tsv`
+  and
+  `work/readterm-partial-to-full-cycle296/cycle296_component_guard_local_walks.eval.tsv`.
+  Next cycle should use the cleaner selected surface to attack the high-coverage
+  terminal-extend backlog (`44` left-side transcripts) instead of repeatedly
+  rediscovering pair-unsupported internal local walks.
 - Cycle 295 adds an opt-in count-backed endpoint suppression gate for applied
   internal bridges. This is the consolidation half of the Cycle294
   junction-slack bridge: `bench/summarize_partial_internal_bridge_replacements.py`

@@ -7,6 +7,7 @@ import argparse
 import csv
 import gzip
 from collections import Counter, defaultdict, deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,6 +54,12 @@ VALIDATION_FIELDS = [
     "junction_read_kmer_safety_pass",
     "junction_slack_applied",
     "junction_slack_reason",
+    "component_novel_kmer_status",
+    "component_novel_kmer_k",
+    "component_novel_kmers",
+    "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
+    "component_novel_pair_support_pass",
     "bridge_matches_gap",
     "final_sequence_already_present",
     "pre_junction_materialization_ready",
@@ -69,6 +76,7 @@ SUMMARY_FIELDS = [
     "safe_validated_rows",
     "read_kmer_safety_promoted_rows",
     "junction_slack_rows",
+    "component_novel_pair_support_rejected_rows",
     "exact_gap_validated_rows",
     "materialization_ready_rows",
     "existing_sequence_ready_rows",
@@ -106,6 +114,11 @@ SUMMARY_FIELDS = [
     "junction_slack_min_pair_support",
     "junction_slack_max_novel_read_kmers",
     "junction_slack_min_read_kmer_support_fraction",
+    "low_pair_component_novel_pair_support_below",
+    "component_novel_kmer_k",
+    "min_component_novel_pair_support",
+    "min_low_pair_component_novel_pair_supported_kmers",
+    "min_low_pair_component_novel_pair_supported_fraction",
     "max_extra_extension_bases",
     "max_states",
     "validations_out",
@@ -139,6 +152,11 @@ SELECTED_FIELDS = [
     "novel_junction_context_kmers",
     "junction_read_kmer_support_fraction",
     "junction_slack_rows",
+    "component_novel_kmer_status",
+    "component_novel_kmer_k",
+    "component_novel_kmers",
+    "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
     "transcripts",
     "guard_roles",
     "source_candidate_ids",
@@ -165,6 +183,21 @@ class WalkPath:
     states_visited: int
     paths_found: int
     state_limit_hit: bool = False
+
+
+@dataclass(frozen=True)
+class ReadRecord:
+    name: str
+    seq: str
+
+
+@dataclass(frozen=True)
+class ComponentNovelPairEvidence:
+    status: str
+    k: int
+    novel_kmers: int
+    pair_supported_kmers: int
+    pair_supported_fraction: float
 
 
 def main() -> int:
@@ -227,6 +260,39 @@ def main() -> int:
             "the bridge has read-kmer safety evidence"
         ),
     )
+    parser.add_argument(
+        "--low-pair-component-novel-pair-support-below",
+        type=int,
+        default=0,
+        help=(
+            "when positive, require component-novel pair-support evidence before "
+            "low-pair local walks become materialization-ready"
+        ),
+    )
+    parser.add_argument(
+        "--component-novel-kmer-k",
+        type=int,
+        default=0,
+        help="k-mer size for selected bridge component-novel pair-support checks; 0 disables",
+    )
+    parser.add_argument(
+        "--min-component-novel-pair-support",
+        type=int,
+        default=2,
+        help="minimum distinct read pairs required for a component-novel k-mer to count as supported",
+    )
+    parser.add_argument(
+        "--min-low-pair-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help="for low-pair local walks, require this many component-novel k-mers to be pair-supported",
+    )
+    parser.add_argument(
+        "--min-low-pair-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help="for low-pair local walks, require this fraction of component-novel k-mers to be pair-supported",
+    )
     parser.add_argument("--max-extra-extension-bases", type=int, default=50)
     parser.add_argument("--max-states", type=int, default=200000)
     parser.add_argument("--max-paths", type=int, default=2)
@@ -249,6 +315,26 @@ def main() -> int:
         parser.error("--junction-slack-max-novel-read-kmers must be non-negative")
     if not 0 <= args.junction_slack_min_read_kmer_support_fraction <= 1:
         parser.error("--junction-slack-min-read-kmer-support-fraction must be in [0, 1]")
+    if args.low_pair_component_novel_pair_support_below < 0:
+        parser.error("--low-pair-component-novel-pair-support-below must be non-negative")
+    if args.component_novel_kmer_k < 0:
+        parser.error("--component-novel-kmer-k must be non-negative")
+    if args.min_component_novel_pair_support < 1:
+        parser.error("--min-component-novel-pair-support must be positive")
+    if args.min_low_pair_component_novel_pair_supported_kmers < 0:
+        parser.error("--min-low-pair-component-novel-pair-supported-kmers must be non-negative")
+    if args.min_low_pair_component_novel_pair_supported_fraction < 0:
+        parser.error(
+            "--min-low-pair-component-novel-pair-supported-fraction must be non-negative"
+        )
+    if (
+        args.component_novel_kmer_k > 0
+        and args.low_pair_component_novel_pair_support_below <= 0
+    ):
+        parser.error(
+            "--component-novel-kmer-k requires "
+            "--low-pair-component-novel-pair-support-below > 0"
+        )
 
     records = read_fasta_by_name(args.component_fasta)
     rows = [
@@ -259,7 +345,8 @@ def main() -> int:
         and parse_int(row.get("pair_support", "0")) >= args.min_pair_support
         and (not args.require_safe or has_role(row, "safe"))
     ]
-    reads = read_fastx(args.left) + read_fastx(args.right)
+    read_records = read_fastx_records(args.left) + read_fastx_records(args.right)
+    reads = [record.seq for record in read_records]
     graph = build_kmer_graph(reads, args.walk_k, args.min_path_edge_count, args.scan_revcomp_reads)
     safety_kmers = build_read_kmer_set(
         reads,
@@ -269,6 +356,16 @@ def main() -> int:
     junction_safety_kmers = build_read_kmer_set(
         reads,
         args.junction_read_kmer_safety_k,
+        args.scan_revcomp_reads,
+    )
+    component_kmers = build_component_kmer_set(
+        records.values(),
+        args.component_novel_kmer_k,
+        args.scan_revcomp_reads,
+    )
+    read_kmer_pair_counts = build_read_kmer_pair_counts(
+        read_records,
+        args.component_novel_kmer_k,
         args.scan_revcomp_reads,
     )
 
@@ -281,6 +378,8 @@ def main() -> int:
             graph,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
             args,
         )
@@ -308,6 +407,8 @@ def validate_row(
     graph: dict[str, dict[str, int]],
     safety_kmers: set[str],
     junction_safety_kmers: set[str],
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
     existing_sequences: set[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
@@ -324,6 +425,8 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
         )
     left_seq = orient_sequence(left.seq, row.get("left_orientation", "+"))
@@ -339,6 +442,8 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
         )
 
@@ -357,6 +462,8 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
             left_seq,
             right_seq,
@@ -385,6 +492,8 @@ def validate_row(
             None,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
             left_seq,
             right_seq,
@@ -400,6 +509,8 @@ def validate_row(
             walk,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
             left_seq,
             right_seq,
@@ -415,6 +526,8 @@ def validate_row(
             walk,
             safety_kmers,
             junction_safety_kmers,
+            component_kmers,
+            read_kmer_pair_counts,
             existing_sequences,
             left_seq,
             right_seq,
@@ -437,6 +550,8 @@ def validate_row(
         walk,
         safety_kmers,
         junction_safety_kmers,
+        component_kmers,
+        read_kmer_pair_counts,
         existing_sequences,
         left_seq,
         right_seq,
@@ -647,6 +762,49 @@ def pair_supported_junction_slack(
     return {"pass": True, "reason": "pair_supported_bridge_read_kmer_safe_junction_slack"}
 
 
+def component_novel_pair_support_too_low(
+    source: dict[str, str],
+    evidence: ComponentNovelPairEvidence,
+    args: argparse.Namespace,
+) -> bool:
+    if args.low_pair_component_novel_pair_support_below <= 0:
+        return False
+    if args.component_novel_kmer_k <= 0:
+        return False
+    if parse_int(source.get("pair_support", "0")) >= args.low_pair_component_novel_pair_support_below:
+        return False
+    return evidence.status == "fail"
+
+
+def component_novel_pair_evidence(
+    seq: str,
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
+    args: argparse.Namespace,
+) -> ComponentNovelPairEvidence:
+    k = args.component_novel_kmer_k
+    if k <= 0:
+        return ComponentNovelPairEvidence("disabled", 0, 0, 0, 1.0)
+    if not seq:
+        return ComponentNovelPairEvidence("not_evaluated", k, 0, 0, 1.0)
+    novel_kmers = kmers(seq, k) - component_kmers
+    if not novel_kmers:
+        return ComponentNovelPairEvidence("pass", k, 0, 0, 1.0)
+    supported = sum(
+        1
+        for mer in novel_kmers
+        if read_kmer_pair_counts.get(mer, 0) >= args.min_component_novel_pair_support
+    )
+    fraction = supported / len(novel_kmers)
+    status = (
+        "pass"
+        if supported >= args.min_low_pair_component_novel_pair_supported_kmers
+        and fraction >= args.min_low_pair_component_novel_pair_supported_fraction
+        else "fail"
+    )
+    return ComponentNovelPairEvidence(status, k, len(novel_kmers), supported, fraction)
+
+
 def kmers(seq: str, k: int) -> set[str]:
     seq = seq.upper()
     if k <= 0 or len(seq) < k:
@@ -664,6 +822,8 @@ def validation_row(
     walk: WalkPath | None,
     safety_kmers: set[str],
     junction_safety_kmers: set[str],
+    component_kmers: set[str],
+    read_kmer_pair_counts: dict[str, int],
     existing_sequences: set[str] | None = None,
     left_seq: str = "",
     right_seq: str = "",
@@ -690,6 +850,12 @@ def validation_row(
     safety = bridge_read_kmer_safety(bridge, safety_kmers, args)
     junction_safety = junction_read_kmer_safety(left_seq, bridge, right_seq, junction_safety_kmers, args)
     junction_slack = pair_supported_junction_slack(source, safety, junction_safety, args)
+    component_novel_evidence = component_novel_pair_evidence(
+        left_seq + bridge + right_seq if bridge and left_seq and right_seq else "",
+        component_kmers,
+        read_kmer_pair_counts,
+        args,
+    )
     safe_role = has_role(source, "safe")
     read_kmer_promoted = (
         args.allow_read_kmer_safe
@@ -717,9 +883,15 @@ def validation_row(
         and walk.min_edge_count >= args.ready_min_path_edge_count
     )
     pre_junction_ready = (exact_ready or shrink_ready) and safety["pass"]
+    component_novel_pair_support_pass = not component_novel_pair_support_too_low(
+        source,
+        component_novel_evidence,
+        args,
+    )
     ready = (
         pre_junction_ready
         and (junction_safety["pass"] or junction_slack["pass"])
+        and component_novel_pair_support_pass
         and not final_sequence_already_present
     )
     return {
@@ -764,6 +936,18 @@ def validation_row(
         "junction_read_kmer_safety_pass": "true" if junction_safety["pass"] else "false",
         "junction_slack_applied": "true" if junction_slack["pass"] else "false",
         "junction_slack_reason": str(junction_slack["reason"]),
+        "component_novel_kmer_status": component_novel_evidence.status,
+        "component_novel_kmer_k": str(component_novel_evidence.k),
+        "component_novel_kmers": str(component_novel_evidence.novel_kmers),
+        "component_novel_pair_supported_kmers": str(
+            component_novel_evidence.pair_supported_kmers
+        ),
+        "component_novel_pair_supported_fraction": (
+            f"{component_novel_evidence.pair_supported_fraction:.12g}"
+        ),
+        "component_novel_pair_support_pass": (
+            "true" if component_novel_pair_support_pass else "false"
+        ),
         "bridge_matches_gap": "true" if bridge_matches_gap else "false",
         "final_sequence_already_present": "true" if final_sequence_already_present else "false",
         "pre_junction_materialization_ready": "true" if pre_junction_ready else "false",
@@ -849,6 +1033,15 @@ def selected_rows(
                 ),
                 "junction_slack_rows": str(
                     sum(item.get("junction_slack_applied") == "true" for item in group)
+                ),
+                "component_novel_kmer_status": row.get("component_novel_kmer_status", ""),
+                "component_novel_kmer_k": row.get("component_novel_kmer_k", ""),
+                "component_novel_kmers": row.get("component_novel_kmers", ""),
+                "component_novel_pair_supported_kmers": row.get(
+                    "component_novel_pair_supported_kmers", ""
+                ),
+                "component_novel_pair_supported_fraction": row.get(
+                    "component_novel_pair_supported_fraction", ""
                 ),
                 "transcripts": unique_join(item.get("transcript", "") for item in group),
                 "guard_roles": unique_join(
@@ -947,6 +1140,17 @@ def summary_row(
         "junction_slack_rows": str(
             sum(row.get("junction_slack_applied") == "true" for row in validations)
         ),
+        "component_novel_pair_support_rejected_rows": str(
+            sum(
+                row.get("pre_junction_materialization_ready") == "true"
+                and (
+                    row.get("junction_read_kmer_safety_pass") == "true"
+                    or row.get("junction_slack_applied") == "true"
+                )
+                and row.get("component_novel_pair_support_pass") == "false"
+                for row in validations
+            )
+        ),
         "exact_gap_validated_rows": str(
             sum(
                 row.get("status") == "validated_local_walk"
@@ -1032,6 +1236,17 @@ def summary_row(
         "junction_slack_min_read_kmer_support_fraction": str(
             args.junction_slack_min_read_kmer_support_fraction
         ),
+        "low_pair_component_novel_pair_support_below": str(
+            args.low_pair_component_novel_pair_support_below
+        ),
+        "component_novel_kmer_k": str(args.component_novel_kmer_k),
+        "min_component_novel_pair_support": str(args.min_component_novel_pair_support),
+        "min_low_pair_component_novel_pair_supported_kmers": str(
+            args.min_low_pair_component_novel_pair_supported_kmers
+        ),
+        "min_low_pair_component_novel_pair_supported_fraction": str(
+            args.min_low_pair_component_novel_pair_supported_fraction
+        ),
         "max_extra_extension_bases": str(args.max_extra_extension_bases),
         "max_states": str(args.max_states),
         "validations_out": str(args.out),
@@ -1077,24 +1292,28 @@ def read_fasta(path: Path) -> list[FastaRecord]:
 
 
 def read_fastx(path: Path) -> list[str]:
+    return [record.seq for record in read_fastx_records(path)]
+
+
+def read_fastx_records(path: Path) -> list[ReadRecord]:
     with open_text_maybe_gzip(path) as handle:
         first = handle.readline()
         if not first:
             return []
         handle.seek(0)
         if first.startswith("@"):
-            return read_fastq_sequences(handle)
-        return read_fasta_sequences(handle)
+            return read_fastq_records(handle)
+        return read_fasta_records(handle)
 
 
 def open_text_maybe_gzip(path: Path):
     return gzip.open(path, "rt") if path.suffix == ".gz" else path.open()
 
 
-def read_fastq_sequences(handle) -> list[str]:
-    reads: list[str] = []
+def read_fastq_records(handle) -> list[ReadRecord]:
+    reads: list[ReadRecord] = []
     while True:
-        name = handle.readline()
+        name = handle.readline().strip()
         if not name:
             return reads
         seq = handle.readline().strip().upper()
@@ -1102,25 +1321,67 @@ def read_fastq_sequences(handle) -> list[str]:
         qual = handle.readline()
         if not seq or not plus or not qual:
             raise ValueError("truncated FASTQ record")
-        reads.append(seq)
+        reads.append(ReadRecord(name[1:] if name.startswith("@") else name, seq))
 
 
-def read_fasta_sequences(handle) -> list[str]:
-    records: list[str] = []
+def read_fasta_records(handle) -> list[ReadRecord]:
+    records: list[ReadRecord] = []
+    name = ""
     parts: list[str] = []
     for raw in handle:
         line = raw.strip()
         if not line:
             continue
         if line.startswith(">"):
-            if parts:
-                records.append("".join(parts).upper())
+            if name:
+                records.append(ReadRecord(name, "".join(parts).upper()))
                 parts = []
+            name = line[1:]
         else:
             parts.append(line)
-    if parts:
-        records.append("".join(parts).upper())
+    if name:
+        records.append(ReadRecord(name, "".join(parts).upper()))
     return records
+
+
+def build_component_kmer_set(
+    records: Iterable[FastaRecord],
+    k: int,
+    scan_revcomp: bool,
+) -> set[str]:
+    if k <= 0:
+        return set()
+    out: set[str] = set()
+    for record in records:
+        for seq in oriented_reads(record.seq, scan_revcomp):
+            out.update(kmers(seq, k))
+    return out
+
+
+def build_read_kmer_pair_counts(
+    reads: Iterable[ReadRecord],
+    k: int,
+    scan_revcomp: bool,
+) -> dict[str, int]:
+    if k <= 0:
+        return {}
+    pair_sets: dict[str, set[str]] = {}
+    for read in reads:
+        pair_id = read_pair_id(read.name)
+        observed: set[str] = set()
+        for seq in oriented_reads(read.seq, scan_revcomp):
+            observed.update(kmers(seq, k))
+        for mer in observed:
+            pair_sets.setdefault(mer, set()).add(pair_id)
+    return {mer: len(pair_ids) for mer, pair_ids in pair_sets.items()}
+
+
+def read_pair_id(name: str) -> str:
+    first = name.split()[0] if name.split() else name
+    for suffix in ("/1", "/2"):
+        if first.endswith(suffix):
+            return first[: -len(suffix)]
+    return first
 
 
 def oriented_reads(seq: str, scan_revcomp: bool) -> list[str]:

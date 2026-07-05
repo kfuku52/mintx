@@ -51,6 +51,25 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle296 moves the low-pair component-novel read-pair discriminator into
+`bench/validate_partial_internal_local_walks.py` so local-walk selection can
+reject unsupported bridge walks before writing materializer input. Enable
+`--low-pair-component-novel-pair-support-below` with
+`--component-novel-kmer-k` and the matching supported-kmer/fraction floors when
+running broad `--no-require-safe` read-kmer-safe local-walk sweeps. On the
+Arabidopsis degraded seed3 Cycle295 assembly, the bridge-target scan produced
+`67` internal-gap targets and `30` exact-gap local walks; the new selector gate
+rejected `3` junction-safe low-pair walks with zero pair-supported
+component-novel k-mers and selected `0` rows. It also annotates additional
+pre-junction-ready unsupported walks that the junction guard rejects. That
+preserves the Cycle295
+assembly metrics exactly: full/contained/full+contained recall `0.0`, partial
+recall `0.6666666666666666`, interval-50 recall `0.17`, mean transcript
+coverage `0.23478809773889112`, k-mer recall `0.12159675541702655`, precision
+`1.0`, uncontained contigs `0`, path-chimeric rate `0.0`, and record inflation
+`1.15`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle296/cycle296_performance_summary.tsv`.
+
 Cycle295 extends the partial-internal bridge replacement audit with an opt-in
 count-backed pair-support gate. In addition to the existing fraction-backed
 `bridge_pair_validated_suppression_candidate`,
