@@ -6679,6 +6679,55 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 338 Performance Snapshot
+
+Cycle 338 is recorded under `work/readterm-partial-to-full-cycle338/`. The
+mutating replay is `cycle338_contained_mate_order.replay.fa`: it starts from
+the Cycle337 chained residual exact-closure replay and adds a narrowly gated
+mate-chain ordering bridge in
+`bench/probe_partial_terminal_mate_chain_bridges.py`. The new
+`degraded-terminal-mate-contained-order-v1` preset enables zero-novel
+mate-chain order bridges and also requires that selected rows come from that
+family via `--require-selected-zero-novel-mate-chain-order-bridge`. This uses a
+paired-end path-order signal, in the same broad class of evidence used by graph
+assemblers to order/extend paths, but keeps the official MinTx replay bounded
+to bridges that add no novel mate-chain sequence and remain contained in the
+component context.
+
+A broad retained-terminal mate-graph diagnostic selected 27 rows and improved
+some coverage counters, but it was not safe enough for the official replay:
+precision fell to `0.9904285569208896`, uncontained contigs rose to `14`, and
+chimeric rate rose to `0.03056768558951965`. Cycle338 therefore keeps that
+run diagnostic-only and selects just two contained order rows:
+`terminal_mate_bridge_candidate_151` for `AT3G63400` and
+`terminal_mate_bridge_candidate_222` for `AT1G67260`.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle328 | 328 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24338886744185112 | 0.12623967718038093 | 1.0 | 0 | 0.0 | 1.3266666666666667 | 398 | 119084 | 1381.5633333333333 |
+| Cycle337 | 337 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24842674709791793 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4366666666666668 | 431 | 129419 | 1374.86 |
+| Cycle338 | 338 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43 | 0.18666666666666668 | 0.06333333333333334 | 0.249513217118427 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4433333333333334 | 433 | 129822 | 1373.7766666666666 |
+
+Cycle 338 delta versus Cycle 337: selected rows `2`, selected added bases `0`,
+changed transcripts `2`, interval-improved transcripts `2`, status-improved
+transcripts `1`, interval-25 delta `+1`, interval coverage delta sum
+`0.325941`, terminal-gap delta sum `-1951`, and largest-gap delta sum `-325`.
+`AT3G63400.2` moves from missing to partial with transcript coverage
+`0 -> 0.112052`, terminal gap `3070 -> 1363`, and largest gap
+`1535 -> 1247`. `AT1G67260.1` stays partial but improves from coverage
+`0.137963 -> 0.351852`, gains interval-25 coverage, and shrinks terminal gap
+`931 -> 687`. Strict full recall is still flat, so this is a safe
+partial-to-full stepping stone rather than a completed full conversion.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.replay.fa`,
+`work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.eval.tsv`,
+`work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.selected.tsv`,
+`work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.deltas.tsv`,
+`work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle338/cycle338_performance_summary.tsv`.
+
 ## Cycle 337 Performance Snapshot
 
 Cycle 337 is recorded under `work/readterm-partial-to-full-cycle337/`. The

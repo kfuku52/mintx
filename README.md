@@ -856,6 +856,25 @@ left-side gap; mean transcript coverage moves
 `0.24841410645458253 -> 0.24842674709791793`, with precision `1.0`,
 uncontained contigs `0`, and chimeric rate `0.0`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle337/cycle337_performance_summary.tsv`.
+
+Cycle338 shifts the partial-to-full work from single-end residual closure to a
+paired-end/mate-chain ordering gate, similar in spirit to the mate-supported
+path ordering used by graph transcript assemblers but kept conservative inside
+MinTx. The new
+`degraded-terminal-mate-contained-order-v1` preset in
+`bench/probe_partial_terminal_mate_chain_bridges.py` requires selected rows to
+come from the zero-novel mate-chain order family. A broader retained-terminal
+mate-graph diagnostic selected 27 rows but dropped precision to
+`0.9904285569208896`, created `14` uncontained contigs, and raised chimeric
+rate to `0.03056768558951965`, so it remains diagnostic-only. The official
+Cycle338 replay starts from Cycle337 and selects only two contained order rows
+(`terminal_mate_bridge_candidate_151` and `terminal_mate_bridge_candidate_222`).
+Strict full, contained, and full-or-contained recall remain flat, but partial
+recall moves `0.66 -> 0.6633333333333333`, interval-25 recall moves
+`0.4266666666666667 -> 0.43`, and mean transcript coverage moves
+`0.24842674709791793 -> 0.249513217118427` while preserving precision `1.0`,
+uncontained contigs `0`, and chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle338/cycle338_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

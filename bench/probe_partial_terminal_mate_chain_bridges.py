@@ -215,6 +215,7 @@ SUMMARY_FIELDS = [
     "selected_terminal_extension_read_support_fraction_filtered_rows",
     "selected_terminal_extension_read_unsupported_filtered_rows",
     "selected_terminal_extension_carrier_duplicate_filtered_rows",
+    "selected_zero_novel_mate_chain_order_required_filtered_rows",
     "selected_component_contained_filtered_rows",
     "selected_component_novel_required_filtered_rows",
     "selected_component_novel_min_filtered_rows",
@@ -436,6 +437,7 @@ SUMMARY_FIELDS = [
     "min_selected_paired_mate_chain_component_novel_pair_supported_kmers",
     "min_selected_paired_mate_chain_component_novel_pair_supported_fraction",
     "allow_selected_zero_novel_mate_chain_order_bridge",
+    "require_selected_zero_novel_mate_chain_order_bridge",
     "max_selected_zero_novel_mate_chain_order_gap_bases",
     "min_selected_zero_novel_mate_chain_order_overlap_bases",
     "min_selected_zero_novel_mate_chain_order_chained_source_candidate_count",
@@ -510,6 +512,21 @@ PARTIAL_TO_FULL_SELECTION_PRESETS = {
         "allow_selected_zero_novel_contained_mate_subpath_bridge": True,
         "reject_selected_reverse_mate_zero_novel_terminal_bridge": True,
         "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge": True,
+        "drop_terminal_records": False,
+        "drop_selected_contained_terminal_records": False,
+    },
+    "degraded-terminal-mate-contained-order-v1": {
+        "terminal_orientations": "plus",
+        "mate_orientations": "both",
+        "require_safe": False,
+        "require_selected_terminal_bridge": True,
+        "min_selected_read_kmer_support_fraction": 1.0,
+        "max_selected_read_unsupported_kmers": 0,
+        "selected_read_kmer_support_k": 25,
+        "selected_read_kmer_support_min_count": 1,
+        "selected_component_kmer_k": 25,
+        "allow_selected_zero_novel_mate_chain_order_bridge": True,
+        "require_selected_zero_novel_mate_chain_order_bridge": True,
         "drop_terminal_records": False,
         "drop_selected_contained_terminal_records": False,
     },
@@ -2241,6 +2258,15 @@ def main() -> int:
             "allow a contained, zero-component-novel mate-chain ordering bridge "
             "to bypass terminal-source, terminal-extension, source-target seed, "
             "component-contained, and component-novel support gates"
+        ),
+    )
+    parser.add_argument(
+        "--require-selected-zero-novel-mate-chain-order-bridge",
+        action="store_true",
+        help=(
+            "require selected bridge rows to match the zero-novel mate-chain "
+            "ordering family, filtering generic mate-chain rows that only pass "
+            "the broad selection gates"
         ),
     )
     parser.add_argument(
@@ -4834,6 +4860,18 @@ def selected_row_allowed(
     if not selected_bridge_id_filter_allowed(row, args):
         return False
     if (
+        getattr(
+            args,
+            "require_selected_zero_novel_mate_chain_order_bridge",
+            False,
+        )
+        and not zero_novel_mate_chain_order_bridge_selection_allowed(
+            row,
+            args,
+        )
+    ):
+        return False
+    if (
         args.require_selected_terminal_bridge
         and not terminal_bridge_row(row)
         and not low_novel_chained_mate_bridge_selection_allowed(row, args)
@@ -6994,6 +7032,20 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_zero_novel_mate_chain_order_required_filtered_rows": str(
+            sum(
+                getattr(
+                    args,
+                    "require_selected_zero_novel_mate_chain_order_bridge",
+                    False,
+                )
+                and not zero_novel_mate_chain_order_bridge_selection_allowed(
+                    row,
+                    args,
+                )
+                for row in ready_rows
+            )
+        ),
         "selected_component_contained_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -8099,6 +8151,13 @@ def summary_row(
         ),
         "allow_selected_zero_novel_contained_mate_subpath_bridge": str(
             args.allow_selected_zero_novel_contained_mate_subpath_bridge
+        ).lower(),
+        "require_selected_zero_novel_mate_chain_order_bridge": str(
+            getattr(
+                args,
+                "require_selected_zero_novel_mate_chain_order_bridge",
+                False,
+            )
         ).lower(),
         "min_selected_zero_novel_contained_mate_subpath_gap_bases": str(
             args.min_selected_zero_novel_contained_mate_subpath_gap_bases
@@ -11375,6 +11434,15 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{paired_mate_chain_extra_filters}"
         )
     if getattr(args, "allow_selected_zero_novel_mate_chain_order_bridge", False):
+        require_filter = (
+            ";require_zero_novel_mate_chain_order_bridge"
+            if getattr(
+                args,
+                "require_selected_zero_novel_mate_chain_order_bridge",
+                False,
+            )
+            else ""
+        )
         component_filters += (
             ";allow_zero_novel_mate_chain_order_bridge"
             ";zero_novel_mate_chain_order_gap<="
@@ -11385,6 +11453,7 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_zero_novel_mate_chain_order_chained_source_candidate_count}"
             ";zero_novel_mate_chain_order_chained_overlap>="
             f"{args.min_selected_zero_novel_mate_chain_order_chained_overlap_bases}"
+            f"{require_filter}"
         )
     if getattr(args, "allow_selected_zero_novel_contained_mate_subpath_bridge", False):
         stitch_filter = (

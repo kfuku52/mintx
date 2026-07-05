@@ -28,6 +28,34 @@ MODULE_SPEC.loader.exec_module(BRIDGES)
 
 
 class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
+    def test_contained_order_preset_requires_that_family(self) -> None:
+        args = SimpleNamespace(
+            partial_to_full_selection_preset=(
+                "degraded-terminal-mate-contained-order-v1"
+            )
+        )
+
+        BRIDGES.apply_partial_to_full_selection_preset(args)
+
+        self.assertFalse(args.require_safe)
+        self.assertTrue(args.require_selected_terminal_bridge)
+        self.assertEqual(args.terminal_orientations, "plus")
+        self.assertEqual(args.mate_orientations, "both")
+        self.assertTrue(args.allow_selected_zero_novel_mate_chain_order_bridge)
+        self.assertTrue(
+            args.require_selected_zero_novel_mate_chain_order_bridge
+        )
+        self.assertFalse(
+            getattr(args, "allow_selected_paired_mate_chain_bridge", False)
+        )
+        self.assertFalse(
+            getattr(
+                args,
+                "allow_selected_zero_novel_contained_mate_subpath_bridge",
+                False,
+            )
+        )
+
     def test_paired_mate_chain_bridge_can_require_pair_supported_near_gap(
         self,
     ) -> None:
@@ -4439,6 +4467,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             min_selected_component_novel_source_pair_supported_fraction=1.0,
             max_selected_component_novel_kmers=0,
             allow_selected_zero_novel_mate_chain_order_bridge=True,
+            require_selected_zero_novel_mate_chain_order_bridge=False,
             max_selected_zero_novel_mate_chain_order_gap_bases=0,
             min_selected_zero_novel_mate_chain_order_overlap_bases=5,
             min_selected_zero_novel_mate_chain_order_chained_source_candidate_count=2,
@@ -4485,6 +4514,19 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "allow_zero_novel_mate_chain_order_bridge",
             BRIDGES.selection_reason(args),
         )
+
+        args.require_selected_zero_novel_mate_chain_order_bridge = True
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+        self.assertIn(
+            "require_zero_novel_mate_chain_order_bridge",
+            BRIDGES.selection_reason(args),
+        )
+
+        generic_mate_row = row.copy()
+        generic_mate_row["selected_component_contained"] = "false"
+        generic_mate_row["selected_component_novel_kmers"] = "25"
+        generic_mate_row["selected_component_novel_fraction"] = "0.2"
+        self.assertFalse(BRIDGES.selected_row_allowed(generic_mate_row, args))
 
         gapped = row.copy()
         gapped["gap_equivalent_bases"] = "1"

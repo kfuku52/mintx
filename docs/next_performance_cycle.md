@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 338 moves the partial-to-full work onto a stricter paired-end
+  mate-chain ordering gate. The new
+  `degraded-terminal-mate-contained-order-v1` preset in
+  `bench/probe_partial_terminal_mate_chain_bridges.py` requires selected rows
+  to satisfy the zero-novel mate-chain order family via
+  `--require-selected-zero-novel-mate-chain-order-bridge`. A broader retained
+  mate-graph diagnostic selected 27 rows and moved coverage counters, but it
+  also produced precision `0.9904285569208896`, `14` uncontained contigs, and
+  chimeric rate `0.03056768558951965`, so Cycle338 keeps it diagnostic-only.
+  The official replay starts from Cycle337 and selects only two contained order
+  rows, `terminal_mate_bridge_candidate_151` and
+  `terminal_mate_bridge_candidate_222`.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, and full-or-contained recall remains `0.006666666666666667`. The
+  useful movement is safe partial expansion: partial recall moves
+  `0.66 -> 0.6633333333333333`, interval-25 recall moves
+  `0.4266666666666667 -> 0.43`, mean transcript coverage moves
+  `0.24842674709791793 -> 0.249513217118427`, and mean largest gap improves
+  `1374.86 -> 1373.7766666666666` while precision remains `1.0`,
+  uncontained remains `0`, and chimeric remains `0.0`. The official delta has
+  two changed transcripts: `AT3G63400.2` moves from missing to partial, and
+  `AT1G67260.1` gains interval-25 coverage.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle328 | 328 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24338886744185112 | 0.12623967718038093 | 1.0 | 0 | 0.0 | 1.3266666666666667 | 398 | 119084 | 1381.5633333333333 |
+  | Cycle337 | 337 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24842674709791793 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4366666666666668 | 431 | 129419 | 1374.86 |
+  | Cycle338 | 338 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43 | 0.18666666666666668 | 0.06333333333333334 | 0.249513217118427 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4433333333333334 | 433 | 129822 | 1373.7766666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle338/cycle338_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.replay.fa`,
+  `work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle338/cycle338_contained_mate_order.selected.tsv`.
+  The next pass should use this safe order evidence as a seed, but attach it to
+  actual terminal/internal gap closure: prioritize high-coverage partials whose
+  mate-chain order rows are contained, then require either source-side
+  extension, contained-subpath stitching, or exact terminal-gap shrinkage before
+  accepting a replay. That is the likely path from partial expansion to strict
+  full conversion.
+
 - Cycle 337 adds a chained residual exact-closure gate for the already
   extended terminal records. The new
   `--allow-trimmed-exact-chained-read-kmer-safe-terminal-extension` option in
