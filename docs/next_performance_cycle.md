@@ -6,6 +6,54 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 255 advances the partial-to-full bridge path by adding a separate
+  tight-gap pair-supported mate-singleton bridge gate. Cycle254 deliberately
+  kept the near-gap singleton gate at gap `<=1`, leaving the safe-looking
+  AT4G27830 gap-6 candidate as a follow-up. The new opt-in
+  `--allow-selected-tight-gap-pair-supported-mate-singleton-bridge` is that
+  explicit proof: it keeps the same mate-to-mate singleton shape guard as the
+  near-gap gate, but allows a small positive gap only when component novelty is
+  bounded and most novel k-mers are independently read-pair supported. The
+  accepted Cycle255 setting caps gap-equivalent bases at `6`, component-novel
+  k-mers at `160`, and requires at least `120` pair-supported component-novel
+  k-mers at fraction `0.9`.
+
+  Starting from the official Cycle254 replay, the regenerated surface contains
+  `376` terminal targets, `371` exact-boundary pair-supported pair-window rows,
+  `418` terminal mate-sequence candidates, and `296` mate-chain/singleton
+  records. The probe exposes `114` ready local-walk bridges and selects exactly
+  one tight-gap singleton bridge: `terminal_mate_bridge_candidate_35` for
+  AT4G27830, the Cycle255 equivalent of the previous candidate `36`. It joins
+  `partial_terminal_mate_single_136` to `partial_terminal_mate_single_126`
+  with gap `6`, `142` component-novel k-mers, `129/142` pair-supported novel
+  k-mers, full selected read-kmer support (`142/142`), and no contained,
+  uncontained, or chimeric fallout. The lower-fraction gap-6 AT1G66852 pattern
+  rejected in Cycle254 remains below this gate (`72/90`, fraction `0.8`).
+
+  This is still a partial-coverage conversion, not a strict fullization
+  breakthrough. Full, contained, and full+contained recall remain `0`, and
+  partial recall remains `0.6533333333333333`. Interval25 recall is unchanged
+  from Cycle254 at `0.37`, but mean transcript coverage increases from
+  `0.21655991422838067` to `0.21712420482399328`, and k-mer recall increases
+  from `0.1178277953973624` to `0.11827843192145268`. K-mer precision remains
+  `1.0`, uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+  The all-transcript delta guard passes with `2` interval-improved rows, `2`
+  k-mer-improved rows, and `0` interval/k-mer/status/full losses.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle245 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+  | Cycle254 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21655991422838067 | 0.1178277953973624 | 1.0 | 0 | 0.0 | 1.05 | 315 | 86220 | 1398.0533333333333 |
+  | Cycle255 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21712420482399328 | 0.11827843192145268 | 1.0 | 0 | 0.0 | 1.0533333333333332 | 316 | 86376 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle255/cycle255_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle255/cycle255_performance_details.tsv`.
+  The next fullization cycle should use the AT4G27830 bridge as a new compact
+  anchor and look for an actual terminal extension or stitch that moves
+  interval75/full/contained recall, instead of further widening singleton gap
+  tolerances without a second independent proof.
 - Cycle 254 advances the partial-to-full bridge path by adding a narrow
   near-gap pair-supported mate-singleton bridge gate. This borrows the useful
   paired/scaffold idea from other short-read transcript assemblers, but keeps

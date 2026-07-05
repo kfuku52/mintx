@@ -369,10 +369,21 @@ for AT1G04310, AT1G45223, and AT4G29950. The guarded replay improved
 interval25 recall, mean transcript coverage, and k-mer recall while preserving
 precision `1.0`, `0` uncontained records, and path-chimeric rate `0.0`; strict
 full/contained recall remained `0.0`, so this is a safe partial-coverage
-bridge, not yet fullization. Do not raise the near-gap ceiling by reusing this
-gate silently: the safe-looking gap-6 candidate from Cycle254 needs its own
-explicit proof, and broader diagnostics that lowered precision or created
-uncontained/path-chimeric records remain rejected.
+bridge, not yet fullization.
+For small positive-gap mate-to-mate singleton rows, use a different proof
+instead of raising the near-gap ceiling. The Cycle255 opt-in
+`--allow-selected-tight-gap-pair-supported-mate-singleton-bridge` keeps the
+same mate-singleton shape guard but allows gap `<=6` only when component
+novelty is bounded and most novel k-mers are pair-supported. Cycle255 used
+component-novel k-mers `<=160`, pair-supported novel k-mers `>=120`, and
+pair-supported fraction `>=0.9`; it selected one AT4G27830 gap-6 bridge with
+`129/142` pair-supported novel k-mers. The guarded replay improved mean
+transcript coverage and k-mer recall while preserving precision `1.0`, `0`
+uncontained records, and path-chimeric rate `0.0`; strict full/contained
+recall remained `0.0`. Do not widen this gate without a second independent
+proof: lower-fraction gap-6 diagnostics such as AT1G66852 (`72/90`, fraction
+`0.8`) remain rejected because they previously introduced uncontained/chimeric
+risk.
 For constructive terminal-to-mate stitching, the same source-anchored evidence
 can be used as a secondary path rather than only as a reject gate. Set
 `--allow-selected-source-anchored-zero-extension-stitch` when a zero
