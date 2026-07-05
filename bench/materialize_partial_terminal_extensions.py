@@ -104,6 +104,8 @@ SUMMARY_FIELDS = [
     "read_kmer_safety_promoted_rows",
     "near_closed_read_kmer_safe_rows",
     "applied_near_closed_read_kmer_safe_rows",
+    "exact_closed_read_kmer_safe_rows",
+    "applied_exact_closed_read_kmer_safe_rows",
     "support_bypassed_rows",
     "applied_support_bypassed_rows",
     "mate_containment_bypassed_rows",
@@ -130,6 +132,7 @@ SUMMARY_FIELDS = [
     "terminal_record_filters",
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
+    "allow_exact_closed_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
@@ -167,6 +170,10 @@ SUMMARY_FIELDS = [
 
 
 DNA_COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS = {
+    "near_closed_read_kmer_safe",
+    "exact_closed_read_kmer_safe_terminal_extension",
+}
 
 
 @dataclass(frozen=True)
@@ -264,6 +271,14 @@ def main() -> int:
         help=(
             "allow non-safe-role candidates only when extension-boundary k-mers "
             "pass read-kmer safety and the candidate nearly closes its terminal gap"
+        ),
+    )
+    parser.add_argument(
+        "--allow-exact-closed-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow non-safe-role candidates when extension-boundary k-mers pass "
+            "read-kmer safety and the candidate exactly closes its terminal gap"
         ),
     )
     parser.add_argument(
@@ -1073,6 +1088,11 @@ def read_kmer_safe_promotion_reason(
         return ""
     if args.allow_read_kmer_safe:
         return "read_kmer_safe"
+    if (
+        args.allow_exact_closed_read_kmer_safe_terminal_extension
+        and exact_closed_terminal_extension(row)
+    ):
+        return "exact_closed_read_kmer_safe_terminal_extension"
     if not args.allow_near_closed_read_kmer_safe:
         return ""
     if (
@@ -1084,6 +1104,14 @@ def read_kmer_safe_promotion_reason(
     if max_remaining >= 0 and candidate_gap_remaining_bases(row) > max_remaining:
         return ""
     return "near_closed_read_kmer_safe"
+
+
+def exact_closed_terminal_extension(row: dict[str, str]) -> bool:
+    return (
+        candidate_gap_closed_fraction(row) >= 1.0
+        and candidate_gap_remaining_bases(row) == 0
+        and candidate_gap_overrun_bases(row) == 0
+    )
 
 
 def component_novel_pair_support_promotion_reason(
@@ -1163,7 +1191,10 @@ def support_gate_bypass_reason(
 ) -> str:
     if not args.allow_exact_closed_read_kmer_safe_mate_confirmed_singleton:
         return ""
-    if row.get("read_kmer_safe_promotion_reason", "") != "near_closed_read_kmer_safe":
+    if (
+        row.get("read_kmer_safe_promotion_reason", "")
+        not in EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS
+    ):
         return ""
     if args.read_kmer_safety_k <= 0 or not safety.passes:
         return ""
@@ -1191,7 +1222,10 @@ def mate_containment_bypass_reason(
 ) -> str:
     if not args.allow_exact_closed_read_kmer_safe_mate_bypass:
         return ""
-    if row.get("read_kmer_safe_promotion_reason", "") != "near_closed_read_kmer_safe":
+    if (
+        row.get("read_kmer_safe_promotion_reason", "")
+        not in EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS
+    ):
         return ""
     if args.read_kmer_safety_k <= 0 or not safety.passes:
         return ""
@@ -1333,6 +1367,12 @@ def summary_row(
         for row in applied_rows
         if row.get("read_kmer_safe_promotion_reason", "") == "near_closed_read_kmer_safe"
     ]
+    exact_closed_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "exact_closed_read_kmer_safe_terminal_extension"
+    ]
     support_bypassed = [
         row
         for row in applied_rows
@@ -1416,6 +1456,10 @@ def summary_row(
         "applied_near_closed_read_kmer_safe_rows": str(
             sum(row.get("status") == "applied" for row in near_closed_read_kmer_safe)
         ),
+        "exact_closed_read_kmer_safe_rows": str(len(exact_closed_read_kmer_safe)),
+        "applied_exact_closed_read_kmer_safe_rows": str(
+            sum(row.get("status") == "applied" for row in exact_closed_read_kmer_safe)
+        ),
         "support_bypassed_rows": str(len(support_bypassed)),
         "applied_support_bypassed_rows": str(
             sum(row.get("status") == "applied" for row in support_bypassed)
@@ -1457,6 +1501,11 @@ def summary_row(
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "allow_near_closed_read_kmer_safe": (
             "true" if args.allow_near_closed_read_kmer_safe else "false"
+        ),
+        "allow_exact_closed_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_exact_closed_read_kmer_safe_terminal_extension
+            else "false"
         ),
         "allow_component_novel_pair_supported": (
             "true" if args.allow_component_novel_pair_supported else "false"

@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 275 moves the partial-to-full work from the exhausted
+  terminal-to-mate bridge surface back to direct terminal extension, but keeps
+  the gate deliberately exact. The Cycle274 `maxext800` surface was audited
+  candidate-by-candidate against the official Cycle274 replay:
+  `80` high-precision/truth-contained non-conflicting candidate replays gave
+  `0` interval or k-mer delta, and raising the bridge search to
+  `--max-extension-bases 1200` left the surface unchanged at `6136` candidate
+  pairs / `228` ready rows. That makes the next useful no-reference move a
+  small terminal-gap closure, not another broad bridge relaxation.
+
+  `bench/materialize_partial_terminal_extensions.py` now has an explicit
+  `--allow-exact-closed-read-kmer-safe-terminal-extension` promotion reason.
+  It lets a non-safe-role terminal-extension candidate bypass the role gate
+  only when the extension-boundary k-mers are fully read-supported and the
+  candidate exactly closes the reported terminal gap after optional bounded
+  overrun trimming (`gap_closed_fraction=1`, remaining `0`, overrun `0`). The
+  existing exact-closed mate-containment bypass now recognizes this promotion
+  reason, so the Cycle275 materialization can record the decision as an
+  exact-closure gate rather than a generic near-closed promotion.
+
+  The official Cycle275 terminal-extension probe over the Cycle274 replay
+  produced `219` read-supported terminal-extension rows from `384` terminal
+  targets. The exact-closed read-safe materialization selects `7` grouped
+  extensions, suppresses their `7` source terminal records, adds `92` net bases,
+  and keeps all new records truth-contained with truth-kmer precision `1.0`.
+  The selected rows close small right-terminal gaps for `AT1G16360`,
+  `AT2G37678`, `AT1G56233`, `AT1G15250`, `AT1G19715`, `AT2G37260`, and
+  `AT2G46225`. This is still not a strict full/contained-recall breakthrough,
+  but it raises mean transcript coverage `0.22833427209527773 ->
+  0.22853506277562252` with no k-mer precision, uncontained, or chimeric
+  regression.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle265 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89128 | 1388.3 |
+  | Cycle274 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22833427209527773 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91489 | 1387.7233333333334 |
+  | Cycle275 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22853506277562252 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91581 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle275/cycle275_performance_summary.tsv`.
+  The official terminal-extension probe is
+  `work/readterm-partial-to-full-cycle275/cycle275_terminal_extensions.tsv`,
+  with the exact-closed replay/evaluation at
+  `work/readterm-partial-to-full-cycle275/replay_cycle275_exact_closed_readsafe_terminal_extensions.fa`
+  and
+  `work/readterm-partial-to-full-cycle275/cycle275_exact_closed_readsafe_terminal_extensions.eval.tsv`.
 - Cycle 274 moves the partial-to-full work from short zero-novel gap probes to
   a stricter paired-read scaffold-style long-gap gate. The rejected
   zero-novel diagnostics (`terminal_mate_bridge_candidate_19` and the

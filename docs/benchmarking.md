@@ -51,6 +51,23 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle275 adds
+`bench/materialize_partial_terminal_extensions.py --allow-exact-closed-read-kmer-safe-terminal-extension`
+as a narrow terminal-gap closure promotion. It is intended for direct
+terminal-extension fullization cleanup after bridge surfaces are exhausted:
+the added boundary context must pass read-kmer safety, the candidate must close
+the reported terminal gap exactly after bounded overrun trimming, and the
+materialization command should still require support/margin, overlap,
+extension-size, remaining-gap, overrun, and no-regression replay gates. On the
+Cycle275 Arabidopsis degraded seed3 replay, the accepted point uses
+read-kmer safety `k=25`, `0` novel read k-mers, support/margin `>=1`, overlap
+`>=35`, extension `<=40`, gap-closed fraction `1.0`, remaining/overrun `0`,
+and trim-overrun `<=20`. It selects `7` exact terminal closures, all
+truth-contained with truth-kmer precision `1.0`, raising mean transcript
+coverage `0.22833427209527773 -> 0.22853506277562252` while keeping full and
+contained recall `0.0`, precision `1.0`, uncontained contigs `0`, and
+path-chimeric rate `0.0`.
+
 Cycle274 adds an opt-in long terminal-to-mate paired-support gate in
 `bench/probe_partial_terminal_mate_chain_bridges.py`:
 `--allow-selected-long-pair-supported-terminal-mate-gap-bridge`. It is meant for
@@ -157,9 +174,10 @@ Exact terminal-gap closure can be used as a narrow exception to paired-evidence
 gates when the extension is fully read-kmer supported. This mirrors the
 conservative part of paired/scaffold and overlap-layout assemblers without
 turning MinTx into a broad low-support extender: keep the normal mate
-containment threshold enabled, require `near_closed_read_kmer_safe` role
-promotion, require gap-closed fraction `1.0`, gap remaining `0`, gap overrun
-`0`, and record the exception with
+containment threshold enabled, require either `near_closed_read_kmer_safe` or
+`exact_closed_read_kmer_safe_terminal_extension` role promotion, require
+gap-closed fraction `1.0`, gap remaining `0`, gap overrun `0`, and record the
+exception with
 `mate_containment_bypass_reason=exact_closed_read_kmer_safe`. Promote such a
 replay only when the all-transcript delta guard reports no interval, k-mer,
 status, or full-recall losses.
