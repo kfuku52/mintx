@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 313 extends the isoform-shared terminal-chain path beyond exact
+  closures. The new `bench/materialize_partial_terminal_extensions.py
+  --allow-same-gene-near-closed-materialized-terminal-source` option lets
+  `--require-materialized-partial-terminal-source` reuse a same-gene/same-side
+  materialized source without transcript overlap only when the candidate has
+  already been promoted as `near_closed_read_kmer_safe` and the materialized
+  terminal chain reaches the requested depth. This borrows the shared terminal
+  continuation idea from transcript graph assemblers, but keeps gene, side,
+  read-kmer safety, mate/support evidence, chain depth, and remaining-gap caps
+  in force.
+
+  The official Cycle313 replay starts from the Cycle312 FASTA. Current exact
+  gates already select one follow-on AT1G16360.2 right-terminal closure from
+  `cycle312_exact_trim_overrun_keep_source_1`: a 9 bp exact closure with read
+  support `3`, mate-containment support `3`, read-kmer safety `pass`, and chain
+  depth `2`. Enabling same-gene near-closed reuse with chain depth `2`,
+  gap-closed fraction `0.6`, and remaining-gap cap `30` also selects one shared
+  AT1G16360.1/AT1G16360.5 continuation from that same source: 49 extension
+  bases over a 76 bp terminal gap, leaving 27 bp, with read/mate support `3`.
+
+  This still does not create a strict full/contained transcript. It does push
+  one more transcript over the int50 threshold and reduces terminal gaps:
+  selected rows `2`, selected extension bases `58`, changed transcripts `2`,
+  interval-improved transcripts `2`, worsened transcripts `0`, terminal gap
+  bases `243330 -> 243232`, precision `1.0`, uncontained `0`, and
+  path-chimeric rate `0.0`. Truth k-mer recall is unchanged, so this is an
+  interval/partial-recall win rather than a k-mer recall win.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle303 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.13 | 339 | 99906 | 1386.89 |
+  | Cycle312 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17333333333333334 | 0.06 | 0.2358813243457999 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.1433333333333333 | 343 | 101729 | 1386.7066666666667 |
+  | Cycle313 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17666666666666667 | 0.06 | 0.23613916877309737 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.15 | 345 | 102589 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle313/cycle313_performance_summary.tsv`.
+  The official same-gene near-closed chain replay and evaluation are
+  `work/readterm-partial-to-full-cycle313/cycle313_same_gene_near_closed_chain.fa`
+  and
+  `work/readterm-partial-to-full-cycle313/cycle313_same_gene_near_closed_chain.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle313/cycle313_same_gene_near_closed_chain.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle313/cycle313_same_gene_near_closed_chain.deltas.summary.tsv`.
 - Cycle 312 attacks the exact terminal-closure overrun bottleneck. The new
   `bench/materialize_partial_terminal_extensions.py
   --max-exact-closed-read-kmer-safe-trim-overrun-bases` option keeps the

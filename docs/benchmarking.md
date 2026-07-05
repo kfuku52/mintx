@@ -766,6 +766,25 @@ coverage `0.24005546976424041 -> 0.240156728664913`, and truth k-mer recall
 `interval_improved_transcripts=6`, `kmer_improved_transcripts=6`, no worsened
 transcripts, and terminal gap bases `243416 -> 243330`, while preserving
 precision `1.0`, uncontained `0`, and path-chimeric rate `0.0`.
+Cycle313 continues the AT1G16360 materialized terminal chain and adds an
+isoform-shared near-closed source reuse guard. The new
+`--allow-same-gene-near-closed-materialized-terminal-source` option is off by
+default and only bypasses the transcript-overlap part of
+`--require-materialized-partial-terminal-source` when gene and side match, the
+source is already a materialized terminal chain of the requested depth, and the
+candidate has been promoted as `near_closed_read_kmer_safe`. With chain depth
+`2`, gap-closed fraction `0.6`, and remaining-gap cap `30`, Cycle313 selects
+one exact 9 bp continuation for AT1G16360.2 and one shared 49 bp near-closed
+continuation for AT1G16360.1/AT1G16360.5 from the Cycle312 chain. Full and
+contained recall still remain `0.0`, but int50 recall improves
+`0.17333333333333334 -> 0.17666666666666667`, mean transcript coverage improves
+`0.2358813243457999 -> 0.23613916877309737`, terminal gap bases improve
+`243330 -> 243232`, and the strict delta summary reports
+`interval_improved_transcripts=2`, `interval_worsened_transcripts=0`, and no
+k-mer regressions. Precision remains `1.0`, uncontained contigs remain `0`, and
+path-chimeric rate remains `0.0`; record inflation increases
+`1.1433333333333333 -> 1.15` because sources are kept to avoid isoform
+regression.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

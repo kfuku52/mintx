@@ -157,6 +157,8 @@ SUMMARY_FIELDS = [
     "require_materialized_partial_terminal_source",
     "allow_same_gene_exact_closed_materialized_terminal_source",
     "min_same_gene_exact_closed_materialized_terminal_source_chain_depth",
+    "allow_same_gene_near_closed_materialized_terminal_source",
+    "min_same_gene_near_closed_materialized_terminal_source_chain_depth",
     "candidate_id_filters",
     "gene_id_filters",
     "transcript_filters",
@@ -778,6 +780,24 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-same-gene-near-closed-materialized-terminal-source",
+        action="store_true",
+        help=(
+            "with --require-materialized-partial-terminal-source, also accept a "
+            "same-gene/same-side materialized terminal source without transcript "
+            "overlap when the candidate is near-closed and read-kmer-safe"
+        ),
+    )
+    parser.add_argument(
+        "--min-same-gene-near-closed-materialized-terminal-source-chain-depth",
+        type=int,
+        default=1,
+        help=(
+            "minimum materialized terminal-extension chain depth required by "
+            "--allow-same-gene-near-closed-materialized-terminal-source"
+        ),
+    )
+    parser.add_argument(
         "--read-kmer-safety-k",
         type=int,
         default=0,
@@ -1104,6 +1124,14 @@ def main() -> int:
     ):
         parser.error(
             "--min-same-gene-exact-closed-materialized-terminal-source-chain-depth "
+            "must be positive"
+        )
+    if (
+        args.min_same_gene_near_closed_materialized_terminal_source_chain_depth
+        < 1
+    ):
+        parser.error(
+            "--min-same-gene-near-closed-materialized-terminal-source-chain-depth "
             "must be positive"
         )
     if args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases < 0:
@@ -2685,6 +2713,14 @@ def summary_row(
         "min_same_gene_exact_closed_materialized_terminal_source_chain_depth": str(
             args.min_same_gene_exact_closed_materialized_terminal_source_chain_depth
         ),
+        "allow_same_gene_near_closed_materialized_terminal_source": (
+            "true"
+            if args.allow_same_gene_near_closed_materialized_terminal_source
+            else "false"
+        ),
+        "min_same_gene_near_closed_materialized_terminal_source_chain_depth": str(
+            args.min_same_gene_near_closed_materialized_terminal_source_chain_depth
+        ),
         "candidate_id_filters": ";".join(args.candidate_id),
         "gene_id_filters": ";".join(args.gene_id),
         "transcript_filters": ";".join(args.transcript),
@@ -3086,19 +3122,26 @@ def candidate_materialized_partial_terminal_source_allowed(
         return False
     if split_multi(attrs.get("transcript", "")) & split_multi(row.get("transcript", "")):
         return True
-    if not args.allow_same_gene_exact_closed_materialized_terminal_source:
-        return False
     if (
-        parse_int(row.get("_terminal_materialized_chain_depth", "0"))
-        < args.min_same_gene_exact_closed_materialized_terminal_source_chain_depth
+        args.allow_same_gene_exact_closed_materialized_terminal_source
+        and parse_int(row.get("_terminal_materialized_chain_depth", "0"))
+        >= args.min_same_gene_exact_closed_materialized_terminal_source_chain_depth
+        and row.get("read_kmer_safe_promotion_reason", "")
+        in EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS
+        and exact_closed_terminal_extension(row)
     ):
-        return False
+        return True
     if (
-        row.get("read_kmer_safe_promotion_reason", "")
-        not in EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS
+        args.allow_same_gene_near_closed_materialized_terminal_source
+        and parse_int(row.get("_terminal_materialized_chain_depth", "0"))
+        >= args.min_same_gene_near_closed_materialized_terminal_source_chain_depth
+        and row.get("read_kmer_safe_promotion_reason", "")
+        == "near_closed_read_kmer_safe"
+        and candidate_gap_remaining_bases(row) > 0
+        and candidate_gap_overrun_bases(row) == 0
     ):
-        return False
-    return exact_closed_terminal_extension(row)
+        return True
+    return False
 
 
 def fasta_header_attrs(header: str) -> dict[str, str]:

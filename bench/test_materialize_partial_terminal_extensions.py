@@ -3428,6 +3428,122 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "1",
             )
 
+    def test_allows_same_gene_near_closed_materialized_source_when_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">base\n"
+                "AAAACCCC\n"
+                ">chain len=8 materialized_partial_terminal_extension=true "
+                "gene_id=gene1 transcript=tx1;tx2 terminal_record=base "
+                "terminal_side=right\n"
+                "TTTTCCCC\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "support_margin\tdistant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "shared\tseedA\tgene1\ttx3\t\tcandidate\t"
+                "chain\t+\tright\tTT\t2\t4\t2\t0\t2\t0\t2\t4\n"
+            )
+            reads = root / "reads.fa"
+            reads.write_text(">read1\nCCCCTT\n")
+
+            base_cmd = [
+                sys.executable,
+                str(SCRIPT),
+                "--component-fasta",
+                str(component),
+                "--terminal-extensions",
+                str(candidates),
+                "--require-materialized-partial-terminal-source",
+                "--read-kmer-safety-k",
+                "3",
+                "--left",
+                str(reads),
+                "--allow-near-closed-read-kmer-safe",
+                "--min-near-closed-read-kmer-safe-gap-closed-fraction",
+                "0.5",
+                "--max-near-closed-read-kmer-safe-gap-remaining-bases",
+                "2",
+                "--min-candidate-gap-closed-fraction",
+                "0.5",
+                "--max-candidate-gap-overrun-bases",
+                "0",
+                "--max-candidate-gap-remaining-bases",
+                "2",
+            ]
+
+            strict_out = root / "strict.fa"
+            strict_applied = root / "strict.applied.tsv"
+            strict_summary = root / "strict.summary.tsv"
+            subprocess.run(
+                base_cmd
+                + [
+                    "--out",
+                    str(strict_out),
+                    "--applied-out",
+                    str(strict_applied),
+                    "--summary-out",
+                    str(strict_summary),
+                ],
+                check=True,
+            )
+            strict_rows = read_tsv(strict_applied)
+            self.assertEqual(
+                strict_rows[0]["status"],
+                "filtered_materialized_partial_terminal_source",
+            )
+            self.assertEqual(
+                strict_rows[0]["read_kmer_safe_promotion_reason"],
+                "near_closed_read_kmer_safe",
+            )
+
+            shared_out = root / "shared.fa"
+            shared_applied = root / "shared.applied.tsv"
+            shared_summary = root / "shared.summary.tsv"
+            subprocess.run(
+                base_cmd
+                + [
+                    "--allow-same-gene-near-closed-materialized-terminal-source",
+                    "--out",
+                    str(shared_out),
+                    "--applied-out",
+                    str(shared_applied),
+                    "--summary-out",
+                    str(shared_summary),
+                ],
+                check=True,
+            )
+
+            shared_rows = read_tsv(shared_applied)
+            self.assertEqual(shared_rows[0]["status"], "applied")
+            self.assertEqual(shared_rows[0]["terminal_materialized_chain_depth"], "1")
+            self.assertEqual(
+                shared_rows[0]["read_kmer_safe_promotion_reason"],
+                "near_closed_read_kmer_safe",
+            )
+            self.assertEqual(shared_rows[0]["gap_remaining_bases"], "2")
+            self.assertEqual(read_fasta(shared_out)[-1][1], "TTTTCCCCTT")
+            summary_row = read_tsv(shared_summary)[0]
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(
+                summary_row[
+                    "allow_same_gene_near_closed_materialized_terminal_source"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                summary_row[
+                    "min_same_gene_near_closed_materialized_terminal_source_chain_depth"
+                ],
+                "1",
+            )
+
     def test_min_candidate_overlap_filters_short_terminal_anchors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
