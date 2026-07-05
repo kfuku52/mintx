@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 341 adds focused read-backed chain-to-terminal stitch materialization
+  for the post-Cycle340 residual surface. `bench/materialize_partial_terminal_bridge_stitches.py`
+  now accepts repeated `--selected-stitch-id` filters: the broad candidate TSV
+  still records every exact bridge/terminal overlap, but only inspected
+  candidate IDs are materialized into the replay. This keeps the paired
+  scaffold idea used by transcript graph assemblers while making each MinTx
+  mutation auditable and single-candidate.
+
+  The official replay starts from Cycle340, scans 17 ready chain/terminal
+  exact-overlap stitches, and promotes only
+  `partial_terminal_bridge_stitch_candidate_2`. That row stitches
+  `partial_terminal_mate_chain_149` terminal-first into
+  `partial_terminal_bridge_stitch_14` with 75 bp exact overlap, reverse
+  complement source orientation, target exact-boundary pair support `3`, and
+  the component-novel read-support guard enabled. `--terminal-drop-policy
+  contained` drops the target terminal because the new stitch contains it, so
+  the replay avoids adding another duplicate fragment.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, full-or-contained recall remains `0.006666666666666667`, and partial
+  recall remains `0.6633333333333333`. The useful movement is an `AT3G55380.2`
+  interval extension from `624-829;864-997` to `624-855;864-997`: mean
+  transcript coverage moves `0.25102479298243596 -> 0.25111172043144964`.
+  K-mer recall remains `0.1322071972115158`; precision remains `1.0`;
+  uncontained remains `0`; chimeric remains `0.0`; and record inflation remains
+  `1.4633333333333334`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle331 | 331 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128181 | 1374.86 |
+  | Cycle340 | 340 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25102479298243596 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131150 | 1371.71 |
+  | Cycle341 | 341 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25111172043144964 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131176 | 1371.71 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle341/cycle341_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.replay.fa`,
+  `work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.selected.tsv`.
+  The next pass should keep this focused selector but require a candidate to
+  either cross a full/contained boundary, close a terminal gap, or be paired
+  with a second stitch that reduces the same transcript's residual uncovered
+  bases beyond a small local interval extension.
+
 - Cycle 340 adds a narrow overlap-closed paired mate-chain bridge gate for the
   post-Cycle339 residual surface. The new
   `degraded-terminal-mate-overlap-closed-pair-chain-v1` preset in

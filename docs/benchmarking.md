@@ -6679,6 +6679,49 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 341 Performance Snapshot
+
+Cycle 341 is recorded under `work/readterm-partial-to-full-cycle341/`. The
+mutating replay is `cycle341_single_readbacked_terminal_stitch_contained.replay.fa`:
+it starts from the Cycle340 overlap-closed pair-chain replay and applies a
+focused read-backed chain-to-terminal stitch. The materializer now accepts
+repeated `--selected-stitch-id` filters, keeping all candidate rows in the
+diagnostic TSV while materializing only inspected IDs. This mirrors the
+read-pair scaffold logic used by transcript graph assemblers, but keeps the
+MinTx replay mutation single-candidate and reversible.
+
+The broad read-backed chain/terminal scan found 17 ready exact-overlap stitches.
+Only `partial_terminal_bridge_stitch_candidate_2` was promoted officially:
+`partial_terminal_mate_chain_149` is reverse-complemented and stitched
+terminal-first into `partial_terminal_bridge_stitch_14` with 75 bp exact overlap,
+target exact-boundary pair support `3`, and the component-novel read-support
+guard enabled. With `--terminal-drop-policy contained`, the contained target
+terminal is replaced by the stitch instead of retained as an extra fragment.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle331 | 331 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128181 | 1374.86 |
+| Cycle340 | 340 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25102479298243596 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131150 | 1371.71 |
+| Cycle341 | 341 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25111172043144964 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131176 | 1371.71 |
+
+Cycle 341 delta versus Cycle 340: selected rows `1`, selected added bases `0`,
+changed transcripts `1`, interval-improved transcripts `1`, interval-worsened
+transcripts `0`, interval coverage delta sum `0.026078`, k-mer coverage delta
+sum `0.000000`, terminal-gap delta sum `0.000000`, largest-gap delta sum
+`0.000000`, and target uncovered bases delta `-26`. The changed transcript is
+`AT3G55380.2`, whose covered intervals move from `624-829;864-997` to
+`624-855;864-997`. Strict full/contained recall is still flat, so this is a
+safe partial-to-full distance reduction rather than a full conversion event.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.replay.fa`,
+`work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.eval.tsv`,
+`work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.selected.tsv`,
+`work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.deltas.tsv`,
+`work/readterm-partial-to-full-cycle341/cycle341_single_readbacked_terminal_stitch_contained.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle341/cycle341_performance_summary.tsv`.
+
 ## Cycle 340 Performance Snapshot
 
 Cycle 340 is recorded under `work/readterm-partial-to-full-cycle340/`. The

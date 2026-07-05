@@ -57,7 +57,10 @@ SUMMARY_FIELDS = [
     "terminal_segments",
     "candidate_pairs",
     "ready_stitch_rows",
+    "selection_candidate_rows",
     "selected_stitch_rows",
+    "selected_stitch_id_filters",
+    "selected_stitch_id_filtered_rows",
     "no_overlap_rows",
     "dropped_component_records",
     "replay_records",
@@ -207,6 +210,15 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
     parser.add_argument("--selected-out", type=Path)
+    parser.add_argument(
+        "--selected-stitch-id",
+        action="append",
+        default=[],
+        help=(
+            "only materialize selected stitch candidate IDs; repeatable. All "
+            "candidate rows are still written to --out for diagnostics"
+        ),
+    )
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--drop-list-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
@@ -260,7 +272,7 @@ def main() -> int:
 
     used_materialized_names = {record.name for record in component_records}
     used_materialized_names.update(bridge_records)
-    selected = select_rows(rows, used_materialized_names)
+    selected = select_rows(rows, used_materialized_names, args)
     materialized = materialized_records(selected)
     terminal_drop_policy = "always" if args.drop_terminal_records else args.terminal_drop_policy
     drops = dropped_component_records(selected, args.drop_source_bridges, terminal_drop_policy)
@@ -597,12 +609,18 @@ def novel_support_passes(
 def select_rows(
     rows: list[dict[str, str]],
     used_materialized_names: set[str],
+    args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     selected: list[dict[str, str]] = []
     used_sources: set[str] = set()
     next_index = 1
     for row in sorted(
-        [row for row in rows if row.get("materialization_ready") == "true"],
+        [
+            row
+            for row in rows
+            if row.get("materialization_ready") == "true"
+            and selected_stitch_id_allowed(row, args)
+        ],
         key=selection_sort_key,
     ):
         source = row.get("source_component_record", "")
@@ -615,6 +633,14 @@ def select_rows(
         used_sources.add(source)
         used_materialized_names.add(name)
     return selected
+
+
+def selected_stitch_id_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    selected_stitch_ids = set(getattr(args, "selected_stitch_id", []))
+    return not selected_stitch_ids or row.get("stitch_id", "") in selected_stitch_ids
 
 
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
@@ -680,6 +706,7 @@ def summary_row(
     args: argparse.Namespace,
 ) -> dict[str, str]:
     counts = Counter(row.get("status", "") for row in rows)
+    ready_rows = [row for row in rows if row.get("materialization_ready") == "true"]
     return {
         "label": args.label or join_ordered(row.get("label", "") for row in bridge_rows),
         "input_bridge_rows": str(len(bridge_rows)),
@@ -687,8 +714,15 @@ def summary_row(
         "bridge_segments": str(len(bridges)),
         "terminal_segments": str(len(terminals)),
         "candidate_pairs": str(len(rows)),
-        "ready_stitch_rows": str(sum(row.get("materialization_ready") == "true" for row in rows)),
+        "ready_stitch_rows": str(len(ready_rows)),
+        "selection_candidate_rows": str(
+            sum(selected_stitch_id_allowed(row, args) for row in ready_rows)
+        ),
         "selected_stitch_rows": str(len(selected)),
+        "selected_stitch_id_filters": ";".join(args.selected_stitch_id),
+        "selected_stitch_id_filtered_rows": str(
+            sum(not selected_stitch_id_allowed(row, args) for row in ready_rows)
+        ),
         "no_overlap_rows": str(counts.get("no_micro_overlap", 0)),
         "dropped_component_records": str(len(drops)),
         "replay_records": str(len(replay_records) if replay_records else ""),

@@ -230,6 +230,98 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             replay_names = [record[0].split()[0] for record in read_fasta(replay)]
             self.assertEqual(replay_names, ["other", "partial_terminal_bridge_stitch_1"])
 
+    def test_selected_stitch_id_filters_materialization_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nCCCCGGGG\n"
+                ">bridgeB len=8\nTTTTGGGG\n"
+                ">terminalB len=8\nGGGGAAAA\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeB\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(
+                ">bridgeA\nAAAACCCC\n"
+                ">bridgeB\nTTTTGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\n"
+                "w2\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalB\t+\n"
+            )
+            out = root / "stitches.tsv"
+            summary = root / "summary.tsv"
+            selected_out = root / "selected_out.tsv"
+            stitch_fasta = root / "stitches.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--selected-stitch-id",
+                    "partial_terminal_bridge_stitch_candidate_2",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--fasta-out",
+                    str(stitch_fasta),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(
+                sum(row["status"] == "micro_overlap_stitch" for row in rows),
+                2,
+            )
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(
+                selected_rows[0]["stitch_id"],
+                "partial_terminal_bridge_stitch_candidate_2",
+            )
+            self.assertEqual(selected_rows[0]["source_bridge"], "bridgeB")
+            self.assertEqual(read_fasta(stitch_fasta)[0][1], "TTTTGGGGAAAA")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["ready_stitch_rows"], "2")
+            self.assertEqual(summary_row["selection_candidate_rows"], "1")
+            self.assertEqual(summary_row["selected_stitch_rows"], "1")
+            self.assertEqual(
+                summary_row["selected_stitch_id_filters"],
+                "partial_terminal_bridge_stitch_candidate_2",
+            )
+            self.assertEqual(summary_row["selected_stitch_id_filtered_rows"], "1")
+
     def test_materialized_name_skips_existing_component_and_bridge_names(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
