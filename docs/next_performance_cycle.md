@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 288 adds an append-only near-closed conflict-free singleton strong-pair
+  terminal gate for the low-support paired-end path-threading surface that
+  remains after chained singleton extension. The new
+  `--allow-append-near-closed-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+  promotion accepts a singleton row only in append mode, only when read-kmer
+  safety passes, read support is fully conflict-free after distant-conflict
+  accounting, at least one mate is contained, and the candidate leaves a short
+  terminal residual gap. This is the cautious version of the paired path choice
+  used by de novo transcript assemblers: keep the existing partial record, but
+  append a near-closed alternate endpoint when the read pair evidence threads a
+  clean terminal continuation.
+
+  The Cycle288 probe over the Cycle287 replay found 31 bounded
+  mate-contained/read-supported terminal candidates. Individual replays showed
+  several real positive deltas, but a relaxed point
+  (`gap_closed_fraction>=0.30`, remaining gap `<=80`) was rejected because it
+  admitted `AT5G16970.1`, dropping k-mer precision to `0.999886286104162` and
+  introducing `1` uncontained/path-chimeric record. The official replay keeps
+  the narrower near-closed singleton point (`gap_closed_fraction>=0.35`,
+  remaining gap `<=50`, extension `>=10`) and applies 3 appended records:
+  `AT4G32100.1` left +32 bp, `AT3G56070.2` right +34 bp, and `AT5G07360.2`
+  right +13 bp.
+
+  Strict full, contained, and full+contained recall remain `0.0`, while
+  partial-inclusive aggregate quality improves without precision loss. Mean
+  transcript coverage rises
+  `0.23042583695996274 -> 0.23099012915727746`, truth k-mer recall rises
+  `0.11969179192882674 -> 0.11996149106066865`, precision remains `1.0`,
+  uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  Transcript-level deltas versus Cycle287 are 6 positive rows and no negative
+  interval or k-mer rows: `AT4G32100.1` interval coverage
+  `0.7669376693766937 -> 0.8536585365853658`, `AT3G56070.2`
+  `0.413111342351717 -> 0.44849115504682624`, `AT3G56070.1`
+  `0.3602540834845735 -> 0.3911070780399274`, and the three `AT5G07360`
+  isoforms gain about `0.0052..0.0056` interval coverage. The tradeoff is
+  output growth: records `334 -> 337`, assembly bases `95705 -> 96457`, and
+  record inflation `1.1133333333333333 -> 1.1233333333333333`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle278 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15666666666666668 | 0.06 | 0.22897200347856242 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91686 | 1387.7233333333334 |
+  | Cycle287 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23042583695996274 | 0.11969179192882674 | 1.0 | 0 | 0.0 | 1.1133333333333333 | 334 | 95705 | 1387.2633333333333 |
+  | Cycle288 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23099012915727746 | 0.11996149106066865 | 1.0 | 0 | 0.0 | 1.1233333333333333 | 337 | 96457 | 1387.1566666666668 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle288/cycle288_performance_summary.tsv`.
+  The official near-closed singleton terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle288/replay_cycle288_append_near_closed_singleton_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle288/cycle288_append_near_closed_singleton_terminal_extension.eval.tsv`.
 - Cycle 287 adds an append-only re-chained conflict-free singleton terminal
   gate for continuing a terminal-extension source only after it has already
   survived multiple materialized singleton-extension rounds. The new

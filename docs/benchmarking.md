@@ -51,6 +51,24 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle288 adds
+`bench/materialize_partial_terminal_extensions.py --allow-append-near-closed-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+for append-only singleton terminal continuations with low but clean paired-read
+evidence. It requires read-kmer safety, conflict-free support and distant
+support, mate containment, singleton grouping after equivalent-sequence
+aggregation, and near-closed residual-gap guards
+(`--min-append-near-closed-conflict-free-singleton-gap-closed-fraction`,
+`--max-append-near-closed-conflict-free-singleton-gap-remaining-bases`, and
+`--min-append-near-closed-conflict-free-singleton-extension-bases`). On the
+Cycle288 Arabidopsis degraded seed3 replay, the official point applies 3
+records and raises mean transcript coverage
+`0.23042583695996274 -> 0.23099012915727746` plus truth k-mer recall
+`0.11969179192882674 -> 0.11996149106066865`, while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. A looser near-closed point was
+rejected because it admitted an `AT5G16970.1` candidate with novel uncontained
+sequence.
+
 Cycle287 adds
 `bench/materialize_partial_terminal_extensions.py --allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
 for a stricter second-or-later singleton terminal continuation. Use it only with
