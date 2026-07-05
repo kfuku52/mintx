@@ -2534,6 +2534,146 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "2",
             )
 
+    def test_near_closed_mate_confirmed_low_support_bypasses_support_and_mate_gates(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCCCTT\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "support_margin\tdistant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "near_low\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tTT\t2\t4\t1\t0\t1\t0\t1\t4\n"
+            )
+            base_cmd = [
+                sys.executable,
+                str(SCRIPT),
+                "--component-fasta",
+                str(component),
+                "--terminal-extensions",
+                str(candidates),
+                "--left",
+                str(reads),
+                "--read-kmer-safety-k",
+                "3",
+                "--allow-near-closed-read-kmer-safe",
+                "--min-near-closed-read-kmer-safe-gap-closed-fraction",
+                "0.5",
+                "--max-near-closed-read-kmer-safe-gap-remaining-bases",
+                "2",
+                "--min-candidate-read-support",
+                "3",
+                "--min-candidate-support-margin",
+                "3",
+                "--min-candidate-distant-support-margin",
+                "3",
+                "--min-candidate-mate-containment-support",
+                "3",
+                "--min-candidate-gap-closed-fraction",
+                "0.5",
+                "--max-candidate-gap-overrun-bases",
+                "0",
+                "--max-candidate-gap-remaining-bases",
+                "2",
+            ]
+
+            strict_out = root / "strict.fa"
+            strict_applied = root / "strict.applied.tsv"
+            strict_summary = root / "strict.summary.tsv"
+            subprocess.run(
+                base_cmd
+                + [
+                    "--out",
+                    str(strict_out),
+                    "--applied-out",
+                    str(strict_applied),
+                    "--summary-out",
+                    str(strict_summary),
+                ],
+                check=True,
+            )
+            strict_rows = read_tsv(strict_applied)
+            self.assertEqual(strict_rows[0]["status"], "filtered_support")
+            self.assertEqual(
+                strict_rows[0]["read_kmer_safe_promotion_reason"],
+                "near_closed_read_kmer_safe",
+            )
+
+            capped_out = root / "capped.fa"
+            capped_applied = root / "capped.applied.tsv"
+            capped_summary = root / "capped.summary.tsv"
+            subprocess.run(
+                base_cmd
+                + [
+                    "--allow-near-closed-read-kmer-safe-mate-confirmed-low-support",
+                    "--max-near-closed-read-kmer-safe-mate-confirmed-extension-bases",
+                    "1",
+                    "--out",
+                    str(capped_out),
+                    "--applied-out",
+                    str(capped_applied),
+                    "--summary-out",
+                    str(capped_summary),
+                ],
+                check=True,
+            )
+            capped_rows = read_tsv(capped_applied)
+            self.assertEqual(capped_rows[0]["status"], "filtered_support")
+
+            bypass_out = root / "bypass.fa"
+            bypass_applied = root / "bypass.applied.tsv"
+            bypass_summary = root / "bypass.summary.tsv"
+            subprocess.run(
+                base_cmd
+                + [
+                    "--allow-near-closed-read-kmer-safe-mate-confirmed-low-support",
+                    "--max-near-closed-read-kmer-safe-mate-confirmed-extension-bases",
+                    "2",
+                    "--out",
+                    str(bypass_out),
+                    "--applied-out",
+                    str(bypass_applied),
+                    "--summary-out",
+                    str(bypass_summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(bypass_applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["support_bypass_reason"],
+                "near_closed_read_kmer_safe_mate_confirmed_low_support",
+            )
+            self.assertEqual(
+                rows[0]["mate_containment_bypass_reason"],
+                "near_closed_read_kmer_safe_mate_confirmed_low_support",
+            )
+            self.assertEqual(read_fasta(bypass_out)[-1][1], "AAAACCCCTT")
+            summary_row = read_tsv(bypass_summary)[0]
+            self.assertEqual(summary_row["support_bypassed_rows"], "1")
+            self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
+            self.assertEqual(
+                summary_row[
+                    "allow_near_closed_read_kmer_safe_mate_confirmed_low_support"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                summary_row[
+                    "max_near_closed_read_kmer_safe_mate_confirmed_extension_bases"
+                ],
+                "2",
+            )
+
     def test_exact_closed_read_kmer_safe_trim_overrun_cap_is_bounded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

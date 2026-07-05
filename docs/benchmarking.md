@@ -802,6 +802,29 @@ depth, and same-gene/side checks pass. Full and contained recall still remain
 `1.0`, uncontained contigs remain `0`, path-chimeric rate remains `0.0`, and
 record inflation increases `1.15 -> 1.1566666666666667` because the replay
 keeps sources while appending bounded closures.
+Cycle315 adds a near-closed counterpart to the exact-closure low-support
+bypass: `--allow-near-closed-read-kmer-safe-mate-confirmed-low-support`.
+It is disabled by default and can bypass both read/support-margin and
+mate-containment floors only when the row has already been promoted as
+`near_closed_read_kmer_safe`, read-kmer safety passes, support and distant
+support margins are positive, a mate is contained by the terminal source, the
+remaining terminal gap is bounded, and the extension length stays under the
+configured cap. This borrows transcript-graph paired-threading logic without
+dropping MinTx's explicit read and mate guards. The official Cycle315 replay
+starts from Cycle314, sets max support `1`, mate-containment floor `1`,
+extension cap `45`, gap-closed fraction `0.6`, and remaining-gap cap `30`, and
+selects four rows: AT5G03560.1/AT5G03560.2, AT5G27680.5,
+AT2G21930.1/AT2G21930.2, and AT5G27680.3/AT5G27680.2. Full and contained
+recall still remain `0.0`, but int25 recall improves
+`0.4066666666666667 -> 0.41333333333333333`, mean transcript coverage improves
+`0.23628124631466946 -> 0.23666382476460532`, truth k-mer recall improves
+`0.1220917728109136 -> 0.12234781629051035`, and terminal gap bases improve
+`243178 -> 242922`. The strict delta summary reports `selected_rows=4`,
+`selected_added_bases=116`, `interval_improved_transcripts=9`,
+`kmer_improved_transcripts=9`, and zero interval/k-mer regressions. Precision
+remains `1.0`, uncontained contigs remain `0`, and path-chimeric rate remains
+`0.0`; record inflation rises `1.1566666666666667 -> 1.17` because the replay
+keeps source records while appending bounded terminal closures.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

@@ -6,6 +6,61 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 315 takes the next partial-to-full step by adding a near-closed,
+  mate-confirmed low-support bypass to
+  `bench/materialize_partial_terminal_extensions.py`. The new
+  `--allow-near-closed-read-kmer-safe-mate-confirmed-low-support` option is
+  off by default. When enabled, it can bypass both the read/support-margin gate
+  and the mate-containment floor only after the candidate has already been
+  promoted as `near_closed_read_kmer_safe`, the raw read-kmer safety check
+  passes, local and distant support margins are positive, a mate is contained
+  by the terminal source, the remaining terminal gap is bounded, and the added
+  extension length stays under the configured cap.
+
+  The official Cycle315 replay starts from the Cycle314 FASTA and keeps the
+  strict global thresholds (`min_candidate_read_support=3`,
+  `min_candidate_mate_containment_support=3`) while enabling the new bypass
+  only for support `1`, mate containment `1`, extension cap `45`, gap-closed
+  fraction `0.6`, and remaining-gap cap `30`. It selects four near-closed
+  terminal closures: AT5G03560.1/AT5G03560.2 from
+  `partial_terminal_mate_bridge_4`, AT5G27680.5 from
+  `cycle312_exact_trim_overrun_keep_source_2`, AT2G21930.1/AT2G21930.2 from
+  `terminal_read_overlap_extension_6`, and AT5G27680.3/AT5G27680.2 from
+  `cycle290_append_near_closed_shared_terminal_extension_2`.
+
+  This still does not create a strict full/contained transcript. It does move
+  already recovered partials closer to full length with no measured safety
+  regression: selected rows `4`, selected added transcript bases `116`,
+  changed transcripts `9`, interval-improved transcripts `9`, k-mer-improved
+  transcripts `9`, worsened transcripts `0`, terminal gap bases
+  `243178 -> 242922`, precision `1.0`, uncontained `0`, and path-chimeric rate
+  `0.0`. The int25 threshold count improves by two transcripts and truth k-mer
+  recall rises, so this cycle recovers real sequence evidence rather than only
+  reshaping intervals.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle305 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23535365110417927 | 0.12186304063580716 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100522 | 1386.8433333333332 |
+  | Cycle314 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17666666666666667 | 0.06 | 0.23628124631466946 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.1566666666666667 | 347 | 103525 | 1386.7066666666667 |
+  | Cycle315 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23666382476460532 | 0.12234781629051035 | 1.0 | 0 | 0.0 | 1.17 | 351 | 105069 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle315/cycle315_performance_summary.tsv`.
+  The official near-closed low-support replay and evaluation are
+  `work/readterm-partial-to-full-cycle315/cycle315_near_closed_low_support_bypass.fa`
+  and
+  `work/readterm-partial-to-full-cycle315/cycle315_near_closed_low_support_bypass.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle315/cycle315_near_closed_low_support_bypass.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle315/cycle315_near_closed_low_support_bypass.deltas.summary.tsv`.
+  The next backlog is still terminal extension before stitching:
+  `45` high-coverage left-extension transcripts, `1` high-coverage
+  right-extension transcript, and `7` high-coverage extend-then-stitch
+  transcripts. The next pass should mine the remaining high-coverage left
+  extensions for mate-confirmed source-terminal evidence, then only promote
+  rows that reduce the completion bucket or terminal-gap aggregate without
+  uncontained/chimeric regressions.
 - Cycle 314 keeps the partial-to-full work on the isoform-shared terminal
   chain, but adds a bounded reuse cap instead of broadening the source guard.
   The new `bench/materialize_partial_terminal_extensions.py

@@ -185,9 +185,13 @@ SUMMARY_FIELDS = [
     "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
+    "allow_near_closed_read_kmer_safe_mate_confirmed_low_support",
     "max_exact_closed_read_kmer_safe_mate_confirmed_support",
     "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases",
     "max_exact_closed_read_kmer_safe_trim_overrun_bases",
+    "max_near_closed_read_kmer_safe_mate_confirmed_support",
+    "min_near_closed_read_kmer_safe_mate_containment_support",
+    "max_near_closed_read_kmer_safe_mate_confirmed_extension_bases",
     "min_near_closed_read_kmer_safe_gap_closed_fraction",
     "max_near_closed_read_kmer_safe_gap_remaining_bases",
     "min_near_exact_chained_read_kmer_safe_gap_closed_fraction",
@@ -520,6 +524,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-near-closed-read-kmer-safe-mate-confirmed-low-support",
+        action="store_true",
+        help=(
+            "let low-support near-closed read-kmer-safe candidates pass support "
+            "and mate-containment gates when a supporting mate is contained and "
+            "the remaining terminal gap is bounded"
+        ),
+    )
+    parser.add_argument(
         "--max-exact-closed-read-kmer-safe-mate-confirmed-singleton-bases",
         type=int,
         default=-1,
@@ -544,6 +557,33 @@ def main() -> int:
         help=(
             "when non-negative, raise the terminal-extension trim-overrun cap "
             "for candidates that can become exact-closed read-kmer-safe after trimming"
+        ),
+    )
+    parser.add_argument(
+        "--max-near-closed-read-kmer-safe-mate-confirmed-support",
+        type=int,
+        default=1,
+        help=(
+            "maximum read_support allowed for the near-closed mate-confirmed "
+            "low-support bypass"
+        ),
+    )
+    parser.add_argument(
+        "--min-near-closed-read-kmer-safe-mate-containment-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum mate containment support required by the near-closed "
+            "mate-confirmed low-support bypass"
+        ),
+    )
+    parser.add_argument(
+        "--max-near-closed-read-kmer-safe-mate-confirmed-extension-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, near-closed mate-confirmed low-support bypasses "
+            "may add at most this many terminal-extension bases"
         ),
     )
     parser.add_argument(
@@ -1091,6 +1131,18 @@ def main() -> int:
     if args.max_exact_closed_read_kmer_safe_trim_overrun_bases < -1:
         parser.error(
             "--max-exact-closed-read-kmer-safe-trim-overrun-bases must be at least -1"
+        )
+    if args.max_near_closed_read_kmer_safe_mate_confirmed_support < 1:
+        parser.error(
+            "--max-near-closed-read-kmer-safe-mate-confirmed-support must be positive"
+        )
+    if args.min_near_closed_read_kmer_safe_mate_containment_support < 1:
+        parser.error(
+            "--min-near-closed-read-kmer-safe-mate-containment-support must be positive"
+        )
+    if args.max_near_closed_read_kmer_safe_mate_confirmed_extension_bases < -1:
+        parser.error(
+            "--max-near-closed-read-kmer-safe-mate-confirmed-extension-bases must be at least -1"
         )
     if args.min_append_bounded_conflict_strong_pair_read_support < 0:
         parser.error(
@@ -2187,6 +2239,8 @@ def support_gate_bypass_reason(
     safety: ReadKmerSafety,
     args: argparse.Namespace,
 ) -> str:
+    if near_closed_mate_confirmed_low_support_bypass_allowed(row, safety, args):
+        return "near_closed_read_kmer_safe_mate_confirmed_low_support"
     if not args.allow_exact_closed_read_kmer_safe_mate_confirmed_singleton:
         return ""
     if (
@@ -2222,11 +2276,54 @@ def support_gate_bypass_reason(
     return "exact_closed_read_kmer_safe_mate_confirmed_low_support"
 
 
+def near_closed_mate_confirmed_low_support_bypass_allowed(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> bool:
+    if not args.allow_near_closed_read_kmer_safe_mate_confirmed_low_support:
+        return False
+    if row.get("read_kmer_safe_promotion_reason", "") != "near_closed_read_kmer_safe":
+        return False
+    if args.read_kmer_safety_k <= 0 or not safety.passes:
+        return False
+    support = candidate_read_support(row)
+    if support < 1 or support > args.max_near_closed_read_kmer_safe_mate_confirmed_support:
+        return False
+    if candidate_support_margin(row) < 1:
+        return False
+    if candidate_distant_support_margin(row) < 1:
+        return False
+    if (
+        candidate_mate_containment_support(row)
+        < args.min_near_closed_read_kmer_safe_mate_containment_support
+    ):
+        return False
+    if (
+        candidate_gap_closed_fraction(row)
+        < args.min_near_closed_read_kmer_safe_gap_closed_fraction
+    ):
+        return False
+    remaining_cap = args.max_near_closed_read_kmer_safe_gap_remaining_bases
+    if remaining_cap >= 0 and candidate_gap_remaining_bases(row) > remaining_cap:
+        return False
+    if candidate_gap_remaining_bases(row) <= 0:
+        return False
+    if candidate_gap_overrun_bases(row) != 0:
+        return False
+    extension_cap = args.max_near_closed_read_kmer_safe_mate_confirmed_extension_bases
+    if extension_cap >= 0 and candidate_extension_bases(row) > extension_cap:
+        return False
+    return True
+
+
 def mate_containment_bypass_reason(
     row: dict[str, str],
     safety: ReadKmerSafety,
     args: argparse.Namespace,
 ) -> str:
+    if near_closed_mate_confirmed_low_support_bypass_allowed(row, safety, args):
+        return "near_closed_read_kmer_safe_mate_confirmed_low_support"
     if not args.allow_exact_closed_read_kmer_safe_mate_bypass:
         return ""
     if (
@@ -2833,6 +2930,11 @@ def summary_row(
         "allow_exact_closed_read_kmer_safe_mate_bypass": (
             "true" if args.allow_exact_closed_read_kmer_safe_mate_bypass else "false"
         ),
+        "allow_near_closed_read_kmer_safe_mate_confirmed_low_support": (
+            "true"
+            if args.allow_near_closed_read_kmer_safe_mate_confirmed_low_support
+            else "false"
+        ),
         "max_exact_closed_read_kmer_safe_mate_confirmed_support": str(
             args.max_exact_closed_read_kmer_safe_mate_confirmed_support
         ),
@@ -2841,6 +2943,15 @@ def summary_row(
         ),
         "max_exact_closed_read_kmer_safe_trim_overrun_bases": str(
             args.max_exact_closed_read_kmer_safe_trim_overrun_bases
+        ),
+        "max_near_closed_read_kmer_safe_mate_confirmed_support": str(
+            args.max_near_closed_read_kmer_safe_mate_confirmed_support
+        ),
+        "min_near_closed_read_kmer_safe_mate_containment_support": str(
+            args.min_near_closed_read_kmer_safe_mate_containment_support
+        ),
+        "max_near_closed_read_kmer_safe_mate_confirmed_extension_bases": str(
+            args.max_near_closed_read_kmer_safe_mate_confirmed_extension_bases
         ),
         "min_near_closed_read_kmer_safe_gap_closed_fraction": str(
             args.min_near_closed_read_kmer_safe_gap_closed_fraction
