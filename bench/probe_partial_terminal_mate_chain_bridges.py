@@ -150,6 +150,7 @@ SUMMARY_FIELDS = [
     "selected_terminal_target_pair_supported_mate_bridge_rows",
     "selected_paired_mate_chain_bridge_rows",
     "selected_zero_novel_mate_chain_order_bridge_rows",
+    "selected_zero_novel_contained_mate_subpath_bridge_rows",
     "selected_high_sourcepair_paired_mate_chain_bridge_rows",
     "selected_seed_pair_mate_singleton_bridge_rows",
     "selected_low_novel_seed_pair_mate_singleton_bridge_rows",
@@ -274,6 +275,12 @@ SUMMARY_FIELDS = [
     "min_selected_zero_novel_mate_chain_order_overlap_bases",
     "min_selected_zero_novel_mate_chain_order_chained_source_candidate_count",
     "min_selected_zero_novel_mate_chain_order_chained_overlap_bases",
+    "allow_selected_zero_novel_contained_mate_subpath_bridge",
+    "min_selected_zero_novel_contained_mate_subpath_gap_bases",
+    "max_selected_zero_novel_contained_mate_subpath_gap_bases",
+    "min_selected_zero_novel_contained_mate_subpath_bases",
+    "min_selected_zero_novel_contained_mate_subpath_path_edge_count",
+    "min_selected_zero_novel_contained_mate_subpath_containing_record_count",
     "allow_selected_high_sourcepair_paired_mate_chain_bridge",
     "min_selected_high_sourcepair_paired_mate_chain_total_source_candidate_count",
     "min_selected_high_sourcepair_paired_mate_chain_min_overlap_bases",
@@ -967,6 +974,62 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-selected-zero-novel-contained-mate-subpath-bridge",
+        action="store_true",
+        help=(
+            "allow a mate-to-mate local-walk subpath to bypass terminal-source, "
+            "terminal-extension, source-target seed, component-contained, and "
+            "component-novel gates only when the emitted sequence has zero "
+            "component-novel k-mers, is fully contained in existing component "
+            "records, and is long enough to act as an isoform-compatible subpath"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-contained-mate-subpath-gap-bases",
+        type=int,
+        default=100,
+        help=(
+            "minimum gap-equivalent bases required by "
+            "--allow-selected-zero-novel-contained-mate-subpath-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-zero-novel-contained-mate-subpath-gap-bases",
+        type=int,
+        default=220,
+        help=(
+            "maximum gap-equivalent bases allowed by "
+            "--allow-selected-zero-novel-contained-mate-subpath-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-contained-mate-subpath-bases",
+        type=int,
+        default=250,
+        help=(
+            "minimum trimmed materialized bases required by "
+            "--allow-selected-zero-novel-contained-mate-subpath-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-contained-mate-subpath-path-edge-count",
+        type=int,
+        default=4,
+        help=(
+            "minimum local-walk path edge count required by "
+            "--allow-selected-zero-novel-contained-mate-subpath-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-contained-mate-subpath-containing-record-count",
+        type=int,
+        default=2,
+        help=(
+            "minimum existing component records that must contain the selected "
+            "subpath sequence"
+        ),
+    )
+    parser.add_argument(
         "--min-selected-paired-mate-chain-total-source-candidate-count",
         type=int,
         default=3,
@@ -1491,6 +1554,40 @@ def main() -> int:
     if args.min_selected_zero_novel_mate_chain_order_chained_overlap_bases < 0:
         parser.error(
             "--min-selected-zero-novel-mate-chain-order-chained-overlap-bases "
+            "must be non-negative"
+        )
+    if args.min_selected_zero_novel_contained_mate_subpath_gap_bases < 0:
+        parser.error(
+            "--min-selected-zero-novel-contained-mate-subpath-gap-bases "
+            "must be non-negative"
+        )
+    if args.max_selected_zero_novel_contained_mate_subpath_gap_bases < 0:
+        parser.error(
+            "--max-selected-zero-novel-contained-mate-subpath-gap-bases "
+            "must be non-negative"
+        )
+    if (
+        args.max_selected_zero_novel_contained_mate_subpath_gap_bases
+        < args.min_selected_zero_novel_contained_mate_subpath_gap_bases
+    ):
+        parser.error(
+            "--max-selected-zero-novel-contained-mate-subpath-gap-bases must be "
+            "greater than or equal to "
+            "--min-selected-zero-novel-contained-mate-subpath-gap-bases"
+        )
+    if args.min_selected_zero_novel_contained_mate_subpath_bases < 0:
+        parser.error(
+            "--min-selected-zero-novel-contained-mate-subpath-bases "
+            "must be non-negative"
+        )
+    if args.min_selected_zero_novel_contained_mate_subpath_path_edge_count < 0:
+        parser.error(
+            "--min-selected-zero-novel-contained-mate-subpath-path-edge-count "
+            "must be non-negative"
+        )
+    if args.min_selected_zero_novel_contained_mate_subpath_containing_record_count < 0:
+        parser.error(
+            "--min-selected-zero-novel-contained-mate-subpath-containing-record-count "
             "must be non-negative"
         )
     if args.min_selected_paired_mate_chain_total_source_candidate_count < 0:
@@ -2547,6 +2644,7 @@ def selected_row_allowed(
         and not near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         and not tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         and not zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        and not zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     ):
         return False
     if not terminal_source_selection_allowed(row, args):
@@ -2562,6 +2660,11 @@ def selected_row_allowed(
         args.max_selected_gap_equivalent_bases is not None
         and parse_int(row.get("gap_equivalent_bases", "0"))
         > args.max_selected_gap_equivalent_bases
+        and not zero_novel_contained_mate_subpath_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     ):
         return False
     if not terminal_boundary_selection_allowed(row, args, read_trim_counts):
@@ -2633,12 +2736,22 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not zero_novel_contained_mate_subpath_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     ):
         return False
     if (
         getattr(args, "require_selected_component_novel_kmers", False)
         and parse_int(row.get("selected_component_novel_kmers", "0")) <= 0
         and not zero_novel_mate_chain_order_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not zero_novel_contained_mate_subpath_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -2654,6 +2767,11 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not zero_novel_contained_mate_subpath_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     ):
         return False
     min_novel_fraction = getattr(args, "min_selected_component_novel_fraction", None)
@@ -2662,6 +2780,11 @@ def selected_row_allowed(
         and parse_float(row.get("selected_component_novel_fraction", "0"))
         < min_novel_fraction
         and not zero_novel_mate_chain_order_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not zero_novel_contained_mate_subpath_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -3718,6 +3841,12 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_zero_novel_contained_mate_subpath_bridge_rows": str(
+            sum(
+                zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
+                for row in selected
+            )
+        ),
         "selected_high_sourcepair_paired_mate_chain_bridge_rows": str(
             sum(
                 high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -3777,6 +3906,10 @@ def summary_row(
                     args,
                 )
                 and not zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+                and not zero_novel_contained_mate_subpath_bridge_selection_allowed(
+                    row,
+                    args,
+                )
                 for row in ready_rows
             )
         ),
@@ -4730,6 +4863,24 @@ def summary_row(
         "min_selected_zero_novel_mate_chain_order_chained_overlap_bases": str(
             args.min_selected_zero_novel_mate_chain_order_chained_overlap_bases
         ),
+        "allow_selected_zero_novel_contained_mate_subpath_bridge": str(
+            args.allow_selected_zero_novel_contained_mate_subpath_bridge
+        ).lower(),
+        "min_selected_zero_novel_contained_mate_subpath_gap_bases": str(
+            args.min_selected_zero_novel_contained_mate_subpath_gap_bases
+        ),
+        "max_selected_zero_novel_contained_mate_subpath_gap_bases": str(
+            args.max_selected_zero_novel_contained_mate_subpath_gap_bases
+        ),
+        "min_selected_zero_novel_contained_mate_subpath_bases": str(
+            args.min_selected_zero_novel_contained_mate_subpath_bases
+        ),
+        "min_selected_zero_novel_contained_mate_subpath_path_edge_count": str(
+            args.min_selected_zero_novel_contained_mate_subpath_path_edge_count
+        ),
+        "min_selected_zero_novel_contained_mate_subpath_containing_record_count": str(
+            args.min_selected_zero_novel_contained_mate_subpath_containing_record_count
+        ),
         "allow_selected_high_sourcepair_paired_mate_chain_bridge": str(
             args.allow_selected_high_sourcepair_paired_mate_chain_bridge
         ).lower(),
@@ -4820,6 +4971,7 @@ def terminal_selection_base_allowed(row: dict[str, str], args: argparse.Namespac
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -4836,6 +4988,7 @@ def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namesp
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5159,6 +5312,59 @@ def zero_novel_mate_chain_order_bridge_selection_allowed(
             if overlap < args.min_selected_zero_novel_mate_chain_order_chained_overlap_bases:
                 return False
         elif count != 1:
+            return False
+    return True
+
+
+def zero_novel_contained_mate_subpath_bridge_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(args, "allow_selected_zero_novel_contained_mate_subpath_bridge", False):
+        return False
+    if row.get("source_kind", "") != "mate" or row.get("target_kind", "") != "mate":
+        return False
+    if row.get("source_component_record", "") == row.get("target_component_record", ""):
+        return False
+    if parse_int(row.get("terminal_record_occurrences", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_terminal_extension_bases", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_component_novel_kmers", "0")) != 0:
+        return False
+    if row.get("selected_component_contained", "false") != "true":
+        return False
+    if (
+        parse_int(row.get("selected_component_containing_record_count", "0"))
+        < args.min_selected_zero_novel_contained_mate_subpath_containing_record_count
+    ):
+        return False
+    if parse_int(row.get("selected_read_unsupported_kmers", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0")) != 0:
+        return False
+    gap = parse_int(row.get("gap_equivalent_bases", "0"))
+    if gap < args.min_selected_zero_novel_contained_mate_subpath_gap_bases:
+        return False
+    if gap > args.max_selected_zero_novel_contained_mate_subpath_gap_bases:
+        return False
+    if (
+        parse_int(row.get("path_min_edge_count", "0"))
+        < args.min_selected_zero_novel_contained_mate_subpath_path_edge_count
+    ):
+        return False
+    if (
+        len(trimmed_bridge_sequence(row, args, read_trim_counts))
+        < args.min_selected_zero_novel_contained_mate_subpath_bases
+    ):
+        return False
+    for side in ("source", "target"):
+        if row.get(f"{side}_mate_status", "") not in {"chained", "unchained"}:
+            return False
+        if parse_int(row.get(f"{side}_mate_source_candidate_count", "0")) < 1:
             return False
     return True
 
@@ -5527,6 +5733,7 @@ def source_exact_boundary_pair_support_selection_allowed(
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5547,6 +5754,7 @@ def target_mate_source_candidate_count_selection_allowed(
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5568,6 +5776,7 @@ def target_mate_min_overlap_selection_allowed(
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5590,6 +5799,7 @@ def source_target_seed_pair_support_selection_allowed(
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5684,6 +5894,11 @@ def terminal_boundary_selection_allowed(
             args,
             read_trim_counts,
         )
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     )
 
 
@@ -5748,6 +5963,11 @@ def terminal_extension_bases_selection_allowed(
             read_trim_counts,
         )
         or zero_novel_mate_chain_order_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -5925,6 +6145,7 @@ def terminal_extension_read_support_fraction_selection_allowed(
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5951,6 +6172,7 @@ def terminal_extension_read_unsupported_selection_allowed(
         or near_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or tight_gap_pair_supported_mate_singleton_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5969,6 +6191,7 @@ def component_contained_selection_allowed(row: dict[str, str], args: argparse.Na
         not getattr(args, "reject_selected_component_contained", False)
         or row.get("selected_component_contained", "false") != "true"
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5980,6 +6203,7 @@ def component_novel_required_selection_allowed(
         not getattr(args, "require_selected_component_novel_kmers", False)
         or parse_int(row.get("selected_component_novel_kmers", "0")) > 0
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -5992,6 +6216,7 @@ def component_novel_min_selection_allowed(
         min_novel is None
         or parse_int(row.get("selected_component_novel_kmers", "0")) >= min_novel
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -6020,6 +6245,7 @@ def component_novel_fraction_selection_allowed(
         min_fraction is None
         or parse_float(row.get("selected_component_novel_fraction", "0")) >= min_fraction
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
 
 
@@ -6162,6 +6388,11 @@ def component_novel_max_selection_allowed(
             read_trim_counts,
         )
         or zero_novel_mate_chain_order_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or zero_novel_contained_mate_subpath_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -6437,6 +6668,20 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_zero_novel_mate_chain_order_chained_source_candidate_count}"
             ";zero_novel_mate_chain_order_chained_overlap>="
             f"{args.min_selected_zero_novel_mate_chain_order_chained_overlap_bases}"
+        )
+    if getattr(args, "allow_selected_zero_novel_contained_mate_subpath_bridge", False):
+        component_filters += (
+            ";allow_zero_novel_contained_mate_subpath_bridge"
+            ";zero_novel_contained_mate_subpath_gap>="
+            f"{args.min_selected_zero_novel_contained_mate_subpath_gap_bases}"
+            ";zero_novel_contained_mate_subpath_gap<="
+            f"{args.max_selected_zero_novel_contained_mate_subpath_gap_bases}"
+            ";zero_novel_contained_mate_subpath_bases>="
+            f"{args.min_selected_zero_novel_contained_mate_subpath_bases}"
+            ";zero_novel_contained_mate_subpath_path_edge_count>="
+            f"{args.min_selected_zero_novel_contained_mate_subpath_path_edge_count}"
+            ";zero_novel_contained_mate_subpath_containing_record_count>="
+            f"{args.min_selected_zero_novel_contained_mate_subpath_containing_record_count}"
         )
     if getattr(args, "allow_selected_high_sourcepair_paired_mate_chain_bridge", False):
         component_filters += (

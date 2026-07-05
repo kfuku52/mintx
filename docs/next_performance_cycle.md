@@ -6,6 +6,53 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 260 turns the partial-to-full work toward isoform-compatible subpath
+  extraction, borrowing the useful part of Trinity-style path enumeration:
+  recover a transcript interval as its own emitted path when a read-supported
+  local walk identifies a shorter subpath that is already contained inside
+  longer component records. The new opt-in
+  `--allow-selected-zero-novel-contained-mate-subpath-bridge` gate in
+  `bench/probe_partial_terminal_mate_chain_bridges.py` is deliberately narrow:
+  both endpoints must be mate records, the selected sequence must have zero
+  component-novel k-mers, zero unsupported read k-mers, exact containment in at
+  least `2` existing component records, local-walk edge support at least `4`,
+  a gap-equivalent span of `100..220` bp, and at least `250` emitted bases.
+  The official replay also uses `--require-selected-component-novel-kmers` so
+  long zero-novel terminal extensions do not slip through unless they are this
+  contained mate-subpath case.
+
+  Replaying from Cycle259 with `max_extension_bases=400` yields `6040`
+  candidate pairs, `189` ready rows, `8` rows passing the selection predicate,
+  and `4` selected bridges after source-record uniqueness. The selected
+  subpaths are `299`, `346`, `267`, and `376` bp, all truth-contained with
+  precision `1.0`, zero novel k-mers, and no uncontained or chimeric output.
+  Diagnostics rejected the tempting low-novel bridge path because it introduced
+  an uncontained/chimeric record, and rejected the plain long terminal
+  extension because it did not improve per-transcript coverage.
+
+  Strict full, contained, and full+contained recall remain `0`, so this is not
+  the final full-recall breakthrough. It is, however, the largest recent
+  partial-to-full-adjacent movement: partial recall rises from Cycle259
+  `0.6533333333333333` to Cycle260 `0.6666666666666666`, interval25 from
+  `0.37` to `0.39`, interval50 from `0.13666666666666666` to `0.14`, mean
+  transcript coverage from `0.21759993045530612` to
+  `0.22519476021191343`, and mean largest gap drops from
+  `1398.0533333333333` to `1390.5666666666666`. Four transcripts move from
+  missing to partial and four existing partials improve, with `0` losses.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle250 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.2151699426148267 | 0.11651343886876576 | 1.0 | 0 | 0.0 | 1.03 | 309 | 85056 | 1398.2433333333333 |
+  | Cycle259 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21759993045530612 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0533333333333332 | 316 | 87314 | 1398.0533333333333 |
+  | Cycle260 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14 | 0.06 | 0.22519476021191343 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88602 | 1390.5666666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle260/cycle260_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle260/cycle260_performance_details.tsv`.
+  The next cycle should turn these contained subpaths into longer stitched
+  transcript paths, using pair-gap or read-chain evidence to attach terminal
+  prefixes/suffixes without accepting low-novel uncontained sequence.
 - Cycle 259 moves the partial-to-full work into the multi-record ordering
   bottleneck instead of another single-read terminal overlap relaxation. The
   implemented selector in
