@@ -500,6 +500,12 @@ stitched-record read-kmer support, bounded component-novel k-mers, and the same
 guarded replay invariants before dropping both anchor records. Short-seed walks
 that only pass at low k should remain diagnostic if either path-edge support or
 read-kmer support falls below the materialization gate.
+`bench/materialize_terminal_source_ladder_walk_stitches.py` can run that audit
+as a single multi-k probe with repeated `--fallback-walk-k` values after the
+primary `--walk-k`; it writes every k attempt to the main TSV and only writes
+materialization-ready rows to `--selected-out`. Use the selected sidecar for
+delta guards, because a no-walk multi-k audit should not be counted as selected
+activity.
 Pair-thread support for these source-ladder joins must be reported separately
 for the exact terminal seeds and for bounded internal offsets. Internal-offset
 pair support can explain component proximity, but it is not sufficient evidence

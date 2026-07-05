@@ -6,6 +6,46 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 300 adds multi-k source-to-ladder local-walk probing to
+  `bench/materialize_terminal_source_ladder_walk_stitches.py`. The materializer
+  now accepts repeated `--fallback-walk-k` values and writes a `--selected-out`
+  sidecar, so a single guarded replay can audit a Trinity/rnaSPAdes-style
+  small-k fallback ladder while keeping candidate TSV rows separated from rows
+  that actually pass materialization gates.
+
+  The focused Cycle299 AT1G30814.2 source-ladder failure was rerun from the
+  official Cycle299 replay with `walk_k=25` and fallback k values
+  `23;21;19;17;15`. The source `partial_terminal_extension_90` and target
+  `terminal_pair_ladder_segment_1` still have internal-offset pair evidence
+  (`best_pair_thread_support=2`), but every tested k reports
+  `materialize_reason=no_local_walk`; exact terminal pair-thread support remains
+  `0`, `ready_rows=0`, and `selected_rows=0`. A companion overlap-stitch audit
+  at 30 bp, including a 3-record path pass, found only already-present
+  stitched sequences. The official replay is therefore unchanged from Cycle299,
+  with zero transcript-level deltas and no precision, uncontained, or chimeric
+  regression. This rules out "just lower k" and "just lower overlap" for this
+  focused fullification gap; the next cycle should build a pair-gap/read-chain
+  segment path that can bridge the missing AT1G30814.2 island before attempting
+  another source-ladder replacement.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle290 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23192200402558627 | 0.12037798845414603 | 1.0 | 0 | 0.0 | 1.15 | 345 | 99086 | 1386.9833333333333 |
+  | Cycle299 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+  | Cycle300 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle300/cycle300_performance_summary.tsv`.
+  The official multi-k source-ladder replay/evaluation is
+  `work/readterm-partial-to-full-cycle300/replay_cycle300_at1g30814_multik_source_ladder_walk.fa`
+  and
+  `work/readterm-partial-to-full-cycle300/cycle300_at1g30814_multik_source_ladder_walk.eval.tsv`.
+  The no-change transcript-delta guard is
+  `work/readterm-partial-to-full-cycle300/cycle300_at1g30814_multik_source_ladder_walk.deltas.summary.tsv`,
+  and the lowered-overlap containment audits are
+  `work/readterm-partial-to-full-cycle300/cycle300_overlap_stitches_min30.summary.tsv`
+  and
+  `work/readterm-partial-to-full-cycle300/cycle300_overlap_stitches_path3_min30.summary.tsv`.
 - Cycle 299 moves the partial-to-full work from short terminal-read overlap
   extension into pair-threaded terminal-overlap stitching between already
   recovered partial records. `bench/materialize_terminal_overlap_stitches.py`

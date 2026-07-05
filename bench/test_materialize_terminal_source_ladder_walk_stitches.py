@@ -32,6 +32,7 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
             )
             out = root / "stitches.tsv"
             summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
             fasta = root / "stitches.fa"
             replay = root / "replay.fa"
 
@@ -67,6 +68,8 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
                     str(out),
                     "--summary-out",
                     str(summary),
+                    "--selected-out",
+                    str(selected),
                     "--fasta-out",
                     str(fasta),
                     "--replay-out",
@@ -85,9 +88,14 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
             self.assertEqual(row["terminal_pair_thread_support"], "2")
             self.assertEqual(row["best_pair_thread_support"], "2")
             self.assertEqual(row["stitch_sequence"], "AAAACCCCGGGGTTTT")
+            self.assertEqual(
+                read_tsv(selected)[0]["materialized_record"],
+                "terminal_source_ladder_walk_stitch_1",
+            )
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["selected_out"], str(selected))
             self.assertEqual(summary_row["dropped_records"], "2")
             self.assertEqual(summary_row["output_records"], "2")
             self.assertEqual(read_fasta(fasta)[0][1], "AAAACCCCGGGGTTTT")
@@ -153,6 +161,90 @@ class MaterializeTerminalSourceLadderWalkStitchesTest(unittest.TestCase):
             self.assertEqual(
                 [record[0].split()[0] for record in read_fasta(root / "replay.fa")],
                 ["source", "ladder"],
+            )
+
+    def test_fallback_walk_k_can_materialize_when_primary_seed_is_too_long(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "components.fa"
+            component.write_text(">source\nAAAACCCC\n>ladder\nGGGGTTTT\n>other\nACAC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCCGGGG\n+\n########\n"
+                "@read2/1\nAAAACCCCGGGGTTTT\n+\n################\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nAAAACCCCGGGGTTTT\n+\n################\n"
+            )
+            out = root / "stitches.tsv"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+            replay = root / "replay.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--source-record",
+                    "source",
+                    "--target-record",
+                    "ladder",
+                    "--target-orientation",
+                    "+",
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--walk-k",
+                    "9",
+                    "--fallback-walk-k",
+                    "4",
+                    "--min-path-edge-count",
+                    "1",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--pair-thread-k",
+                    "4",
+                    "--min-terminal-pair-thread-support",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["walk_k"], "9")
+            self.assertEqual(rows[0]["materialize_reason"], "seed_too_short")
+            self.assertEqual(rows[1]["walk_k"], "4")
+            self.assertEqual(rows[1]["materialization_ready"], "true")
+            self.assertEqual(rows[1]["selected"], "true")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "2")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["walk_ks"], "9;4")
+            self.assertEqual(summary_row["selected_walk_ks"], "4")
+            self.assertEqual(summary_row["primary_walk_k"], "9")
+            self.assertEqual(summary_row["fallback_walk_ks"], "4")
+            self.assertEqual(summary_row["selected_out"], str(selected))
+            self.assertEqual(len(read_tsv(selected)), 1)
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["other", "terminal_source_ladder_walk_stitch_1"],
             )
 
 
