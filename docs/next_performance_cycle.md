@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 324 narrows the mate-source to terminal-target graph extension work to
+  a short-gap family. The new
+  `bench/probe_partial_terminal_mate_chain_bridges.py
+  --allow-selected-short-gap-mate-terminal-pair-supported-extension-bridge`
+  gate is enabled by `degraded-terminal-mate-graph-retain-v1`, but only for a
+  singleton mate source, a plus-oriented terminal target with exact-boundary
+  pair support, gap-equivalent bases `<=5`, terminal extension length
+  `70..119`, complete terminal-extension read support, whole-bridge read
+  support at least `0.988`, at most `2` unsupported read k-mers, and at least
+  `50` ordinary pair-supported component-novel k-mers at fraction `0.6`.
+  This borrows paired/threaded local extension logic from transcript graph
+  assemblers while keeping the mutation gate local and auditable.
+
+  The official replay starts from the Cycle323 FASTA, regenerates terminal
+  targets, terminal pair windows, mate sequences, and mate chains, then reruns
+  the graph-bridge preset. It selects `3` bridge records: two zero-added
+  retained-terminal rows plus one AT5G18730 short-gap mate-to-terminal
+  extension. That extension adds `79` bases, improves one transcript, reduces
+  terminal/largest gap by `79`, and has no interval/k-mer/status regressions.
+
+  Full/contained recall remains `0.0`, so this is still partial-to-less-partial
+  progress, not a solved full conversion. The measurable gain is safe:
+  selected added bases `79`, changed transcripts `1`, interval-improved
+  transcripts `1`, k-mer-improved transcripts `1`, interval/k-mer/status
+  worsened transcripts `0`, terminal/largest gap delta `-79`, precision `1.0`,
+  uncontained `0`, and path-chimeric rate `0.0`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle314 | 314 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17666666666666667 | 0.06 | 0.23628124631466946 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.1566666666666667 | 347 | 103525 | 1386.7066666666667 |
+  | Cycle323 | 323 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24020939687641094 | 0.12476828065096494 | 1.0 | 0 | 0.0 | 1.27 | 381 | 115109 | 1382.5366666666666 |
+  | Cycle324 | 324 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24031880000617137 | 0.12503797978280684 | 1.0 | 0 | 0.0 | 1.28 | 384 | 115822 | 1382.2733333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle324/cycle324_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle324/cycle324_short_gap_mate_terminal_extension.replay.fa`,
+  `work/readterm-partial-to-full-cycle324/cycle324_short_gap_mate_terminal_extension.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle324/cycle324_short_gap_mate_terminal_extension.selected.tsv`.
+  The next pass should target the remaining terminal-extend/extend-then-stitch
+  queues with the same discipline: use pair-supported endpoint evidence to
+  close more of an existing partial, but require replay-level precision,
+  uncontained, chimeric, and per-transcript regression checks before promoting
+  any broader bridge family.
 - Cycle 323 turns the terminal/mate graph bridge preset from zero-added
   ordering into one safe boundary-moving mate-source to terminal-target
   extension. The new

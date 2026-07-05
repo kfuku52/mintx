@@ -627,6 +627,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             reject_selected_reverse_mate_zero_novel_terminal_bridge=False,
             reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge=False,
             allow_selected_mate_terminal_pair_supported_extension_bridge=False,
+            allow_selected_short_gap_mate_terminal_pair_supported_extension_bridge=False,
             drop_terminal_records=True,
         )
 
@@ -645,6 +646,9 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             args.reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge
         )
         self.assertTrue(args.allow_selected_mate_terminal_pair_supported_extension_bridge)
+        self.assertTrue(
+            args.allow_selected_short_gap_mate_terminal_pair_supported_extension_bridge
+        )
         self.assertFalse(args.drop_terminal_records)
 
     def test_reverse_mate_zero_novel_terminal_bridge_rejects_general_selection(self) -> None:
@@ -840,6 +844,104 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         row["selected_component_novel_pair_supported_kmers"] = "91"
         row["selected_terminal_gap_closed_fraction"] = "0.069"
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+    def test_short_gap_mate_terminal_pair_supported_extension_uses_local_read_gate(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=True,
+            require_selected_terminal_boundary_extension=True,
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=0,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            require_selected_read_kmer_trim=False,
+            min_selected_source_target_seed_pair_support=1,
+            min_selected_read_kmer_support_fraction=1.0,
+            max_selected_read_unsupported_kmers=0,
+            max_selected_read_internal_unsupported_base_spans=0,
+            max_selected_read_longest_unsupported_base_span_bases=0,
+            min_selected_terminal_extension_read_kmer_support_fraction=1.0,
+            max_selected_terminal_extension_read_unsupported_kmers=0,
+            reject_selected_terminal_extension_carrier_duplicate=False,
+            reject_selected_reverse_mate_zero_novel_terminal_bridge=False,
+            reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge=False,
+            reject_selected_component_contained=True,
+            require_selected_component_novel_kmers=True,
+            min_selected_component_novel_kmers=200,
+            gapless_component_novel_max_gap_equivalent_bases=None,
+            gapless_min_selected_component_novel_kmers=None,
+            min_selected_component_novel_fraction=None,
+            min_selected_component_novel_pair_supported_kmers=120,
+            min_selected_component_novel_pair_supported_fraction=0.9,
+            min_selected_component_novel_source_pair_supported_kmers=10,
+            min_selected_component_novel_source_pair_supported_fraction=0.1,
+            max_selected_component_novel_kmers=40,
+            allow_selected_mate_terminal_pair_supported_extension_bridge=False,
+            allow_selected_short_gap_mate_terminal_pair_supported_extension_bridge=True,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_gap_bases=5,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_bases=70,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_bases=119,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_gap_closed_fraction=0.03,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_target_exact_boundary_pair_support=2,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_component_novel_kmers=90,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_component_novel_pair_supported_kmers=50,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_component_novel_pair_supported_fraction=0.6,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_read_support_fraction=0.988,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_read_unsupported_kmers=2,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_read_internal_unsupported_base_spans=1,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_read_longest_unsupported_base_span_bases=28,
+            min_selected_short_gap_mate_terminal_pair_supported_extension_terminal_read_support_fraction=1.0,
+            max_selected_short_gap_mate_terminal_pair_supported_extension_terminal_read_unsupported_kmers=0,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "terminal",
+            "source_component_record": "mateA",
+            "target_component_record": "terminalA",
+            "target_orientation": "+",
+            "source_mate_status": "unchained",
+            "source_mate_source_candidate_count": "1",
+            "terminal_record_occurrences": "1",
+            "target_terminal_exact_boundary_pair_support": "2",
+            "source_target_seed_pair_support": "0",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "4",
+            "terminal_boundary_extension_bases": "79",
+            "selected_terminal_extension_bases": "79",
+            "selected_terminal_gap_closed_fraction": "0.037",
+            "bridge_sequence": "AAAACCCCGGGG",
+            "selected_read_support_fraction": "0.989",
+            "selected_read_unsupported_kmers": "2",
+            "selected_read_internal_unsupported_base_span_count": "1",
+            "selected_read_longest_unsupported_base_span_bases": "26",
+            "selected_terminal_extension_read_support_fraction": "1",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
+            "selected_component_novel_kmers": "79",
+            "selected_component_novel_pair_supported_kmers": "51",
+            "selected_component_novel_pair_supported_fraction": "0.646",
+            "selected_component_novel_source_pair_supported_kmers": "0",
+            "selected_component_novel_source_pair_supported_fraction": "0",
+            "selected_component_contained": "false",
+        }
+
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        weak_pair = row.copy()
+        weak_pair["selected_component_novel_pair_supported_kmers"] = "49"
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_pair, args))
+
+        weak_terminal_read = row.copy()
+        weak_terminal_read["selected_terminal_extension_read_support_fraction"] = "0.999"
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_terminal_read, args))
+
+        long_gap = row.copy()
+        long_gap["gap_equivalent_bases"] = "6"
+        self.assertFalse(BRIDGES.selected_row_allowed(long_gap, args))
 
     def test_component_novel_pair_support_gate_counts_distinct_pairs(self) -> None:
         args = SimpleNamespace(

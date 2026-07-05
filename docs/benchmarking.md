@@ -51,6 +51,34 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle324 adds a short-gap mate-source to terminal-target extension family to
+`bench/probe_partial_terminal_mate_chain_bridges.py`. The new
+`--allow-selected-short-gap-mate-terminal-pair-supported-extension-bridge` gate
+is enabled by `degraded-terminal-mate-graph-retain-v1`, but only for singleton
+mate sources, plus-oriented terminal targets with exact-boundary pair support,
+gap-equivalent bases `<=5`, terminal-extension length `70..119`, complete
+terminal-extension read support, and strong ordinary read-pair support over the
+component-novel sequence. This is the bounded form of the paired/threaded local
+extension idea used by transcript graph assemblers: do not lower the global
+read-support or component-novel gates, but let a very small endpoint gap use a
+separate local evidence contract.
+The official Cycle324 Arabidopsis degraded replay starts from Cycle323,
+regenerates terminal targets, terminal pair windows, mate sequences, and mate
+chains, then reruns the graph-bridge preset. It selects `3` bridge records: two
+zero-added retained-terminal rows and one new AT5G18730 short-gap mate-to-terminal
+extension with `79` added bases. That row moves the AT5G18730 terminal/largest
+gap by `79` bases, mean transcript coverage moves
+`0.24020939687641094 -> 0.24031880000617137`, truth k-mer recall moves
+`0.12476828065096494 -> 0.12503797978280684`, and mean largest gap moves
+`1382.5366666666666 -> 1382.2733333333333`. Precision stays `1.0`,
+uncontained contigs stay `0`, and path-chimeric rate stays `0.0`.
+Full/contained recall remains `0.0`; the cycle-numbered table is
+`work/readterm-partial-to-full-cycle324/cycle324_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle324/cycle324_short_gap_mate_terminal_extension.replay.fa`
+and
+`work/readterm-partial-to-full-cycle324/cycle324_short_gap_mate_terminal_extension.eval.tsv`.
+
 Cycle323 adds a boundary-moving mate-source to terminal-target graph extension
 family to `bench/probe_partial_terminal_mate_chain_bridges.py`. The new
 `--allow-selected-mate-terminal-pair-supported-extension-bridge` gate is enabled
