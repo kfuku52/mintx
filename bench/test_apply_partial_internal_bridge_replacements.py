@@ -164,6 +164,59 @@ class ApplyPartialInternalBridgeReplacementsTest(unittest.TestCase):
             self.assertEqual(summary_row["suppressed_record_names"], "guarded_drop")
             self.assertEqual(summary_row["deferred_suppression_records"], "2")
 
+    def test_suppresses_bridge_pair_validated_candidates_with_remaining_bridge_container(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            assembly.write_text(
+                ">keep\n"
+                "AAAACCCC\n"
+                ">validated_drop\n"
+                "GGGGTTTT\n"
+                ">validated_defer\n"
+                "CCCCAAAA\n"
+                ">bridge_keep\n"
+                "TTTTGGGGTTTT\n"
+                ">bridge_drop\n"
+                "AAAACCCCAAAA\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "endpoint_record\trecommendation\tcontaining_bridge_records\n"
+                "validated_drop\tbridge_pair_validated_suppression_candidate\tbridge_keep\n"
+                "validated_defer\tbridge_pair_validated_suppression_candidate\tbridge_drop\n"
+                "bridge_drop\tbridge_pair_validated_suppression_candidate\tvalidated_defer\n"
+            )
+            out = root / "pruned.fa"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--replacement-candidates",
+                    str(candidates),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--suppress-recommendation",
+                    "bridge_pair_validated_suppression_candidate",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(
+                [record[0] for record in read_fasta(out)],
+                ["keep", "validated_defer", "bridge_keep", "bridge_drop"],
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["suppressed_records"], "1")
+            self.assertEqual(summary_row["suppressed_record_names"], "validated_drop")
+            self.assertEqual(summary_row["deferred_suppression_records"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

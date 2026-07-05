@@ -70,7 +70,7 @@ class SummarizePartialInternalBridgeReplacementsTest(unittest.TestCase):
             self.assertEqual(rows["left"]["existing_sequence_rows"], "1")
             self.assertEqual(rows["left"]["conflict_rows"], "1")
 
-            self.assertEqual(rows["right"]["recommendation"], "automatic_suppression_candidate")
+            self.assertEqual(rows["right"]["recommendation"], "requires_interval_guard")
             self.assertEqual(rows["right"]["containing_nonbridge_record_count"], "1")
             self.assertEqual(rows["right"]["containing_bridge_record_count"], "1")
 
@@ -80,9 +80,62 @@ class SummarizePartialInternalBridgeReplacementsTest(unittest.TestCase):
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["endpoint_rows"], "3")
             self.assertEqual(summary_row["kmer_redundant_rows"], "3")
-            self.assertEqual(summary_row["automatic_suppression_rows"], "1")
+            self.assertEqual(summary_row["automatic_suppression_rows"], "0")
+            self.assertEqual(summary_row["bridge_pair_validated_suppression_rows"], "0")
             self.assertEqual(summary_row["guarded_suppression_rows"], "0")
-            self.assertEqual(summary_row["requires_interval_guard_rows"], "2")
+            self.assertEqual(summary_row["requires_interval_guard_rows"], "3")
+
+    def test_marks_pair_supported_bridge_endpoints_as_validated_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assembly = root / "assembly.fa"
+            assembly.write_text(
+                ">left\n"
+                "AAAACCCC\n"
+                ">right\n"
+                "GGGGTTTT\n"
+                ">partial_internal_bridge_1\n"
+                "AAAACCCCGGGGTTTT\n"
+            )
+            applied = root / "applied.tsv"
+            applied.write_text(
+                "status\tleft_record\tright_record\toutput_record_name\t"
+                "component_novel_kmers\tcomponent_novel_pair_supported_kmers\t"
+                "component_novel_pair_supported_fraction\n"
+                "applied\tleft\tright\tpartial_internal_bridge_1\t10\t8\t0.8\n"
+            )
+            out = root / "replacement.tsv"
+            summary = root / "replacement.summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--assembly",
+                    str(assembly),
+                    "--applied",
+                    str(applied),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "-k",
+                    "3",
+                ],
+                check=True,
+            )
+
+            rows = {row["endpoint_record"]: row for row in read_tsv(out)}
+            self.assertEqual(
+                rows["left"]["recommendation"],
+                "bridge_pair_validated_suppression_candidate",
+            )
+            self.assertEqual(rows["left"]["bridge_pair_validated_suppression_ready"], "true")
+            self.assertEqual(rows["left"]["max_applied_bridge_component_novel_kmers"], "10")
+            self.assertEqual(rows["right"]["recommendation"], rows["left"]["recommendation"])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["bridge_pair_validated_suppression_rows"], "2")
+            self.assertEqual(summary_row["requires_interval_guard_rows"], "0")
 
     def test_marks_filtered_support_nonmaterialized_endpoints_as_guarded(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

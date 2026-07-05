@@ -51,6 +51,24 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle293 starts applying that replacement discipline to the Cycle292
+partial-internal bridge replay. `bench/summarize_partial_internal_bridge_replacements.py`
+now distinguishes bridge-overlapping endpoints from ordinary non-bridge
+containment: an applied-bridge endpoint is a
+`bridge_pair_validated_suppression_candidate` only when its containing bridge
+has component-novel k-mers with read-pair support; materialized endpoints and
+zero-novelty bridge endpoints remain `requires_interval_guard`. On the
+Arabidopsis degraded seed3 replay this suppresses only the pair-validated
+`AT5G61960` endpoints (`terminal_read_overlap_extension_2` and
+`terminal_read_overlap_extension_47`) and avoids the old automatic rule's
+`AT2G16970.7/.8` interval regression. The official Cycle293 assembly removes
+two redundant records and 584 bases versus Cycle292 with no per-transcript
+coverage/gap deltas. Full, contained, and full+contained recall remain `0.0`;
+interval-50 recall stays `0.17`, mean transcript coverage stays
+`0.23454002461339282`, precision stays `1.0`, and record inflation improves
+`1.16 -> 1.1533333333333333`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle293/cycle293_performance_summary.tsv`.
+
 Cycle292 shifts the partial-to-full replay from short terminal appends to
 pair-window local-walk internal bridges, borrowing the paired graph-threading
 idea used by transcript assemblers while keeping MinTx's truth-free safety

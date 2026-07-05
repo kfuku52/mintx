@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 293 starts the replacement/stitch half of partial-to-full conversion
+  after the Cycle292 local-walk bridges. The new
+  `bench/summarize_partial_internal_bridge_replacements.py` bridge-overlap
+  guard no longer treats every k-mer-redundant endpoint contained by another
+  non-bridge record as automatically safe to suppress. If an endpoint is part
+  of an applied internal bridge, suppression now requires the containing bridge
+  to carry component-novel k-mers with read-pair support; materialized endpoints
+  and zero-novelty bridge endpoints are routed to interval guard instead. This
+  follows the paired graph-threading intuition used by transcript assemblers,
+  but keeps the replacement decision truth-free.
+
+  On the Cycle292 replay, the old automatic rule would have suppressed three
+  endpoints and worsened `AT2G16970.7/.8` interval evidence. The Cycle293 rule
+  instead suppresses only the pair-validated `AT5G61960` endpoints
+  `terminal_read_overlap_extension_2` and
+  `terminal_read_overlap_extension_47`, while keeping
+  `cycle289_append_bounded_conflict_terminal_extension_2` and `MinTx_cp83` under
+  review. The resulting assembly removes two redundant records and 584 bases
+  with no per-transcript interval, k-mer, terminal-gap, or largest-gap deltas
+  relative to Cycle292. Strict full, contained, and full+contained recall remain
+  `0.0`, so this is a consolidation step rather than the breakthrough full
+  conversion, but it gives the next bridge/stitch cycle a safer replacement
+  primitive.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle283 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22972027999349934 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.08 | 324 | 92240 | 1387.7233333333334 |
+  | Cycle292 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23454002461339282 | 0.1213099867198782 | 1.0 | 0 | 0.0 | 1.16 | 348 | 100632 | 1386.9833333333333 |
+  | Cycle293 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23454002461339282 | 0.1213099867198782 | 1.0 | 0 | 0.0 | 1.1533333333333333 | 346 | 100048 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle293/cycle293_performance_summary.tsv`.
+  The official bridge-pair-validated suppression replay/evaluation is
+  `work/readterm-partial-to-full-cycle293/replay_cycle293_bridge_pair_validated_suppressed.fa`
+  and
+  `work/readterm-partial-to-full-cycle293/cycle293_bridge_pair_validated_suppressed.eval.tsv`.
+  Next cycle should use the same guard surface to attempt true bridge/stitch
+  replacement, where the new record absorbs a partial fragment and improves
+  full or contained recall rather than merely reducing duplicate endpoints.
 - Cycle 292 moves the partial-to-full focus from short terminal appends to the
   pair-window local-walk internal bridge path used as a cautious analogue of
   paired-end graph threading in other transcript assemblers. The refreshed
