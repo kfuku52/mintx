@@ -6,6 +6,38 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 277 adds a deliberately narrow near-exact chained terminal-extension
+  gate for cases where exact closure has exposed a high-confidence source but
+  the next read-supported extension stops within a tiny residual terminal gap.
+  `bench/materialize_partial_terminal_extensions.py` now records
+  `near_exact_chained_read_kmer_safe_terminal_extension` separately from the
+  generic `near_closed_read_kmer_safe` path. The gate requires
+  `--terminal-record-prefix`, read-kmer safety, no overrun, a bounded remaining
+  gap, and a minimum gap-closed fraction; the Cycle277 replay uses the
+  Cycle275 exact-closed prefix with `gap_closed_fraction >= 0.75` and remaining
+  gap `<=2`.
+
+  On the Arabidopsis degraded seed3 replay this narrows the Cycle277 terminal
+  surface to `7` prefix-matched candidates and applies `2` grouped extensions:
+  `AT1G16360.2` and the shared `AT2G46225.1/AT2G46225.2` extension. Both new
+  records are truth-contained with truth-kmer precision `1.0`. This still does
+  not move strict full, contained, or full+contained recall, but it lifts
+  `interval_covered_25_recall` `0.39 -> 0.3933333333333333` and mean
+  transcript coverage `0.22856795751246467 -> 0.22869407814493575` with no
+  k-mer precision, uncontained, or path-chimeric regression.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle267 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle276 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22856795751246467 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91619 | 1387.7233333333334 |
+  | Cycle277 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15 | 0.06 | 0.22869407814493575 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91659 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle277/cycle277_performance_summary.tsv`.
+  The official near-exact chained replay/evaluation is
+  `work/readterm-partial-to-full-cycle277/replay_cycle277_near_exact_chained_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle277/cycle277_near_exact_chained_terminal_extension.eval.tsv`.
 - Cycle 276 turns the Cycle275 exact terminal closure into an explicitly
   chained replay step. A second probe over
   `replay_cycle275_exact_closed_readsafe_terminal_extensions.fa` still finds

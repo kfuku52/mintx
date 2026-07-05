@@ -106,6 +106,8 @@ SUMMARY_FIELDS = [
     "applied_near_closed_read_kmer_safe_rows",
     "exact_closed_read_kmer_safe_rows",
     "applied_exact_closed_read_kmer_safe_rows",
+    "near_exact_chained_read_kmer_safe_rows",
+    "applied_near_exact_chained_read_kmer_safe_rows",
     "support_bypassed_rows",
     "applied_support_bypassed_rows",
     "mate_containment_bypassed_rows",
@@ -134,11 +136,14 @@ SUMMARY_FIELDS = [
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
     "allow_exact_closed_read_kmer_safe_terminal_extension",
+    "allow_near_exact_chained_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
     "min_near_closed_read_kmer_safe_gap_closed_fraction",
     "max_near_closed_read_kmer_safe_gap_remaining_bases",
+    "min_near_exact_chained_read_kmer_safe_gap_closed_fraction",
+    "max_near_exact_chained_read_kmer_safe_gap_remaining_bases",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
     "max_extension_novel_read_kmers",
@@ -292,6 +297,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-near-exact-chained-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow non-safe-role candidates anchored on --terminal-record-prefix "
+            "sources when extension-boundary k-mers pass read-kmer safety and "
+            "the candidate leaves only a tiny terminal gap"
+        ),
+    )
+    parser.add_argument(
         "--allow-component-novel-pair-supported",
         action="store_true",
         help=(
@@ -330,6 +344,24 @@ def main() -> int:
         help=(
             "maximum remaining terminal-gap bases for --allow-near-closed-read-kmer-safe; "
             "-1 disables the remaining-gap cap"
+        ),
+    )
+    parser.add_argument(
+        "--min-near-exact-chained-read-kmer-safe-gap-closed-fraction",
+        type=float,
+        default=0.75,
+        help=(
+            "minimum gap-closed fraction for "
+            "--allow-near-exact-chained-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-near-exact-chained-read-kmer-safe-gap-remaining-bases",
+        type=int,
+        default=2,
+        help=(
+            "maximum remaining terminal-gap bases for "
+            "--allow-near-exact-chained-read-kmer-safe-terminal-extension"
         ),
     )
     parser.add_argument(
@@ -584,6 +616,14 @@ def main() -> int:
         parser.error("--min-near-closed-read-kmer-safe-gap-closed-fraction must be non-negative")
     if args.max_near_closed_read_kmer_safe_gap_remaining_bases < -1:
         parser.error("--max-near-closed-read-kmer-safe-gap-remaining-bases must be at least -1")
+    if args.min_near_exact_chained_read_kmer_safe_gap_closed_fraction < 0:
+        parser.error(
+            "--min-near-exact-chained-read-kmer-safe-gap-closed-fraction must be non-negative"
+        )
+    if args.max_near_exact_chained_read_kmer_safe_gap_remaining_bases < 0:
+        parser.error(
+            "--max-near-exact-chained-read-kmer-safe-gap-remaining-bases must be non-negative"
+        )
     if args.min_candidate_read_support < 0:
         parser.error("--min-candidate-read-support must be non-negative")
     if args.min_candidate_support_margin < 0:
@@ -1103,6 +1143,11 @@ def read_kmer_safe_promotion_reason(
         and exact_closed_terminal_extension(row)
     ):
         return "exact_closed_read_kmer_safe_terminal_extension"
+    if (
+        args.allow_near_exact_chained_read_kmer_safe_terminal_extension
+        and near_exact_chained_terminal_extension(row, args)
+    ):
+        return "near_exact_chained_read_kmer_safe_terminal_extension"
     if not args.allow_near_closed_read_kmer_safe:
         return ""
     if (
@@ -1120,6 +1165,22 @@ def exact_closed_terminal_extension(row: dict[str, str]) -> bool:
     return (
         candidate_gap_closed_fraction(row) >= 1.0
         and candidate_gap_remaining_bases(row) == 0
+        and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def near_exact_chained_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    remaining = candidate_gap_remaining_bases(row)
+    return (
+        bool(args.terminal_record_prefix)
+        and terminal_record_prefix_allowed(row, args.terminal_record_prefix)
+        and candidate_gap_closed_fraction(row)
+        >= args.min_near_exact_chained_read_kmer_safe_gap_closed_fraction
+        and remaining > 0
+        and remaining <= args.max_near_exact_chained_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
     )
 
@@ -1383,6 +1444,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "exact_closed_read_kmer_safe_terminal_extension"
     ]
+    near_exact_chained_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "near_exact_chained_read_kmer_safe_terminal_extension"
+    ]
     support_bypassed = [
         row
         for row in applied_rows
@@ -1470,6 +1537,15 @@ def summary_row(
         "applied_exact_closed_read_kmer_safe_rows": str(
             sum(row.get("status") == "applied" for row in exact_closed_read_kmer_safe)
         ),
+        "near_exact_chained_read_kmer_safe_rows": str(
+            len(near_exact_chained_read_kmer_safe)
+        ),
+        "applied_near_exact_chained_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in near_exact_chained_read_kmer_safe
+            )
+        ),
         "support_bypassed_rows": str(len(support_bypassed)),
         "applied_support_bypassed_rows": str(
             sum(row.get("status") == "applied" for row in support_bypassed)
@@ -1518,6 +1594,11 @@ def summary_row(
             if args.allow_exact_closed_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_near_exact_chained_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_near_exact_chained_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_component_novel_pair_supported": (
             "true" if args.allow_component_novel_pair_supported else "false"
         ),
@@ -1534,6 +1615,12 @@ def summary_row(
         ),
         "max_near_closed_read_kmer_safe_gap_remaining_bases": str(
             args.max_near_closed_read_kmer_safe_gap_remaining_bases
+        ),
+        "min_near_exact_chained_read_kmer_safe_gap_closed_fraction": str(
+            args.min_near_exact_chained_read_kmer_safe_gap_closed_fraction
+        ),
+        "max_near_exact_chained_read_kmer_safe_gap_remaining_bases": str(
+            args.max_near_exact_chained_read_kmer_safe_gap_remaining_bases
         ),
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),
@@ -1650,14 +1737,17 @@ def candidate_filter_allowed(row: dict[str, str], args: argparse.Namespace) -> b
         return False
     if args.terminal_record and row.get("terminal_record", "") not in set(args.terminal_record):
         return False
-    if args.terminal_record_prefix and not any(
-        row.get("terminal_record", "").startswith(prefix)
-        for prefix in args.terminal_record_prefix
-    ):
+    if not terminal_record_prefix_allowed(row, args.terminal_record_prefix):
         return False
     if args.transcript and not (split_multi(row.get("transcript", "")) & set(args.transcript)):
         return False
     return True
+
+
+def terminal_record_prefix_allowed(row: dict[str, str], prefixes: list[str]) -> bool:
+    if not prefixes:
+        return True
+    return any(row.get("terminal_record", "").startswith(prefix) for prefix in prefixes)
 
 
 def candidate_read_support(row: dict[str, str]) -> int:

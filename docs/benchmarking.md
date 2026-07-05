@@ -51,6 +51,20 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle277 adds
+`bench/materialize_partial_terminal_extensions.py --allow-near-exact-chained-read-kmer-safe-terminal-extension`
+for tiny residual terminal gaps after exact-closure cycles. This path is
+stricter than the generic near-closed read-kmer-safe promotion: it requires a
+`--terminal-record-prefix` filter, a prefix-matched source, read-kmer safety,
+no gap overrun, a bounded remaining gap, and a minimum gap-closed fraction. On
+the Cycle277 Arabidopsis degraded seed3 replay, using the Cycle275 exact-closed
+prefix with remaining gap `<=2` and gap-closed fraction `>=0.75` selects `2`
+truth-contained grouped extensions, raises interval-25 recall
+`0.39 -> 0.3933333333333333`, and raises mean transcript coverage
+`0.22856795751246467 -> 0.22869407814493575` while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`.
+
 Cycle276 adds
 `bench/materialize_partial_terminal_extensions.py --terminal-record-prefix` for
 chained exact terminal-closure replays. Use it after an exact read-kmer-safe

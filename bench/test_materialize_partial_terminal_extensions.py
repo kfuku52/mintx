@@ -240,6 +240,127 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["filtered_mate_containment_rows"], "0")
             self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
 
+    def test_near_exact_chained_read_kmer_safe_terminal_extension_bypasses_safe_role(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">round1_rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "round1_rec1\t+\tright\tGGG\t3\t4\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--terminal-record-prefix",
+                    "round1_",
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-near-exact-chained-read-kmer-safe-terminal-extension",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "near_exact_chained_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(rows[0]["gap_remaining_bases"], "1")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_role_rows"], "0")
+            self.assertEqual(
+                summary_row["near_exact_chained_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["applied_near_exact_chained_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row[
+                    "allow_near_exact_chained_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+
+    def test_near_exact_chained_read_kmer_safe_requires_prefix_filter(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">round1_rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "round1_rec1\t+\tright\tGGG\t3\t4\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-near-exact-chained-read-kmer-safe-terminal-extension",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_role")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_role_rows"], "1")
+            self.assertEqual(
+                summary_row["near_exact_chained_read_kmer_safe_rows"], "0"
+            )
+
     def test_exact_closed_read_kmer_safe_can_bypass_mate_containment_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
