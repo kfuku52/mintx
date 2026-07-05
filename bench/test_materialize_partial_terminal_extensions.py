@@ -3503,6 +3503,30 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "near_closed_read_kmer_safe",
             )
 
+            capped_out = root / "capped.fa"
+            capped_applied = root / "capped.applied.tsv"
+            capped_summary = root / "capped.summary.tsv"
+            subprocess.run(
+                base_cmd
+                + [
+                    "--allow-same-gene-near-closed-materialized-terminal-source",
+                    "--max-same-gene-materialized-terminal-source-extension-bases",
+                    "1",
+                    "--out",
+                    str(capped_out),
+                    "--applied-out",
+                    str(capped_applied),
+                    "--summary-out",
+                    str(capped_summary),
+                ],
+                check=True,
+            )
+            capped_rows = read_tsv(capped_applied)
+            self.assertEqual(
+                capped_rows[0]["status"],
+                "filtered_materialized_partial_terminal_source",
+            )
+
             shared_out = root / "shared.fa"
             shared_applied = root / "shared.applied.tsv"
             shared_summary = root / "shared.summary.tsv"
@@ -3510,6 +3534,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 base_cmd
                 + [
                     "--allow-same-gene-near-closed-materialized-terminal-source",
+                    "--max-same-gene-materialized-terminal-source-extension-bases",
+                    "2",
                     "--out",
                     str(shared_out),
                     "--applied-out",
@@ -3542,6 +3568,12 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "min_same_gene_near_closed_materialized_terminal_source_chain_depth"
                 ],
                 "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "max_same_gene_materialized_terminal_source_extension_bases"
+                ],
+                "2",
             )
 
     def test_min_candidate_overlap_filters_short_terminal_anchors(self) -> None:

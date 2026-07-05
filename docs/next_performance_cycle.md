@@ -6,6 +6,54 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 314 keeps the partial-to-full work on the isoform-shared terminal
+  chain, but adds a bounded reuse cap instead of broadening the source guard.
+  The new `bench/materialize_partial_terminal_extensions.py
+  --max-same-gene-materialized-terminal-source-extension-bases` option applies
+  only when `--require-materialized-partial-terminal-source` would otherwise
+  reuse a same-gene/same-side materialized source whose transcript tag does not
+  overlap the candidate tag. The default `-1` preserves previous behavior;
+  the official replay sets `N=30`, which keeps the transcript-graph-style
+  isoform-terminal reuse path focused on short closures.
+
+  Starting from the Cycle313 FASTA, Cycle314 regenerates terminal targets and
+  read-supported terminal extensions. The bounded same-gene replay selects two
+  exact AT1G16360 closures from `cycle313_same_gene_near_closed_chain_2`:
+  AT1G16360.2 closes a 9 bp right-terminal gap, and the shared
+  AT1G16360.1/AT1G16360.5 row closes the remaining 27 bp right-terminal gap.
+  Both pass read-kmer safety, mate containment, support margin, materialized
+  chain depth, and same-gene/side checks.
+
+  This is still not a strict full/contained conversion. It does, however,
+  convert already recovered partial sequence into a more complete terminal
+  chain: selected rows `2`, selected added transcript bases `36`, changed
+  transcripts `2`, interval-improved transcripts `2`, worsened transcripts
+  `0`, terminal gap bases `243232 -> 243178`, precision `1.0`, uncontained
+  `0`, and path-chimeric rate `0.0`. Truth k-mer recall is unchanged, so the
+  gain is mean interval coverage rather than new truth k-mer discovery.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle304 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23497568549334005 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.13 | 339 | 100154 | 1386.89 |
+  | Cycle313 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17666666666666667 | 0.06 | 0.23613916877309737 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.15 | 345 | 102589 | 1386.7066666666667 |
+  | Cycle314 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17666666666666667 | 0.06 | 0.23628124631466946 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.1566666666666667 | 347 | 103525 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle314/cycle314_performance_summary.tsv`.
+  The official bounded same-gene chain replay and evaluation are
+  `work/readterm-partial-to-full-cycle314/cycle314_bounded_same_gene_chain.fa`
+  and
+  `work/readterm-partial-to-full-cycle314/cycle314_bounded_same_gene_chain.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle314/cycle314_bounded_same_gene_chain.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle314/cycle314_bounded_same_gene_chain.deltas.summary.tsv`.
+  The next highest fullification backlog remains terminal extension:
+  `45` high-coverage left-extension transcripts, `1` right-extension
+  transcript, and `7` extend-then-stitch transcripts before the low-coverage
+  expansion bucket. The next pass should combine the terminal-chain cap with
+  source-terminal read/pair evidence so that short terminal closures can be
+  promoted into full/contained candidates without relaxing precision gates.
 - Cycle 313 extends the isoform-shared terminal-chain path beyond exact
   closures. The new `bench/materialize_partial_terminal_extensions.py
   --allow-same-gene-near-closed-materialized-terminal-source` option lets

@@ -785,6 +785,23 @@ k-mer regressions. Precision remains `1.0`, uncontained contigs remain `0`, and
 path-chimeric rate remains `0.0`; record inflation increases
 `1.1433333333333333 -> 1.15` because sources are kept to avoid isoform
 regression.
+Cycle314 adds
+`--max-same-gene-materialized-terminal-source-extension-bases` to keep that
+isoform-shared materialized-source reuse bounded when transcript tags do not
+overlap. The default `-1` preserves the Cycle313 behavior; the official
+Cycle314 replay sets the cap to `30` and continues from
+`cycle313_same_gene_near_closed_chain_2`. It selects two exact AT1G16360
+closures, AT1G16360.2 for `9` bp and the shared AT1G16360.1/AT1G16360.5
+terminal gap for `27` bp, after read-kmer safety, mate containment, chain
+depth, and same-gene/side checks pass. Full and contained recall still remain
+`0.0`, but mean transcript coverage improves
+`0.23613916877309737 -> 0.23628124631466946`, terminal gap bases improve
+`243232 -> 243178`, and the strict delta summary reports
+`selected_rows=2`, `selected_added_bases=36`, `interval_improved_transcripts=2`,
+`interval_worsened_transcripts=0`, and no k-mer regressions. Precision remains
+`1.0`, uncontained contigs remain `0`, path-chimeric rate remains `0.0`, and
+record inflation increases `1.15 -> 1.1566666666666667` because the replay
+keeps sources while appending bounded closures.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

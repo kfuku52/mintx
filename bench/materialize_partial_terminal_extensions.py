@@ -159,6 +159,7 @@ SUMMARY_FIELDS = [
     "min_same_gene_exact_closed_materialized_terminal_source_chain_depth",
     "allow_same_gene_near_closed_materialized_terminal_source",
     "min_same_gene_near_closed_materialized_terminal_source_chain_depth",
+    "max_same_gene_materialized_terminal_source_extension_bases",
     "candidate_id_filters",
     "gene_id_filters",
     "transcript_filters",
@@ -798,6 +799,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--max-same-gene-materialized-terminal-source-extension-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, cap extension_bases for same-gene materialized "
+            "terminal source reuse without transcript overlap"
+        ),
+    )
+    parser.add_argument(
         "--read-kmer-safety-k",
         type=int,
         default=0,
@@ -1133,6 +1143,10 @@ def main() -> int:
         parser.error(
             "--min-same-gene-near-closed-materialized-terminal-source-chain-depth "
             "must be positive"
+        )
+    if args.max_same_gene_materialized_terminal_source_extension_bases < -1:
+        parser.error(
+            "--max-same-gene-materialized-terminal-source-extension-bases must be at least -1"
         )
     if args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases < 0:
         parser.error(
@@ -2721,6 +2735,9 @@ def summary_row(
         "min_same_gene_near_closed_materialized_terminal_source_chain_depth": str(
             args.min_same_gene_near_closed_materialized_terminal_source_chain_depth
         ),
+        "max_same_gene_materialized_terminal_source_extension_bases": str(
+            args.max_same_gene_materialized_terminal_source_extension_bases
+        ),
         "candidate_id_filters": ";".join(args.candidate_id),
         "gene_id_filters": ";".join(args.gene_id),
         "transcript_filters": ";".join(args.transcript),
@@ -3122,6 +3139,8 @@ def candidate_materialized_partial_terminal_source_allowed(
         return False
     if split_multi(attrs.get("transcript", "")) & split_multi(row.get("transcript", "")):
         return True
+    if not same_gene_materialized_terminal_source_extension_allowed(row, args):
+        return False
     if (
         args.allow_same_gene_exact_closed_materialized_terminal_source
         and parse_int(row.get("_terminal_materialized_chain_depth", "0"))
@@ -3142,6 +3161,14 @@ def candidate_materialized_partial_terminal_source_allowed(
     ):
         return True
     return False
+
+
+def same_gene_materialized_terminal_source_extension_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    cap = args.max_same_gene_materialized_terminal_source_extension_bases
+    return cap < 0 or candidate_extension_bases(row) <= cap
 
 
 def fasta_header_attrs(header: str) -> dict[str, str]:
