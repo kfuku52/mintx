@@ -816,6 +816,18 @@ bridge adds `111` effective bases beyond the terminal source, improves
 recall flat with precision `1.0`, uncontained contigs `0`, and chimeric rate
 `0.0`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle334/cycle334_performance_summary.tsv`.
+Cycle335 adds an effective-added-bases gate for that source-anchored stitch
+class so diagnostic replays do not materialize rows that add no sequence beyond
+their source. The official replay keeps only
+`terminal_mate_bridge_candidate_47` with `--min-selected-added-bases 1` and
+`--allow-selected-source-anchored-zero-extension-stitch`: it adds `104`
+effective bases, improves `AT1G66852.1` k-mer coverage enough to convert one
+full-kmer transcript, and keeps precision `1.0`, uncontained contigs `0`, and
+chimeric rate `0.0`. Strict full, contained, full-or-contained, partial, and
+interval-25/50/75 recall remain flat, so this is a safe k-mer completion step
+rather than the still-needed partial-to-full interval breakthrough. The
+cycle-numbered table is
+`work/readterm-partial-to-full-cycle335/cycle335_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

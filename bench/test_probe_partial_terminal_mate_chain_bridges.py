@@ -795,6 +795,17 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             max_selected_read_longest_unsupported_base_span_bases=None,
             reject_selected_terminal_extension_carrier_duplicate=False,
             reject_selected_reverse_mate_zero_novel_terminal_bridge=True,
+            allow_selected_anchored_reverse_mate_zero_novel_terminal_extension=False,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases=120,
+            max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases=80,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support=5,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support=1,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_candidate_count=2,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases=50,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_support_fraction=1.0,
+            max_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_unsupported_kmers=0,
+            min_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_support_fraction=1.0,
+            max_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_unsupported_kmers=0,
             reject_selected_component_contained=False,
             require_selected_component_novel_kmers=False,
             min_selected_component_novel_kmers=None,
@@ -816,13 +827,30 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "overlap_equivalent_bases": "0",
             "gap_equivalent_bases": "0",
             "terminal_boundary_extension_bases": "0",
+            "selected_terminal_extension_bases": "140",
+            "source_terminal_exact_boundary_pair_support": "5",
+            "source_target_seed_pair_support": "1",
+            "target_mate_status": "chained",
+            "target_mate_source_candidate_count": "2",
+            "target_mate_min_overlap_bases": "50",
             "bridge_sequence": "AAAACCCC",
+            "selected_read_support_fraction": "1",
+            "selected_read_unsupported_kmers": "0",
+            "selected_terminal_extension_read_support_fraction": "1",
+            "selected_terminal_extension_read_unsupported_kmers": "0",
             "selected_component_novel_kmers": "0",
             "selected_component_contained": "false",
         }
 
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
+        args.allow_selected_anchored_reverse_mate_zero_novel_terminal_extension = True
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        row["target_mate_min_overlap_bases"] = "49"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["target_mate_min_overlap_bases"] = "50"
         row["target_orientation"] = "+"
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
@@ -1426,6 +1454,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             min_selected_overlap_equivalent_bases=0,
             max_selected_gap_equivalent_bases=160,
             min_selected_terminal_extension_bases=10,
+            min_selected_added_bases=None,
             min_selected_terminal_gap_closed_fraction=None,
             max_selected_terminal_gap_overrun_bases=None,
             max_selected_terminal_gap_remaining_bases=None,
@@ -1465,6 +1494,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "target_mate_source_candidate_count": "2",
             "target_mate_min_overlap_bases": "43",
             "source_target_seed_pair_support": "0",
+            "source_bases": "5",
             "overlap_equivalent_bases": "0",
             "gap_equivalent_bases": "28",
             "terminal_boundary_extension_bases": "0",
@@ -1512,6 +1542,13 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(selected[0]["added_bases"], "11")
         self.assertEqual(selected[0]["materialized_bases"], "16")
 
+        args.min_selected_added_bases = 12
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.min_selected_added_bases = 11
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.min_selected_added_bases = None
         row["selected_component_novel_source_pair_supported_kmers"] = "29"
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 

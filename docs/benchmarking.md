@@ -51,6 +51,21 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle335 keeps the partial-to-full effort focused on source-anchored mate
+stitching, but adds a no-reference quality gate:
+`--min-selected-added-bases` requires the selected materialized bridge to add
+effective bases beyond its source. This filters zero-added diagnostic rows from
+the broad bridge surface while preserving the candidate that actually changes
+sequence. The official replay promotes only
+`terminal_mate_bridge_candidate_47` with `--min-selected-added-bases 1` and
+`--allow-selected-source-anchored-zero-extension-stitch`, adding `104`
+effective bases. Strict full, contained, full-or-contained, partial, and
+interval-25/50/75 recall are unchanged; k-mer recall improves
+`0.13052413807229984 -> 0.13060265807270952`, one `AT1G66852.1` full-kmer hit
+is recovered, and precision/uncontained/chimeric remain `1.0`/`0`/`0.0`. The
+cycle-numbered table is
+`work/readterm-partial-to-full-cycle335/cycle335_performance_summary.tsv`.
+
 Cycle334 promotes one source-anchored zero-extension stitch through the existing
 terminal/mate-chain bridge surface. The selected
 `terminal_mate_bridge_candidate_40` has terminal source exact-boundary support,
@@ -6663,6 +6678,44 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 335 Performance Snapshot
+
+Cycle 335 is recorded under `work/readterm-partial-to-full-cycle335/`. The
+mutating replay is `cycle335_min_added_source_anchor_kmer_completion.replay.fa`:
+it starts from the Cycle334 source-anchored stitch replay, reuses the
+terminal/mate-chain bridge surface, and materializes only
+`terminal_mate_bridge_candidate_47`. The new
+`--min-selected-added-bases 1` gate removes broad-surface rows that are
+materializable but add no effective sequence, while
+`--allow-selected-source-anchored-zero-extension-stitch` keeps the source to
+mate stitch class enabled.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle325 | 325 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24106340818256547 | 0.12552275543751004 | 1.0 | 0 | 0.0 | 1.3166666666666667 | 395 | 118577 | 1382.15 |
+| Cycle334 | 334 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13052413807229984 | 1.0 | 0 | 0.0 | 1.4266666666666667 | 428 | 128122 | 1374.86 |
+| Cycle335 | 335 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128360 | 1374.86 |
+
+Cycle 335 delta versus Cycle 334: selected rows `1`, selected added bases
+`104`, changed transcripts `1`, k-mer-improved transcripts `1`, and
+k-mer coverage delta sum `0.074434`. Strict full, contained,
+full-or-contained, partial, interval-25/50/75, mean interval coverage, terminal
+gap, and largest gap are unchanged. The recovered signal is
+`AT1G66852.1`: it was already full by interval coverage, but k-mer coverage
+improves `0.867314 -> 0.941748` and its full-kmer flag converts from `0` to
+`1`. The diagnostic anchored reverse-mate zero-novel terminal extension remains
+off by default; its focused probe added one uncontained contig without metric
+gain, so it is not promoted.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.replay.fa`,
+`work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.eval.tsv`,
+`work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.selected.tsv`,
+`work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.deltas.tsv`,
+`work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle335/cycle335_performance_summary.tsv`.
 
 ## Cycle 334 Performance Snapshot
 

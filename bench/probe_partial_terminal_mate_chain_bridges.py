@@ -179,6 +179,7 @@ SUMMARY_FIELDS = [
     "selected_zero_novel_terminal_mate_junction_bridge_rows",
     "selected_long_pair_supported_terminal_mate_gap_bridge_rows",
     "selected_long_terminal_mate_extension_bridge_rows",
+    "selected_anchored_reverse_mate_zero_novel_terminal_extension_rows",
     "selected_paired_mate_chain_bridge_rows",
     "selected_zero_novel_mate_chain_order_bridge_rows",
     "selected_zero_novel_contained_mate_subpath_bridge_rows",
@@ -190,6 +191,7 @@ SUMMARY_FIELDS = [
     "selected_tight_gap_pair_supported_mate_singleton_bridge_rows",
     "selected_terminal_boundary_extension_bases",
     "selected_added_bases",
+    "selected_added_bases_filtered_rows",
     "selected_nonterminal_filtered_rows",
     "selected_terminal_source_filtered_rows",
     "selected_source_exact_boundary_pair_support_filtered_rows",
@@ -265,6 +267,7 @@ SUMMARY_FIELDS = [
     "min_selected_overlap_equivalent_bases",
     "max_selected_gap_equivalent_bases",
     "min_selected_terminal_extension_bases",
+    "min_selected_added_bases",
     "min_selected_terminal_gap_closed_fraction",
     "max_selected_terminal_gap_overrun_bases",
     "max_selected_terminal_gap_remaining_bases",
@@ -407,6 +410,17 @@ SUMMARY_FIELDS = [
     "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
     "reject_selected_reverse_mate_zero_novel_long_extension",
     "reject_selected_reverse_mate_zero_novel_terminal_bridge",
+    "allow_selected_anchored_reverse_mate_zero_novel_terminal_extension",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases",
+    "max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_candidate_count",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_support_fraction",
+    "max_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_unsupported_kmers",
+    "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_support_fraction",
+    "max_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_unsupported_kmers",
     "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
     "reject_selected_low_closure_high_novel_terminal_extension",
     "min_selected_low_closure_high_novel_terminal_gap_closed_fraction",
@@ -691,6 +705,14 @@ def main() -> int:
         type=int,
         help=(
             "minimum newly added terminal-extension bases required before a "
+            "ready bridge can be selected"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-added-bases",
+        type=int,
+        help=(
+            "minimum effective bases added by the materialized bridge before a "
             "ready bridge can be selected"
         ),
     )
@@ -1913,6 +1935,106 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension",
+        action="store_true",
+        help=(
+            "allow a narrow exception to "
+            "--reject-selected-reverse-mate-zero-novel-terminal-bridge when the "
+            "reverse mate target is chained and the bridge makes a fully "
+            "read-supported terminal extension with strong boundary evidence"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-bases",
+        type=int,
+        default=120,
+        help=(
+            "minimum terminal-extension bases required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-anchored-reverse-mate-zero-novel-terminal-extension-gap-bases",
+        type=int,
+        default=80,
+        help=(
+            "maximum gap-equivalent bases allowed by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-source-exact-boundary-pair-support",
+        type=int,
+        default=5,
+        help=(
+            "minimum source terminal exact-boundary pair support required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-seed-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum source-target seed-pair support required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-chained-target-candidate-count",
+        type=int,
+        default=2,
+        help=(
+            "minimum chained target mate source-candidate count required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-chained-target-overlap-bases",
+        type=int,
+        default=50,
+        help=(
+            "minimum chained target mate overlap required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-read-support-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum whole-bridge read-kmer support fraction required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-anchored-reverse-mate-zero-novel-terminal-extension-read-unsupported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "maximum whole-bridge read-unsupported k-mers allowed by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-terminal-read-support-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum terminal-extension read-kmer support fraction required by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-anchored-reverse-mate-zero-novel-terminal-extension-terminal-read-unsupported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "maximum terminal-extension read-unsupported k-mers allowed by "
+            "--allow-selected-anchored-reverse-mate-zero-novel-terminal-extension"
+        ),
+    )
+    parser.add_argument(
         "--reject-selected-terminal-source-reverse-mate-unpaired-novel-bridge",
         action="store_true",
         help=(
@@ -2529,6 +2651,53 @@ def main() -> int:
         and args.min_selected_terminal_extension_bases < 0
     ):
         parser.error("--min-selected-terminal-extension-bases must be non-negative")
+    if args.min_selected_added_bases is not None and args.min_selected_added_bases < 0:
+        parser.error("--min-selected-added-bases must be non-negative")
+    anchored_reverse_checks = [
+        (
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases,
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-bases",
+        ),
+        (
+            args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases,
+            "--max-selected-anchored-reverse-mate-zero-novel-terminal-extension-gap-bases",
+        ),
+        (
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support,
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-source-exact-boundary-pair-support",
+        ),
+        (
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support,
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-seed-pair-support",
+        ),
+        (
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_candidate_count,
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-chained-target-candidate-count",
+        ),
+        (
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases,
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-chained-target-overlap-bases",
+        ),
+        (
+            args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_unsupported_kmers,
+            "--max-selected-anchored-reverse-mate-zero-novel-terminal-extension-read-unsupported-kmers",
+        ),
+        (
+            args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_unsupported_kmers,
+            "--max-selected-anchored-reverse-mate-zero-novel-terminal-extension-terminal-read-unsupported-kmers",
+        ),
+    ]
+    for value, option in anchored_reverse_checks:
+        if value < 0:
+            parser.error(f"{option} must be non-negative")
+    if not 0 <= args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_support_fraction <= 1:
+        parser.error(
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-read-support-fraction must be within [0, 1]"
+        )
+    if not 0 <= args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_support_fraction <= 1:
+        parser.error(
+            "--min-selected-anchored-reverse-mate-zero-novel-terminal-extension-terminal-read-support-fraction must be within [0, 1]"
+        )
     if (
         args.min_selected_terminal_gap_closed_fraction is not None
         and not 0 <= args.min_selected_terminal_gap_closed_fraction
@@ -4629,6 +4798,25 @@ def selected_added_bases_for_selection(
     return terminal_extension_bases
 
 
+def selected_added_bases_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    min_added_bases = getattr(args, "min_selected_added_bases", None)
+    if min_added_bases is None:
+        return True
+    return (
+        selected_added_bases_for_selection(
+            row,
+            args,
+            read_trim_counts,
+            trimmed_bridge_sequence(row, args, read_trim_counts),
+        )
+        >= min_added_bases
+    )
+
+
 def next_materialized_record_name(used_names: set[str], start_index: int) -> tuple[str, int]:
     index = start_index
     while True:
@@ -4722,6 +4910,8 @@ def selected_row_allowed(
     ):
         return False
     if len(trimmed_bridge_sequence(row, args, read_trim_counts)) <= 0:
+        return False
+    if not selected_added_bases_selection_allowed(row, args, read_trim_counts):
         return False
     min_support_fraction = getattr(args, "min_selected_read_kmer_support_fraction", None)
     if (
@@ -6285,6 +6475,16 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_anchored_reverse_mate_zero_novel_terminal_extension_rows": str(
+            sum(
+                anchored_reverse_mate_zero_novel_terminal_extension_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
         "selected_paired_mate_chain_bridge_rows": str(
             sum(paired_mate_chain_bridge_selection_allowed(row, args) for row in selected)
         ),
@@ -6344,6 +6544,17 @@ def summary_row(
         ),
         "selected_added_bases": str(
             sum(parse_int(row.get("added_bases", "0")) for row in selected)
+        ),
+        "selected_added_bases_filtered_rows": str(
+            sum(
+                getattr(args, "min_selected_added_bases", None) is not None
+                and not selected_added_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in ready_rows
+            )
         ),
         "selected_nonterminal_filtered_rows": str(
             sum(
@@ -7185,6 +7396,11 @@ def summary_row(
             if args.min_selected_terminal_extension_bases is None
             else str(args.min_selected_terminal_extension_bases)
         ),
+        "min_selected_added_bases": (
+            ""
+            if getattr(args, "min_selected_added_bases", None) is None
+            else str(args.min_selected_added_bases)
+        ),
         "min_selected_terminal_gap_closed_fraction": (
             ""
             if args.min_selected_terminal_gap_closed_fraction is None
@@ -7719,6 +7935,43 @@ def summary_row(
         "reject_selected_reverse_mate_zero_novel_terminal_bridge": str(
             getattr(args, "reject_selected_reverse_mate_zero_novel_terminal_bridge", False)
         ).lower(),
+        "allow_selected_anchored_reverse_mate_zero_novel_terminal_extension": str(
+            getattr(
+                args,
+                "allow_selected_anchored_reverse_mate_zero_novel_terminal_extension",
+                False,
+            )
+        ).lower(),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases": str(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases
+        ),
+        "max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases": str(
+            args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases
+        ),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support": str(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support
+        ),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support": str(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support
+        ),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_candidate_count": str(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_candidate_count
+        ),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases": str(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases
+        ),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_support_fraction": format_float(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_support_fraction
+        ),
+        "max_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_unsupported_kmers": str(
+            args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_unsupported_kmers
+        ),
+        "min_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_support_fraction": format_float(
+            args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_support_fraction
+        ),
+        "max_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_unsupported_kmers": str(
+            args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_unsupported_kmers
+        ),
         "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge": str(
             getattr(
                 args,
@@ -9029,6 +9282,82 @@ def reverse_mate_zero_novel_terminal_bridge_rejected(
         and row.get("target_orientation", "+") == "-"
         and parse_int(row.get("selected_component_novel_kmers", "0")) == 0
         and row.get("selected_component_contained", "false") != "true"
+        and not anchored_reverse_mate_zero_novel_terminal_extension_selection_allowed(
+            row,
+            args,
+        )
+    )
+
+
+def anchored_reverse_mate_zero_novel_terminal_extension_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(
+        args,
+        "allow_selected_anchored_reverse_mate_zero_novel_terminal_extension",
+        False,
+    ):
+        return False
+    if row.get("source_kind", "") != "terminal" or row.get("target_kind", "") != "mate":
+        return False
+    if row.get("target_orientation", "+") != "-":
+        return False
+    if parse_int(row.get("selected_component_novel_kmers", "0")) != 0:
+        return False
+    if row.get("selected_component_contained", "false") == "true":
+        return False
+    if (
+        selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases
+    ):
+        return False
+    if (
+        parse_int(row.get("gap_equivalent_bases", "0"))
+        > args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases
+    ):
+        return False
+    if (
+        parse_int(row.get("source_terminal_exact_boundary_pair_support", "0"))
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support
+    ):
+        return False
+    if (
+        parse_int(row.get("source_target_seed_pair_support", "0"))
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support
+    ):
+        return False
+    if row.get("target_mate_status", "") != "chained":
+        return False
+    if (
+        parse_int(row.get("target_mate_source_candidate_count", "0"))
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_candidate_count
+    ):
+        return False
+    if (
+        parse_int(row.get("target_mate_min_overlap_bases", "0"))
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases
+    ):
+        return False
+    if (
+        parse_float(row.get("selected_read_support_fraction", "0"))
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_support_fraction
+    ):
+        return False
+    if (
+        parse_int(row.get("selected_read_unsupported_kmers", "0"))
+        > args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_read_unsupported_kmers
+    ):
+        return False
+    if (
+        parse_float(row.get("selected_terminal_extension_read_support_fraction", "0"))
+        < args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_support_fraction
+    ):
+        return False
+    return (
+        parse_int(row.get("selected_terminal_extension_read_unsupported_kmers", "0"))
+        <= args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_terminal_read_unsupported_kmers
     )
 
 
@@ -10565,6 +10894,12 @@ def selection_reason(args: argparse.Namespace) -> str:
         if min_extension_bases is not None
         else ""
     )
+    min_added_bases = getattr(args, "min_selected_added_bases", None)
+    added_bases = (
+        f";added_bases>={min_added_bases}"
+        if min_added_bases is not None
+        else ""
+    )
     terminal_gap_filters = ""
     min_gap_closed = getattr(args, "min_selected_terminal_gap_closed_fraction", None)
     if min_gap_closed is not None:
@@ -10888,6 +11223,24 @@ def selection_reason(args: argparse.Namespace) -> str:
         component_filters += ";reject_reverse_mate_zero_novel_terminal_bridge"
     if getattr(
         args,
+        "allow_selected_anchored_reverse_mate_zero_novel_terminal_extension",
+        False,
+    ):
+        component_filters += (
+            ";allow_anchored_reverse_mate_zero_novel_terminal_extension"
+            ";anchored_reverse_mate_zero_novel_terminal_extension_bases>="
+            f"{args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_bases}"
+            ";anchored_reverse_mate_zero_novel_terminal_extension_gap<="
+            f"{args.max_selected_anchored_reverse_mate_zero_novel_terminal_extension_gap_bases}"
+            ";anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support>="
+            f"{args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_source_exact_boundary_pair_support}"
+            ";anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support>="
+            f"{args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_seed_pair_support}"
+            ";anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap>="
+            f"{args.min_selected_anchored_reverse_mate_zero_novel_terminal_extension_chained_target_overlap_bases}"
+        )
+    if getattr(
+        args,
         "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
         False,
     ):
@@ -11162,7 +11515,7 @@ def selection_reason(args: argparse.Namespace) -> str:
     return (
         f"walk_k={args.walk_k};unique_local_walk{fallback};"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
-        f"{safe}{boundary}{extension_bases}{terminal_gap_filters}"
+        f"{safe}{boundary}{extension_bases}{added_bases}{terminal_gap_filters}"
         f"{trim}{read_trim}{require_read_trim};"
         f"non_overlapping_source_records{endpoint_filters}"
         f"{read_support_filters}{component_filters}"

@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 335 keeps the partial-to-full front on source-anchored mate stitching
+  but adds a stricter no-reference materialization gate. The new
+  `--min-selected-added-bases` option requires a selected bridge to add
+  effective bases beyond its source, which filters zero-added diagnostic rows
+  from the broad terminal/mate-chain surface. The official replay starts from
+  the Cycle334 source-anchored stitch replay and materializes only
+  `terminal_mate_bridge_candidate_47` with
+  `--allow-selected-source-anchored-zero-extension-stitch` and
+  `--min-selected-added-bases 1`.
+
+  The selected bridge adds `104` effective bases with full read-kmer support,
+  zero read-unsupported k-mers, `23` component-novel k-mers, and `5`
+  pair-supported component-novel k-mers. Strict full recall remains
+  `0.006666666666666667`, contained recall remains `0.0`,
+  full-or-contained recall remains `0.006666666666666667`, and partial recall
+  remains `0.66`. The useful movement is k-mer completion rather than interval
+  full conversion: `AT1G66852.1` k-mer coverage improves
+  `0.867314 -> 0.941748`, one full-kmer transcript is recovered, global k-mer
+  recall moves `0.13052413807229984 -> 0.13060265807270952`, precision remains
+  `1.0`, uncontained remains `0`, and chimeric remains `0.0`. The focused
+  anchored reverse-mate zero-novel terminal-extension diagnostic is rejected:
+  it selected one row but added an uncontained contig without interval or k-mer
+  gain, so that exception remains off by default.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle325 | 325 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24106340818256547 | 0.12552275543751004 | 1.0 | 0 | 0.0 | 1.3166666666666667 | 395 | 118577 | 1382.15 |
+  | Cycle334 | 334 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13052413807229984 | 1.0 | 0 | 0.0 | 1.4266666666666667 | 428 | 128122 | 1374.86 |
+  | Cycle335 | 335 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128360 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle335/cycle335_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.replay.fa`,
+  `work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle335/cycle335_min_added_source_anchor_kmer_completion.selected.tsv`.
+  The next pass should stop spending cycles on zero-added stitches and target
+  the ranked partial-completion backlog directly: `extend_left` remains the
+  top bucket with `44` high-coverage partial transcripts and `27,861` terminal
+  gap bases, followed by one `extend_right` transcript and nine
+  `extend_then_stitch` mixed-side transcripts. Candidate promotion should
+  require raw `recall_failure_completion_extend_transcripts` or
+  `recall_failure_completion_extend_then_stitch_transcripts` shrinkage plus no
+  interval-50/75, precision, uncontained, or chimeric regression.
+
 - Cycle 334 shifts the partial-to-full front from terminal-only extension to a
   source-anchored mate-chain stitch. This reuses the same kind of paired-end
   scaffold evidence that Trinity/RNA-Bloom-style transcript completion depends
