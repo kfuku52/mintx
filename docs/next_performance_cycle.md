@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 259 moves the partial-to-full work into the multi-record ordering
+  bottleneck instead of another single-read terminal overlap relaxation. The
+  implemented selector in
+  `bench/probe_partial_terminal_mate_chain_bridges.py` adds an opt-in
+  `--allow-selected-zero-novel-mate-chain-order-bridge` gate. The idea is the
+  useful part of Trinity/rnaSPAdes/RNA-Bloom-style paired read threading: use
+  read/mate order to stitch already recovered partial records, but do not add
+  unsupported sequence. A row is allowed only when both endpoints are mate
+  records, exactly one side is a chained mate and the other an unchained
+  singleton, the components differ, gap is `0`, overlap is at least `5`,
+  the chained side has at least `2` source candidates and `70` bp reciprocal
+  overlap, the bridge has zero component-novel k-mers, and the emitted
+  sequence is already component-contained with zero unsupported read k-mers.
+  This lets a contained sequence bypass the terminal-source, terminal-extension,
+  component-contained, and component-novel gates only for this narrow
+  read-threaded ordering case.
+
+  Replaying from Cycle258 with the same `max_extension_bases=80` surface gives
+  `5936` candidate pairs, `114` ready rows, `2` rows passing the selection
+  predicate, and `1` selected bridge after source-record uniqueness. The
+  selected row is
+  `partial_terminal_mate_chain_84 -> partial_terminal_mate_single_217`, emitted
+  as `partial_terminal_mate_bridge_25` with `146` bp, gap `0`, overlap `5`,
+  source-candidate counts `2/1`, chained overlap `74`, zero component-novel
+  k-mers, and component containment in existing records. It is truth-contained
+  and adds no uncontained or chimeric records.
+
+  The strict full metrics still do not move: full, contained, and
+  full+contained remain `0`. The useful movement is a safe partial-to-less-
+  partial conversion: AT4G29810.3 interval coverage increases from
+  `0.08013468013468013` to `0.17845117845117844`, and its right gap shrinks
+  from `519` to `218`, while AT4G29810.1/.2 gain the new contained hit without
+  changing their best interval coverage. Mean transcript coverage increases
+  from Cycle258 `0.2172722087942511` to Cycle259 `0.21759993045530612` with
+  k-mer precision still `1.0`, uncontained records `0`, and chimeric rate
+  `0.0`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle249 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21513394261482674 | 0.11642126321611093 | 1.0 | 0 | 0.0 | 1.0266666666666666 | 308 | 84812 | 1398.3333333333333 |
+  | Cycle258 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.2172722087942511 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.05 | 315 | 87168 | 1398.0533333333333 |
+  | Cycle259 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21759993045530612 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0533333333333332 | 316 | 87314 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle259/cycle259_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle259/cycle259_performance_details.tsv`.
+  The next cycle should use this zero-novel order bridge as a proof kernel and
+  broaden it only when a second independent pair/read thread can explain the
+  missing terminal side; the current cycle improves safe partial coverage but
+  is not yet a full-recall conversion.
 - Cycle 258 tightens the Cycle257 zero-novel terminal closure so it behaves
   more like a de novo consolidation primitive and less like a broad diagnostic
   materializer. Cycle257 proved that zero component-novel k-mers plus strong
