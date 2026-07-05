@@ -828,6 +828,19 @@ interval-25/50/75 recall remain flat, so this is a safe k-mer completion step
 rather than the still-needed partial-to-full interval breakthrough. The
 cycle-numbered table is
 `work/readterm-partial-to-full-cycle335/cycle335_performance_summary.tsv`.
+
+Cycle336 moves the fullization focus back to near-full terminal extension and
+adds `--min-candidate-gap-closed-bases` to
+`bench/materialize_partial_terminal_extensions.py`, so read-kmer-safe terminal
+candidates must close a meaningful number of endpoint-gap bases rather than
+only pass a fractional gate. The official replay starts from Cycle335 and
+selects the paired `partial_terminal_extension_6`/`7` rows for
+`AT1G02010.5`/`.4`: one conflict-free 30 bp right-terminal extension closes
+each 35 bp terminal gap to 5 bp, leaves full, contained, full-or-contained,
+partial, and interval-25/50/75 recall flat, and moves mean transcript coverage
+`0.24833826259457006 -> 0.24841410645458253` with precision `1.0`,
+uncontained contigs `0`, and chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle336/cycle336_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

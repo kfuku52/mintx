@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 336 keeps the partial-to-full front on near-full terminal extension and
+  adds an absolute endpoint-gap shrinkage gate. The new
+  `--min-candidate-gap-closed-bases` option in
+  `bench/materialize_partial_terminal_extensions.py` filters candidates that
+  pass fractional or read-kmer gates but close only tiny terminal gaps. The
+  official replay starts from Cycle335 and selects
+  `partial_terminal_extension_6`/`7`, which collapse into one conflict-free
+  30 bp right-terminal extension for `AT1G02010.5` and `AT1G02010.4`.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, full-or-contained recall remains `0.006666666666666667`, and partial
+  recall remains `0.66`. The useful movement is partial endpoint completion:
+  two target transcripts improve, terminal-gap delta is `-60` bases,
+  uncovered-bases delta is `-60` bases, and mean transcript coverage moves
+  `0.24833826259457006 -> 0.24841410645458253`. K-mer recall remains
+  `0.13060265807270952`, precision remains `1.0`, uncontained remains `0`, and
+  chimeric remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle326 | 326 | 0.0033333333333333335 | 0.0 | 0.0033333333333333335 | 0.6633333333333333 | 0.42 | 0.17666666666666667 | 0.06 | 0.24138181614276444 | 0.1256320006554713 | 1.0 | 0 | 0.0 | 1.32 | 396 | 118752 | 1382.0433333333333 |
+  | Cycle335 | 335 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128360 | 1374.86 |
+  | Cycle336 | 336 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24841410645458253 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4333333333333333 | 430 | 128887 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle336/cycle336_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.replay.fa`,
+  `work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.selected.tsv`.
+  The next pass should use this gate on a broader near-full and
+  extend-then-stitch surface, then promote only candidates that convert a
+  completion bucket, interval-75, or strict full status without precision,
+  uncontained, or chimeric regression.
+
 - Cycle 335 keeps the partial-to-full front on source-anchored mate stitching
   but adds a stricter no-reference materialization gate. The new
   `--min-selected-added-bases` option requires a selected bridge to add

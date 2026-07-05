@@ -90,6 +90,7 @@ SUMMARY_FIELDS = [
     "filtered_overlap_rows",
     "filtered_extension_bases_rows",
     "filtered_gap_closed_rows",
+    "filtered_gap_closed_bases_rows",
     "filtered_gap_overrun_rows",
     "filtered_gap_remaining_rows",
     "trimmed_overrun_rows",
@@ -303,6 +304,7 @@ SUMMARY_FIELDS = [
     "min_candidate_overlap_bases",
     "max_candidate_extension_bases",
     "min_candidate_gap_closed_fraction",
+    "min_candidate_gap_closed_bases",
     "max_candidate_gap_overrun_bases",
     "max_candidate_gap_remaining_bases",
     "max_candidate_trim_overrun_bases",
@@ -1467,6 +1469,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-candidate-gap-closed-bases",
+        type=int,
+        default=0,
+        help=(
+            "require each candidate row to close at least this many terminal-gap bases "
+            "before grouping"
+        ),
+    )
+    parser.add_argument(
         "--max-candidate-gap-overrun-bases",
         type=int,
         default=-1,
@@ -1872,6 +1883,8 @@ def main() -> int:
         parser.error("--max-candidate-extension-bases must be at least -1")
     if args.min_candidate_gap_closed_fraction < 0:
         parser.error("--min-candidate-gap-closed-fraction must be non-negative")
+    if args.min_candidate_gap_closed_bases < 0:
+        parser.error("--min-candidate-gap-closed-bases must be non-negative")
     if args.max_candidate_gap_overrun_bases < -1:
         parser.error("--max-candidate-gap-overrun-bases must be at least -1")
     if args.max_candidate_trim_overrun_bases < -1:
@@ -2141,6 +2154,18 @@ def materialize(
                     "",
                     "filtered_gap_closed",
                     "min_candidate_gap_closed_fraction",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
+            continue
+        if candidate_gap_closed_bases(row) < args.min_candidate_gap_closed_bases:
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_gap_closed_bases",
+                    "min_candidate_gap_closed_bases",
                     safety,
                     component_novel_evidence,
                 )
@@ -3857,6 +3882,9 @@ def summary_row(
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
         "filtered_extension_bases_rows": str(counts.get("filtered_extension_bases", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
+        "filtered_gap_closed_bases_rows": str(
+            counts.get("filtered_gap_closed_bases", 0)
+        ),
         "filtered_gap_overrun_rows": str(counts.get("filtered_gap_overrun", 0)),
         "filtered_gap_remaining_rows": str(counts.get("filtered_gap_remaining", 0)),
         "trimmed_overrun_rows": str(len(trimmed_rows)),
@@ -4532,6 +4560,7 @@ def summary_row(
         "min_candidate_overlap_bases": str(args.min_candidate_overlap_bases),
         "max_candidate_extension_bases": str(args.max_candidate_extension_bases),
         "min_candidate_gap_closed_fraction": str(args.min_candidate_gap_closed_fraction),
+        "min_candidate_gap_closed_bases": str(args.min_candidate_gap_closed_bases),
         "max_candidate_gap_overrun_bases": str(args.max_candidate_gap_overrun_bases),
         "max_candidate_gap_remaining_bases": str(args.max_candidate_gap_remaining_bases),
         "max_candidate_trim_overrun_bases": str(args.max_candidate_trim_overrun_bases),
@@ -4810,6 +4839,13 @@ def candidate_gap_closed_fraction(row: dict[str, str]) -> float:
     if gap_bases <= 0:
         return 0.0
     return min(1.0, candidate_extension_bases(row) / gap_bases)
+
+
+def candidate_gap_closed_bases(row: dict[str, str]) -> int:
+    gap_bases = parse_int(row.get("gap_bases", "0"))
+    if gap_bases <= 0:
+        return 0
+    return min(gap_bases, candidate_extension_bases(row))
 
 
 def candidate_extension_bases(row: dict[str, str]) -> int:

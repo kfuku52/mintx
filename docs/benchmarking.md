@@ -6679,6 +6679,53 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 336 Performance Snapshot
+
+Cycle 336 is recorded under `work/readterm-partial-to-full-cycle336/`. The
+mutating replay is
+`cycle336_effective_gap_closed_near_full_completion.replay.fa`: it starts from
+the Cycle335 source-anchored/k-mer-completion replay and promotes a near-full,
+conflict-free terminal extension class. The new
+`--min-candidate-gap-closed-bases` gate in
+`bench/materialize_partial_terminal_extensions.py` requires each terminal
+candidate to close a meaningful absolute number of endpoint-gap bases before
+grouping. This mirrors the path-support idea used by graph-based transcript
+assemblers, but keeps MinTx conservative by requiring read-kmer safety, no
+conflicting reads, a strong support margin, and a small remaining terminal gap.
+
+The official replay selects the paired `partial_terminal_extension_6` and
+`partial_terminal_extension_7` rows for `AT1G02010.5` and `AT1G02010.4`. They
+collapse to one applied 30 bp right-terminal extension on
+`partial_terminal_mate_bridge_26`, with a reported 35 bp terminal gap reduced
+to 5 bp for both target isoforms. Strict full, contained, full-or-contained,
+partial, interval-25/50/75, and k-mer recall are unchanged; the useful movement
+is terminal-gap shrinkage on two high-confidence partial isoforms plus a small
+mean transcript coverage gain.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle326 | 326 | 0.0033333333333333335 | 0.0 | 0.0033333333333333335 | 0.6633333333333333 | 0.42 | 0.17666666666666667 | 0.06 | 0.24138181614276444 | 0.1256320006554713 | 1.0 | 0 | 0.0 | 1.32 | 396 | 118752 | 1382.0433333333333 |
+| Cycle335 | 335 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128360 | 1374.86 |
+| Cycle336 | 336 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24841410645458253 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4333333333333333 | 430 | 128887 | 1374.86 |
+
+Cycle 336 delta versus Cycle 335: selected rows `1`, selected added bases
+`30`, changed transcripts `2`, interval-improved transcripts `2`, terminal-gap
+improved transcripts `2`, terminal-gap delta sum `-60`, uncovered-bases delta
+sum `-60`, and max terminal-gap improvement `30`. Full interval, full k-mer,
+contained, partial, interval-25/50/75, and global k-mer recall are flat. The
+next pass should use the new absolute gap-closure gate to rank broader
+near-full and extend-then-stitch candidates, but require an actual full,
+interval-75, or completion-bucket conversion before broad promotion.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.replay.fa`,
+`work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.eval.tsv`,
+`work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.selected.tsv`,
+`work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.deltas.tsv`,
+`work/readterm-partial-to-full-cycle336/cycle336_effective_gap_closed_near_full_completion.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle336/cycle336_performance_summary.tsv`.
+
 ## Cycle 335 Performance Snapshot
 
 Cycle 335 is recorded under `work/readterm-partial-to-full-cycle335/`. The
