@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 289 adds an append-only bounded-conflict strong-pair terminal gate for
+  partial-to-full work after the strictly conflict-free singleton surface stopped
+  yielding much movement. The new
+  `--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension`
+  promotion adapts the paired path-threading idea used by transcript assemblers:
+  do not replace the existing partial, but append a new terminal completion when
+  a read-pair-backed path has a small bounded conflict footprint. The gate
+  requires read-kmer safety, read support `>=2`, positive support and
+  distant-support margins, mate containment, at most one near and one distant
+  conflicting read, extension length `>=20`, remaining terminal gap `<=230`, gap
+  closed fraction `>=0.10`, and no gap overrun.
+
+  The Cycle289 probe over the Cycle288 replay found support-2/mate-supported
+  bounded-conflict candidates at `AT1G15250`, `AT3G02780`, `AT1G57800`,
+  `AT2G16970`, and `AT1G02010`. Individual replays kept precision at `1.0` for
+  those rows; the known risky support-1 `AT5G16970.1` row still drops precision
+  and is excluded by the support floor. The official replay applies 6 grouped
+  appended records. Strict full, contained, and full+contained recall remain
+  `0.0`, so this is still partial-to-less-partial fullization rather than a full
+  recall breakthrough. Mean transcript coverage rises
+  `0.23099012915727746 -> 0.23170889138844913`, truth k-mer recall rises
+  `0.11996149106066865 -> 0.12027215714924604`, precision remains `1.0`,
+  uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  Records grow `337 -> 343`, bases grow `96457 -> 98381`, and mean largest gap
+  shrinks `1387.1566666666668 -> 1386.9833333333333`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle279 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15666666666666668 | 0.06 | 0.22919846115781384 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91708 | 1387.7233333333334 |
+  | Cycle288 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23099012915727746 | 0.11996149106066865 | 1.0 | 0 | 0.0 | 1.1233333333333333 | 337 | 96457 | 1387.1566666666668 |
+  | Cycle289 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23170889138844913 | 0.12027215714924604 | 1.0 | 0 | 0.0 | 1.1433333333333333 | 343 | 98381 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle289/cycle289_performance_summary.tsv`.
+  The official bounded-conflict terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle289/replay_cycle289_append_bounded_conflict_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle289/cycle289_append_bounded_conflict_terminal_extension.eval.tsv`.
+  Next cycle should target the remaining shared near-closed support-1 equivalent
+  isoform group (`AT2G27700.1/.2`) without reopening the rejected singleton
+  support-1 band that admitted `AT5G16970.1`.
 - Cycle 288 adds an append-only near-closed conflict-free singleton strong-pair
   terminal gate for the low-support paired-end path-threading surface that
   remains after chained singleton extension. The new

@@ -51,6 +51,24 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle289 adds
+`bench/materialize_partial_terminal_extensions.py --allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension`
+for append-only paired path-threading when the clean conflict-free surface has
+stalled. It keeps the existing partial record and appends an alternate terminal
+completion only when read-kmer safety passes, read support is at least `2`,
+support and distant-support margins stay positive, mate containment is present,
+near and distant conflicting reads are each bounded by `1`, the extension is at
+least `20` bp, the residual terminal gap is at most `230` bp, and the extension
+closes at least `0.10` of that gap. On the Cycle289 Arabidopsis degraded seed3
+replay, this applies 6 grouped records and raises mean transcript coverage
+`0.23099012915727746 -> 0.23170889138844913` plus truth k-mer recall
+`0.11996149106066865 -> 0.12027215714924604`, while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. This is still partial-to-less-partial
+movement rather than a strict full-length recall breakthrough; the next safe
+surface is a shared near-closed gate for equivalent isoform groups that are
+currently rejected by the singleton-only Cycle288 gate.
+
 Cycle288 adds
 `bench/materialize_partial_terminal_extensions.py --allow-append-near-closed-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
 for append-only singleton terminal continuations with low but clean paired-read

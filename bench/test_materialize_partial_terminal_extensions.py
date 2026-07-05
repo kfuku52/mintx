@@ -1838,6 +1838,133 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["filtered_role_rows"], "1")
 
+    def test_append_bounded_conflict_strong_pair_applies_with_mate_support(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGGGGGGGGGGGGGGGGGGGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGGGGGGGGGGGGGGGGGGG\t20\t100\t2\t1\t1\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGGGGGGGGGGGGGGGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["append_bounded_conflict_strong_pair_read_kmer_safe_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "applied_append_bounded_conflict_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+
+    def test_append_bounded_conflict_strong_pair_rejects_excess_conflicts(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGGGGGGGGGGGGGGGGGGGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGGGGGGGGGGGGGGGGGGG\t20\t100\t3\t2\t2\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_role")
+            self.assertEqual(rows[0]["read_kmer_safe_promotion_reason"], "")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["append_bounded_conflict_strong_pair_read_kmer_safe_rows"],
+                "0",
+            )
+            self.assertEqual(summary_row["filtered_role_rows"], "1")
+
     def test_exact_closed_read_kmer_safe_can_bypass_mate_containment_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

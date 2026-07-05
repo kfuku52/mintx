@@ -124,6 +124,8 @@ SUMMARY_FIELDS = [
     "applied_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "applied_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
+    "append_bounded_conflict_strong_pair_read_kmer_safe_rows",
+    "applied_append_bounded_conflict_strong_pair_read_kmer_safe_rows",
     "conflict_free_long_strong_pair_read_kmer_safe_rows",
     "applied_conflict_free_long_strong_pair_read_kmer_safe_rows",
     "chained_conflict_free_long_strong_pair_read_kmer_safe_rows",
@@ -165,6 +167,7 @@ SUMMARY_FIELDS = [
     "allow_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
@@ -184,6 +187,14 @@ SUMMARY_FIELDS = [
     "min_append_near_closed_conflict_free_singleton_gap_closed_fraction",
     "max_append_near_closed_conflict_free_singleton_gap_remaining_bases",
     "min_append_near_closed_conflict_free_singleton_extension_bases",
+    "min_append_bounded_conflict_strong_pair_read_support",
+    "min_append_bounded_conflict_strong_pair_support_margin",
+    "min_append_bounded_conflict_strong_pair_mate_containment_support",
+    "min_append_bounded_conflict_strong_pair_gap_closed_fraction",
+    "min_append_bounded_conflict_strong_pair_extension_bases",
+    "max_append_bounded_conflict_strong_pair_gap_remaining_bases",
+    "max_append_bounded_conflict_strong_pair_conflicting_reads",
+    "max_append_bounded_conflict_strong_pair_distant_conflicting_reads",
     "max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
@@ -431,6 +442,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow append-only terminal extensions with read-kmer-safe paired "
+            "support when a bounded number of conflicting reads remain"
+        ),
+    )
+    parser.add_argument(
         "--allow-chained-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension",
         action="store_true",
         help=(
@@ -563,6 +582,78 @@ def main() -> int:
         help=(
             "minimum extension bases for "
             "--allow-append-near-closed-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-append-bounded-conflict-strong-pair-read-support",
+        type=int,
+        default=2,
+        help=(
+            "minimum read_support for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-append-bounded-conflict-strong-pair-support-margin",
+        type=int,
+        default=1,
+        help=(
+            "minimum read_support minus conflicts for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-append-bounded-conflict-strong-pair-mate-containment-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum mate containment support for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-append-bounded-conflict-strong-pair-gap-closed-fraction",
+        type=float,
+        default=0.10,
+        help=(
+            "minimum terminal-gap closed fraction for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-append-bounded-conflict-strong-pair-extension-bases",
+        type=int,
+        default=20,
+        help=(
+            "minimum extension bases for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-append-bounded-conflict-strong-pair-gap-remaining-bases",
+        type=int,
+        default=230,
+        help=(
+            "maximum remaining terminal-gap bases for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-append-bounded-conflict-strong-pair-conflicting-reads",
+        type=int,
+        default=1,
+        help=(
+            "maximum near conflicting reads for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-append-bounded-conflict-strong-pair-distant-conflicting-reads",
+        type=int,
+        default=1,
+        help=(
+            "maximum distant conflicting reads for "
+            "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension"
         ),
     )
     parser.add_argument(
@@ -867,6 +958,38 @@ def main() -> int:
     if args.min_append_near_closed_conflict_free_singleton_extension_bases < 0:
         parser.error(
             "--min-append-near-closed-conflict-free-singleton-extension-bases must be non-negative"
+        )
+    if args.min_append_bounded_conflict_strong_pair_read_support < 0:
+        parser.error(
+            "--min-append-bounded-conflict-strong-pair-read-support must be non-negative"
+        )
+    if args.min_append_bounded_conflict_strong_pair_support_margin < 0:
+        parser.error(
+            "--min-append-bounded-conflict-strong-pair-support-margin must be non-negative"
+        )
+    if args.min_append_bounded_conflict_strong_pair_mate_containment_support < 0:
+        parser.error(
+            "--min-append-bounded-conflict-strong-pair-mate-containment-support must be non-negative"
+        )
+    if args.min_append_bounded_conflict_strong_pair_gap_closed_fraction < 0:
+        parser.error(
+            "--min-append-bounded-conflict-strong-pair-gap-closed-fraction must be non-negative"
+        )
+    if args.min_append_bounded_conflict_strong_pair_extension_bases < 0:
+        parser.error(
+            "--min-append-bounded-conflict-strong-pair-extension-bases must be non-negative"
+        )
+    if args.max_append_bounded_conflict_strong_pair_gap_remaining_bases < 0:
+        parser.error(
+            "--max-append-bounded-conflict-strong-pair-gap-remaining-bases must be non-negative"
+        )
+    if args.max_append_bounded_conflict_strong_pair_conflicting_reads < 0:
+        parser.error(
+            "--max-append-bounded-conflict-strong-pair-conflicting-reads must be non-negative"
+        )
+    if args.max_append_bounded_conflict_strong_pair_distant_conflicting_reads < 0:
+        parser.error(
+            "--max-append-bounded-conflict-strong-pair-distant-conflicting-reads must be non-negative"
         )
     if args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases < 0:
         parser.error(
@@ -1493,6 +1616,13 @@ def read_kmer_safe_promotion_reason(
     ):
         return "append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
     if (
+        args.allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension
+        and append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension(
+            row, args
+        )
+    ):
+        return "append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension"
+    if (
         args.allow_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
         and append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
             row, args
@@ -1731,6 +1861,35 @@ def append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_termin
         and remaining > 0
         and remaining
         <= args.max_append_near_closed_conflict_free_singleton_gap_remaining_bases
+        and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    remaining = candidate_gap_remaining_bases(row)
+    return (
+        not args.suppress_extended_terminal_records
+        and candidate_read_support(row)
+        >= args.min_append_bounded_conflict_strong_pair_read_support
+        and candidate_support_margin(row)
+        >= args.min_append_bounded_conflict_strong_pair_support_margin
+        and candidate_distant_support_margin(row)
+        >= args.min_append_bounded_conflict_strong_pair_support_margin
+        and candidate_mate_containment_support(row)
+        >= args.min_append_bounded_conflict_strong_pair_mate_containment_support
+        and parse_int(row.get("conflicting_read_count", "0"))
+        <= args.max_append_bounded_conflict_strong_pair_conflicting_reads
+        and distant_conflicting_read_count(row)
+        <= args.max_append_bounded_conflict_strong_pair_distant_conflicting_reads
+        and candidate_gap_closed_fraction(row)
+        >= args.min_append_bounded_conflict_strong_pair_gap_closed_fraction
+        and candidate_extension_bases(row)
+        >= args.min_append_bounded_conflict_strong_pair_extension_bases
+        and remaining > 0
+        and remaining <= args.max_append_bounded_conflict_strong_pair_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
     )
 
@@ -2048,6 +2207,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
     ]
+    append_bounded_conflict_strong_pair_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension"
+    ]
     conflict_free_long_strong_pair_read_kmer_safe = [
         row
         for row in applied_rows
@@ -2223,6 +2388,15 @@ def summary_row(
                 for row in append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe
             )
         ),
+        "append_bounded_conflict_strong_pair_read_kmer_safe_rows": str(
+            len(append_bounded_conflict_strong_pair_read_kmer_safe)
+        ),
+        "applied_append_bounded_conflict_strong_pair_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in append_bounded_conflict_strong_pair_read_kmer_safe
+            )
+        ),
         "conflict_free_long_strong_pair_read_kmer_safe_rows": str(
             len(conflict_free_long_strong_pair_read_kmer_safe)
         ),
@@ -2334,6 +2508,11 @@ def summary_row(
             if args.allow_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
@@ -2396,6 +2575,30 @@ def summary_row(
         ),
         "min_append_near_closed_conflict_free_singleton_extension_bases": str(
             args.min_append_near_closed_conflict_free_singleton_extension_bases
+        ),
+        "min_append_bounded_conflict_strong_pair_read_support": str(
+            args.min_append_bounded_conflict_strong_pair_read_support
+        ),
+        "min_append_bounded_conflict_strong_pair_support_margin": str(
+            args.min_append_bounded_conflict_strong_pair_support_margin
+        ),
+        "min_append_bounded_conflict_strong_pair_mate_containment_support": str(
+            args.min_append_bounded_conflict_strong_pair_mate_containment_support
+        ),
+        "min_append_bounded_conflict_strong_pair_gap_closed_fraction": str(
+            args.min_append_bounded_conflict_strong_pair_gap_closed_fraction
+        ),
+        "min_append_bounded_conflict_strong_pair_extension_bases": str(
+            args.min_append_bounded_conflict_strong_pair_extension_bases
+        ),
+        "max_append_bounded_conflict_strong_pair_gap_remaining_bases": str(
+            args.max_append_bounded_conflict_strong_pair_gap_remaining_bases
+        ),
+        "max_append_bounded_conflict_strong_pair_conflicting_reads": str(
+            args.max_append_bounded_conflict_strong_pair_conflicting_reads
+        ),
+        "max_append_bounded_conflict_strong_pair_distant_conflicting_reads": str(
+            args.max_append_bounded_conflict_strong_pair_distant_conflicting_reads
         ),
         "max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases": str(
             args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases
