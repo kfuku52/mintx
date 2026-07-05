@@ -6,6 +6,58 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 330 moves the partial-to-full work back into paired terminal/mate
+  bridge logic instead of loosening the exhausted single-edge terminal-walk
+  path. The new
+  `bench/probe_partial_terminal_mate_chain_bridges.py
+  --reject-selected-low-closure-high-novel-terminal-extension` option is
+  disabled by default and rejects terminal-extension bridge rows that close only
+  a small fraction of the remaining terminal gap while the materialized bridge
+  is dominated by component-novel k-mers. This borrows paired-end scaffolding
+  logic from transcript graph assemblers, but keeps the MinTx mutation
+  truth-free and auditable.
+
+  The official replay starts from the Cycle329 FASTA, regenerates terminal
+  pair windows, mate sequences, and mate chains on the same seed3 Arabidopsis
+  degraded reads, then enables a relaxed paired bridge sweep with `gap<=59`,
+  pair-supported component-novel k-mers `>=80`, pair-supported fraction
+  `>=0.6`, and the new low-closure/high-novel guard at gap-closed fraction
+  `<0.15` and component-novel fraction `>0.5`. The ungated diagnostic selected
+  six rows but introduced one uncontained/chimeric record; the guarded replay
+  selects five bridge rows, filters five low-closure/high-novel terminal
+  extension candidates, and keeps all selected records truth-contained.
+
+  Full recall remains `0.006666666666666667`, contained recall remains `0.0`,
+  and full-or-contained recall remains `0.006666666666666667`; partial recall
+  remains `0.66`. The useful movement is safe partial completion: 11
+  transcripts improve interval coverage, 14 improve k-mer coverage, none
+  worsen, int25 recall moves `0.42333333333333334 -> 0.4266666666666667`,
+  int50 recall moves `0.18 -> 0.18666666666666668`, mean coverage moves
+  `0.24505806659352847 -> 0.2475455432602682`, k-mer recall moves
+  `0.12738333805591306 -> 0.1296911432853451`, terminal gap sum drops by
+  `1503` bases, precision remains `1.0`, uncontained remains `0`, and chimeric
+  remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle320 | 320 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23836702470583593 | 0.12327298673011992 | 1.0 | 0 | 0.0 | 1.2233333333333334 | 367 | 111412 | 1384.7033333333334 |
+  | Cycle329 | 329 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42333333333333334 | 0.18 | 0.06333333333333334 | 0.24505806659352847 | 0.12738333805591306 | 1.0 | 0 | 0.0 | 1.3933333333333333 | 418 | 124515 | 1379.2233333333334 |
+  | Cycle330 | 330 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2475455432602682 | 0.1296911432853451 | 1.0 | 0 | 0.0 | 1.41 | 423 | 126317 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle330/cycle330_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.replay.fa`,
+  `work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.selected.tsv`.
+  The next pass should focus on converting the now-extended partials into true
+  full records: first target the `44` high-coverage left-terminal partials and
+  `9` mixed extend-then-stitch partials from
+  `work/readterm-partial-to-full-cycle330/cycle330_partial_completion_plan.tsv`,
+  preferably by requiring reciprocal mate/overlap support or contained-record
+  replacement before broadening another gap threshold.
+
 - Cycle 329 adds a separate single-edge short-left terminal-walk gate instead
   of lowering the existing multi-edge short-left gate. The new
   `bench/materialize_partial_terminal_extensions.py

@@ -203,6 +203,7 @@ SUMMARY_FIELDS = [
     "selected_terminal_gap_closed_filtered_rows",
     "selected_terminal_gap_overrun_filtered_rows",
     "selected_terminal_gap_remaining_filtered_rows",
+    "selected_low_closure_high_novel_terminal_extension_filtered_rows",
     "selected_read_kmer_trim_required_filtered_rows",
     "selected_trim_filtered_rows",
     "selected_read_kmer_support_fraction_filtered_rows",
@@ -405,6 +406,9 @@ SUMMARY_FIELDS = [
     "reject_selected_reverse_mate_zero_novel_long_extension",
     "reject_selected_reverse_mate_zero_novel_terminal_bridge",
     "reject_selected_terminal_source_reverse_mate_unpaired_novel_bridge",
+    "reject_selected_low_closure_high_novel_terminal_extension",
+    "min_selected_low_closure_high_novel_terminal_gap_closed_fraction",
+    "max_selected_low_closure_high_novel_terminal_component_novel_fraction",
     "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support",
     "min_selected_long_terminal_mate_extension_seed_pair_support",
     "min_selected_long_terminal_mate_extension_chained_target_candidate_count",
@@ -1907,6 +1911,33 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--reject-selected-low-closure-high-novel-terminal-extension",
+        action="store_true",
+        help=(
+            "reject selected terminal-extension bridges that close only a small "
+            "fraction of the remaining terminal gap while the materialized path "
+            "is dominated by component-novel k-mers"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-low-closure-high-novel-terminal-gap-closed-fraction",
+        type=float,
+        default=0.15,
+        help=(
+            "terminal-gap closed fraction below which "
+            "--reject-selected-low-closure-high-novel-terminal-extension can reject"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-low-closure-high-novel-terminal-component-novel-fraction",
+        type=float,
+        default=0.5,
+        help=(
+            "component-novel fraction above which "
+            "--reject-selected-low-closure-high-novel-terminal-extension can reject"
+        ),
+    )
+    parser.add_argument(
         "--min-selected-long-terminal-mate-extension-source-exact-boundary-pair-support",
         type=int,
         default=3,
@@ -3020,6 +3051,24 @@ def main() -> int:
     ):
         parser.error(
             "--min-selected-long-terminal-mate-extension-component-novel-dual-seed-pair-supported-fraction "
+            "must be between 0 and 1"
+        )
+    if not (
+        0
+        <= args.min_selected_low_closure_high_novel_terminal_gap_closed_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-low-closure-high-novel-terminal-gap-closed-fraction "
+            "must be between 0 and 1"
+        )
+    if not (
+        0
+        <= args.max_selected_low_closure_high_novel_terminal_component_novel_fraction
+        <= 1
+    ):
+        parser.error(
+            "--max-selected-low-closure-high-novel-terminal-component-novel-fraction "
             "must be between 0 and 1"
         )
     if (
@@ -4616,6 +4665,12 @@ def selected_row_allowed(
     if not terminal_gap_overrun_selection_allowed(row, args):
         return False
     if not terminal_gap_remaining_selection_allowed(row, args):
+        return False
+    if low_closure_high_novel_terminal_extension_filtered(
+        row,
+        args,
+        read_trim_counts,
+    ):
         return False
     trim = selected_trim_bases(row, args, read_trim_counts)
     if (
@@ -6432,6 +6487,27 @@ def summary_row(
                 for row in ready_rows
             )
         ),
+        "selected_low_closure_high_novel_terminal_extension_filtered_rows": str(
+            sum(
+                terminal_selection_base_allowed(row, args)
+                and terminal_source_selection_allowed(row, args)
+                and terminal_overlap_selection_allowed(row, args)
+                and terminal_gap_selection_allowed(row, args)
+                and terminal_boundary_selection_allowed(row, args, read_trim_counts)
+                and terminal_extension_bases_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                and terminal_gap_geometry_selection_allowed(row, args)
+                and low_closure_high_novel_terminal_extension_filtered(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in ready_rows
+            )
+        ),
         "selected_read_kmer_trim_required_filtered_rows": str(
             sum(
                 terminal_selection_base_allowed(row, args)
@@ -7596,6 +7672,31 @@ def summary_row(
                 False,
             )
         ).lower(),
+        "reject_selected_low_closure_high_novel_terminal_extension": str(
+            getattr(
+                args,
+                "reject_selected_low_closure_high_novel_terminal_extension",
+                False,
+            )
+        ).lower(),
+        "min_selected_low_closure_high_novel_terminal_gap_closed_fraction": (
+            format_float(
+                getattr(
+                    args,
+                    "min_selected_low_closure_high_novel_terminal_gap_closed_fraction",
+                    0.15,
+                )
+            )
+        ),
+        "max_selected_low_closure_high_novel_terminal_component_novel_fraction": (
+            format_float(
+                getattr(
+                    args,
+                    "max_selected_low_closure_high_novel_terminal_component_novel_fraction",
+                    0.5,
+                )
+            )
+        ),
         "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support": str(
             getattr(
                 args,
@@ -9832,6 +9933,38 @@ def terminal_gap_remaining_selection_allowed(
     )
 
 
+def low_closure_high_novel_terminal_extension_filtered(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(
+        args,
+        "reject_selected_low_closure_high_novel_terminal_extension",
+        False,
+    ):
+        return False
+    if (
+        selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
+        <= 0
+    ):
+        return False
+    if (
+        row.get("source_kind", "") != "terminal"
+        and row.get("target_kind", "") != "terminal"
+    ):
+        return False
+    if (
+        terminal_gap_closed_fraction_for_selection(row)
+        >= args.min_selected_low_closure_high_novel_terminal_gap_closed_fraction
+    ):
+        return False
+    return (
+        parse_float(row.get("selected_component_novel_fraction", "0"))
+        > args.max_selected_low_closure_high_novel_terminal_component_novel_fraction
+    )
+
+
 def terminal_gap_geometry_selection_allowed(
     row: dict[str, str],
     args: argparse.Namespace,
@@ -10705,6 +10838,18 @@ def selection_reason(args: argparse.Namespace) -> str:
         False,
     ):
         component_filters += ";reject_terminal_source_reverse_mate_unpaired_novel_bridge"
+    if getattr(
+        args,
+        "reject_selected_low_closure_high_novel_terminal_extension",
+        False,
+    ):
+        component_filters += (
+            ";reject_low_closure_high_novel_terminal_extension"
+            ";low_closure_high_novel_terminal_gap_closed_fraction<"
+            f"{format_float(args.min_selected_low_closure_high_novel_terminal_gap_closed_fraction)}"
+            ";low_closure_high_novel_terminal_component_novel_fraction>"
+            f"{format_float(args.max_selected_low_closure_high_novel_terminal_component_novel_fraction)}"
+        )
     if getattr(
         args,
         "allow_selected_long_pair_supported_terminal_mate_gap_bridge",

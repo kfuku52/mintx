@@ -51,6 +51,40 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle330 adds a low-closure/high-novel safety guard to
+`bench/probe_partial_terminal_mate_chain_bridges.py` for wider paired-read
+terminal/mate bridge sweeps. The new
+`--reject-selected-low-closure-high-novel-terminal-extension` option is disabled
+by default and rejects selected terminal-extension bridges that close only a
+small fraction of the remaining terminal gap while their materialized sequence
+is dominated by component-novel k-mers. This keeps paired-end scaffold logic
+available without accepting the unsafe low-closure diagnostic rows.
+The official Cycle330 Arabidopsis degraded replay starts from Cycle329,
+regenerates terminal pair windows, mate sequences, and mate chains on the same
+seed3 reads, then runs a relaxed paired bridge sweep (`gap<=59`,
+pair-supported component-novel k-mers `>=80`, fraction `>=0.6`) with the new
+guard enabled at gap-closed fraction `<0.15` and component-novel fraction
+`>0.5`. The ungated diagnostic selected six rows and produced one uncontained
+record; the guarded replay selects five rows, filters five low-closure/high-novel
+terminal-extension candidates, and keeps all selected records
+truth-contained.
+Cycle330 does not increase strict full recall: full recall remains
+`0.006666666666666667`, contained recall remains `0.0`, and
+full-or-contained recall remains `0.006666666666666667`. The safe movement is
+partial-to-less-partial bridge progress: interval-25 recall moves
+`0.42333333333333334 -> 0.4266666666666667`, interval-50 recall moves
+`0.18 -> 0.18666666666666668`, mean transcript coverage moves
+`0.24505806659352847 -> 0.2475455432602682`, k-mer recall moves
+`0.12738333805591306 -> 0.1296911432853451`, and mean largest gap moves
+`1379.2233333333334 -> 1374.86`. Precision stays `1.0`, uncontained contigs
+stay `0`, and path-chimeric rate stays `0.0`.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle330/cycle330_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.replay.fa`
+and
+`work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.eval.tsv`.
+
 Cycle328 adds a left tiny-gap singleton raw-read terminal extension family to
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-left-tiny-gap-singleton-read-kmer-safe-terminal-extension` gate is
@@ -6534,6 +6568,40 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 330 Performance Snapshot
+
+Cycle 330 is recorded under `work/readterm-partial-to-full-cycle330/`. The
+implementation adds `--reject-selected-low-closure-high-novel-terminal-extension`
+to the terminal/mate bridge probe and uses it to keep a wider paired bridge
+sweep safe. The official replay starts from the Cycle329 FASTA, regenerates
+terminal targets, pair windows, mate sequences, and mate chains, then enables a
+paired bridge sweep with `gap<=59`, pair-supported component-novel k-mers
+`>=80`, pair-supported fraction `>=0.6`, and the new low-closure/high-novel
+terminal-extension guard.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle320 | 320 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23836702470583593 | 0.12327298673011992 | 1.0 | 0 | 0.0 | 1.2233333333333334 | 367 | 111412 | 1384.7033333333334 |
+| Cycle329 | 329 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42333333333333334 | 0.18 | 0.06333333333333334 | 0.24505806659352847 | 0.12738333805591306 | 1.0 | 0 | 0.0 | 1.3933333333333333 | 418 | 124515 | 1379.2233333333334 |
+| Cycle330 | 330 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2475455432602682 | 0.1296911432853451 | 1.0 | 0 | 0.0 | 1.41 | 423 | 126317 | 1374.86 |
+
+Cycle 330 delta versus Cycle 329: full/contained recall is unchanged, but the
+guarded paired bridge pass improves `14` transcripts in k-mer coverage and `11`
+in interval coverage with no interval/k-mer/status regressions. Int25 increases
+by `1` transcript, int50 by `2` transcripts, mean transcript coverage gains
+`0.002487476666739736`, k-mer recall gains `0.00230780522943204`, terminal gap
+sum drops by `1503` bases, precision stays `1.0`, uncontained stays `0`, and
+chimeric stays `0.0`. The remaining completion plan still points at terminal
+extension first: `44` high-coverage left-terminal partials, `1` right-terminal
+partial, `9` mixed extend-then-stitch partials, and a large low-coverage/no-hit
+backlog.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.replay.fa`,
+`work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.eval.tsv`,
+`work/readterm-partial-to-full-cycle330/cycle330_low_closure_guarded_mate_chain.selected.tsv`,
+and `work/readterm-partial-to-full-cycle330/cycle330_performance_summary.tsv`.
 
 ## Cycle 329 Performance Snapshot
 

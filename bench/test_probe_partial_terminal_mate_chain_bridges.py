@@ -73,6 +73,54 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             BRIDGES.paired_mate_chain_bridge_selection_allowed(wide_gap, args)
         )
 
+    def test_low_closure_high_novel_terminal_extension_filter_is_shape_specific(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            reject_selected_low_closure_high_novel_terminal_extension=True,
+            min_selected_low_closure_high_novel_terminal_gap_closed_fraction=0.15,
+            max_selected_low_closure_high_novel_terminal_component_novel_fraction=0.5,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "terminal",
+            "selected_terminal_extension_bases": "161",
+            "selected_terminal_gap_closed_fraction": "0.115",
+            "selected_component_novel_fraction": "0.631",
+        }
+
+        self.assertTrue(
+            BRIDGES.low_closure_high_novel_terminal_extension_filtered(
+                row,
+                args,
+                None,
+            )
+        )
+        low_novel = {**row, "selected_component_novel_fraction": "0.49"}
+        self.assertFalse(
+            BRIDGES.low_closure_high_novel_terminal_extension_filtered(
+                low_novel,
+                args,
+                None,
+            )
+        )
+        enough_closure = {**row, "selected_terminal_gap_closed_fraction": "0.181"}
+        self.assertFalse(
+            BRIDGES.low_closure_high_novel_terminal_extension_filtered(
+                enough_closure,
+                args,
+                None,
+            )
+        )
+        mate_to_mate = {**row, "target_kind": "mate"}
+        self.assertFalse(
+            BRIDGES.low_closure_high_novel_terminal_extension_filtered(
+                mate_to_mate,
+                args,
+                None,
+            )
+        )
+
     def test_fallback_no_local_walk_materializes_only_strong_terminal_mate_pair(
         self,
     ) -> None:
