@@ -318,6 +318,117 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "true",
             )
 
+    def test_trimmed_exact_chained_read_kmer_safe_requires_prefix_and_chain(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">base\nAAAATTTT\n"
+                ">cycle1_1 materialized_partial_terminal_extension=true terminal_record=base\n"
+                "AAAACCCC\n"
+            )
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "cycle1_1\t+\tright\tGGT\t3\t2\t2\t4\n"
+            )
+
+            no_prefix_out = root / "no_prefix.fa"
+            no_prefix_applied = root / "no_prefix.applied.tsv"
+            no_prefix_summary = root / "no_prefix.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-trimmed-exact-chained-read-kmer-safe-terminal-extension",
+                    "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+                    "1",
+                    "--out",
+                    str(no_prefix_out),
+                    "--applied-out",
+                    str(no_prefix_applied),
+                    "--summary-out",
+                    str(no_prefix_summary),
+                ],
+                check=True,
+            )
+            no_prefix_rows = read_tsv(no_prefix_applied)
+            self.assertEqual(no_prefix_rows[0]["status"], "filtered_role")
+            self.assertEqual(
+                read_tsv(no_prefix_summary)[0][
+                    "trimmed_exact_chained_read_kmer_safe_rows"
+                ],
+                "0",
+            )
+
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-trimmed-exact-chained-read-kmer-safe-terminal-extension",
+                    "--terminal-record-prefix",
+                    "cycle1_",
+                    "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["extension_sequence"], "GG")
+            self.assertEqual(rows[0]["terminal_materialized_chain_depth"], "1")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "trimmed_exact_chained_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["trimmed_exact_chained_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["applied_trimmed_exact_chained_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row[
+                    "allow_trimmed_exact_chained_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+
     def test_near_exact_chained_read_kmer_safe_terminal_extension_bypasses_safe_role(
         self,
     ) -> None:

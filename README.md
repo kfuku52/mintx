@@ -841,6 +841,21 @@ partial, and interval-25/50/75 recall flat, and moves mean transcript coverage
 `0.24833826259457006 -> 0.24841410645458253` with precision `1.0`,
 uncontained contigs `0`, and chimeric rate `0.0`. The cycle-numbered table is
 `work/readterm-partial-to-full-cycle336/cycle336_performance_summary.tsv`.
+
+Cycle337 adds `--allow-trimmed-exact-chained-read-kmer-safe-terminal-extension`
+for the next iterative step: after a terminal record has already been
+materialized by a previous extension chain, a bounded-overrun raw-read
+extension may be trimmed to exactly close the remaining endpoint gap, but only
+when the source is selected by `--terminal-record-prefix` and the junction is
+read-kmer safe. The official replay starts from Cycle336 and selects the
+`cycle336_effective_gap_closed_near_full_completion_` source for
+`AT1G02010.5`/`.4`, closing the remaining right-terminal gap from 5 bp to
+0 bp for both isoforms. Strict full, contained, full-or-contained, partial, and
+interval-25/50/75 recall remain flat because both isoforms still have a large
+left-side gap; mean transcript coverage moves
+`0.24841410645458253 -> 0.24842674709791793`, with precision `1.0`,
+uncontained contigs `0`, and chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle337/cycle337_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

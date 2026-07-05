@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 337 adds a chained residual exact-closure gate for the already
+  extended terminal records. The new
+  `--allow-trimmed-exact-chained-read-kmer-safe-terminal-extension` option in
+  `bench/materialize_partial_terminal_extensions.py` requires a
+  `--terminal-record-prefix` source, a positive materialized terminal-chain
+  depth, bounded overrun trimming, exact terminal-gap closure, and read-kmer
+  safety. The official replay starts from Cycle336 and selects the
+  `cycle336_effective_gap_closed_near_full_completion_` source for
+  `AT1G02010.5` and `AT1G02010.4`, trimming a raw 38 bp read-overlap extension
+  down to the remaining 5 bp right-terminal gap.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, full-or-contained recall remains `0.006666666666666667`, and partial
+  recall remains `0.66`. The useful movement is endpoint completion on two
+  partial isoforms: terminal-gap delta is `-10` bases, uncovered-bases delta is
+  `-10` bases, and mean transcript coverage moves
+  `0.24841410645458253 -> 0.24842674709791793`. K-mer recall remains
+  `0.13060265807270952`, precision remains `1.0`, uncontained remains `0`, and
+  chimeric remains `0.0`. A regenerated mate-chain diagnostic selected four
+  retained-terminal rows but produced no transcript-level delta, so it is kept
+  diagnostic-only.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle327 | 327 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24311354787449616 | 0.12416046593499742 | 1.0 | 0 | 0.0 | 1.3233333333333333 | 397 | 118926 | 1381.5633333333333 |
+  | Cycle336 | 336 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24841410645458253 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4333333333333333 | 430 | 128887 | 1374.86 |
+  | Cycle337 | 337 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24842674709791793 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4366666666666668 | 431 | 129419 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle337/cycle337_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.replay.fa`,
+  `work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.selected.tsv`.
+  The next pass should stop spending official cycles on right residual closure
+  for `AT1G02010` and instead bridge/stitch the large left-side gaps: both
+  isoforms still have roughly `1.4 kb` left gaps after their right end is
+  closed, so full conversion needs a source-side chain, internal stitch, or
+  mate-supported left extension.
+
 - Cycle 336 keeps the partial-to-full front on near-full terminal extension and
   adds an absolute endpoint-gap shrinkage gate. The new
   `--min-candidate-gap-closed-bases` option in

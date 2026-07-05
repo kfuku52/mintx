@@ -6679,6 +6679,53 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 337 Performance Snapshot
+
+Cycle 337 is recorded under `work/readterm-partial-to-full-cycle337/`. The
+mutating replay is
+`cycle337_chained_residual_exact_completion.replay.fa`: it starts from the
+Cycle336 near-full terminal-extension replay and adds a narrower iterative
+residual-closure family to
+`bench/materialize_partial_terminal_extensions.py`.
+`--allow-trimmed-exact-chained-read-kmer-safe-terminal-extension` accepts a
+bounded-overrun raw-read terminal extension only when it is anchored on a
+`--terminal-record-prefix` source that is already a materialized terminal
+extension chain, and trimming the overrun exactly closes the reported terminal
+gap with read-kmer-safe context.
+
+The official replay selects the grouped `partial_terminal_extension_13` and
+`partial_terminal_extension_14` rows for `AT1G02010.5` and `AT1G02010.4`,
+anchored on `cycle336_effective_gap_closed_near_full_completion__1`. The raw
+38 bp read-overlap extension is trimmed to the remaining 5 bp gap (`AGATG`),
+closing the right-terminal gap to 0 bp for both isoforms. A regenerated
+mate-chain diagnostic from the same Cycle336 baseline selected four rows under
+the existing retained-terminal preset, but it produced no transcript-level
+delta, so it is not the official Cycle337 replay.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle327 | 327 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24311354787449616 | 0.12416046593499742 | 1.0 | 0 | 0.0 | 1.3233333333333333 | 397 | 118926 | 1381.5633333333333 |
+| Cycle336 | 336 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24841410645458253 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4333333333333333 | 430 | 128887 | 1374.86 |
+| Cycle337 | 337 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24842674709791793 | 0.13060265807270952 | 1.0 | 0 | 0.0 | 1.4366666666666668 | 431 | 129419 | 1374.86 |
+
+Cycle 337 delta versus Cycle 336: selected rows `1`, selected added bases `5`,
+changed transcripts `2`, interval-improved transcripts `2`, terminal-gap
+improved transcripts `2`, terminal-gap delta sum `-10`, uncovered-bases delta
+sum `-10`, and max terminal-gap improvement `5`. Full interval, full k-mer,
+contained, partial, interval-25/50/75, and global k-mer recall are unchanged.
+The result is an honest endpoint-completion step, not a full-recall jump:
+`AT1G02010.5`/`.4` still need a large left-side bridge/stitch before they can
+convert to full.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.replay.fa`,
+`work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.eval.tsv`,
+`work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.selected.tsv`,
+`work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.deltas.tsv`,
+`work/readterm-partial-to-full-cycle337/cycle337_chained_residual_exact_completion.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle337/cycle337_performance_summary.tsv`.
+
 ## Cycle 336 Performance Snapshot
 
 Cycle 336 is recorded under `work/readterm-partial-to-full-cycle336/`. The
