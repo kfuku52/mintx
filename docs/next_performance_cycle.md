@@ -6,6 +6,55 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 286 adds an append-only chained conflict-free singleton terminal gate
+  for continuing a previously materialized singleton record. The new
+  `--allow-append-chained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+  promotion requires append mode, `--terminal-record-prefix`, a prefix-matched
+  terminal record, read-kmer safety, a singleton equivalent transcript group,
+  no conflicting or distant-conflicting reads, and the normal strong-pair
+  support/gap guards. This is the terminal-extension analogue of a cautious
+  paired scaffolder step: a low-support continuation can be considered only
+  after an earlier high-confidence singleton record created a concrete source
+  endpoint.
+
+  The Cycle286 probe over the Cycle285 replay found two useful residual
+  surfaces. First, a short shared `AT3G02780.2;AT3G02780.1` right extension
+  adds 15 bp from `terminal_read_overlap_extension_11` with support `4`, mate
+  containment `3`, and no conflicts. Second, the new chained singleton gate
+  continues the Cycle285 `AT1G74000.1` record by 37 bp from
+  `cycle285_append_conflict_free_singleton_terminal_extension_2`; this row has
+  support `1`, mate containment `1`, zero conflicts, read-kmer safety, and a
+  much higher terminal gap-closed fraction (`0.256944444444`) than the ordinary
+  singleton surface. The official replay applies these as two staged append
+  passes: short shared first, then chained singleton.
+
+  Strict full, contained, and full+contained recall remain `0.0`, but this is
+  the first recent terminal cycle to move the interval-25 count again:
+  `0.39666666666666667 -> 0.4033333333333333` versus Cycle285. Mean transcript
+  coverage rises `0.23021157770100786 -> 0.23036862302961447`, truth k-mer
+  recall rises `0.11943574844923 -> 0.11961327192841707`, precision remains
+  `1.0`, uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  Transcript-level interval gains are `AT1G74000.1`
+  `0.23880597014925373 -> 0.2664179104477612` with right gap `144 -> 107`,
+  `AT3G02780.2` `0.24441017733230533 -> 0.25597532767925985` with right gap
+  `215 -> 200`, and `AT3G02780.1`
+  `0.16772486772486772 -> 0.17566137566137566` with right gap `245 -> 230`.
+  No transcript has a negative interval or k-mer delta versus Cycle285. The
+  tradeoff is output growth: records `331 -> 333`, assembly bases
+  `94636 -> 95325`, and record inflation `1.1033333333333333 -> 1.11`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle276 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22856795751246467 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91619 | 1387.7233333333334 |
+  | Cycle285 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.23021157770100786 | 0.11943574844923 | 1.0 | 0 | 0.0 | 1.1033333333333333 | 331 | 94636 | 1387.2633333333333 |
+  | Cycle286 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23036862302961447 | 0.11961327192841707 | 1.0 | 0 | 0.0 | 1.11 | 333 | 95325 | 1387.2633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle286/cycle286_performance_summary.tsv`.
+  The official staged replay/evaluation is
+  `work/readterm-partial-to-full-cycle286/replay_cycle286_short_shared_chained_singleton_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle286/cycle286_short_shared_chained_singleton_terminal_extension.eval.tsv`.
 - Cycle 285 adds an append-only conflict-free singleton strong-pair terminal
   gate for the residual fullization surface after Cycle284's shared append
   gate. The new

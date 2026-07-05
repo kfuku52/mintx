@@ -51,6 +51,21 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle286 adds
+`bench/materialize_partial_terminal_extensions.py --allow-append-chained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+for append-only continuation of a previously materialized singleton terminal
+record. Use it only with `--terminal-record-prefix`: the candidate must extend
+a known prior-cycle singleton source, stay read-kmer-safe, remain conflict-free,
+and still be singleton after equivalent-sequence grouping. On the Cycle286
+Arabidopsis degraded seed3 replay, staging the short shared `AT3G02780`
+extension before the chained `AT1G74000` singleton continuation raises
+interval-25 recall `0.39666666666666667 -> 0.4033333333333333`, mean
+transcript coverage `0.23021157770100786 -> 0.23036862302961447`, and truth
+k-mer recall `0.11943574844923 -> 0.11961327192841707`, while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. The tradeoff is output growth:
+records `331 -> 333` and record inflation `1.1033333333333333 -> 1.11`.
+
 Cycle285 adds
 `bench/materialize_partial_terminal_extensions.py --allow-append-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
 for high-confidence singleton terminal fullization after shared terminal
