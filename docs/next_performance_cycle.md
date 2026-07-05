@@ -6,6 +6,48 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 342 adds a target-length safety gate for the residual
+  bridge-to-terminal stitch surface. `bench/materialize_partial_terminal_bridge_stitches.py`
+  now emits `target_added_bases` for every stitch row and accepts
+  `--max-target-added-bases` so contained terminal replacement can reject rows
+  that add too much sequence beyond the target terminal. This is a truth-free
+  guard for a failure mode seen after Cycle341: broad contained replacement can
+  keep precision `1.0` while lowering partial interval coverage by replacing a
+  transcript-specific terminal record with a longer off-target isoform stitch.
+
+  The official replay starts from Cycle341 and uses
+  `--max-target-added-bases 0`. It scans 16 ready residual read-backed
+  chain/terminal stitches, keeps four target-equivalent rows, filters 12
+  target-added rows, and materializes only rows with selected target-added bases
+  `0`. The looser `--max-target-added-bases 40` diagnostic also avoids interval
+  regressions, but raises record/base inflation without recall gain, so Cycle342
+  keeps the cap at `0`.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, full-or-contained recall remains `0.006666666666666667`, partial
+  recall remains `0.6633333333333333`, and mean transcript coverage remains
+  `0.25111172043144964`. K-mer recall remains `0.1322071972115158`; precision
+  remains `1.0`; uncontained remains `0`; chimeric remains `0.0`; record
+  inflation remains `1.4633333333333334`; and assembly bases remain `131176`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle332 | 332 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.42 | 426 | 127369 | 1374.86 |
+  | Cycle341 | 341 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25111172043144964 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131176 | 1371.71 |
+  | Cycle342 | 342 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25111172043144964 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131176 | 1371.71 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle342/cycle342_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.replay.fa`,
+  `work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.selected.tsv`.
+  The next pass should stop promoting target-equivalent replacement rows and
+  instead use the new cap as a prefilter before looking for candidates that
+  reduce uncovered bases, cross an interval-50/75/full threshold, or close an
+  actual terminal gap.
+
 - Cycle 341 adds focused read-backed chain-to-terminal stitch materialization
   for the post-Cycle340 residual surface. `bench/materialize_partial_terminal_bridge_stitches.py`
   now accepts repeated `--selected-stitch-id` filters: the broad candidate TSV

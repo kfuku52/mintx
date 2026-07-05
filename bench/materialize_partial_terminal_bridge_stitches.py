@@ -41,6 +41,7 @@ STITCH_FIELDS = [
     "stitch_component_novel_read_support_fraction",
     "overlap_bases",
     "stitched_bases",
+    "target_added_bases",
     "stitch_sequence",
     "terminal_contained_in_stitch",
     "materialization_ready",
@@ -59,8 +60,11 @@ SUMMARY_FIELDS = [
     "ready_stitch_rows",
     "selection_candidate_rows",
     "selected_stitch_rows",
+    "selected_target_added_bases",
     "selected_stitch_id_filters",
     "selected_stitch_id_filtered_rows",
+    "max_target_added_bases",
+    "target_added_bases_filtered_rows",
     "no_overlap_rows",
     "dropped_component_records",
     "replay_records",
@@ -219,6 +223,14 @@ def main() -> int:
             "candidate rows are still written to --out for diagnostics"
         ),
     )
+    parser.add_argument(
+        "--max-target-added-bases",
+        type=int,
+        help=(
+            "only materialize stitch rows whose stitched sequence adds at most "
+            "this many bases beyond the target terminal sequence"
+        ),
+    )
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--drop-list-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
@@ -238,6 +250,8 @@ def main() -> int:
         parser.error("--min-stitch-component-novel-read-supported-kmers must be non-negative")
     if not 0.0 <= args.min_stitch_component_novel_read_supported_fraction <= 1.0:
         parser.error("--min-stitch-component-novel-read-supported-fraction must be in [0, 1]")
+    if args.max_target_added_bases is not None and args.max_target_added_bases < 0:
+        parser.error("--max-target-added-bases must be non-negative")
     if (
         args.min_stitch_component_novel_read_supported_kmers > 0
         or args.min_stitch_component_novel_read_supported_fraction > 0.0
@@ -531,6 +545,7 @@ def probe_stitch(
     if ready and not support_ready:
         ready = False
     terminal_contained = ready and terminal.seq in sequence
+    target_added_bases = len(sequence) - len(terminal.seq) if ready else 0
     status = (
         "micro_overlap_stitch"
         if ready
@@ -567,6 +582,7 @@ def probe_stitch(
         "stitch_component_novel_read_support_fraction": format_float(novel_support[2]),
         "overlap_bases": str(overlap),
         "stitched_bases": str(len(sequence)),
+        "target_added_bases": str(target_added_bases),
         "stitch_sequence": sequence,
         "terminal_contained_in_stitch": "true" if terminal_contained else "false",
         "materialization_ready": "true" if ready else "false",
@@ -620,6 +636,7 @@ def select_rows(
             for row in rows
             if row.get("materialization_ready") == "true"
             and selected_stitch_id_allowed(row, args)
+            and target_added_bases_allowed(row, args)
         ],
         key=selection_sort_key,
     ):
@@ -641,6 +658,17 @@ def selected_stitch_id_allowed(
 ) -> bool:
     selected_stitch_ids = set(getattr(args, "selected_stitch_id", []))
     return not selected_stitch_ids or row.get("stitch_id", "") in selected_stitch_ids
+
+
+def target_added_bases_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    max_target_added_bases = getattr(args, "max_target_added_bases", None)
+    return (
+        max_target_added_bases is None
+        or parse_int(row.get("target_added_bases", "0")) <= max_target_added_bases
+    )
 
 
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
@@ -716,12 +744,31 @@ def summary_row(
         "candidate_pairs": str(len(rows)),
         "ready_stitch_rows": str(len(ready_rows)),
         "selection_candidate_rows": str(
-            sum(selected_stitch_id_allowed(row, args) for row in ready_rows)
+            sum(
+                selected_stitch_id_allowed(row, args)
+                and target_added_bases_allowed(row, args)
+                for row in ready_rows
+            )
         ),
         "selected_stitch_rows": str(len(selected)),
+        "selected_target_added_bases": str(
+            sum(parse_int(row.get("target_added_bases", "0")) for row in selected)
+        ),
         "selected_stitch_id_filters": ";".join(args.selected_stitch_id),
         "selected_stitch_id_filtered_rows": str(
             sum(not selected_stitch_id_allowed(row, args) for row in ready_rows)
+        ),
+        "max_target_added_bases": str(
+            args.max_target_added_bases
+            if args.max_target_added_bases is not None
+            else ""
+        ),
+        "target_added_bases_filtered_rows": str(
+            sum(
+                selected_stitch_id_allowed(row, args)
+                and not target_added_bases_allowed(row, args)
+                for row in ready_rows
+            )
         ),
         "no_overlap_rows": str(counts.get("no_micro_overlap", 0)),
         "dropped_component_records": str(len(drops)),

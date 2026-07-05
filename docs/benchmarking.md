@@ -6679,6 +6679,47 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 342 Performance Snapshot
+
+Cycle 342 is recorded under `work/readterm-partial-to-full-cycle342/`. The
+mutating replay is `cycle342_target_added_cap0_bridge_stitches.replay.fa`: it
+starts from the Cycle341 focused chain-to-terminal stitch replay and reruns the
+remaining read-backed bridge/terminal stitch surface with a new target-length
+guard. `bench/materialize_partial_terminal_bridge_stitches.py` now emits
+`target_added_bases` and accepts `--max-target-added-bases`, so contained
+terminal replacement can reject rows that add too much sequence beyond the
+target terminal record before materialization.
+
+The ungated Cycle342 residual scan selected 15 rows and reproduced the broad
+contained-replacement problem: two partial transcripts lost interval coverage
+when long target-overextension rows replaced their existing terminal records.
+The official replay uses `--max-target-added-bases 0`. It keeps only four
+target-equivalent rows, filters 12 target-added rows, preserves precision and
+coverage, and avoids the record/base inflation seen with a looser cap.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle332 | 332 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.42 | 426 | 127369 | 1374.86 |
+| Cycle341 | 341 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25111172043144964 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131176 | 1371.71 |
+| Cycle342 | 342 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.6633333333333333 | 0.43333333333333335 | 0.19 | 0.06333333333333334 | 0.25111172043144964 | 0.1322071972115158 | 1.0 | 0 | 0.0 | 1.4633333333333334 | 439 | 131176 | 1371.71 |
+
+Cycle 342 delta versus Cycle 341: selected rows `4`, selected target-added
+bases `0`, target-added filtered rows `12`, changed transcripts `0`, interval
+coverage delta sum `0.000000`, k-mer coverage delta sum `0.000000`,
+terminal-gap delta sum `0.000000`, and largest-gap delta sum `0.000000`.
+Strict full/contained recall is still flat. This is a safety-cycle result:
+it does not improve recall, but it prevents a broad bridge-stitch sweep from
+appearing safe while erasing partial interval coverage.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.replay.fa`,
+`work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.eval.tsv`,
+`work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.selected.tsv`,
+`work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.deltas.tsv`,
+`work/readterm-partial-to-full-cycle342/cycle342_target_added_cap0_bridge_stitches.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle342/cycle342_performance_summary.tsv`.
+
 ## Cycle 341 Performance Snapshot
 
 Cycle 341 is recorded under `work/readterm-partial-to-full-cycle341/`. The

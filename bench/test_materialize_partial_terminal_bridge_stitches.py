@@ -322,6 +322,96 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["selected_stitch_id_filtered_rows"], "1")
 
+    def test_max_target_added_bases_filters_materialization_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nCCCCGGGG\n"
+                ">bridgeB len=8\nTTTTGGGG\n"
+                ">terminalB len=8\nTTTTGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeB\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(
+                ">bridgeA\nAAAACCCC\n"
+                ">bridgeB\nTTTTGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\n"
+                "w2\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalB\t+\n"
+            )
+            out = root / "stitches.tsv"
+            summary = root / "summary.tsv"
+            selected_out = root / "selected_out.tsv"
+            stitch_fasta = root / "stitches.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--label",
+                    "seedA",
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "8",
+                    "--max-target-added-bases",
+                    "0",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected_out),
+                    "--fasta-out",
+                    str(stitch_fasta),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            ready_rows = [row for row in rows if row["materialization_ready"] == "true"]
+            self.assertEqual(len(ready_rows), 2)
+            self.assertEqual(
+                sorted(row["target_added_bases"] for row in ready_rows),
+                ["0", "4"],
+            )
+
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["source_bridge"], "bridgeB")
+            self.assertEqual(selected_rows[0]["target_added_bases"], "0")
+            self.assertEqual(read_fasta(stitch_fasta)[0][1], "TTTTGGGG")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["ready_stitch_rows"], "2")
+            self.assertEqual(summary_row["selection_candidate_rows"], "1")
+            self.assertEqual(summary_row["selected_stitch_rows"], "1")
+            self.assertEqual(summary_row["selected_target_added_bases"], "0")
+            self.assertEqual(summary_row["max_target_added_bases"], "0")
+            self.assertEqual(summary_row["target_added_bases_filtered_rows"], "1")
+
     def test_materialized_name_skips_existing_component_and_bridge_names(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
