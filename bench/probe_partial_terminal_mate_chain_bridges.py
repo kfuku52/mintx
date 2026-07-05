@@ -150,6 +150,7 @@ SUMMARY_FIELDS = [
     "selected_terminal_target_pair_supported_mate_bridge_rows",
     "selected_mate_terminal_zero_novel_extension_bridge_rows",
     "selected_low_novel_chained_mate_bridge_rows",
+    "selected_zero_novel_terminal_mate_junction_bridge_rows",
     "selected_paired_mate_chain_bridge_rows",
     "selected_zero_novel_mate_chain_order_bridge_rows",
     "selected_zero_novel_contained_mate_subpath_bridge_rows",
@@ -286,6 +287,14 @@ SUMMARY_FIELDS = [
     "min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction",
     "min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count",
     "min_selected_low_novel_chained_mate_bridge_chained_overlap_bases",
+    "allow_selected_zero_novel_terminal_mate_junction_bridge",
+    "max_selected_zero_novel_terminal_mate_junction_gap_bases",
+    "max_selected_zero_novel_terminal_mate_junction_terminal_source_gap_bases",
+    "min_selected_zero_novel_terminal_mate_junction_source_exact_boundary_pair_support",
+    "min_selected_zero_novel_terminal_mate_junction_target_exact_boundary_pair_support",
+    "min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support",
+    "min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count",
+    "min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases",
     "allow_selected_paired_mate_chain_bridge",
     "min_selected_paired_mate_chain_total_source_candidate_count",
     "min_selected_paired_mate_chain_max_overlap_bases",
@@ -992,6 +1001,84 @@ def main() -> int:
         help=(
             "minimum chained mate overlap required by "
             "--allow-selected-low-novel-chained-mate-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--allow-selected-zero-novel-terminal-mate-junction-bridge",
+        action="store_true",
+        help=(
+            "allow a zero-novel terminal/mate junction bridge to bypass "
+            "terminal-extension and source-target seed gates when it uses only "
+            "existing component k-mers, has no read-unsupported k-mers, and "
+            "has terminal exact-boundary support plus either seed-pair or "
+            "chained mate evidence"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-zero-novel-terminal-mate-junction-gap-bases",
+        type=int,
+        default=160,
+        help=(
+            "maximum gap-equivalent bases allowed by "
+            "--allow-selected-zero-novel-terminal-mate-junction-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-zero-novel-terminal-mate-junction-terminal-source-gap-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum gap-equivalent bases allowed when the terminal side is "
+            "the bridge source for "
+            "--allow-selected-zero-novel-terminal-mate-junction-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-terminal-mate-junction-source-exact-boundary-pair-support",
+        type=int,
+        default=3,
+        help=(
+            "minimum exact-boundary pair support required when the terminal "
+            "side is the bridge source for "
+            "--allow-selected-zero-novel-terminal-mate-junction-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-terminal-mate-junction-target-exact-boundary-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum exact-boundary pair support required when the terminal "
+            "side is the bridge target for "
+            "--allow-selected-zero-novel-terminal-mate-junction-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-terminal-mate-junction-source-target-seed-pair-support",
+        type=int,
+        default=2,
+        help=(
+            "minimum source-target seed-pair support that can qualify a "
+            "mate-source to terminal-target zero-novel junction bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-terminal-mate-junction-chained-source-candidate-count",
+        type=int,
+        default=3,
+        help=(
+            "minimum source-candidate count on the chained mate source that "
+            "can qualify a mate-source to terminal-target zero-novel junction "
+            "bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-zero-novel-terminal-mate-junction-chained-overlap-bases",
+        type=int,
+        default=20,
+        help=(
+            "minimum chained mate overlap that can qualify a mate-source to "
+            "terminal-target zero-novel junction bridge"
         ),
     )
     parser.add_argument(
@@ -1746,6 +1833,56 @@ def main() -> int:
     if args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases < 0:
         parser.error(
             "--min-selected-low-novel-chained-mate-bridge-chained-overlap-bases "
+            "must be non-negative"
+        )
+    if args.max_selected_zero_novel_terminal_mate_junction_gap_bases < 0:
+        parser.error(
+            "--max-selected-zero-novel-terminal-mate-junction-gap-bases "
+            "must be non-negative"
+        )
+    if (
+        args.max_selected_zero_novel_terminal_mate_junction_terminal_source_gap_bases
+        < 0
+    ):
+        parser.error(
+            "--max-selected-zero-novel-terminal-mate-junction-terminal-source-gap-bases "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_zero_novel_terminal_mate_junction_source_exact_boundary_pair_support
+        < 0
+    ):
+        parser.error(
+            "--min-selected-zero-novel-terminal-mate-junction-source-exact-boundary-pair-support "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_zero_novel_terminal_mate_junction_target_exact_boundary_pair_support
+        < 0
+    ):
+        parser.error(
+            "--min-selected-zero-novel-terminal-mate-junction-target-exact-boundary-pair-support "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support
+        < 0
+    ):
+        parser.error(
+            "--min-selected-zero-novel-terminal-mate-junction-source-target-seed-pair-support "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count
+        < 0
+    ):
+        parser.error(
+            "--min-selected-zero-novel-terminal-mate-junction-chained-source-candidate-count "
+            "must be non-negative"
+        )
+    if args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases < 0:
+        parser.error(
+            "--min-selected-zero-novel-terminal-mate-junction-chained-overlap-bases "
             "must be non-negative"
         )
     if args.max_selected_near_gap_pair_supported_mate_singleton_gap_bases < 0:
@@ -3016,6 +3153,11 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
         and not zero_novel_mate_chain_order_bridge_selection_allowed(
             row,
             args,
@@ -3033,6 +3175,11 @@ def selected_row_allowed(
         min_novel is not None
         and parse_int(row.get("selected_component_novel_kmers", "0")) < min_novel
         and not mate_terminal_zero_novel_extension_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -3055,6 +3202,11 @@ def selected_row_allowed(
         and parse_float(row.get("selected_component_novel_fraction", "0"))
         < min_novel_fraction
         and not mate_terminal_zero_novel_extension_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -4132,6 +4284,16 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_zero_novel_terminal_mate_junction_bridge_rows": str(
+            sum(
+                zero_novel_terminal_mate_junction_bridge_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
         "selected_paired_mate_chain_bridge_rows": str(
             sum(paired_mate_chain_bridge_selection_allowed(row, args) for row in selected)
         ),
@@ -5164,6 +5326,30 @@ def summary_row(
         "min_selected_low_novel_chained_mate_bridge_chained_overlap_bases": str(
             args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases
         ),
+        "allow_selected_zero_novel_terminal_mate_junction_bridge": str(
+            args.allow_selected_zero_novel_terminal_mate_junction_bridge
+        ).lower(),
+        "max_selected_zero_novel_terminal_mate_junction_gap_bases": str(
+            args.max_selected_zero_novel_terminal_mate_junction_gap_bases
+        ),
+        "max_selected_zero_novel_terminal_mate_junction_terminal_source_gap_bases": str(
+            args.max_selected_zero_novel_terminal_mate_junction_terminal_source_gap_bases
+        ),
+        "min_selected_zero_novel_terminal_mate_junction_source_exact_boundary_pair_support": str(
+            args.min_selected_zero_novel_terminal_mate_junction_source_exact_boundary_pair_support
+        ),
+        "min_selected_zero_novel_terminal_mate_junction_target_exact_boundary_pair_support": str(
+            args.min_selected_zero_novel_terminal_mate_junction_target_exact_boundary_pair_support
+        ),
+        "min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support": str(
+            args.min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support
+        ),
+        "min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count": str(
+            args.min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count
+        ),
+        "min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases": str(
+            args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases
+        ),
         "allow_selected_near_gap_pair_supported_mate_singleton_bridge": str(
             args.allow_selected_near_gap_pair_supported_mate_singleton_bridge
         ).lower(),
@@ -5346,6 +5532,7 @@ def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namesp
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -5722,6 +5909,82 @@ def low_novel_chained_mate_bridge_selection_allowed(
     return (
         parse_float(row.get("selected_component_novel_source_pair_supported_fraction", "0"))
         >= args.min_selected_low_novel_chained_mate_bridge_component_novel_source_pair_supported_fraction
+    )
+
+
+def zero_novel_terminal_mate_junction_bridge_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(
+        args,
+        "allow_selected_zero_novel_terminal_mate_junction_bridge",
+        False,
+    ):
+        return False
+    shape = {row.get("source_kind", ""), row.get("target_kind", "")}
+    if shape != {"terminal", "mate"}:
+        return False
+    if row.get("source_component_record", "") == row.get("target_component_record", ""):
+        return False
+    if parse_int(row.get("terminal_record_occurrences", "0")) != 1:
+        return False
+    if parse_int(row.get("selected_terminal_extension_bases", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_component_novel_kmers", "0")) != 0:
+        return False
+    if row.get("selected_component_contained", "false") == "true":
+        return False
+    if parse_float(row.get("selected_read_support_fraction", "0")) < 1:
+        return False
+    if parse_int(row.get("selected_read_unsupported_kmers", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0")) != 0:
+        return False
+    if parse_int(row.get("selected_terminal_extension_read_unsupported_kmers", "0")) != 0:
+        return False
+    gap_bases = parse_int(row.get("gap_equivalent_bases", "0"))
+    if gap_bases > args.max_selected_zero_novel_terminal_mate_junction_gap_bases:
+        return False
+    if row.get("source_kind", "") == "terminal":
+        if (
+            gap_bases
+            > args.max_selected_zero_novel_terminal_mate_junction_terminal_source_gap_bases
+        ):
+            return False
+        if (
+            parse_int(row.get("source_terminal_exact_boundary_pair_support", "0"))
+            < args.min_selected_zero_novel_terminal_mate_junction_source_exact_boundary_pair_support
+        ):
+            return False
+        if row.get("target_mate_status", "") != "unchained":
+            return False
+        return parse_int(row.get("target_mate_source_candidate_count", "0")) == 1
+    if (
+        parse_int(row.get("target_terminal_exact_boundary_pair_support", "0"))
+        < args.min_selected_zero_novel_terminal_mate_junction_target_exact_boundary_pair_support
+    ):
+        return False
+    if (
+        parse_int(row.get("source_target_seed_pair_support", "0"))
+        >= args.min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support
+    ):
+        return row.get("source_mate_status", "") == "unchained" and (
+            parse_int(row.get("source_mate_source_candidate_count", "0")) == 1
+        )
+    if row.get("source_mate_status", "") != "chained":
+        return False
+    if (
+        parse_int(row.get("source_mate_source_candidate_count", "0"))
+        < args.min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count
+    ):
+        return False
+    return (
+        parse_int(row.get("source_mate_min_overlap_bases", "0"))
+        >= args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases
     )
 
 
@@ -6269,6 +6532,7 @@ def source_exact_boundary_pair_support_selection_allowed(
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6292,6 +6556,7 @@ def target_mate_source_candidate_count_selection_allowed(
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6316,6 +6581,7 @@ def target_mate_min_overlap_selection_allowed(
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6341,6 +6607,7 @@ def source_target_seed_pair_support_selection_allowed(
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6409,6 +6676,11 @@ def terminal_boundary_selection_allowed(
             read_trim_counts,
         )
         or low_novel_chained_mate_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -6487,6 +6759,11 @@ def terminal_extension_bases_selection_allowed(
             read_trim_counts,
         )
         or low_novel_chained_mate_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -6698,6 +6975,7 @@ def terminal_extension_read_support_fraction_selection_allowed(
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6726,6 +7004,7 @@ def terminal_extension_read_unsupported_selection_allowed(
         or retained_terminal_target_zero_novel_bridge_selection_allowed(row, args)
         or terminal_target_pair_supported_mate_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
         or seed_pair_mate_singleton_bridge_selection_allowed(row, args)
@@ -6764,6 +7043,7 @@ def component_novel_required_selection_allowed(
         not getattr(args, "require_selected_component_novel_kmers", False)
         or parse_int(row.get("selected_component_novel_kmers", "0")) > 0
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
         or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
@@ -6778,6 +7058,7 @@ def component_novel_min_selection_allowed(
         min_novel is None
         or parse_int(row.get("selected_component_novel_kmers", "0")) >= min_novel
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
         or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
@@ -6808,6 +7089,7 @@ def component_novel_fraction_selection_allowed(
         min_fraction is None
         or parse_float(row.get("selected_component_novel_fraction", "0")) >= min_fraction
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
         or zero_novel_mate_chain_order_bridge_selection_allowed(row, args)
         or zero_novel_contained_mate_subpath_bridge_selection_allowed(row, args)
     )
@@ -7233,6 +7515,24 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_low_novel_chained_mate_bridge_chained_source_candidate_count}"
             ";low_novel_chained_mate_bridge_chained_overlap>="
             f"{args.min_selected_low_novel_chained_mate_bridge_chained_overlap_bases}"
+        )
+    if getattr(args, "allow_selected_zero_novel_terminal_mate_junction_bridge", False):
+        component_filters += (
+            ";allow_zero_novel_terminal_mate_junction_bridge"
+            ";zero_novel_terminal_mate_junction_gap<="
+            f"{args.max_selected_zero_novel_terminal_mate_junction_gap_bases}"
+            ";zero_novel_terminal_mate_junction_terminal_source_gap<="
+            f"{args.max_selected_zero_novel_terminal_mate_junction_terminal_source_gap_bases}"
+            ";zero_novel_terminal_mate_junction_source_exact_boundary_pair_support>="
+            f"{args.min_selected_zero_novel_terminal_mate_junction_source_exact_boundary_pair_support}"
+            ";zero_novel_terminal_mate_junction_target_exact_boundary_pair_support>="
+            f"{args.min_selected_zero_novel_terminal_mate_junction_target_exact_boundary_pair_support}"
+            ";zero_novel_terminal_mate_junction_source_target_seed_pair_support>="
+            f"{args.min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support}"
+            ";zero_novel_terminal_mate_junction_chained_source_candidate_count>="
+            f"{args.min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count}"
+            ";zero_novel_terminal_mate_junction_chained_overlap>="
+            f"{args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases}"
         )
     if getattr(args, "allow_selected_near_gap_pair_supported_mate_singleton_bridge", False):
         component_filters += (

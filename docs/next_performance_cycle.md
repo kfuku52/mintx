@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 266 explicitly moves the partial-to-full route toward the logic used by
+  transcript assemblers that resolve ambiguous graph paths with paired-read
+  evidence. `bench/probe_partial_terminal_mate_chain_bridges.py` now has an
+  opt-in `--allow-selected-zero-novel-terminal-mate-junction-bridge` selector
+  for terminal/mate junctions that add no component-novel k-mers but can still
+  stitch two already recovered partial fragments. The gate is deliberately
+  conservative: it requires a terminal/mate shape, different component records,
+  a single terminal occurrence, zero terminal-extension bases, zero component
+  novelty, no unsupported read k-mers or unsupported spans, and exact-boundary
+  terminal support. Terminal-to-mate junctions additionally require zero
+  gap-equivalent bases, source exact-boundary pair support `>=3`, and a unique
+  unchained mate target. Mate-to-terminal junctions require target exact-boundary
+  support plus either seed-pair support `>=2` from a unique unchained mate source
+  or chained mate evidence with at least three source candidates and `>=20` bp
+  overlap.
+
+  Regenerating the terminal/mate surface from the Cycle265 replay assembly found
+  `6136` candidate pairs and `217` ready rows, then selected four zero-novel
+  junction bridges: AT1G04310, AT4G29950, AT2G37678, and AT1G15250. All four are
+  per-record `truth_contained`, have truth k-mer precision `1.0`, and introduce
+  `0` novel truth-missing k-mers; the replay keeps `0` uncontained records and a
+  `0.0` path-chimeric rate. This is a useful safety expansion of the bridge
+  vocabulary, but it is not yet the fullization breakthrough: strict full,
+  contained, and full+contained recall remain `0.0`, and the headline coverage
+  thresholds are flat versus Cycle265. The only visible assembly-level movement
+  is extra replay sequence (`89128 -> 89725` bases) without a mean-coverage or
+  k-mer-recall gain, showing that these four stitches mostly combine intervals
+  that were already represented.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle256 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21712420482399328 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0466666666666666 | 314 | 86070 | 1398.0533333333333 |
+  | Cycle265 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89128 | 1388.3 |
+  | Cycle266 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle266/cycle266_performance_summary.tsv`,
+  with selected bridge truth details in
+  `work/readterm-partial-to-full-cycle266/cycle266_selected_candidate_truth.tsv`.
+  The next cycle should turn this safe junction vocabulary into actual full
+  recall pressure by ranking candidates by uncovered transcript interval gain:
+  prefer stitches that reduce the largest remaining transcript gaps or push a
+  target over interval50/75/full thresholds, instead of accepting locally safe
+  zero-novel junctions that only repackage already covered sequence.
 - Cycle 265 pushes the partial-to-full route toward paired-read graph stitching:
   `bench/probe_partial_terminal_mate_chain_bridges.py` now has an opt-in
   `--allow-selected-low-novel-chained-mate-bridge` selector for the case where
