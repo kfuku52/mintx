@@ -996,7 +996,7 @@ def main() -> int:
     parser.add_argument(
         "--max-selected-zero-novel-contained-mate-subpath-gap-bases",
         type=int,
-        default=220,
+        default=260,
         help=(
             "maximum gap-equivalent bases allowed by "
             "--allow-selected-zero-novel-contained-mate-subpath-bridge"
@@ -1005,7 +1005,7 @@ def main() -> int:
     parser.add_argument(
         "--min-selected-zero-novel-contained-mate-subpath-bases",
         type=int,
-        default=250,
+        default=240,
         help=(
             "minimum trimmed materialized bases required by "
             "--allow-selected-zero-novel-contained-mate-subpath-bridge"
@@ -1014,7 +1014,7 @@ def main() -> int:
     parser.add_argument(
         "--min-selected-zero-novel-contained-mate-subpath-path-edge-count",
         type=int,
-        default=4,
+        default=3,
         help=(
             "minimum local-walk path edge count required by "
             "--allow-selected-zero-novel-contained-mate-subpath-bridge"

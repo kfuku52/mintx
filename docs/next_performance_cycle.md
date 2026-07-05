@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 261 keeps the partial-to-full work on the assembler-style path
+  threading route, but narrows the promoted signal back to contained path
+  enumeration rather than generic novel mate-chain bridges. A direct Cycle260
+  replay with the broad `--allow-selected-paired-mate-chain-bridge` gate found
+  three component-novel mate-to-mate bridges and slightly raised mean coverage,
+  but two of those records were uncontained/path-chimeric. That diagnostic is
+  rejected rather than hidden in the official cycle.
+
+  The accepted implementation relaxes the zero-novel contained mate-subpath
+  defaults in `bench/probe_partial_terminal_mate_chain_bridges.py` so this
+  Trinity-style subpath enumeration can recover a longer already-observed
+  transcript interval: maximum contained-subpath gap `220 -> 260`, minimum
+  emitted bases `250 -> 240`, and local-walk path edge floor `4 -> 3`.
+  Replaying from Cycle260 without the generic paired-mate-chain bypass yields
+  `6300` candidate pairs, `222` ready rows, `4` rows passing the selection
+  predicate, and `1` selected zero-novel contained subpath after source-record
+  uniqueness. The selected AT3G48330 path is `426` bp, gap `193`, path edge
+  count `3`, zero component-novel k-mers, zero unsupported read k-mers, and is
+  fully contained in two existing component records.
+
+  Evaluation keeps k-mer precision at `1.0`, uncontained records at `0`, and
+  path-chimeric rate at `0.0`. Strict full, contained, and full+contained
+  recall remain `0`, so this is not yet the full-recall break. The gain is a
+  larger partial-to-near-full interval: AT3G48330.4 interval coverage improves
+  `0.39724454649827784 -> 0.5797933409873708`, AT3G48330.1 improves
+  `0.337890625 -> 0.4931640625`, and AT3G48330.3 improves
+  `0.3333333333333333 -> 0.4865125240847784`. Interval50 recall rises from
+  Cycle260 `0.14` to Cycle261 `0.14333333333333334`, mean transcript coverage
+  rises to `0.2268314316210486`, and mean largest gap drops to
+  `1388.9766666666667`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle251 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21526093878340907 | 0.11670803191325929 | 1.0 | 0 | 0.0 | 1.03 | 309 | 85113 | 1398.0533333333333 |
+  | Cycle260 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14 | 0.06 | 0.22519476021191343 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88602 | 1390.5666666666666 |
+  | Cycle261 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89028 | 1388.9766666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle261/cycle261_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle261/cycle261_performance_details.tsv`.
+  The next cycle should convert this longer contained AT3G48330 subpath into
+  an actual terminal stitch: prefer pair-consistent prefix/suffix attachment
+  onto the selected subpath, and continue rejecting generic component-novel
+  mate-chain bridges unless an orthogonal graph/path consistency signal can
+  eliminate the uncontained cases.
 - Cycle 260 turns the partial-to-full work toward isoform-compatible subpath
   extraction, borrowing the useful part of Trinity-style path enumeration:
   recover a transcript interval as its own emitted path when a read-supported

@@ -3113,9 +3113,9 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             min_selected_zero_novel_mate_chain_order_chained_overlap_bases=70,
             allow_selected_zero_novel_contained_mate_subpath_bridge=True,
             min_selected_zero_novel_contained_mate_subpath_gap_bases=100,
-            max_selected_zero_novel_contained_mate_subpath_gap_bases=220,
-            min_selected_zero_novel_contained_mate_subpath_bases=250,
-            min_selected_zero_novel_contained_mate_subpath_path_edge_count=4,
+            max_selected_zero_novel_contained_mate_subpath_gap_bases=260,
+            min_selected_zero_novel_contained_mate_subpath_bases=240,
+            min_selected_zero_novel_contained_mate_subpath_path_edge_count=3,
             min_selected_zero_novel_contained_mate_subpath_containing_record_count=2,
         )
         row = {
@@ -3137,8 +3137,8 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "selected_terminal_extension_bases": "0",
             "overlap_equivalent_bases": "0",
             "gap_equivalent_bases": "196",
-            "path_min_edge_count": "5",
-            "bridge_sequence": "A" * 346,
+            "path_min_edge_count": "3",
+            "bridge_sequence": "A" * 240,
             "selected_read_support_fraction": "1",
             "selected_read_unsupported_kmers": "0",
             "selected_read_internal_unsupported_base_span_count": "0",
@@ -3179,7 +3179,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertFalse(BRIDGES.selected_row_allowed(short_gap, args))
 
         short_subpath = row.copy()
-        short_subpath["bridge_sequence"] = "A" * 249
+        short_subpath["bridge_sequence"] = "A" * 239
         self.assertFalse(
             BRIDGES.zero_novel_contained_mate_subpath_bridge_selection_allowed(
                 short_subpath,
@@ -3187,6 +3187,26 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             )
         )
         self.assertFalse(BRIDGES.selected_row_allowed(short_subpath, args))
+
+        long_gap = row.copy()
+        long_gap["gap_equivalent_bases"] = "261"
+        self.assertFalse(
+            BRIDGES.zero_novel_contained_mate_subpath_bridge_selection_allowed(
+                long_gap,
+                args,
+            )
+        )
+        self.assertFalse(BRIDGES.selected_row_allowed(long_gap, args))
+
+        weak_path = row.copy()
+        weak_path["path_min_edge_count"] = "2"
+        self.assertFalse(
+            BRIDGES.zero_novel_contained_mate_subpath_bridge_selection_allowed(
+                weak_path,
+                args,
+            )
+        )
+        self.assertFalse(BRIDGES.selected_row_allowed(weak_path, args))
 
         novel = row.copy()
         novel["selected_component_novel_kmers"] = "1"
