@@ -523,8 +523,10 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
                     "4",
                     "--min-stitch-component-novel-read-count",
                     "2",
+                    "--min-stitch-component-novel-read-supported-kmers",
+                    "4",
                     "--min-stitch-component-novel-read-supported-fraction",
-                    "1.0",
+                    "0.0",
                     "--min-overlap",
                     "4",
                     "--max-overlap",
@@ -574,8 +576,10 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
                     "4",
                     "--min-stitch-component-novel-read-count",
                     "2",
+                    "--min-stitch-component-novel-read-supported-kmers",
+                    "4",
                     "--min-stitch-component-novel-read-supported-fraction",
-                    "1.0",
+                    "0.0",
                     "--min-overlap",
                     "4",
                     "--max-overlap",
@@ -605,6 +609,9 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_stitch_rows"], "1")
             self.assertEqual(
                 summary_row["min_stitch_component_novel_read_count"], "2"
+            )
+            self.assertEqual(
+                summary_row["min_stitch_component_novel_read_supported_kmers"], "4"
             )
 
     def test_cross_label_terminal_rows_are_opt_in(self) -> None:

@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 306 continues the partial-to-full mate-chain/terminal handoff by adding
+  an absolute raw-read support floor for component-novel stitch k-mers, matching
+  the de Bruijn/read-thread idea used by transcript graph assemblers: a relaxed
+  fraction gate is only allowed when enough individual novel k-mers are backed
+  by reads. `bench/materialize_partial_terminal_bridge_stitches.py` now accepts
+  `--min-stitch-component-novel-read-supported-kmers` in addition to the
+  existing read-count and fraction gates, and selected rows record the threshold
+  in `selection_reason`.
+
+  The official Cycle306 replay keeps the Cycle305 pair-support surface but uses
+  support count `>=2`, component-novel supported k-mers `>=10`, and supported
+  fraction `>=0.3`. It selects `24` stitches, one more than Cycle305, while all
+  `340` replay records remain truth-contained: precision is still `1.0`,
+  uncontained records `0`, and path-chimeric rate `0.0`. The new stitch is the
+  AT2G46225 mate-single/terminal bridge with `13/41` component-novel 25-mers
+  supported by at least two reads. It improves `2` target transcripts, raises
+  mean transcript coverage `0.23535365110417927 -> 0.23545106141541708`,
+  raises k-mer recall `0.12186304063580716 -> 0.12200301107132006`, and reduces
+  mean largest gap `1386.8433333333332 -> 1386.7066666666667`. Full and
+  contained recall remain `0.0`, so the next step is still to convert these
+  safe partial extensions into full terminal closure rather than just narrowing
+  gaps.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle296 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100178 | 1386.9833333333333 |
+  | Cycle305 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23535365110417927 | 0.12186304063580716 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100522 | 1386.8433333333332 |
+  | Cycle306 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23545106141541708 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100563 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle306/cycle306_performance_summary.tsv`.
+  The official read-backed mate-chain/terminal replay and evaluation are
+  `work/readterm-partial-to-full-cycle306/replay_cycle306_abs10_frac03_bridge_stitches.fa`
+  and
+  `work/readterm-partial-to-full-cycle306/cycle306_abs10_frac03_bridge_stitches.eval.tsv`.
+  The selected stitch sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle306/cycle306_abs10_frac03_bridge_stitches.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle306/cycle306_abs10_frac03_bridge_stitches.deltas.summary.tsv`.
 - Cycle 305 widens the Cycle304 mate-chain/terminal stitch handoff with a
   truth-free raw-read support guard for sequence that is not already present in
   the input component FASTA. `bench/materialize_partial_terminal_bridge_stitches.py`

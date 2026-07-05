@@ -79,6 +79,7 @@ SUMMARY_FIELDS = [
     "component_novel_read_support_filtered_rows",
     "stitch_read_kmer_support_k",
     "min_stitch_component_novel_read_count",
+    "min_stitch_component_novel_read_supported_kmers",
     "min_stitch_component_novel_read_supported_fraction",
     "selected_bridges",
     "bridge_fasta",
@@ -180,6 +181,15 @@ def main() -> int:
     parser.add_argument("--stitch-read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-stitch-component-novel-read-count", type=int, default=0)
     parser.add_argument(
+        "--min-stitch-component-novel-read-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum number of component-novel stitch k-mers that must reach "
+            "--min-stitch-component-novel-read-count"
+        ),
+    )
+    parser.add_argument(
         "--min-stitch-component-novel-read-supported-fraction",
         type=float,
         default=0.0,
@@ -212,10 +222,21 @@ def main() -> int:
         parser.error("--stitch-read-kmer-support-k must be positive")
     if args.min_stitch_component_novel_read_count < 0:
         parser.error("--min-stitch-component-novel-read-count must be non-negative")
+    if args.min_stitch_component_novel_read_supported_kmers < 0:
+        parser.error("--min-stitch-component-novel-read-supported-kmers must be non-negative")
     if not 0.0 <= args.min_stitch_component_novel_read_supported_fraction <= 1.0:
         parser.error("--min-stitch-component-novel-read-supported-fraction must be in [0, 1]")
     if (
+        args.min_stitch_component_novel_read_supported_kmers > 0
+        or args.min_stitch_component_novel_read_supported_fraction > 0.0
+    ) and args.min_stitch_component_novel_read_count <= 0:
+        parser.error(
+            "component-novel read support thresholds require "
+            "--min-stitch-component-novel-read-count > 0"
+        )
+    if (
         args.min_stitch_component_novel_read_count > 0
+        or args.min_stitch_component_novel_read_supported_kmers > 0
         or args.min_stitch_component_novel_read_supported_fraction > 0.0
     ) and not (args.left and args.right):
         parser.error("stitch read-kmer support thresholds require --left and --right")
@@ -563,11 +584,13 @@ def novel_support_passes(
     novel_support: tuple[int, int, float],
     args: argparse.Namespace,
 ) -> bool:
-    novel, _supported, fraction = novel_support
+    novel, supported, fraction = novel_support
     if novel <= 0:
         return True
     if args.min_stitch_component_novel_read_count <= 0:
         return True
+    if supported < args.min_stitch_component_novel_read_supported_kmers:
+        return False
     return fraction >= args.min_stitch_component_novel_read_supported_fraction
 
 
@@ -709,6 +732,9 @@ def summary_row(
         "min_stitch_component_novel_read_count": str(
             args.min_stitch_component_novel_read_count
         ),
+        "min_stitch_component_novel_read_supported_kmers": str(
+            args.min_stitch_component_novel_read_supported_kmers
+        ),
         "min_stitch_component_novel_read_supported_fraction": format_float(
             args.min_stitch_component_novel_read_supported_fraction
         ),
@@ -764,13 +790,20 @@ def selection_reason(
     novel_support: tuple[int, int, float],
 ) -> str:
     novel, supported, fraction = novel_support
-    return (
-        f"exact_suffix_prefix_overlap={overlap};"
-        f"min_overlap>={args.min_overlap};max_overlap<={args.max_overlap};"
-        f"stitch_component_novel_read_supported_kmers={supported}/{novel};"
-        f"stitch_component_novel_read_support_fraction={format_float(fraction)};"
-        "terminal_retained_by_default"
-    )
+    reasons = [
+        f"exact_suffix_prefix_overlap={overlap}",
+        f"min_overlap>={args.min_overlap}",
+        f"max_overlap<={args.max_overlap}",
+        f"stitch_component_novel_read_supported_kmers={supported}/{novel}",
+        f"stitch_component_novel_read_support_fraction={format_float(fraction)}",
+    ]
+    if args.min_stitch_component_novel_read_supported_kmers > 0:
+        reasons.append(
+            "min_stitch_component_novel_read_supported_kmers>="
+            f"{args.min_stitch_component_novel_read_supported_kmers}"
+        )
+    reasons.append("terminal_retained_by_default")
+    return ";".join(reasons)
 
 
 def next_materialized_name(used_names: set[str], start_index: int) -> tuple[str, int]:

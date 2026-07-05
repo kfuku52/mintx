@@ -671,6 +671,14 @@ input component FASTA. On the Cycle304 surface, requiring every component-novel
 stitch 25-mer to have read count at least `2` filtered the four broad
 support-2 uncontained/path-chimeric rows while retaining additional contained
 stitches that improved five transcript intervals.
+Cycle306 adds `--min-stitch-component-novel-read-supported-kmers` as an
+absolute support floor for this same guard. Use it when borrowing the
+read-thread/k-mer-validation logic from transcript graph assemblers: a relaxed
+fraction threshold should still require enough individual component-novel
+stitch k-mers to be supported by raw reads. On the Cycle305 surface, requiring
+at least `10` component-novel 25-mers with 2-read support and fraction `>=0.3`
+selected one extra AT2G46225 stitch, kept all replay records truth-contained,
+and improved mean coverage/k-mer recall without creating a full conversion yet.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`
