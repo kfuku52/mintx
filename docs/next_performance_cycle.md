@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 269 adds a no-reference paired-end consistency check for low-k
+  terminal-to-mate rescues. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now annotates component-novel k-mers with target-seed paired support and
+  dual source/target seed paired support, mirroring the transcript-assembler
+  idea that a bridged path should be supported from both ends of the read-pair
+  constraint, not just by a smaller-k graph walk. The long terminal-to-mate
+  extension selector can now require
+  `--min-selected-long-terminal-mate-extension-component-novel-target-pair-supported-fraction`
+  and
+  `--min-selected-long-terminal-mate-extension-component-novel-dual-seed-pair-supported-fraction`.
+
+  The official Cycle269 probe keeps the Cycle268 `k=11` fallback, relaxes the
+  long-extension component-novel cap to `200`, but requires target-pair fraction
+  `1.0` and dual-seed-pair fraction `1.0`. This intentionally tests whether any
+  of the newly recovered low-k paths can be justified by paired evidence from
+  both bridge ends. None can: the same `9` fallback rows are recovered, but all
+  have dual-seed-pair fraction `0`, target-pair fraction at most
+  `0.0909090909091`, and selected `0` rows. The official replay is therefore
+  unchanged from Cycle268. This is still not a metric win, but it closes the
+  immediate unsafe relaxation route: source-pair support alone is not sufficient
+  for fullization; the next attempt should search for alternate target-supported
+  paths or trim/branch at the point where target support disappears.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle259 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21759993045530612 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0533333333333332 | 316 | 87314 | 1398.0533333333333 |
+  | Cycle268 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle269 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle269/cycle269_performance_summary.tsv`.
+  The dual-seed fallback probe is
+  `work/readterm-partial-to-full-cycle269/cycle269_dual_seed_fallback.tsv`,
+  with the fallback consistency diagnostics in
+  `work/readterm-partial-to-full-cycle269/cycle269_fallback_dual_seed_diagnostics.tsv`.
 - Cycle 268 moves the partial-to-full path toward a bounded version of the
   multi-k graph rescue logic used by transcript assemblers: when the primary
   `k=13` terminal-to-mate walk has `no_local_walk`, the probe can now retry

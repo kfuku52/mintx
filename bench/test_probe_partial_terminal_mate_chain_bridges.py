@@ -749,6 +749,71 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         self.assertEqual(row["selected_component_novel_source_pair_supported_kmers"], "0")
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
+    def test_component_novel_target_and_dual_seed_pair_support_are_annotated(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=8,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_component_kmer_k=4,
+            min_selected_component_novel_pair_support=1,
+            min_selected_component_novel_source_pair_support=2,
+            min_selected_component_novel_target_pair_support=2,
+            scan_revcomp_reads=False,
+        )
+        read_pairs = [
+            ("AAAA", "CCCGTTT"),
+            ("AAAA", "CCCGTTT"),
+            ("TTTT", "CCCGTTT"),
+            ("TTTT", "CCCGTTT"),
+        ]
+        pair_kmer_sets = BRIDGES.selected_component_read_pair_kmer_sets(
+            read_pairs,
+            args,
+        )
+        evidence = BRIDGES.build_component_selection_evidence(
+            [BRIDGES.FastaRecord("component1", "AAAACCCC")],
+            args,
+            BRIDGES.selected_component_read_pair_counts_from_kmer_sets(pair_kmer_sets),
+            read_pairs,
+            pair_kmer_sets,
+        )
+        row = {
+            "source_seed": "AAAA",
+            "target_seed": "TTTT",
+            "bridge_sequence": "AAAACCCCGTTT",
+        }
+
+        BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
+
+        novel = int(row["selected_component_novel_kmers"])
+        self.assertGreater(novel, 0)
+        self.assertEqual(
+            row["selected_component_novel_source_pair_supported_kmers"],
+            str(novel),
+        )
+        self.assertEqual(
+            row["selected_component_novel_target_pair_supported_kmers"],
+            str(novel),
+        )
+        self.assertEqual(
+            row["selected_component_novel_dual_seed_pair_supported_kmers"],
+            str(novel),
+        )
+        self.assertEqual(
+            row["selected_component_novel_dual_seed_pair_supported_fraction"],
+            "1",
+        )
+
+        args.min_selected_component_novel_target_pair_support = 3
+        BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
+
+        self.assertEqual(row["selected_component_novel_target_pair_supported_kmers"], "0")
+        self.assertEqual(row["selected_component_novel_dual_seed_pair_supported_kmers"], "0")
+
     def test_source_anchored_zero_extension_stitch_bypasses_seed_extension_and_max_novel(
         self,
     ) -> None:

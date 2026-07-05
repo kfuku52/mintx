@@ -121,6 +121,10 @@ BRIDGE_FIELDS = [
     "selected_component_novel_source_pair_supported_fraction",
     "selected_component_novel_single_source_pair_supported_kmers",
     "selected_component_novel_single_source_pair_supported_fraction",
+    "selected_component_novel_target_pair_supported_kmers",
+    "selected_component_novel_target_pair_supported_fraction",
+    "selected_component_novel_dual_seed_pair_supported_kmers",
+    "selected_component_novel_dual_seed_pair_supported_fraction",
     "selected_component_contained",
     "selected_component_containing_record_count",
     "selected_component_containing_records",
@@ -265,6 +269,7 @@ SUMMARY_FIELDS = [
     "min_selected_component_novel_source_pair_support",
     "min_selected_component_novel_source_pair_supported_kmers",
     "min_selected_component_novel_source_pair_supported_fraction",
+    "min_selected_component_novel_target_pair_support",
     "allow_selected_source_anchored_zero_extension_stitch",
     "allow_selected_contained_terminal_boundary_extension",
     "allow_selected_low_novel_seed_pair_terminal_extension",
@@ -310,6 +315,8 @@ SUMMARY_FIELDS = [
     "max_selected_long_terminal_mate_extension_component_novel_kmers",
     "min_selected_long_terminal_mate_extension_component_novel_pair_supported_fraction",
     "min_selected_long_terminal_mate_extension_component_novel_source_pair_supported_fraction",
+    "min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction",
+    "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
     "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support",
     "min_selected_long_terminal_mate_extension_seed_pair_support",
     "min_selected_long_terminal_mate_extension_chained_target_candidate_count",
@@ -785,6 +792,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--min-selected-component-novel-target-pair-support",
+        type=int,
+        default=2,
+        help=(
+            "minimum distinct read pairs with one mate supporting the target "
+            "walk seed and the other mate supporting a component-novel k-mer "
+            "for that k-mer to count as target-pair-supported"
+        ),
+    )
+    parser.add_argument(
         "--allow-selected-source-anchored-zero-extension-stitch",
         action="store_true",
         help=(
@@ -1201,6 +1218,27 @@ def main() -> int:
         help=(
             "minimum source-pair-supported component-novel fraction required "
             "by --allow-selected-long-terminal-mate-extension-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-terminal-mate-extension-component-novel-target-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum target-pair-supported component-novel fraction required "
+            "by --allow-selected-long-terminal-mate-extension-bridge; this is "
+            "useful for low-k rescue paths that must be supported from both "
+            "bridge ends"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-terminal-mate-extension-component-novel-dual-seed-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum fraction of component-novel k-mers that must have both "
+            "source-seed and target-seed paired support for "
+            "--allow-selected-long-terminal-mate-extension-bridge"
         ),
     )
     parser.add_argument(
@@ -1874,6 +1912,10 @@ def main() -> int:
         parser.error(
             "--min-selected-component-novel-source-pair-supported-fraction must be between 0 and 1"
         )
+    if args.min_selected_component_novel_target_pair_support < 0:
+        parser.error(
+            "--min-selected-component-novel-target-pair-support must be non-negative"
+        )
     if (
         args.max_selected_component_novel_kmers is not None
         and args.max_selected_component_novel_kmers < 0
@@ -2104,6 +2146,24 @@ def main() -> int:
     ):
         parser.error(
             "--min-selected-long-terminal-mate-extension-component-novel-source-pair-supported-fraction "
+            "must be between 0 and 1"
+        )
+    if not (
+        0
+        <= args.min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-long-terminal-mate-extension-component-novel-target-pair-supported-fraction "
+            "must be between 0 and 1"
+        )
+    if not (
+        0
+        <= args.min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-long-terminal-mate-extension-component-novel-dual-seed-pair-supported-fraction "
             "must be between 0 and 1"
         )
     if (
@@ -4231,6 +4291,10 @@ def annotate_component_selection_evidence(
             row["selected_component_novel_source_pair_supported_fraction"] = "0"
             row["selected_component_novel_single_source_pair_supported_kmers"] = "0"
             row["selected_component_novel_single_source_pair_supported_fraction"] = "0"
+            row["selected_component_novel_target_pair_supported_kmers"] = "0"
+            row["selected_component_novel_target_pair_supported_fraction"] = "0"
+            row["selected_component_novel_dual_seed_pair_supported_kmers"] = "0"
+            row["selected_component_novel_dual_seed_pair_supported_fraction"] = "0"
             row["selected_component_contained"] = "false"
             row["selected_component_containing_record_count"] = "0"
             row["selected_component_containing_records"] = ""
@@ -4244,18 +4308,43 @@ def annotate_component_selection_evidence(
             evidence.read_pair_counts.get(kmer, 0) >= min_pair_support
             for kmer in novel_kmers
         )
-        source_pair_supported = component_novel_source_pair_supported_count(
-            row,
-            novel_kmers,
+        min_source_pair_support = getattr(
             args,
-            evidence,
+            "min_selected_component_novel_source_pair_support",
+            2,
         )
-        single_source_pair_supported = component_novel_source_pair_supported_count(
-            row,
-            novel_kmers,
+        min_target_pair_support = getattr(
             args,
+            "min_selected_component_novel_target_pair_support",
+            min_source_pair_support,
+        )
+        source_pair_counts = component_novel_seed_pair_support_counts(
+            row.get("source_seed", ""),
+            novel_kmers,
             evidence,
-            min_support=1,
+            getattr(args, "scan_revcomp_reads", True),
+        )
+        target_pair_counts = component_novel_seed_pair_support_counts(
+            row.get("target_seed", ""),
+            novel_kmers,
+            evidence,
+            getattr(args, "scan_revcomp_reads", True),
+        )
+        source_pair_supported = sum(
+            source_pair_counts.get(kmer, 0) >= min_source_pair_support
+            for kmer in novel_kmers
+        )
+        target_pair_supported = sum(
+            target_pair_counts.get(kmer, 0) >= min_target_pair_support
+            for kmer in novel_kmers
+        )
+        dual_seed_pair_supported = sum(
+            source_pair_counts.get(kmer, 0) >= min_source_pair_support
+            and target_pair_counts.get(kmer, 0) >= min_target_pair_support
+            for kmer in novel_kmers
+        )
+        single_source_pair_supported = sum(
+            source_pair_counts.get(kmer, 0) >= 1 for kmer in novel_kmers
         )
         containing_hits = component_containing_hits(sequence, evidence)
         row["selected_component_kmers"] = str(len(kmers))
@@ -4280,6 +4369,18 @@ def annotate_component_selection_evidence(
         row["selected_component_novel_single_source_pair_supported_fraction"] = (
             f"{(single_source_pair_supported / novel):.12g}" if novel else "1"
         )
+        row["selected_component_novel_target_pair_supported_kmers"] = str(
+            target_pair_supported
+        )
+        row["selected_component_novel_target_pair_supported_fraction"] = (
+            f"{(target_pair_supported / novel):.12g}" if novel else "1"
+        )
+        row["selected_component_novel_dual_seed_pair_supported_kmers"] = str(
+            dual_seed_pair_supported
+        )
+        row["selected_component_novel_dual_seed_pair_supported_fraction"] = (
+            f"{(dual_seed_pair_supported / novel):.12g}" if novel else "1"
+        )
         row["selected_component_contained"] = "true" if containing_hits else "false"
         row["selected_component_containing_record_count"] = str(len(containing_hits))
         row["selected_component_containing_records"] = ";".join(containing_hits)
@@ -4301,20 +4402,36 @@ def component_novel_source_pair_supported_count(
         min_support = getattr(args, "min_selected_component_novel_source_pair_support", 2)
     if min_support <= 0:
         return len(novel_kmers)
+    counts = component_novel_seed_pair_support_counts(
+        source_seed,
+        novel_kmers,
+        evidence,
+        getattr(args, "scan_revcomp_reads", True),
+    )
+    return sum(count >= min_support for count in counts.values())
+
+
+def component_novel_seed_pair_support_counts(
+    seed: str,
+    novel_kmers: set[str],
+    evidence: ComponentSelectionEvidence,
+    scan_revcomp: bool,
+) -> Counter[str]:
+    if not seed or not novel_kmers:
+        return Counter()
     counts: Counter[str] = Counter()
-    scan_revcomp = getattr(args, "scan_revcomp_reads", True)
     for (left, right), (left_kmers, right_kmers) in zip(
         evidence.read_pairs,
         evidence.read_pair_kmer_sets,
         strict=False,
     ):
         supported: set[str] = set()
-        if read_contains_seed(left, source_seed, scan_revcomp):
+        if read_contains_seed(left, seed, scan_revcomp):
             supported.update(right_kmers & novel_kmers)
-        if read_contains_seed(right, source_seed, scan_revcomp):
+        if read_contains_seed(right, seed, scan_revcomp):
             supported.update(left_kmers & novel_kmers)
         counts.update(supported)
-    return sum(count >= min_support for count in counts.values())
+    return counts
 
 
 def annotate_selected_terminal_extension_carrier_evidence(
@@ -5688,6 +5805,9 @@ def summary_row(
                 args.min_selected_component_novel_source_pair_supported_fraction
             )
         ),
+        "min_selected_component_novel_target_pair_support": str(
+            getattr(args, "min_selected_component_novel_target_pair_support", "")
+        ),
         "allow_selected_source_anchored_zero_extension_stitch": str(
             args.allow_selected_source_anchored_zero_extension_stitch
         ).lower(),
@@ -5843,6 +5963,20 @@ def summary_row(
                 args,
                 "min_selected_long_terminal_mate_extension_component_novel_source_pair_supported_fraction",
                 1.0,
+            )
+        ),
+        "min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction": format_float(
+            getattr(
+                args,
+                "min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction",
+                0.0,
+            )
+        ),
+        "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction": format_float(
+            getattr(
+                args,
+                "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
+                0.0,
             )
         ),
         "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support": str(
@@ -6611,12 +6745,28 @@ def long_terminal_mate_extension_bridge_selection_allowed(
         1.0,
     ):
         return False
-    return parse_float(
+    if parse_float(
         row.get("selected_component_novel_source_pair_supported_fraction", "0")
-    ) >= getattr(
+    ) < getattr(
         args,
         "min_selected_long_terminal_mate_extension_component_novel_source_pair_supported_fraction",
         1.0,
+    ):
+        return False
+    if parse_float(
+        row.get("selected_component_novel_target_pair_supported_fraction", "0")
+    ) < getattr(
+        args,
+        "min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction",
+        0.0,
+    ):
+        return False
+    return parse_float(
+        row.get("selected_component_novel_dual_seed_pair_supported_fraction", "0")
+    ) >= getattr(
+        args,
+        "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
+        0.0,
     )
 
 
@@ -8209,6 +8359,10 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{format_float(args.min_selected_long_terminal_mate_extension_component_novel_pair_supported_fraction)}"
             ";long_terminal_mate_extension_source_pair_fraction>="
             f"{format_float(args.min_selected_long_terminal_mate_extension_component_novel_source_pair_supported_fraction)}"
+            ";long_terminal_mate_extension_target_pair_fraction>="
+            f"{format_float(getattr(args, 'min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction', 0.0))}"
+            ";long_terminal_mate_extension_dual_seed_pair_fraction>="
+            f"{format_float(getattr(args, 'min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction', 0.0))}"
             ";long_terminal_mate_extension_source_exact_boundary_pair_support>="
             f"{args.min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support}"
             ";long_terminal_mate_extension_seed_pair_support>="
