@@ -6,6 +6,46 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 292 moves the partial-to-full focus from short terminal appends to the
+  pair-window local-walk internal bridge path used as a cautious analogue of
+  paired-end graph threading in other transcript assemblers. The refreshed
+  `bench/validate_partial_internal_local_walks.py` selected output now groups
+  repeated equivalent local-walk rows by label/gene/endpoints/orientations and
+  bridge sequence, carrying aggregated transcript/source evidence instead of
+  emitting duplicate selected rows for the same materialized bridge.
+
+  The Cycle292 replay first rejects the tempting same-read support-1 short
+  exact internal bridges: relaxed diagnostics improved k-mer coverage but
+  introduced uncontained/chimeric records, so they remain excluded. The official
+  point instead uses pair-window local walks with read-kmer and final-junction
+  read-kmer safety, then requires component-novel pair evidence for all
+  candidates with pair support below `20`. This applies two internal bridge
+  records: `AT2G16970` +125 bp from a Cycle289 materialized endpoint into
+  `MinTx_cp83`, and `AT5G61960` +249 bp between
+  `terminal_read_overlap_extension_2` and `terminal_read_overlap_extension_47`.
+  The same gate rejects the unsafe `AT3G55380` local walk by component-novel
+  pair support. Strict full, contained, and full+contained recall remain `0.0`,
+  but interval-50 recall rises `0.15666666666666668 -> 0.17`, mean transcript
+  coverage rises `0.23202784026064188 -> 0.23454002461339282`, and truth k-mer
+  recall rises `0.12037798845414603 -> 0.1213099867198782`, with precision
+  still `1.0`, uncontained contigs `0`, and path-chimeric rate `0.0`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle282 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22965295956580634 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91810 | 1387.7233333333334 |
+  | Cycle291 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23202784026064188 | 0.12037798845414603 | 1.0 | 0 | 0.0 | 1.1533333333333333 | 346 | 99318 | 1386.9833333333333 |
+  | Cycle292 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23454002461339282 | 0.1213099867198782 | 1.0 | 0 | 0.0 | 1.16 | 348 | 100632 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle292/cycle292_performance_summary.tsv`.
+  The official pair-window local-walk internal replay/evaluation is
+  `work/readterm-partial-to-full-cycle292/replay_cycle292_local_walk_internal_bridges.fa`
+  and
+  `work/readterm-partial-to-full-cycle292/cycle292_local_walk_internal_bridges.eval.tsv`.
+  Next cycle should turn this into a replacement/stitch policy: newly
+  materialized internal bridge records that safely contain existing partial
+  fragments should suppress or replace the shorter endpoints so full/contained
+  recall can move instead of only adding parallel partial records.
 - Cycle 291 adds a chained bounded-conflict terminal gate for continuing a
   materialized Cycle289 bounded-conflict endpoint. The new
   `--allow-append-chained-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension`

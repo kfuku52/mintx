@@ -51,6 +51,26 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle292 shifts the partial-to-full replay from short terminal appends to
+pair-window local-walk internal bridges, borrowing the paired graph-threading
+idea used by transcript assemblers while keeping MinTx's truth-free safety
+guards. `bench/validate_partial_internal_local_walks.py` now deduplicates
+equivalent selected local-walk bridges by label/gene/endpoints/orientations and
+bridge sequence, aggregating transcript and source-window evidence before the
+materializer sees the row. On the Arabidopsis degraded seed3 replay, relaxed
+support-1 same-read internal bridges were rejected because they introduced
+uncontained/chimeric records. The official Cycle292 replay instead requires
+pair-window local walks, bridge and junction read-kmer safety, and
+component-novel pair evidence for candidates below pair support `20`. It applies
+two truth-contained internal bridges (`AT2G16970` +125 bp and `AT5G61960`
++249 bp), rejects the unsafe `AT3G55380` bridge by component-novel pair support,
+raises interval-50 recall `0.15666666666666668 -> 0.17`, mean transcript
+coverage `0.23202784026064188 -> 0.23454002461339282`, and truth k-mer recall
+`0.12037798845414603 -> 0.1213099867198782`, while keeping
+full/contained/full+contained recall `0.0`, k-mer precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle292/cycle292_performance_summary.tsv`.
+
 Cycle291 adds
 `bench/materialize_partial_terminal_extensions.py --allow-append-chained-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension`
 for second-round terminal continuations anchored on a prior materialized

@@ -730,8 +730,21 @@ def selected_rows(
 ) -> list[dict[str, str]]:
     rows = [row for row in validations if row.get("materialization_ready") == "true"]
     rows.sort(key=selected_sort_key)
+    groups: dict[tuple[str, str, str, str, str, str, str], list[dict[str, str]]] = {}
+    for row in rows:
+        key = (
+            row.get("label", ""),
+            row.get("gene_id", ""),
+            row.get("left_record", ""),
+            row.get("right_record", ""),
+            row.get("left_orientation", "+") or "+",
+            row.get("right_orientation", "+") or "+",
+            row.get("bridge_sequence", ""),
+        )
+        groups.setdefault(key, []).append(row)
     selected: list[dict[str, str]] = []
-    for idx, row in enumerate(rows, start=1):
+    for idx, group in enumerate(groups.values(), start=1):
+        row = group[0]
         left = records.get(row.get("left_record", ""))
         right = records.get(row.get("right_record", ""))
         bridged_len = (
@@ -755,12 +768,12 @@ def selected_rows(
                 "anchor_bases": row.get("walk_k", ""),
                 "read_support": row.get("path_min_edge_count", ""),
                 "pair_support": row.get("pair_support", ""),
-                "candidate_rows": "1",
-                "safe_rows": str(int(has_role(row, "safe"))),
-                "regression_review_rows": str(int(has_role(row, "regression_review"))),
-                "calibration_rows": str(int(has_role(row, "calibration"))),
+                "candidate_rows": str(len(group)),
+                "safe_rows": str(count_role(group, "safe")),
+                "regression_review_rows": str(count_role(group, "regression_review")),
+                "calibration_rows": str(count_role(group, "calibration")),
                 "read_kmer_safety_promoted_rows": str(
-                    int(row.get("read_kmer_safety_promoted") == "true")
+                    sum(item.get("read_kmer_safety_promoted") == "true" for item in group)
                 ),
                 "bridge_read_kmers": row.get("bridge_read_kmers", ""),
                 "bridge_novel_read_kmers": row.get("bridge_novel_read_kmers", ""),
@@ -772,9 +785,16 @@ def selected_rows(
                 "junction_read_kmer_support_fraction": row.get(
                     "junction_read_kmer_support_fraction", ""
                 ),
-                "transcripts": row.get("transcript", ""),
-                "guard_roles": row.get("guard_roles", ""),
-                "source_candidate_ids": row.get("validation_id", ""),
+                "transcripts": unique_join(item.get("transcript", "") for item in group),
+                "guard_roles": unique_join(
+                    role
+                    for item in group
+                    for role in item.get("guard_roles", "").split(";")
+                    if role
+                ),
+                "source_candidate_ids": unique_join(
+                    item.get("validation_id", "") for item in group
+                ),
                 "bridged_len": str(bridged_len),
                 "selection_reason": row.get("selection_reason", ""),
             }
@@ -934,6 +954,10 @@ def summary_row(
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:
     return sum(has_role(row, role) for row in rows)
+
+
+def unique_join(values) -> str:
+    return ";".join(sorted({value for value in values if value}))
 
 
 def has_role(row: dict[str, str], role: str) -> bool:

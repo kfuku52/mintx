@@ -82,6 +82,69 @@ class ValidatePartialInternalLocalWalksTest(unittest.TestCase):
             self.assertEqual(summary_row["materialization_ready_rows"], "1")
             self.assertEqual(summary_row["selected_rows"], "1")
 
+    def test_deduplicates_equivalent_selected_local_walks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">left len=10 path=a\n"
+                "AAAACCCCTT\n"
+                ">right len=10 path=b\n"
+                "TTAAAAGGGG\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "left_record\tright_record\tgap_bases\tpair_support\tanchor_bases\t"
+                "left_anchor_offset\tright_anchor_offset\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tpair_window_candidate\t"
+                "left\tright\t3\t5\t4\t2\t2\n"
+                "w2\tseedA\tgene1\ttx2\tsafe\tpair_window_candidate\t"
+                "left\tright\t3\t5\t4\t2\t2\n"
+            )
+            left_reads = root / "left.fq"
+            right_reads = root / "right.fq"
+            left_reads.write_text("@r1/1\nCCCCTTGGGTTAAAA\n+\n###############\n")
+            right_reads.write_text("@r1/2\nTACGTACGTACGTAC\n+\n###############\n")
+            out = root / "validations.tsv"
+            summary = root / "summary.tsv"
+            selected = root / "selected.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_reads),
+                    "--right",
+                    str(right_reads),
+                    "--walk-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-out",
+                    str(selected),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(selected)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["candidate_rows"], "2")
+            self.assertEqual(rows[0]["safe_rows"], "2")
+            self.assertEqual(rows[0]["transcripts"], "tx1;tx2")
+            self.assertEqual(rows[0]["source_candidate_ids"], "local_walk_1;local_walk_2")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["materialization_ready_rows"], "2")
+            self.assertEqual(summary_row["selected_rows"], "1")
+
     def test_read_kmer_safe_bridge_can_bypass_safe_role_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
