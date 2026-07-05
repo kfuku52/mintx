@@ -6,6 +6,55 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 332 converts the Cycle331 trimmed-exact terminal closures from pure
+  append into guarded source replacement. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --suppress-extended-terminal-records-promotion-reason` option limits
+  `--suppress-extended-terminal-records` to applied rows carrying an explicit
+  read/component promotion or bypass reason, and
+  `--preserve-suppressed-terminal-record` keeps a named source when the
+  per-transcript delta audit shows that a longer closure still does not replace
+  all isoform endpoint evidence.
+
+  The official replay starts from the Cycle331 trimmed-exact setup, suppresses
+  only `trimmed_exact_closed_read_kmer_safe_terminal_extension` sources, and
+  preserves `cycle314_bounded_same_gene_chain_2`. That preserve is important:
+  the all-suppression diagnostic lowered record inflation further, but it
+  regressed two AT1G16360 isoforms by removing endpoint evidence that the
+  selected closure did not fully replace. The guarded replay applies the same
+  five trimmed exact terminal closures, suppresses three redundant source
+  terminal records, and has zero per-transcript interval, k-mer, status,
+  terminal-gap, or largest-gap regressions versus Cycle331.
+
+  Full recall remains `0.006666666666666667`, contained recall remains `0.0`,
+  full-or-contained recall remains `0.006666666666666667`, and partial recall
+  remains `0.66`. Mean transcript coverage and k-mer recall are unchanged from
+  Cycle331, precision remains `1.0`, uncontained remains `0`, and chimeric
+  remains `0.0`. The useful movement is consolidation: record inflation moves
+  `1.43 -> 1.42`, records move `429 -> 426`, and assembly bases move
+  `128181 -> 127369`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle322 | 322 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.2393205079875221 | 0.12424936586564886 | 1.0 | 0 | 0.0 | 1.26 | 378 | 114322 | 1383.0433333333333 |
+  | Cycle331 | 331 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128181 | 1374.86 |
+  | Cycle332 | 332 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.42 | 426 | 127369 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle332/cycle332_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.fa`,
+  `work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.selected.tsv`.
+  The next pass should use the new reason-filtered suppression as a guard, not
+  as the main source of recall. The high-yield queues remain `44`
+  high-coverage left-terminal partials, `1` right-terminal partial, and `9`
+  mixed extend-then-stitch partials from
+  `work/readterm-partial-to-full-cycle332/cycle332_partial_completion_plan.tsv`;
+  prioritize closures that both extend the endpoint and absorb an existing
+  same-isoform/source record without needing a preserve exception.
+
 - Cycle 331 turns the partial-to-full work toward raw-read terminal threading
   used by graph transcript assemblers, but keeps it as a narrow audited
   MinTx gate. The new

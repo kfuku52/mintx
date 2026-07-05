@@ -5153,6 +5153,163 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["suppressed_terminal_record_names"], "rec1")
             self.assertEqual(summary_row["suppress_extended_terminal_records"], "true")
 
+    def test_can_limit_suppression_to_matching_promotion_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">rec1\n"
+                "AAAACCCC\n"
+                ">rec2\n"
+                "TTTT\n"
+            )
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGT\t3\t2\t2\t4\n"
+            )
+
+            matching_out = root / "matching.fa"
+            matching_applied = root / "matching.applied.tsv"
+            matching_summary = root / "matching.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension",
+                    "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+                    "1",
+                    "--suppress-extended-terminal-records",
+                    "--suppress-extended-terminal-records-promotion-reason",
+                    "trimmed_exact_closed_read_kmer_safe_terminal_extension",
+                    "--out",
+                    str(matching_out),
+                    "--applied-out",
+                    str(matching_applied),
+                    "--summary-out",
+                    str(matching_summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(matching_out)
+            self.assertEqual(
+                [row[0].split()[0] for row in records],
+                ["rec2", "partial_terminal_extension_1"],
+            )
+            matching_summary_row = read_tsv(matching_summary)[0]
+            self.assertEqual(
+                matching_summary_row["suppressed_terminal_records"], "1"
+            )
+            self.assertEqual(
+                matching_summary_row[
+                    "suppress_extended_terminal_records_promotion_reasons"
+                ],
+                "trimmed_exact_closed_read_kmer_safe_terminal_extension",
+            )
+
+            mismatch_out = root / "mismatch.fa"
+            mismatch_applied = root / "mismatch.applied.tsv"
+            mismatch_summary = root / "mismatch.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension",
+                    "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+                    "1",
+                    "--suppress-extended-terminal-records",
+                    "--suppress-extended-terminal-records-promotion-reason",
+                    "exact_closed_read_kmer_safe_terminal_extension",
+                    "--out",
+                    str(mismatch_out),
+                    "--applied-out",
+                    str(mismatch_applied),
+                    "--summary-out",
+                    str(mismatch_summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(mismatch_out)
+            self.assertEqual(
+                [row[0].split()[0] for row in records],
+                ["rec1", "rec2", "partial_terminal_extension_1"],
+            )
+            mismatch_summary_row = read_tsv(mismatch_summary)[0]
+            self.assertEqual(
+                mismatch_summary_row["suppressed_terminal_records"], "0"
+            )
+            self.assertEqual(mismatch_summary_row["added_records"], "1")
+
+            preserved_out = root / "preserved.fa"
+            preserved_applied = root / "preserved.applied.tsv"
+            preserved_summary = root / "preserved.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension",
+                    "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+                    "1",
+                    "--suppress-extended-terminal-records",
+                    "--suppress-extended-terminal-records-promotion-reason",
+                    "trimmed_exact_closed_read_kmer_safe_terminal_extension",
+                    "--preserve-suppressed-terminal-record",
+                    "rec1",
+                    "--out",
+                    str(preserved_out),
+                    "--applied-out",
+                    str(preserved_applied),
+                    "--summary-out",
+                    str(preserved_summary),
+                ],
+                check=True,
+            )
+
+            records = read_fasta(preserved_out)
+            self.assertEqual(
+                [row[0].split()[0] for row in records],
+                ["rec1", "rec2", "partial_terminal_extension_1"],
+            )
+            preserved_summary_row = read_tsv(preserved_summary)[0]
+            self.assertEqual(
+                preserved_summary_row["suppressed_terminal_records"], "0"
+            )
+            self.assertEqual(
+                preserved_summary_row["preserve_suppressed_terminal_records"],
+                "rec1",
+            )
+
     def test_output_names_continue_after_highest_existing_prefix_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

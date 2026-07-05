@@ -51,6 +51,37 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle332 makes terminal source suppression delta-guardable in
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--suppress-extended-terminal-records-promotion-reason` option limits
+`--suppress-extended-terminal-records` to applied rows carrying an explicit
+read/component promotion or bypass reason, while
+`--preserve-suppressed-terminal-record` keeps named source records when a
+per-transcript audit shows that a replacement would drop isoform endpoint
+coverage.
+The official Cycle332 Arabidopsis degraded replay starts from the Cycle331
+trimmed-exact setup, suppresses only
+`trimmed_exact_closed_read_kmer_safe_terminal_extension` sources, and preserves
+`cycle314_bounded_same_gene_chain_2` after the all-suppression diagnostic
+regressed two AT1G16360 isoforms. The guarded replay still applies the same
+five trimmed exact closures, suppresses three redundant terminal source
+records, and has zero per-transcript interval, k-mer, status, terminal-gap, or
+largest-gap regressions versus Cycle331.
+Cycle332 does not increase strict full recall: full recall remains
+`0.006666666666666667`, contained recall remains `0.0`, full-or-contained
+recall remains `0.006666666666666667`, and partial recall remains `0.66`.
+It does convert the Cycle331 append-only closure into a safer replacement
+surface: record inflation moves `1.43 -> 1.42`, assembly records move
+`429 -> 426`, assembly bases move `128181 -> 127369`, mean transcript coverage
+and k-mer recall stay unchanged, precision stays `1.0`, uncontained contigs
+stay `0`, and path-chimeric rate stays `0.0`.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle332/cycle332_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.fa`
+and
+`work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.eval.tsv`.
+
 Cycle331 adds a raw-read terminal-overlap exact-closure family to
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension` option is
@@ -6602,6 +6633,39 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 332 Performance Snapshot
+
+Cycle 332 is recorded under `work/readterm-partial-to-full-cycle332/`. The
+mutating replay is `cycle332_guarded_trimmed_exact_source_suppressed.fa`: it
+uses the Cycle331 trimmed-exact terminal closures, enables source suppression
+only for `trimmed_exact_closed_read_kmer_safe_terminal_extension`, and preserves
+`cycle314_bounded_same_gene_chain_2` because the all-suppression diagnostic
+regressed two AT1G16360 isoforms. The official guarded replay suppresses three
+redundant source terminal records and keeps the five trimmed exact closures.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle322 | 322 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.2393205079875221 | 0.12424936586564886 | 1.0 | 0 | 0.0 | 1.26 | 378 | 114322 | 1383.0433333333333 |
+| Cycle331 | 331 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128181 | 1374.86 |
+| Cycle332 | 332 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.42 | 426 | 127369 | 1374.86 |
+
+Cycle 332 delta versus Cycle 331: strict full, contained, partial, interval,
+mean coverage, k-mer recall, precision, uncontained, and chimeric metrics are
+unchanged. The improvement is consolidation rather than new recall: record
+inflation drops by `0.01`, assembly records drop by `3`, and assembly bases
+drop by `812`, with zero changed transcripts in the Cycle331-vs-Cycle332
+per-transcript delta audit. The all-suppression diagnostic remains rejected
+because it worsened two AT1G16360 intervals; keep
+`cycle314_bounded_same_gene_chain_2` preserved until a replacement record
+contains the isoform-specific endpoint evidence it carries.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.fa`,
+`work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.eval.tsv`,
+`work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.selected.tsv`,
+`work/readterm-partial-to-full-cycle332/cycle332_guarded_trimmed_exact_source_suppressed.deltas.tsv`,
+and `work/readterm-partial-to-full-cycle332/cycle332_performance_summary.tsv`.
 
 ## Cycle 331 Performance Snapshot
 

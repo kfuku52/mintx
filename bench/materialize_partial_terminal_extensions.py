@@ -309,6 +309,8 @@ SUMMARY_FIELDS = [
     "min_equivalent_candidate_transcripts",
     "allow_existing_sequence_source_absorption",
     "suppress_extended_terminal_records",
+    "suppress_extended_terminal_records_promotion_reasons",
+    "preserve_suppressed_terminal_records",
     "out",
     "applied_out",
     "selected_out",
@@ -1520,6 +1522,27 @@ def main() -> int:
         action="store_true",
         help="omit input terminal records when an applied extension contains the source sequence",
     )
+    parser.add_argument(
+        "--suppress-extended-terminal-records-promotion-reason",
+        action="append",
+        default=[],
+        help=(
+            "with --suppress-extended-terminal-records, suppress only applied "
+            "extensions carrying this read/component promotion or bypass reason; "
+            "may be repeated. When omitted, all source-contained applied "
+            "extensions remain suppressible."
+        ),
+    )
+    parser.add_argument(
+        "--preserve-suppressed-terminal-record",
+        action="append",
+        default=[],
+        help=(
+            "with --suppress-extended-terminal-records, keep this terminal "
+            "record even if the applied extension would otherwise suppress it; "
+            "may be repeated for delta-guarded source replacement"
+        ),
+    )
     parser.add_argument("--record-prefix", default="partial_terminal_extension")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
@@ -2279,7 +2302,7 @@ def materialize(
         )
         terminal = by_name.get(primary.row.get("terminal_record", ""))
         if (
-            args.suppress_extended_terminal_records
+            terminal_suppression_allowed(row, args)
             and terminal is not None
             and source_contained_by_extension(terminal.seq, primary.seq)
         ):
@@ -2295,6 +2318,24 @@ def source_contained_by_extension(source_seq: str, extended_seq: str) -> bool:
     source = source_seq.upper()
     extended = extended_seq.upper()
     return source in extended or reverse_complement(source) in extended
+
+
+def terminal_suppression_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if not args.suppress_extended_terminal_records:
+        return False
+    preserved_records = set(args.preserve_suppressed_terminal_record or [])
+    if row.get("terminal_record", "") in preserved_records:
+        return False
+    allowed_reasons = set(args.suppress_extended_terminal_records_promotion_reason or [])
+    if not allowed_reasons:
+        return True
+    row_reasons = {
+        row.get("read_kmer_safe_promotion_reason", ""),
+        row.get("component_novel_pair_support_promotion_reason", ""),
+        row.get("support_bypass_reason", ""),
+        row.get("mate_containment_bypass_reason", ""),
+    }
+    return bool(allowed_reasons & row_reasons)
 
 
 def terminal_materialized_chain_depth(
@@ -4502,6 +4543,12 @@ def summary_row(
         ),
         "suppress_extended_terminal_records": (
             "true" if args.suppress_extended_terminal_records else "false"
+        ),
+        "suppress_extended_terminal_records_promotion_reasons": ";".join(
+            args.suppress_extended_terminal_records_promotion_reason or []
+        ),
+        "preserve_suppressed_terminal_records": ";".join(
+            args.preserve_suppressed_terminal_record or []
         ),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
