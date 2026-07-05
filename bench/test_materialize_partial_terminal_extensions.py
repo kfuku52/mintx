@@ -2071,6 +2071,97 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "true",
             )
 
+    def test_append_bounded_conflict_strong_pair_can_bypass_global_gates(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGGGGGGGGGGGGGGGGGGGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGGGGGGGGGGGGGGGGGGG\t20\t100\t1\t0\t0\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension",
+                    "--allow-append-bounded-conflict-strong-pair-gate-bypass",
+                    "--min-append-bounded-conflict-strong-pair-read-support",
+                    "1",
+                    "--min-append-bounded-conflict-strong-pair-support-margin",
+                    "1",
+                    "--min-candidate-read-support",
+                    "3",
+                    "--min-candidate-support-margin",
+                    "3",
+                    "--min-candidate-distant-support-margin",
+                    "3",
+                    "--min-candidate-mate-containment-support",
+                    "3",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(
+                rows[0]["support_bypass_reason"],
+                "append_bounded_conflict_strong_pair_read_kmer_safe",
+            )
+            self.assertEqual(
+                rows[0]["mate_containment_bypass_reason"],
+                "append_bounded_conflict_strong_pair_read_kmer_safe",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGGGGGGGGGGGGGGGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["applied_rows"], "1")
+            self.assertEqual(summary_row["support_bypassed_rows"], "1")
+            self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
+            self.assertEqual(
+                summary_row["applied_support_bypassed_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["applied_mate_containment_bypassed_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["allow_append_bounded_conflict_strong_pair_gate_bypass"],
+                "true",
+            )
+
     def test_append_bounded_conflict_strong_pair_rejects_excess_conflicts(
         self,
     ) -> None:
@@ -3131,6 +3222,67 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(applied)[0]["status"], "existing_sequence")
             self.assertEqual(read_tsv(summary)[0]["existing_sequence_rows"], "1")
             self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["rec1", "existing"])
+
+    def test_existing_extended_sequence_can_absorb_source_when_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">rec1\n"
+                "AAAACCCC\n"
+                ">existing\n"
+                "AAAACCCCGG\n"
+            )
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\tsafe\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--allow-existing-sequence-source-absorption",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            applied_row = read_tsv(applied)[0]
+            self.assertEqual(applied_row["status"], "applied")
+            self.assertEqual(applied_row["output_record_name"], "existing")
+            self.assertEqual(applied_row["existing_sequence_absorbed"], "true")
+            selected_row = read_tsv(selected)[0]
+            self.assertEqual(selected_row["candidate_id"], "ext1")
+            self.assertEqual(selected_row["output_record_name"], "existing")
+            self.assertEqual([row[0].split()[0] for row in read_fasta(out)], ["existing"])
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["existing_sequence_rows"], "0")
+            self.assertEqual(summary_row["existing_sequence_absorbed_rows"], "1")
+            self.assertEqual(summary_row["suppressed_terminal_records"], "1")
+            self.assertEqual(summary_row["suppressed_terminal_record_names"], "rec1")
+            self.assertEqual(
+                summary_row["allow_existing_sequence_source_absorption"], "true"
+            )
 
     def test_aggregates_equivalent_extended_sequence_candidates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

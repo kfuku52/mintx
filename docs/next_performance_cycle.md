@@ -6,6 +6,58 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 316 shifts the partial-to-full work toward transcript-graph-style
+  paired terminal scaffolding without dropping source partials. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-append-bounded-conflict-strong-pair-gate-bypass` option is off by
+  default. When enabled, an append-only bounded-conflict strong-pair terminal
+  extension can satisfy the global read-support and mate-containment floors
+  through its local thresholds only after read-kmer safety has promoted the
+  row, support and distant-support margins pass, mate containment is present,
+  conflicts are bounded, and the terminal gap closed/remaining caps pass.
+
+  The official Cycle316 replay starts from the Cycle315 FASTA and keeps the
+  strict global thresholds (`min_candidate_read_support=3`,
+  `min_candidate_mate_containment_support=3`). It enables the new gate-bypass
+  only for append rows with local read/mate floors of `1`, conflict caps of
+  `0`, extension length at least `39`, gap-closed fraction at least `0.24`,
+  and remaining gap at most `120`. Two right-terminal rows are selected:
+  AT1G02010.2 adds `49` bases, and the shared AT1G76280.1/.5/.2/.4 row adds
+  `44` bases. AT3G02740's tempting `39` bp diagnostic row is not selected by
+  the official gate because its extension-context read-kmer safety fails.
+
+  This still does not create a strict full/contained transcript. It does,
+  however, extend already recovered partials with no measured safety
+  regression: selected rows `2`, selected added transcript bases `93`,
+  changed transcripts `7`, interval-improved transcripts `7`, k-mer-improved
+  transcripts `4`, worsened transcripts `0`, terminal gap bases
+  `242922 -> 242599`, precision `1.0`, uncontained `0`, and path-chimeric rate
+  `0.0`. Mean transcript coverage rises
+  `0.23666382476460532 -> 0.23705660065042952`, and truth k-mer recall rises
+  `0.12234781629051035 -> 0.1224980284652071`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle306 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23545106141541708 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100563 | 1386.7066666666667 |
+  | Cycle315 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23666382476460532 | 0.12234781629051035 | 1.0 | 0 | 0.0 | 1.17 | 351 | 105069 | 1386.7066666666667 |
+  | Cycle316 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23705660065042952 | 0.1224980284652071 | 1.0 | 0 | 0.0 | 1.1766666666666667 | 353 | 105977 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle316/cycle316_performance_summary.tsv`.
+  The official append-only paired replay and evaluation are
+  `work/readterm-partial-to-full-cycle316/cycle316_append_conflict_free_long_pair_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle316/cycle316_append_conflict_free_long_pair_extension.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle316/cycle316_append_conflict_free_long_pair_extension.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle316/cycle316_append_conflict_free_long_pair_extension.deltas.summary.tsv`.
+  The next backlog is still dominated by left terminal extension:
+  `45` high-coverage left-extension transcripts, `1` high-coverage
+  right-extension transcript, and `7` high-coverage extend-then-stitch
+  transcripts. The next pass should focus on those left-terminal rows and only
+  promote paired/read-chain evidence that passes read-kmer safety or has a
+  separate bridge/stitch proof.
 - Cycle 315 takes the next partial-to-full step by adding a near-closed,
   mate-confirmed low-support bypass to
   `bench/materialize_partial_terminal_extensions.py`. The new

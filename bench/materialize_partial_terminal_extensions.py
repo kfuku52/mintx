@@ -60,6 +60,7 @@ APPLIED_FIELDS = [
     "component_novel_pair_support_promotion_reason",
     "support_bypass_reason",
     "mate_containment_bypass_reason",
+    "existing_sequence_absorbed",
     "reject_reason",
 ]
 
@@ -142,6 +143,7 @@ SUMMARY_FIELDS = [
     "component_novel_pair_support_unsafe_rows",
     "component_novel_pair_support_promoted_rows",
     "applied_component_novel_pair_support_promoted_rows",
+    "existing_sequence_absorbed_rows",
     "top_gene",
     "top_transcripts",
     "top_terminal_record",
@@ -180,6 +182,7 @@ SUMMARY_FIELDS = [
     "allow_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_chained_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_append_bounded_conflict_strong_pair_gate_bypass",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
@@ -241,6 +244,7 @@ SUMMARY_FIELDS = [
     "max_candidate_gap_remaining_bases",
     "max_candidate_trim_overrun_bases",
     "min_equivalent_candidate_transcripts",
+    "allow_existing_sequence_source_absorption",
     "suppress_extended_terminal_records",
     "out",
     "applied_out",
@@ -258,6 +262,10 @@ APPEND_CONFLICT_FREE_SINGLETON_PROMOTION_REASONS = {
     "append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
+}
+APPEND_BOUNDED_CONFLICT_PROMOTION_REASONS = {
+    "append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
+    "append_chained_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
 }
 
 
@@ -486,6 +494,15 @@ def main() -> int:
             "allow append-only bounded-conflict terminal continuations only "
             "when the terminal record matches --terminal-record-prefix and is "
             "already a materialized terminal-extension record"
+        ),
+    )
+    parser.add_argument(
+        "--allow-append-bounded-conflict-strong-pair-gate-bypass",
+        action="store_true",
+        help=(
+            "let append-only bounded-conflict strong-pair read-kmer-safe "
+            "terminal extensions satisfy global read-support and mate-containment "
+            "floors using their local paired evidence thresholds"
         ),
     )
     parser.add_argument(
@@ -1031,6 +1048,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-existing-sequence-source-absorption",
+        action="store_true",
+        help=(
+            "when an accepted extension sequence is already present exactly in "
+            "another record, drop the source terminal record instead of skipping "
+            "the candidate"
+        ),
+    )
+    parser.add_argument(
         "--scan-revcomp-reads",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1289,7 +1315,7 @@ def materialize(
     args: argparse.Namespace,
 ) -> tuple[list[FastaRecord], list[dict[str, str]], list[FastaRecord]]:
     by_name = {record.name: record for record in records}
-    seen_sequences = {record.seq for record in records}
+    seen_sequence_names = {record.seq: record.name for record in records}
     used_names = set(by_name)
     output = list(records)
     applied_rows: list[dict[str, str]] = []
@@ -1611,7 +1637,29 @@ def materialize(
                 )
             )
             continue
-        if primary.seq in seen_sequences:
+        existing_sequence_name = seen_sequence_names.get(primary.seq, "")
+        if existing_sequence_name:
+            terminal = by_name.get(primary.row.get("terminal_record", ""))
+            if (
+                args.allow_existing_sequence_source_absorption
+                and terminal is not None
+                and terminal.name != existing_sequence_name
+                and source_contained_by_extension(terminal.seq, primary.seq)
+            ):
+                suppressed_names.add(terminal.name)
+                absorbed = dict(row)
+                absorbed["existing_sequence_absorbed"] = "true"
+                applied_rows.append(
+                    report_row(
+                        absorbed,
+                        existing_sequence_name,
+                        "applied",
+                        "",
+                        safety,
+                        component_novel_evidence,
+                    )
+                )
+                continue
             applied_rows.append(
                 report_row(
                     row,
@@ -1627,7 +1675,7 @@ def materialize(
         applied_count += 1
         output_name = next_output_name(args.record_prefix, applied_count, used_names)
         used_names.add(output_name)
-        seen_sequences.add(primary.seq)
+        seen_sequence_names[primary.seq] = output_name
         output.append(FastaRecord(extended_header(output_name, row, len(primary.seq)), primary.seq))
         applied_rows.append(
             report_row(row, output_name, "applied", "", safety, component_novel_evidence)
@@ -2239,6 +2287,8 @@ def support_gate_bypass_reason(
     safety: ReadKmerSafety,
     args: argparse.Namespace,
 ) -> str:
+    if append_bounded_conflict_strong_pair_gate_bypass_allowed(row, safety, args):
+        return "append_bounded_conflict_strong_pair_read_kmer_safe"
     if near_closed_mate_confirmed_low_support_bypass_allowed(row, safety, args):
         return "near_closed_read_kmer_safe_mate_confirmed_low_support"
     if not args.allow_exact_closed_read_kmer_safe_mate_confirmed_singleton:
@@ -2322,6 +2372,8 @@ def mate_containment_bypass_reason(
     safety: ReadKmerSafety,
     args: argparse.Namespace,
 ) -> str:
+    if append_bounded_conflict_strong_pair_gate_bypass_allowed(row, safety, args):
+        return "append_bounded_conflict_strong_pair_read_kmer_safe"
     if near_closed_mate_confirmed_low_support_bypass_allowed(row, safety, args):
         return "near_closed_read_kmer_safe_mate_confirmed_low_support"
     if not args.allow_exact_closed_read_kmer_safe_mate_bypass:
@@ -2340,6 +2392,23 @@ def mate_containment_bypass_reason(
     if candidate_gap_overrun_bases(row) != 0:
         return ""
     return "exact_closed_read_kmer_safe"
+
+
+def append_bounded_conflict_strong_pair_gate_bypass_allowed(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> bool:
+    if not args.allow_append_bounded_conflict_strong_pair_gate_bypass:
+        return False
+    if (
+        row.get("read_kmer_safe_promotion_reason", "")
+        not in APPEND_BOUNDED_CONFLICT_PROMOTION_REASONS
+    ):
+        return False
+    if args.read_kmer_safety_k <= 0 or not safety.passes:
+        return False
+    return True
 
 
 def extended_sequence(terminal_seq: str, row: dict[str, str]) -> str:
@@ -2454,6 +2523,7 @@ def report_row(
         ),
         "support_bypass_reason": row.get("support_bypass_reason", ""),
         "mate_containment_bypass_reason": row.get("mate_containment_bypass_reason", ""),
+        "existing_sequence_absorbed": row.get("existing_sequence_absorbed", ""),
         "reject_reason": reject_reason,
     }
 
@@ -2588,6 +2658,11 @@ def summary_row(
         row
         for row in applied_rows
         if row.get("component_novel_pair_support_promotion_reason", "") != ""
+    ]
+    existing_sequence_absorbed = [
+        row
+        for row in applied_rows
+        if row.get("existing_sequence_absorbed", "") == "true"
     ]
     return {
         "input_records": str(len(input_records)),
@@ -2799,6 +2874,7 @@ def summary_row(
         "applied_component_novel_pair_support_promoted_rows": str(
             sum(row.get("status") == "applied" for row in component_novel_pair_promoted)
         ),
+        "existing_sequence_absorbed_rows": str(len(existing_sequence_absorbed)),
         "top_gene": top.get("gene_id", ""),
         "top_transcripts": top.get("transcripts", ""),
         "top_terminal_record": top.get("terminal_record", ""),
@@ -2907,6 +2983,11 @@ def summary_row(
         "allow_append_chained_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_append_chained_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension
+            else "false"
+        ),
+        "allow_append_bounded_conflict_strong_pair_gate_bypass": (
+            "true"
+            if args.allow_append_bounded_conflict_strong_pair_gate_bypass
             else "false"
         ),
         "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (
@@ -3063,6 +3144,9 @@ def summary_row(
         "max_candidate_trim_overrun_bases": str(args.max_candidate_trim_overrun_bases),
         "min_equivalent_candidate_transcripts": str(
             args.min_equivalent_candidate_transcripts
+        ),
+        "allow_existing_sequence_source_absorption": (
+            "true" if args.allow_existing_sequence_source_absorption else "false"
         ),
         "suppress_extended_terminal_records": (
             "true" if args.suppress_extended_terminal_records else "false"

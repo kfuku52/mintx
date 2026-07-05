@@ -51,6 +51,31 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle316 adds an append-only paired-evidence bypass for bounded-conflict
+terminal extensions in `bench/materialize_partial_terminal_extensions.py`. The
+new `--allow-append-bounded-conflict-strong-pair-gate-bypass` option is
+disabled by default and applies only after the row has already been promoted as
+an append bounded-conflict strong-pair read-kmer-safe terminal extension. The
+official Arabidopsis degraded replay starts from Cycle315, keeps the global
+read-support and mate-containment floors at `3`, and lets only local
+support/mate floors of `1`, conflict caps of `0`, extension length at least
+`39`, gap-closed fraction at least `0.24`, and remaining gap at most `120`
+bypass those global floors. It selects two right-terminal append rows:
+AT1G02010.2 and a shared AT1G76280.1/.5/.2/.4 continuation. The replay improves
+mean transcript coverage `0.23666382476460532 -> 0.23705660065042952`, truth
+k-mer recall `0.12234781629051035 -> 0.1224980284652071`, and terminal gap
+bases `242922 -> 242599`, with selected rows `2`, selected added transcript
+bases `93`, interval-improved transcripts `7`, k-mer-improved transcripts `4`,
+worsened transcripts `0`, precision `1.0`, uncontained contigs `0`, and
+path-chimeric rate `0.0`. Full/contained recall remains `0.0`, so the result is
+still partial-to-less-partial fullification rather than a complete transcript
+conversion. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle316/cycle316_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle316/cycle316_append_conflict_free_long_pair_extension.fa`
+and
+`work/readterm-partial-to-full-cycle316/cycle316_append_conflict_free_long_pair_extension.eval.tsv`.
+
 Cycle296 moves the low-pair component-novel read-pair discriminator into
 `bench/validate_partial_internal_local_walks.py` so local-walk selection can
 reject unsupported bridge walks before writing materializer input. Enable
