@@ -662,6 +662,15 @@ showed why this must stay guarded: an exact-boundary support floor of `2`
 selected more stitches but introduced uncontained/path-chimeric rows, while
 support `>=3` plus `--terminal-drop-policy contained` preserved precision and
 record inflation and produced only a small internal-gap coverage gain.
+Cycle305 adds a second, truth-free guard for widening the same handoff:
+`--left/--right`, `--stitch-read-kmer-support-k`,
+`--min-stitch-component-novel-read-count`, and
+`--min-stitch-component-novel-read-supported-fraction` make the materializer
+count canonical raw-read support for stitch k-mers that are absent from the
+input component FASTA. On the Cycle304 surface, requiring every component-novel
+stitch 25-mer to have read count at least `2` filtered the four broad
+support-2 uncontained/path-chimeric rows while retaining additional contained
+stitches that improved five transcript intervals.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

@@ -476,6 +476,137 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             self.assertEqual(summary_row["chain_status_bridge_rows"], "1")
             self.assertEqual(summary_row["allow_chain_status_bridges"], "true")
 
+    def test_component_novel_stitch_kmers_require_read_support_when_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">terminalA len=8\nCCCCGGGG\n")
+            chains = root / "chains.tsv"
+            chains.write_text(
+                "output_id\tstatus\tlabel\tgene_id\ttranscripts\tguard_roles\n"
+                "chainA\tunchained\tseedA\tgene1\ttx1\t\n"
+            )
+            bridge_fasta = root / "chains.fa"
+            bridge_fasta.write_text(">chainA\nAAAACCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\tpair_support\t"
+                "exact_boundary_pair_support\n"
+                "w1\tseedA\tgene1\ttx1\t\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\t2\t2\n"
+            )
+            right = root / "right.fq"
+            right.write_text("@r1/2\nGGGG\n+\n####\n")
+
+            left_one = root / "left_one.fq"
+            left_one.write_text("@r1/1\nAAAACCCC\n+\n########\n")
+            rejected_out = root / "rejected.tsv"
+            rejected_summary = root / "rejected.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(chains),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_one),
+                    "--right",
+                    str(right),
+                    "--stitch-read-kmer-support-k",
+                    "4",
+                    "--min-stitch-component-novel-read-count",
+                    "2",
+                    "--min-stitch-component-novel-read-supported-fraction",
+                    "1.0",
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-chain-status-bridges",
+                    "--allow-pair-supported-terminal-rows",
+                    "--min-terminal-exact-boundary-pair-support",
+                    "2",
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(rejected_summary),
+                ],
+                check=True,
+            )
+            rejected_row = read_tsv(rejected_out)[0]
+            self.assertEqual(
+                rejected_row["status"], "component_novel_read_support_filtered"
+            )
+            self.assertEqual(rejected_row["materialization_ready"], "false")
+            self.assertEqual(read_tsv(rejected_summary)[0]["selected_stitch_rows"], "0")
+
+            left_two = root / "left_two.fq"
+            left_two.write_text(
+                "@r1/1\nAAAACCCC\n+\n########\n"
+                "@r2/1\nAAAACCCC\n+\n########\n"
+            )
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(chains),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left_two),
+                    "--right",
+                    str(right),
+                    "--stitch-read-kmer-support-k",
+                    "4",
+                    "--min-stitch-component-novel-read-count",
+                    "2",
+                    "--min-stitch-component-novel-read-supported-fraction",
+                    "1.0",
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-chain-status-bridges",
+                    "--allow-pair-supported-terminal-rows",
+                    "--min-terminal-exact-boundary-pair-support",
+                    "2",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+            accepted_row = read_tsv(accepted_out)[0]
+            self.assertEqual(accepted_row["status"], "micro_overlap_stitch")
+            self.assertEqual(accepted_row["materialization_ready"], "true")
+            self.assertEqual(accepted_row["stitch_component_novel_kmers"], "4")
+            self.assertEqual(
+                accepted_row["stitch_component_novel_read_supported_kmers"], "4"
+            )
+            self.assertEqual(
+                accepted_row["stitch_component_novel_read_support_fraction"], "1"
+            )
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(summary_row["selected_stitch_rows"], "1")
+            self.assertEqual(
+                summary_row["min_stitch_component_novel_read_count"], "2"
+            )
+
     def test_cross_label_terminal_rows_are_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -35,6 +35,10 @@ STITCH_FIELDS = [
     "target_pair_support",
     "target_exact_boundary_pair_support",
     "target_boundary_kmers",
+    "stitch_kmer_support_k",
+    "stitch_component_novel_kmers",
+    "stitch_component_novel_read_supported_kmers",
+    "stitch_component_novel_read_support_fraction",
     "overlap_bases",
     "stitched_bases",
     "stitch_sequence",
@@ -72,10 +76,16 @@ SUMMARY_FIELDS = [
     "terminal_drop_policy",
     "terminal_contained_stitch_rows",
     "terminal_dropped_records",
+    "component_novel_read_support_filtered_rows",
+    "stitch_read_kmer_support_k",
+    "min_stitch_component_novel_read_count",
+    "min_stitch_component_novel_read_supported_fraction",
     "selected_bridges",
     "bridge_fasta",
     "terminal_pair_windows",
     "component_fasta",
+    "left_reads",
+    "right_reads",
     "out",
     "selected_out",
     "fasta_out",
@@ -116,6 +126,8 @@ def main() -> int:
     parser.add_argument("--bridge-fasta", required=True, type=Path)
     parser.add_argument("--terminal-pair-windows", required=True, type=Path)
     parser.add_argument("--component-fasta", required=True, type=Path)
+    parser.add_argument("--left", type=Path, help="optional left FASTQ/FASTA for stitch k-mer support")
+    parser.add_argument("--right", type=Path, help="optional right FASTQ/FASTA for stitch k-mer support")
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
     parser.add_argument("--min-overlap", type=int, default=6)
@@ -165,6 +177,13 @@ def main() -> int:
     )
     parser.add_argument("--drop-source-bridges", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--drop-terminal-records", action="store_true")
+    parser.add_argument("--stitch-read-kmer-support-k", type=int, default=25)
+    parser.add_argument("--min-stitch-component-novel-read-count", type=int, default=0)
+    parser.add_argument(
+        "--min-stitch-component-novel-read-supported-fraction",
+        type=float,
+        default=0.0,
+    )
     parser.add_argument(
         "--terminal-drop-policy",
         choices=["retain", "always", "contained"],
@@ -189,14 +208,31 @@ def main() -> int:
         parser.error("--max-overlap must be at least --min-overlap")
     if args.min_terminal_exact_boundary_pair_support < 0:
         parser.error("--min-terminal-exact-boundary-pair-support must be non-negative")
+    if args.stitch_read_kmer_support_k <= 0:
+        parser.error("--stitch-read-kmer-support-k must be positive")
+    if args.min_stitch_component_novel_read_count < 0:
+        parser.error("--min-stitch-component-novel-read-count must be non-negative")
+    if not 0.0 <= args.min_stitch_component_novel_read_supported_fraction <= 1.0:
+        parser.error("--min-stitch-component-novel-read-supported-fraction must be in [0, 1]")
+    if (
+        args.min_stitch_component_novel_read_count > 0
+        or args.min_stitch_component_novel_read_supported_fraction > 0.0
+    ) and not (args.left and args.right):
+        parser.error("stitch read-kmer support thresholds require --left and --right")
 
     component_records = read_fasta(args.component_fasta)
+    component_kmers = record_kmers(component_records, args.stitch_read_kmer_support_k)
+    read_counts = (
+        read_kmer_counts([args.left, args.right], args.stitch_read_kmer_support_k)
+        if args.left and args.right
+        else Counter()
+    )
     bridge_rows = filtered_bridge_rows(read_tsv(args.selected_bridges), args)
     terminal_rows = filtered_terminal_rows(read_tsv(args.terminal_pair_windows), args)
     bridge_records = {record.name: record for record in read_fasta(args.bridge_fasta)}
     bridges = build_bridge_segments(bridge_rows, bridge_records, component_records)
     terminals = build_terminal_segments(terminal_rows, component_records)
-    rows = probe_stitches(bridges, terminals, args)
+    rows = probe_stitches(bridges, terminals, component_kmers, read_counts, args)
     rows.sort(key=row_sort_key)
     for index, row in enumerate(rows, start=1):
         row["stitch_id"] = f"partial_terminal_bridge_stitch_candidate_{index}"
@@ -368,6 +404,8 @@ def build_terminal_segments(
 def probe_stitches(
     bridges: list[BridgeSegment],
     terminals: list[TerminalSegment],
+    component_kmers: set[str],
+    read_counts: Counter[str],
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
@@ -380,13 +418,23 @@ def probe_stitches(
                 and not args.allow_cross_label_terminal_rows
             ):
                 continue
-            rows.extend(probe_stitches_for_pair(bridge, terminal, args))
+            rows.extend(
+                probe_stitches_for_pair(
+                    bridge,
+                    terminal,
+                    component_kmers,
+                    read_counts,
+                    args,
+                )
+            )
     return rows
 
 
 def probe_stitches_for_pair(
     bridge: BridgeSegment,
     terminal: TerminalSegment,
+    component_kmers: set[str],
+    read_counts: Counter[str],
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     bridge_sequences = [("+", bridge.seq)]
@@ -403,6 +451,8 @@ def probe_stitches_for_pair(
                 "bridge_to_terminal",
                 bridge_sequence,
                 terminal.seq,
+                component_kmers,
+                read_counts,
                 args,
             )
         )
@@ -415,6 +465,8 @@ def probe_stitches_for_pair(
                     "terminal_to_bridge",
                     terminal.seq,
                     bridge_sequence,
+                    component_kmers,
+                    read_counts,
                     args,
                 )
             )
@@ -428,13 +480,33 @@ def probe_stitch(
     stitch_order: str,
     first_sequence: str,
     second_sequence: str,
+    component_kmers: set[str],
+    read_counts: Counter[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
     overlap = suffix_prefix_overlap(first_sequence, second_sequence, args.min_overlap)
     ready = args.min_overlap <= overlap <= args.max_overlap
     sequence = first_sequence + second_sequence[overlap:] if ready else ""
+    novel_support = stitch_component_novel_read_support(
+        sequence,
+        component_kmers,
+        read_counts,
+        args.stitch_read_kmer_support_k,
+        args.min_stitch_component_novel_read_count,
+    )
+    support_ready = novel_support_passes(novel_support, args)
+    if ready and not support_ready:
+        ready = False
     terminal_contained = ready and terminal.seq in sequence
-    status = "micro_overlap_stitch" if ready else "no_micro_overlap"
+    status = (
+        "micro_overlap_stitch"
+        if ready
+        else (
+            "component_novel_read_support_filtered"
+            if overlap >= args.min_overlap and not support_ready
+            else "no_micro_overlap"
+        )
+    )
     return {
         "stitch_id": "",
         "status": status,
@@ -456,6 +528,10 @@ def probe_stitch(
             terminal.exact_boundary_pair_support
         ),
         "target_boundary_kmers": terminal.boundary_kmers,
+        "stitch_kmer_support_k": str(args.stitch_read_kmer_support_k),
+        "stitch_component_novel_kmers": str(novel_support[0]),
+        "stitch_component_novel_read_supported_kmers": str(novel_support[1]),
+        "stitch_component_novel_read_support_fraction": format_float(novel_support[2]),
         "overlap_bases": str(overlap),
         "stitched_bases": str(len(sequence)),
         "stitch_sequence": sequence,
@@ -463,8 +539,36 @@ def probe_stitch(
         "materialization_ready": "true" if ready else "false",
         "selected": "false",
         "materialized_record": "",
-        "selection_reason": selection_reason(args, overlap) if ready else "",
+        "selection_reason": selection_reason(args, overlap, novel_support) if ready else "",
     }
+
+
+def stitch_component_novel_read_support(
+    sequence: str,
+    component_kmers: set[str],
+    read_counts: Counter[str],
+    k: int,
+    min_read_count: int,
+) -> tuple[int, int, float]:
+    if not sequence or len(sequence) < k:
+        return (0, 0, 1.0)
+    novel = {kmer for kmer in canonical_kmers(sequence, k) if kmer not in component_kmers}
+    if not novel:
+        return (0, 0, 1.0)
+    supported = sum(read_counts[kmer] >= min_read_count for kmer in novel)
+    return (len(novel), supported, supported / len(novel))
+
+
+def novel_support_passes(
+    novel_support: tuple[int, int, float],
+    args: argparse.Namespace,
+) -> bool:
+    novel, _supported, fraction = novel_support
+    if novel <= 0:
+        return True
+    if args.min_stitch_component_novel_read_count <= 0:
+        return True
+    return fraction >= args.min_stitch_component_novel_read_supported_fraction
 
 
 def select_rows(
@@ -598,10 +702,22 @@ def summary_row(
         "terminal_dropped_records": str(
             sum(should_drop_terminal(row, terminal_drop_policy) for row in selected)
         ),
+        "component_novel_read_support_filtered_rows": str(
+            counts.get("component_novel_read_support_filtered", 0)
+        ),
+        "stitch_read_kmer_support_k": str(args.stitch_read_kmer_support_k),
+        "min_stitch_component_novel_read_count": str(
+            args.min_stitch_component_novel_read_count
+        ),
+        "min_stitch_component_novel_read_supported_fraction": format_float(
+            args.min_stitch_component_novel_read_supported_fraction
+        ),
         "selected_bridges": str(args.selected_bridges),
         "bridge_fasta": str(args.bridge_fasta),
         "terminal_pair_windows": str(args.terminal_pair_windows),
         "component_fasta": str(args.component_fasta),
+        "left_reads": str(args.left or ""),
+        "right_reads": str(args.right or ""),
         "out": str(args.out),
         "selected_out": str(args.selected_out or ""),
         "fasta_out": str(args.fasta_out or ""),
@@ -642,10 +758,17 @@ def suffix_prefix_overlap(left: str, right: str, min_overlap: int) -> int:
     return 0
 
 
-def selection_reason(args: argparse.Namespace, overlap: int) -> str:
+def selection_reason(
+    args: argparse.Namespace,
+    overlap: int,
+    novel_support: tuple[int, int, float],
+) -> str:
+    novel, supported, fraction = novel_support
     return (
         f"exact_suffix_prefix_overlap={overlap};"
         f"min_overlap>={args.min_overlap};max_overlap<={args.max_overlap};"
+        f"stitch_component_novel_read_supported_kmers={supported}/{novel};"
+        f"stitch_component_novel_read_support_fraction={format_float(fraction)};"
         "terminal_retained_by_default"
     )
 
@@ -693,6 +816,80 @@ def parse_int(raw: str) -> int:
         return int(float(raw))
     except ValueError:
         return 0
+
+
+def format_float(value: float) -> str:
+    return f"{value:.6f}".rstrip("0").rstrip(".") if value % 1 else str(int(value))
+
+
+def canonical_kmers(sequence: str, k: int) -> list[str]:
+    sequence = sequence.upper()
+    if len(sequence) < k:
+        return []
+    return [canonical(sequence[offset : offset + k]) for offset in range(0, len(sequence) - k + 1)]
+
+
+def canonical(kmer: str) -> str:
+    rc = reverse_complement(kmer)
+    return kmer if kmer <= rc else rc
+
+
+def record_kmers(records: list[FastaRecord], k: int) -> set[str]:
+    out: set[str] = set()
+    for record in records:
+        out.update(canonical_kmers(record.seq, k))
+    return out
+
+
+def read_kmer_counts(paths: list[Path | None], k: int) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for path in paths:
+        if path is None:
+            continue
+        for _name, sequence in read_fastx(path):
+            counts.update(set(canonical_kmers(sequence, k)))
+    return counts
+
+
+def read_fastx(path: Path) -> list[tuple[str, str]]:
+    with path.open() as handle:
+        first = handle.readline()
+        if not first:
+            return []
+        handle.seek(0)
+        return read_fastq(handle) if first.startswith("@") else read_fasta_sequences(handle)
+
+
+def read_fastq(handle) -> list[tuple[str, str]]:
+    reads: list[tuple[str, str]] = []
+    while True:
+        name = handle.readline()
+        if not name:
+            return reads
+        seq = handle.readline().strip().upper()
+        plus = handle.readline()
+        qual = handle.readline()
+        if not seq or not plus or not qual:
+            raise ValueError("truncated FASTQ input")
+        reads.append((name[1:].strip().split()[0], seq))
+
+
+def read_fasta_sequences(handle) -> list[tuple[str, str]]:
+    records: list[tuple[str, str]] = []
+    name = ""
+    parts: list[str] = []
+    for raw in handle:
+        line = raw.strip()
+        if line.startswith(">"):
+            if name:
+                records.append((name, "".join(parts).upper()))
+            name = line[1:].split()[0]
+            parts = []
+        else:
+            parts.append(line)
+    if name:
+        records.append((name, "".join(parts).upper()))
+    return records
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
