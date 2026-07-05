@@ -1308,6 +1308,106 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "0")
             self.assertEqual(summary_row["min_existing_extension_mate_source_kmers"], "1")
 
+    def test_existing_extension_pair_supported_bypass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">terminal_read_overlap_extension_1\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nAAAACCCC\n+\n########\n"
+                "@read3/1\nCCCCGGGG\n+\n########\n"
+            )
+            right.write_text(
+                "@read1/2\nTTTTTTTT\n+\n########\n"
+                "@read2/2\nTTTTTTTT\n+\n########\n"
+                "@read3/2\nTTTTTTTT\n+\n########\n"
+            )
+
+            rejected_out = root / "rejected.tsv"
+            rejected_summary = root / "rejected.summary.tsv"
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--component-fasta",
+                str(component),
+                "--left",
+                str(left),
+                "--right",
+                str(right),
+                "--side",
+                "left",
+                "--min-overlap-bases",
+                "4",
+                "--component-kmer-k",
+                "4",
+                "--component-novel-pair-support-threshold",
+                "2",
+                "--component-novel-pair-guard-applies-to-all-novelty",
+                "--min-selected-component-novel-pair-supported-kmers",
+                "4",
+                "--min-selected-component-novel-pair-supported-fraction",
+                "1.0",
+                "--mate-source-kmer-k",
+                "4",
+                "--min-existing-extension-mate-source-kmers",
+                "1",
+                "--read-kmer-support-k",
+                "4",
+            ]
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(rejected_summary),
+                ],
+                check=True,
+            )
+
+            rejected_rows = read_tsv(rejected_out)
+            self.assertIn(
+                "existing_extension_mate_source_anchor",
+                {row["materialize_reason"] for row in rejected_rows},
+            )
+            self.assertEqual(read_tsv(rejected_summary)[0]["selected_rows"], "0")
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--allow-existing-extension-pair-supported-bypass",
+                    "--min-existing-extension-pair-bypass-overlap-bases",
+                    "4",
+                    "--min-existing-extension-pair-bypass-component-novel-pair-supported-kmers",
+                    "4",
+                    "--min-existing-extension-pair-bypass-component-novel-pair-supported-fraction",
+                    "1.0",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_rows = read_tsv(accepted_out)
+            selected = [row for row in accepted_rows if row["selected"] == "true"]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["existing_extension_pair_supported_bypass"], "true")
+            self.assertEqual(selected[0]["mate_source_kmers"], "0")
+            self.assertEqual(selected[0]["component_novel_pair_supported_kmers"], "4")
+            accepted_summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(accepted_summary_row["selected_rows"], "1")
+            self.assertEqual(
+                accepted_summary_row["allow_existing_extension_pair_supported_bypass"],
+                "true",
+            )
+
     def test_existing_extension_mate_source_anchor_allows_supported_candidate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

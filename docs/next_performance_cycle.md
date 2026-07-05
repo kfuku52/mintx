@@ -6,6 +6,61 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 251 adds a pair-supported bypass for existing terminal read-overlap
+  extensions, borrowing the useful overlap-layout/scaffold idea without
+  globally lowering mate-source anchoring. The prior cross-cycle guard
+  `--min-existing-extension-mate-source-kmers` remains the default protection
+  for already materialized `terminal_read_overlap_extension_*` sources. The new
+  opt-in `--allow-existing-extension-pair-supported-bypass` only bypasses that
+  existing-extension mate-source floor when the candidate has a configured
+  minimum overlap and enough component-novel k-mers independently supported by
+  read pairs at the configured fraction.
+
+  Starting from the official Cycle250 high-sourcepair replay, the strict
+  terminal-to-mate bridge probe selected no rows. Two tempting bridge
+  relaxations were explicitly rejected: an AT4G03450 terminal-to-mate row raised
+  k-mer recall but introduced one uncontained/path-chimeric record, and a
+  relaxed AT2G16970 high-sourcepair chained mate row also introduced one
+  uncontained/path-chimeric record without improving transcript coverage. The
+  accepted Cycle251 run instead keeps the Cycle225 read-overlap ladder guards,
+  keeps `--min-existing-extension-mate-source-kmers 40`, and enables the new
+  bypass only for existing-extension rows with overlap `>=18`,
+  pair-supported component-novel k-mers `>=50`, and pair-supported fraction
+  `1.0`.
+
+  The official replay selects one AT4G03450 read-overlap continuation:
+  `terminal_read_overlap_extension_42` is left-extended by `read1166/2` after
+  an `18` bp overlap, adding `57` bases. The selected row has `57/57`
+  component-novel k-mers supported by distinct read pairs, `266/266`
+  read-supported replay k-mers, and `existing_extension_pair_supported_bypass=true`.
+  The all-transcript delta guard passes with `1` interval-improved row, `2`
+  k-mer-improved rows, `0` interval/k-mer/status/full losses, and AT4G03450.2
+  gains `57` covered bases while its largest gap shrinks by `57` bases.
+
+  This still improves partial coverage rather than strict full recall. Full,
+  contained, and full+contained recall remain `0`, and thresholded partial
+  recall remains `0.6533333333333333`. Mean transcript coverage increases from
+  Cycle250 `0.2151699426148267` to `0.21526093878340907`, k-mer recall
+  increases from `0.11651343886876576` to `0.11670803191325929`, and mean
+  largest gap falls from `1398.2433333333333` to `1398.0533333333333`.
+  K-mer precision remains `1.0`, uncontained records remain `0`, and
+  path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle241 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle250 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.2151699426148267 | 0.11651343886876576 | 1.0 | 0 | 0.0 | 1.03 | 309 | 85056 | 1398.2433333333333 |
+  | Cycle251 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21526093878340907 | 0.11670803191325929 | 1.0 | 0 | 0.0 | 1.03 | 309 | 85113 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle251/cycle251_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle251/cycle251_performance_details.tsv`.
+  The next fullization cycle should use the AT4G03450 extension as a moved
+  terminal boundary and regenerate the terminal/mate surface from the Cycle251
+  replay, then look for a same-transcript bridge/stitch proof that can convert
+  the new partial coverage into interval-75 or full/contained recall without
+  accepting the rejected uncontained bridge patterns.
 - Cycle 250 adds a high-sourcepair paired mate-chain bridge gate, using a
   stricter version of transcript-assembler paired scaffolding for already
   chained mate anchors. Cycle249 exposed the next AT3G02740 outward surface,

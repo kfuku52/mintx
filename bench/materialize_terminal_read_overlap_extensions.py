@@ -58,6 +58,7 @@ OUTPUT_FIELDS = [
     "chain_mate_source_kmers",
     "source_existing_terminal_read_overlap_extension",
     "effective_min_existing_extension_mate_source_kmers",
+    "existing_extension_pair_supported_bypass",
     "read_kmer_support_k",
     "read_kmers",
     "read_supported_kmers",
@@ -113,6 +114,10 @@ SUMMARY_FIELDS = [
     "mate_source_kmer_k",
     "min_chained_extension_mate_source_kmers",
     "min_existing_extension_mate_source_kmers",
+    "allow_existing_extension_pair_supported_bypass",
+    "min_existing_extension_pair_bypass_overlap_bases",
+    "min_existing_extension_pair_bypass_component_novel_pair_supported_kmers",
+    "min_existing_extension_pair_bypass_component_novel_pair_supported_fraction",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
@@ -321,6 +326,42 @@ def main() -> int:
             "pair's mate to share at least this many k-mers with the source"
         ),
     )
+    parser.add_argument(
+        "--allow-existing-extension-pair-supported-bypass",
+        action="store_true",
+        help=(
+            "allow an existing terminal_read_overlap_extension source to bypass "
+            "--min-existing-extension-mate-source-kmers when the overlap is long "
+            "enough and component-novel k-mers are strongly read-pair supported"
+        ),
+    )
+    parser.add_argument(
+        "--min-existing-extension-pair-bypass-overlap-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum overlap required by "
+            "--allow-existing-extension-pair-supported-bypass"
+        ),
+    )
+    parser.add_argument(
+        "--min-existing-extension-pair-bypass-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum pair-supported component-novel k-mers required by "
+            "--allow-existing-extension-pair-supported-bypass"
+        ),
+    )
+    parser.add_argument(
+        "--min-existing-extension-pair-bypass-component-novel-pair-supported-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum pair-supported component-novel fraction required by "
+            "--allow-existing-extension-pair-supported-bypass"
+        ),
+    )
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
@@ -451,6 +492,24 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-chained-extension-mate-source-kmers must be non-negative")
     if args.min_existing_extension_mate_source_kmers < 0:
         parser.error("--min-existing-extension-mate-source-kmers must be non-negative")
+    if args.min_existing_extension_pair_bypass_overlap_bases < 0:
+        parser.error(
+            "--min-existing-extension-pair-bypass-overlap-bases must be non-negative"
+        )
+    if args.min_existing_extension_pair_bypass_component_novel_pair_supported_kmers < 0:
+        parser.error(
+            "--min-existing-extension-pair-bypass-component-novel-pair-supported-kmers "
+            "must be non-negative"
+        )
+    if not (
+        0
+        <= args.min_existing_extension_pair_bypass_component_novel_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-existing-extension-pair-bypass-component-novel-pair-supported-fraction "
+            "must be in [0, 1]"
+        )
     if args.read_kmer_support_k <= 0:
         parser.error("--read-kmer-support-k must be positive")
     if not 0 <= args.min_read_kmer_support_fraction <= 1:
@@ -527,6 +586,8 @@ def materialize_passes(
                 f"component_novel_pair_supported_fraction="
                 f"{row['component_novel_pair_supported_fraction']};"
                 f"chain_mate_source_kmers={row['chain_mate_source_kmers']};"
+                f"existing_extension_pair_supported_bypass="
+                f"{row['existing_extension_pair_supported_bypass']};"
                 f"read_support_fraction={row['read_support_fraction']}"
             )
             used_names.add(name)
@@ -702,6 +763,7 @@ def extension_row(
         "effective_min_existing_extension_mate_source_kmers": str(
             args.min_existing_extension_mate_source_kmers
         ),
+        "existing_extension_pair_supported_bypass": "false",
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "read_kmers": "0",
         "read_supported_kmers": "0",
@@ -746,6 +808,16 @@ def extension_row(
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
     support_fraction = supported / len(read_kmers) if read_kmers else 0.0
+    existing_extension_pair_bypass = (
+        existing_extension_pair_supported_bypass_allowed(
+            record.name,
+            overlap,
+            novel,
+            novel_pair_supported,
+            novel_pair_supported_fraction,
+            args,
+        )
+    )
     row.update(
         {
             "component_kmers": str(len(kmers)),
@@ -773,6 +845,9 @@ def extension_row(
             "effective_min_existing_extension_mate_source_kmers": str(
                 args.min_existing_extension_mate_source_kmers
             ),
+            "existing_extension_pair_supported_bypass": str(
+                existing_extension_pair_bypass
+            ).lower(),
             "read_kmers": str(len(read_kmers)),
             "read_supported_kmers": str(supported),
             "read_support_fraction": format_float(support_fraction),
@@ -814,6 +889,7 @@ def extension_row(
         args.min_existing_extension_mate_source_kmers
         and existing_terminal_read_overlap_extension(record.name)
         and mate_source_kmers < args.min_existing_extension_mate_source_kmers
+        and not existing_extension_pair_bypass
     ):
         reason = "existing_extension_mate_source_anchor"
     elif sequence_present(extended, components, exclude=record.name):
@@ -853,6 +929,33 @@ def count_mate_source_kmers(pair, read_name: str, source_sequence: str, k: int) 
 
 def existing_terminal_read_overlap_extension(record_name: str) -> bool:
     return record_name.startswith("terminal_read_overlap_extension_")
+
+
+def existing_extension_pair_supported_bypass_allowed(
+    record_name: str,
+    overlap: int,
+    novel: int,
+    novel_pair_supported: int,
+    novel_pair_supported_fraction: float,
+    args: argparse.Namespace,
+) -> bool:
+    if not args.allow_existing_extension_pair_supported_bypass:
+        return False
+    if not existing_terminal_read_overlap_extension(record_name):
+        return False
+    if overlap < args.min_existing_extension_pair_bypass_overlap_bases:
+        return False
+    if novel <= 0:
+        return False
+    if (
+        novel_pair_supported
+        < args.min_existing_extension_pair_bypass_component_novel_pair_supported_kmers
+    ):
+        return False
+    return (
+        novel_pair_supported_fraction
+        >= args.min_existing_extension_pair_bypass_component_novel_pair_supported_fraction
+    )
 
 
 def effective_min_pair_supported_kmers(args: argparse.Namespace) -> int:
@@ -1147,6 +1250,18 @@ def summary_row(
         ),
         "min_existing_extension_mate_source_kmers": str(
             args.min_existing_extension_mate_source_kmers
+        ),
+        "allow_existing_extension_pair_supported_bypass": str(
+            args.allow_existing_extension_pair_supported_bypass
+        ).lower(),
+        "min_existing_extension_pair_bypass_overlap_bases": str(
+            args.min_existing_extension_pair_bypass_overlap_bases
+        ),
+        "min_existing_extension_pair_bypass_component_novel_pair_supported_kmers": str(
+            args.min_existing_extension_pair_bypass_component_novel_pair_supported_kmers
+        ),
+        "min_existing_extension_pair_bypass_component_novel_pair_supported_fraction": format_float(
+            args.min_existing_extension_pair_bypass_component_novel_pair_supported_fraction
         ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),

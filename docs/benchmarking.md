@@ -254,6 +254,20 @@ cycle replay. This is the MinTx low-RAM analogue of paired/scaffold-supported
 overlap-layout extension: pair-supported novel k-mers show the new tail is
 observed, while mate-source anchoring shows a chained tail has not slipped onto
 an unrelated transcript branch.
+For records that were already materialized as
+`terminal_read_overlap_extension_*` in a previous replay, keep
+`--min-existing-extension-mate-source-kmers` as the default cross-cycle
+anchor. Only bypass that floor with
+`--allow-existing-extension-pair-supported-bypass` when the overlap is long
+enough and the whole component-novel extension is strongly supported by
+independent read pairs. In Cycle251, the accepted bypass used overlap `>=18`,
+pair-supported component-novel k-mers `>=50`, and pair-supported fraction
+`1.0`; it selected one AT4G03450 extension with `57/57` supported novel k-mers,
+raised mean transcript coverage and k-mer recall, and preserved precision
+`1.0`, `0` uncontained records, and path-chimeric rate `0.0`. Shorter
+existing-extension overlaps without mate-source support should remain
+diagnostic unless they pass a stricter ultra-low-overlap mate-source tier or a
+separate bridge/stitch proof.
 Terminal-to-mate bridge probes should also reject bridge candidates that are
 mostly copies of existing component sequence. `bench/probe_partial_terminal_mate_chain_bridges.py`
 supports `--min-selected-component-novel-fraction` for this guard, alongside
