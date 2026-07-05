@@ -125,6 +125,12 @@ BRIDGE_FIELDS = [
     "selected_component_novel_target_pair_supported_fraction",
     "selected_component_novel_dual_seed_pair_supported_kmers",
     "selected_component_novel_dual_seed_pair_supported_fraction",
+    "selected_component_novel_target_pair_supported_base_spans",
+    "selected_component_novel_target_pair_supported_prefix_bases",
+    "selected_component_novel_target_pair_supported_suffix_bases",
+    "selected_component_novel_dual_seed_pair_supported_base_spans",
+    "selected_component_novel_dual_seed_pair_supported_prefix_bases",
+    "selected_component_novel_dual_seed_pair_supported_suffix_bases",
     "selected_component_contained",
     "selected_component_containing_record_count",
     "selected_component_containing_records",
@@ -4295,6 +4301,12 @@ def annotate_component_selection_evidence(
             row["selected_component_novel_target_pair_supported_fraction"] = "0"
             row["selected_component_novel_dual_seed_pair_supported_kmers"] = "0"
             row["selected_component_novel_dual_seed_pair_supported_fraction"] = "0"
+            row["selected_component_novel_target_pair_supported_base_spans"] = ""
+            row["selected_component_novel_target_pair_supported_prefix_bases"] = "0"
+            row["selected_component_novel_target_pair_supported_suffix_bases"] = "0"
+            row["selected_component_novel_dual_seed_pair_supported_base_spans"] = ""
+            row["selected_component_novel_dual_seed_pair_supported_prefix_bases"] = "0"
+            row["selected_component_novel_dual_seed_pair_supported_suffix_bases"] = "0"
             row["selected_component_contained"] = "false"
             row["selected_component_containing_record_count"] = "0"
             row["selected_component_containing_records"] = ""
@@ -4343,6 +4355,27 @@ def annotate_component_selection_evidence(
             and target_pair_counts.get(kmer, 0) >= min_target_pair_support
             for kmer in novel_kmers
         )
+        target_supported_kmers = {
+            kmer
+            for kmer in novel_kmers
+            if target_pair_counts.get(kmer, 0) >= min_target_pair_support
+        }
+        dual_supported_kmers = {
+            kmer
+            for kmer in novel_kmers
+            if source_pair_counts.get(kmer, 0) >= min_source_pair_support
+            and target_pair_counts.get(kmer, 0) >= min_target_pair_support
+        }
+        target_pair_profile = component_novel_supported_base_profile(
+            sequence,
+            args.selected_component_kmer_k,
+            target_supported_kmers,
+        )
+        dual_seed_profile = component_novel_supported_base_profile(
+            sequence,
+            args.selected_component_kmer_k,
+            dual_supported_kmers,
+        )
         single_source_pair_supported = sum(
             source_pair_counts.get(kmer, 0) >= 1 for kmer in novel_kmers
         )
@@ -4380,6 +4413,24 @@ def annotate_component_selection_evidence(
         )
         row["selected_component_novel_dual_seed_pair_supported_fraction"] = (
             f"{(dual_seed_pair_supported / novel):.12g}" if novel else "1"
+        )
+        row["selected_component_novel_target_pair_supported_base_spans"] = (
+            target_pair_profile["base_spans"]
+        )
+        row["selected_component_novel_target_pair_supported_prefix_bases"] = (
+            target_pair_profile["prefix_bases"]
+        )
+        row["selected_component_novel_target_pair_supported_suffix_bases"] = (
+            target_pair_profile["suffix_bases"]
+        )
+        row["selected_component_novel_dual_seed_pair_supported_base_spans"] = (
+            dual_seed_profile["base_spans"]
+        )
+        row["selected_component_novel_dual_seed_pair_supported_prefix_bases"] = (
+            dual_seed_profile["prefix_bases"]
+        )
+        row["selected_component_novel_dual_seed_pair_supported_suffix_bases"] = (
+            dual_seed_profile["suffix_bases"]
         )
         row["selected_component_contained"] = "true" if containing_hits else "false"
         row["selected_component_containing_record_count"] = str(len(containing_hits))
@@ -4432,6 +4483,40 @@ def component_novel_seed_pair_support_counts(
             supported.update(left_kmers & novel_kmers)
         counts.update(supported)
     return counts
+
+
+def component_novel_supported_base_profile(
+    sequence: str,
+    k: int,
+    supported_kmers: set[str],
+) -> dict[str, str]:
+    seq = sequence.upper()
+    if k <= 0 or len(seq) < k or not supported_kmers:
+        return {
+            "base_spans": "",
+            "prefix_bases": "0",
+            "suffix_bases": "0",
+        }
+    offsets = [
+        offset
+        for offset in range(0, len(seq) - k + 1)
+        if canonical_kmer(seq[offset : offset + k]) in supported_kmers
+    ]
+    if not offsets:
+        return {
+            "base_spans": "",
+            "prefix_bases": "0",
+            "suffix_bases": "0",
+        }
+    kmer_runs = contiguous_offset_runs(offsets)
+    base_spans = merge_spans([(start, end + k - 1) for start, end in kmer_runs])
+    prefix = base_spans[0][1] if base_spans[0][0] == 0 else 0
+    suffix = len(seq) - base_spans[-1][0] if base_spans[-1][1] == len(seq) else 0
+    return {
+        "base_spans": format_spans(base_spans),
+        "prefix_bases": str(prefix),
+        "suffix_bases": str(max(0, suffix)),
+    }
 
 
 def annotate_selected_terminal_extension_carrier_evidence(

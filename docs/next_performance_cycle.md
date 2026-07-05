@@ -6,6 +6,37 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 270 localizes where the Cycle269 target/dual paired support appears
+  inside low-k fallback bridges. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now reports base spans, prefix bases, and suffix bases for target-seed-supported
+  and dual-source/target-seed-supported component-novel k-mers. This turns the
+  previous yes/no paired evidence into a no-reference trimming/branching
+  diagnostic: if target support reaches the target-side suffix, a trimmed bridge
+  might be salvageable; if support is internal or absent, the low-k path should
+  not be promoted.
+
+  The official Cycle270 probe keeps the Cycle269 dual-seed fallback selector.
+  It again recovers `9` fallback rows and selects `0`. The new span diagnostics
+  show why trimming is not yet enough: only two fallback rows have any target
+  paired support at all, and both supports are internal (`159:189` for
+  AT4G29810 and `292:328` for AT1G71390) with target-supported suffix bases
+  `0`; every fallback row still has empty dual-seed support spans. The replay
+  and headline metrics remain unchanged. The next cycle should therefore search
+  for an alternate suffix-supported path from the target side, rather than
+  trimming the current fallback walks.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle260 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14 | 0.06 | 0.22519476021191343 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88602 | 1390.5666666666666 |
+  | Cycle269 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle270 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle270/cycle270_performance_summary.tsv`.
+  The support-span fallback probe is
+  `work/readterm-partial-to-full-cycle270/cycle270_support_span_fallback.tsv`,
+  with compact fallback span diagnostics in
+  `work/readterm-partial-to-full-cycle270/cycle270_fallback_support_span_diagnostics.tsv`.
 - Cycle 269 adds a no-reference paired-end consistency check for low-k
   terminal-to-mate rescues. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now annotates component-novel k-mers with target-seed paired support and

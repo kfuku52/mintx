@@ -765,10 +765,10 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             scan_revcomp_reads=False,
         )
         read_pairs = [
-            ("AAAA", "CCCGTTT"),
-            ("AAAA", "CCCGTTT"),
-            ("TTTT", "CCCGTTT"),
-            ("TTTT", "CCCGTTT"),
+            ("AAAA", "CCCGTGA"),
+            ("AAAA", "CCCGTGA"),
+            ("TTTT", "CCCGTGA"),
+            ("TTTT", "CCCGTGA"),
         ]
         pair_kmer_sets = BRIDGES.selected_component_read_pair_kmer_sets(
             read_pairs,
@@ -784,7 +784,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         row = {
             "source_seed": "AAAA",
             "target_seed": "TTTT",
-            "bridge_sequence": "AAAACCCCGTTT",
+            "bridge_sequence": "AAAACCCCGTGA",
         }
 
         BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
@@ -807,12 +807,36 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             row["selected_component_novel_dual_seed_pair_supported_fraction"],
             "1",
         )
+        self.assertEqual(
+            row["selected_component_novel_target_pair_supported_base_spans"],
+            "5:12",
+        )
+        self.assertEqual(
+            row["selected_component_novel_dual_seed_pair_supported_base_spans"],
+            "5:12",
+        )
+        self.assertEqual(
+            row["selected_component_novel_target_pair_supported_prefix_bases"],
+            "0",
+        )
+        self.assertEqual(
+            row["selected_component_novel_target_pair_supported_suffix_bases"],
+            "7",
+        )
 
         args.min_selected_component_novel_target_pair_support = 3
         BRIDGES.annotate_component_selection_evidence([row], args, None, evidence)
 
         self.assertEqual(row["selected_component_novel_target_pair_supported_kmers"], "0")
         self.assertEqual(row["selected_component_novel_dual_seed_pair_supported_kmers"], "0")
+        self.assertEqual(
+            row["selected_component_novel_target_pair_supported_base_spans"],
+            "",
+        )
+        self.assertEqual(
+            row["selected_component_novel_dual_seed_pair_supported_suffix_bases"],
+            "0",
+        )
 
     def test_source_anchored_zero_extension_stitch_bypasses_seed_extension_and_max_novel(
         self,
