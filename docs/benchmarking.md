@@ -51,6 +51,33 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle318 adds an opt-in bounded terminal-walk promotion for
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-bounded-terminal-walk-read-kmer-safe-terminal-extension` option is
+disabled by default and applies only to `walk_candidate` rows from
+`bench/probe_partial_terminal_walk_extensions.py` whose walk stops at
+`dead_end`, has no branch points, passes read-kmer safety, has enough
+read-graph edge count, does not overrun the terminal gap, closes a configured
+minimum fraction of the gap, and leaves at most the configured residual gap.
+The official Arabidopsis degraded replay starts from Cycle317, probes terminal
+walks with `walk_k=21` and edge count `2`, keeps global read-support and
+mate-containment floors at `3`, and uses local edge count `2`, gap-closed
+fraction `0.35`, extension length `20`, and remaining-gap cap `120`. It selects
+three right-terminal walk rows for AT3G48330.1, AT1G76280.1/.5/.2/.4, and
+AT5G62750.1. The replay improves mean transcript coverage
+`0.23725199062283997 -> 0.23752311140272403`, truth k-mer recall
+`0.1224980284652071 -> 0.12272334672725224`, and terminal gap bases
+`242455 -> 242275`, with selected rows `3`, selected added transcript bases
+`142`, interval-improved transcripts `5`, k-mer-improved transcripts `5`,
+worsened transcripts `0`, precision `1.0`, uncontained contigs `0`, and
+path-chimeric rate `0.0`. Full/contained recall remains `0.0`, so this is
+still terminal partial extension rather than complete transcript conversion.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle318/cycle318_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle318/cycle318_bounded_terminal_walk.fa` and
+`work/readterm-partial-to-full-cycle318/cycle318_bounded_terminal_walk.eval.tsv`.
+
 Cycle317 adds a narrow no-mate terminal rescue for near-full conflict-free
 read-kmer-safe rows in `bench/materialize_partial_terminal_extensions.py`. The
 new `--allow-near-full-conflict-free-read-kmer-safe-terminal-extension` option

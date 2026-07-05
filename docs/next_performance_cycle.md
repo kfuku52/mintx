@@ -6,6 +6,62 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 318 moves from direct terminal read overlap to terminal read-graph
+  walks, borrowing the unique-path continuation idea from transcript graph
+  assemblers but keeping MinTx's replay gate local and auditable. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-bounded-terminal-walk-read-kmer-safe-terminal-extension` option is
+  off by default. It can promote only `walk_candidate` rows from
+  `bench/probe_partial_terminal_walk_extensions.py` when the walk stops at
+  `dead_end`, has no branch points, passes read-kmer safety, reaches a local
+  edge-count floor, does not overrun the reported terminal gap, closes a
+  configured fraction of the gap, and leaves at most a configured residual gap.
+
+  The official Cycle318 replay starts from the Cycle317 FASTA, regenerates
+  terminal targets, probes terminal walks at `walk_k=21` with edge count `2`,
+  and keeps the strict global thresholds (`min_candidate_read_support=3`,
+  `min_candidate_mate_containment_support=3`). It enables the bounded walk gate
+  with local edge count at least `2`, gap-closed fraction at least `0.35`,
+  extension length at least `20`, and remaining gap at most `120`. Three
+  right-terminal walk rows are selected: AT3G48330.1 adds `76` bases over a
+  `174` bp gap, the shared AT1G76280.1/.5/.2/.4 row adds `38` bases over a
+  `92` bp gap, and AT5G62750.1 adds `28` bases over a `73` bp gap. All three
+  have read-kmer safety `pass`, walk edge count `2`, no branches, no overrun,
+  and record `bounded_terminal_walk_read_kmer_safe` support/mate bypass
+  reasons while the global floors stay strict.
+
+  This still does not create a strict full/contained transcript. It does move
+  partial terminal sequence in the right direction with no measured safety
+  regression: selected rows `3`, selected added transcript bases `142`,
+  changed transcripts `5`, interval-improved transcripts `5`,
+  k-mer-improved transcripts `5`, worsened transcripts `0`, terminal gap bases
+  `242455 -> 242275`, precision `1.0`, uncontained `0`, and path-chimeric rate
+  `0.0`. Mean transcript coverage rises
+  `0.23725199062283997 -> 0.23752311140272403`, and truth k-mer recall rises
+  `0.1224980284652071 -> 0.12272334672725224`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle308 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23560528219463786 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100636 | 1386.7066666666667 |
+  | Cycle317 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23725199062283997 | 0.1224980284652071 | 1.0 | 0 | 0.0 | 1.18 | 354 | 106306 | 1386.7066666666667 |
+  | Cycle318 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23752311140272403 | 0.12272334672725224 | 1.0 | 0 | 0.0 | 1.19 | 357 | 107916 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle318/cycle318_performance_summary.tsv`.
+  The official bounded terminal-walk replay and evaluation are
+  `work/readterm-partial-to-full-cycle318/cycle318_bounded_terminal_walk.fa`
+  and
+  `work/readterm-partial-to-full-cycle318/cycle318_bounded_terminal_walk.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle318/cycle318_bounded_terminal_walk.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle318/cycle318_bounded_terminal_walk.deltas.summary.tsv`.
+  The next backlog is still dominated by fullification rather than no-hit
+  discovery: `45` high-coverage left-extension transcripts, `1` high-coverage
+  right-extension transcript, and `7` high-coverage extend-then-stitch
+  transcripts. The next pass should either push the bounded terminal-walk gate
+  to left-side source-qualified rows or chain it into pair-window/mate sequence
+  extraction before another materialization.
 - Cycle 317 targets the no-mate terminal-read edge case that transcript graph
   assemblers often handle by trusting a strongly supported terminal path, but
   keeps the MinTx replay gate much narrower. The new
