@@ -31,6 +31,10 @@ STITCH_FIELDS = [
     "target_terminal",
     "target_component_record",
     "target_bases",
+    "target_pair_window_count",
+    "target_pair_support",
+    "target_exact_boundary_pair_support",
+    "target_boundary_kmers",
     "overlap_bases",
     "stitched_bases",
     "stitch_sequence",
@@ -61,6 +65,8 @@ SUMMARY_FIELDS = [
     "allow_cross_label_terminal_rows",
     "allow_reverse_complement_bridge_stitches",
     "allow_terminal_first_stitches",
+    "allow_chain_status_bridges",
+    "chain_status_bridge_rows",
     "drop_source_bridges",
     "drop_terminal_records",
     "terminal_drop_policy",
@@ -98,6 +104,10 @@ class TerminalSegment:
     gene_id: str
     transcripts: str
     guard_roles: str
+    pair_window_count: int
+    pair_support: int
+    exact_boundary_pair_support: int
+    boundary_kmers: str
 
 
 def main() -> int:
@@ -144,6 +154,14 @@ def main() -> int:
         "--allow-terminal-first-stitches",
         action="store_true",
         help="also try terminal->bridge order instead of only bridge->terminal",
+    )
+    parser.add_argument(
+        "--allow-chain-status-bridges",
+        action="store_true",
+        help=(
+            "also accept mate-chain rows from materialize_partial_terminal_mate_chains.py; "
+            "their output_id is used as the bridge record id when materialized_record is absent"
+        ),
     )
     parser.add_argument("--drop-source-bridges", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--drop-terminal-records", action="store_true")
@@ -224,7 +242,7 @@ def main() -> int:
 def filtered_bridge_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
     out = []
     for row in rows:
-        if row.get("materialization_ready") != "true":
+        if not bridge_row_is_ready(row, args):
             continue
         if row.get("selected", "true") != "true":
             continue
@@ -232,6 +250,16 @@ def filtered_bridge_rows(rows: list[dict[str, str]], args: argparse.Namespace) -
             continue
         out.append(row)
     return out
+
+
+def bridge_row_is_ready(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if row.get("materialization_ready") == "true":
+        return True
+    return bool(
+        args.allow_chain_status_bridges
+        and bridge_record_id(row)
+        and row.get("status", "") in {"chained", "unchained"}
+    )
 
 
 def filtered_terminal_rows(rows: list[dict[str, str]], args: argparse.Namespace) -> list[dict[str, str]]:
@@ -269,7 +297,7 @@ def build_bridge_segments(
 ) -> list[BridgeSegment]:
     segments: list[BridgeSegment] = []
     for row in rows:
-        bridge_id = row.get("materialized_record", "")
+        bridge_id = bridge_record_id(row)
         bridge = bridge_records.get(bridge_id)
         component = find_component_record(component_records, bridge_id)
         if bridge is None and component is None:
@@ -287,6 +315,14 @@ def build_bridge_segments(
             )
         )
     return segments
+
+
+def bridge_record_id(row: dict[str, str]) -> str:
+    for field in ("materialized_record", "output_id", "bridge_id"):
+        value = row.get(field, "")
+        if value:
+            return value
+    return ""
 
 
 def build_terminal_segments(
@@ -317,6 +353,13 @@ def build_terminal_segments(
                     for role in row.get("guard_roles", "").split(";")
                     if role
                 ),
+                pair_window_count=len(group),
+                pair_support=max(parse_int(row.get("pair_support", "0")) for row in group),
+                exact_boundary_pair_support=max(
+                    parse_int(row.get("exact_boundary_pair_support", "0"))
+                    for row in group
+                ),
+                boundary_kmers=join_ordered(row.get("boundary_kmer", "") for row in group),
             )
         )
     return segments
@@ -407,6 +450,12 @@ def probe_stitch(
         "target_terminal": terminal.terminal_id,
         "target_component_record": terminal.component_record,
         "target_bases": str(len(terminal.seq)),
+        "target_pair_window_count": str(terminal.pair_window_count),
+        "target_pair_support": str(terminal.pair_support),
+        "target_exact_boundary_pair_support": str(
+            terminal.exact_boundary_pair_support
+        ),
+        "target_boundary_kmers": terminal.boundary_kmers,
         "overlap_bases": str(overlap),
         "stitched_bases": str(len(sequence)),
         "stitch_sequence": sequence,
@@ -453,6 +502,8 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             f" source_orientation={row['source_orientation']}"
             f" stitch_order={row['stitch_order']}"
             f" target_terminal={row['target_component_record']}"
+            f" target_exact_boundary_pair_support="
+            f"{row['target_exact_boundary_pair_support']}"
             f" overlap_bases={row['overlap_bases']}"
         )
         records.append(FastaRecord(header, row["stitch_sequence"]))
@@ -531,6 +582,12 @@ def summary_row(
         ),
         "allow_terminal_first_stitches": (
             "true" if args.allow_terminal_first_stitches else "false"
+        ),
+        "allow_chain_status_bridges": (
+            "true" if args.allow_chain_status_bridges else "false"
+        ),
+        "chain_status_bridge_rows": str(
+            sum(row.get("status", "") in {"chained", "unchained"} for row in bridge_rows)
         ),
         "drop_source_bridges": "true" if args.drop_source_bridges else "false",
         "drop_terminal_records": "true" if terminal_drop_policy == "always" else "false",

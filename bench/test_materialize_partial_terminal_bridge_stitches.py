@@ -311,9 +311,10 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             windows = root / "windows.tsv"
             windows.write_text(
                 "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
-                "terminal_record\trecord_orientation\texact_boundary_pair_support\n"
+                "terminal_record\trecord_orientation\tpair_support\t"
+                "exact_boundary_pair_support\n"
                 "w1\tseedA\tgene1\ttx1\t\tterminal_pair_window_candidate\tleft\t"
-                "terminalA\t+\t2\n"
+                "terminalA\t+\t2\t2\n"
             )
 
             default_summary = root / "default.summary.tsv"
@@ -373,6 +374,8 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
 
             row = read_tsv(root / "accepted.tsv")[0]
             self.assertEqual(row["materialization_ready"], "true")
+            self.assertEqual(row["target_pair_support"], "2")
+            self.assertEqual(row["target_exact_boundary_pair_support"], "2")
             summary_row = read_tsv(accepted_summary)[0]
             self.assertEqual(summary_row["terminal_rows"], "1")
             self.assertEqual(summary_row["selected_stitch_rows"], "1")
@@ -380,6 +383,98 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             self.assertEqual(
                 summary_row["min_terminal_exact_boundary_pair_support"], "2"
             )
+
+    def test_chain_status_bridge_rows_are_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">terminalA len=8\nCCCCGGGG\n"
+                ">other\nTTTT\n"
+            )
+            chains = root / "chains.tsv"
+            chains.write_text(
+                "output_id\tstatus\tlabel\tgene_id\ttranscripts\tguard_roles\n"
+                "chainA\tchained\tseedA\tgene1\ttx1\t\n"
+            )
+            bridge_fasta = root / "chains.fa"
+            bridge_fasta.write_text(">chainA\nAAAACCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\texact_boundary_pair_support\n"
+                "w1\tseedA\tgene1\ttx1\t\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\t2\n"
+            )
+
+            default_summary = root / "default.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(chains),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-pair-supported-terminal-rows",
+                    "--min-terminal-exact-boundary-pair-support",
+                    "2",
+                    "--out",
+                    str(root / "default.tsv"),
+                    "--summary-out",
+                    str(default_summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(default_summary)[0]["bridge_segments"], "0")
+
+            accepted_summary = root / "accepted.summary.tsv"
+            accepted_out = root / "accepted.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(chains),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-chain-status-bridges",
+                    "--allow-pair-supported-terminal-rows",
+                    "--min-terminal-exact-boundary-pair-support",
+                    "2",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(accepted_out)[0]
+            self.assertEqual(row["source_bridge"], "chainA")
+            self.assertEqual(row["source_component_record"], "chainA")
+            self.assertEqual(row["materialization_ready"], "true")
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(summary_row["bridge_segments"], "1")
+            self.assertEqual(summary_row["chain_status_bridge_rows"], "1")
+            self.assertEqual(summary_row["allow_chain_status_bridges"], "true")
 
     def test_cross_label_terminal_rows_are_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

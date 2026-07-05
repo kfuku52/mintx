@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 304 connects the terminal mate-chain surface back into the bridge/stitch
+  materializer. `bench/materialize_partial_terminal_bridge_stitches.py` now has
+  `--allow-chain-status-bridges`, which accepts `chained`/`unchained` rows from
+  `bench/materialize_partial_terminal_mate_chains.py` by using `output_id` as
+  the bridge record id when `materialized_record` is absent. Selected stitch
+  rows now also retain terminal pair-window support fields:
+  `target_pair_window_count`, `target_pair_support`,
+  `target_exact_boundary_pair_support`, and `target_boundary_kmers`.
+
+  Starting from Cycle303, the current terminal target scan produced `373`
+  exact-boundary pair-window candidates, `354` mate-sequence candidates at
+  pair support `>=2`, and `254` mate-chain/singleton bridge records. A broad
+  exact-boundary support `>=2` replay selected `29` mate-chain/terminal
+  stitches and improved several transcript intervals, but it also introduced
+  `4` uncontained/path-chimeric records, so it remains a diagnostic. The
+  official Cycle304 replay raises the exact-boundary support floor to `3` and
+  uses `--terminal-drop-policy contained`, selecting `10` contained-terminal
+  replacements. This keeps precision `1.0`, uncontained records `0`,
+  path-chimeric rate `0.0`, and record inflation `1.13`, while improving one
+  transcript's interval coverage and reducing internal/uncovered bases by `6`.
+  It is not a full/contained/partial recall conversion yet, but it establishes
+  a safe mate-chain handoff that can now be iterated with stricter transcript
+  delta guards instead of treating mate-chain records as a disconnected
+  diagnostic surface.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle294 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.1566666666666667 | 347 | 100435 | 1386.9833333333333 |
+  | Cycle303 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.13 | 339 | 99906 | 1386.89 |
+  | Cycle304 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23497568549334005 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.13 | 339 | 100154 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle304/cycle304_performance_summary.tsv`.
+  The official mate-chain/terminal replay and evaluation are
+  `work/readterm-partial-to-full-cycle304/replay_cycle304_chain_bridge_stitches_pair3_contained.fa`
+  and
+  `work/readterm-partial-to-full-cycle304/cycle304_chain_bridge_stitches_pair3_contained.eval.tsv`.
+  The selected stitch sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle304/cycle304_chain_bridge_stitches_pair3_contained.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle304/cycle304_chain_bridge_stitches_pair3_contained.deltas.summary.tsv`.
 - Cycle 303 extends `bench/materialize_terminal_read_overlap_extensions.py` with
   a zero-novel existing-sequence source-absorption mode. When a terminal
   read-overlap candidate passes the zero-novel overlap, mate-source, and

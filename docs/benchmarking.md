@@ -650,6 +650,18 @@ pair this with a strict per-transcript delta guard and repeat
 covered by the carrier record. Cycle303 showed the useful narrow band: three
 sources could be absorbed, lowering record inflation, while two superficially
 similar sources had to be preserved to avoid partial/mean-coverage regression.
+`bench/materialize_partial_terminal_bridge_stitches.py --allow-chain-status-bridges`
+is the matching handoff for terminal mate-chain evidence. With the flag enabled,
+rows from `bench/materialize_partial_terminal_mate_chains.py` whose status is
+`chained` or `unchained` can be consumed directly as bridge candidates via
+`output_id`, while older selected-bridge rows still use `materialized_record`.
+Selected stitch rows carry target terminal pair-window support through
+`target_pair_window_count`, `target_pair_support`,
+`target_exact_boundary_pair_support`, and `target_boundary_kmers`. Cycle304
+showed why this must stay guarded: an exact-boundary support floor of `2`
+selected more stitches but introduced uncontained/path-chimeric rows, while
+support `>=3` plus `--terminal-drop-policy contained` preserved precision and
+record inflation and produced only a small internal-gap coverage gain.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`
