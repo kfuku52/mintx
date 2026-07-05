@@ -51,6 +51,36 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle319 adds an opt-in long-left terminal-walk promotion for
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-long-left-terminal-walk-read-kmer-safe-terminal-extension` option is
+disabled by default and applies only to left-side `walk_candidate` rows from
+`bench/probe_partial_terminal_walk_extensions.py` whose action is
+`left_terminal_extend`, whose walk stops at `dead_end`, has no branch points,
+passes read-kmer safety, reaches a local read-graph edge-count floor, adds at
+least the configured bases, does not overrun the terminal gap, and leaves no
+more than the configured long residual gap. This deliberately borrows the
+unique-terminal-path continuation logic used by transcript graph assemblers
+while keeping the replay local, auditable, and opt-in.
+The official Arabidopsis degraded replay starts from Cycle318, probes terminal
+walks with `walk_k=21` and edge count `2`, keeps global read-support and
+mate-containment floors at `3`, and uses local edge count `2`, extension length
+`25`, and remaining-gap cap `2000`. It selects five left-terminal walk groups:
+AT2G46225.3, AT5G61960 isoforms, AT2G37678.2, AT2G37678.1, and AT4G03450.2.
+The replay improves mean transcript coverage
+`0.23752311140272403 -> 0.2380686549164164`, truth k-mer recall
+`0.12272334672725224 -> 0.12302035716358448`, and terminal gap bases
+`242275 -> 241842`, with selected rows `5`, selected added transcript bases
+`206`, changed transcripts `15`, interval-improved transcripts `14`,
+k-mer-improved transcripts `15`, worsened transcripts `0`, precision `1.0`,
+uncontained contigs `0`, and path-chimeric rate `0.0`. Full/contained recall
+remains `0.0`, so this is still partial extension rather than complete
+transcript conversion. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle319/cycle319_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle319/cycle319_long_left_terminal_walk.fa` and
+`work/readterm-partial-to-full-cycle319/cycle319_long_left_terminal_walk.eval.tsv`.
+
 Cycle318 adds an opt-in bounded terminal-walk promotion for
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-bounded-terminal-walk-read-kmer-safe-terminal-extension` option is

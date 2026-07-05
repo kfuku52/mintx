@@ -6,6 +6,63 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 319 targets the fullification backlog on the left terminal side. It
+  adds the disabled-by-default
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-long-left-terminal-walk-read-kmer-safe-terminal-extension` gate,
+  inspired by transcript graph assemblers' unique terminal-path continuation
+  but narrowed to MinTx's replay discipline. A row can be promoted only when it
+  is a `walk_candidate`, `terminal_side=left`,
+  `terminal_action=left_terminal_extend`, `walk_stop_reason=dead_end`, has no
+  branch points, passes read-kmer safety, reaches the local edge-count and
+  extension-length floors, has no overrun, and leaves at most the configured
+  residual terminal gap.
+
+  The official Cycle319 replay starts from the Cycle318 FASTA, regenerates
+  terminal targets, probes terminal walks at `walk_k=21` with edge count `2`,
+  and keeps the strict global thresholds (`min_candidate_read_support=3`,
+  `min_candidate_mate_containment_support=3`). It enables the long-left gate
+  with local edge count at least `2`, extension length at least `25`, and
+  remaining gap at most `2000`. Five left-terminal walk groups are selected:
+  AT2G46225.3 adds `93` bases, the shared AT5G61960 isoform row adds `32`
+  bases, AT2G37678.2 adds `27` bases, AT2G37678.1 adds `26` bases, and
+  AT4G03450.2 adds `28` bases. All selected rows have read-kmer safety `pass`,
+  walk edge count `2`, no branches, no overrun, and record
+  `long_left_terminal_walk_read_kmer_safe` support/mate bypass reasons while
+  the global floors stay strict.
+
+  This still does not create a strict full/contained transcript. It does move
+  already recovered partials toward full length with no measured safety
+  regression: selected rows `5`, selected added transcript bases `206`,
+  changed transcripts `15`, interval-improved transcripts `14`,
+  k-mer-improved transcripts `15`, worsened transcripts `0`, terminal gap
+  bases `242275 -> 241842`, precision `1.0`, uncontained `0`, and
+  path-chimeric rate `0.0`. Mean transcript coverage rises
+  `0.23752311140272403 -> 0.2380686549164164`, and truth k-mer recall rises
+  `0.12272334672725224 -> 0.12302035716358448`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle309 | 309 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23569997916433483 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100671 | 1386.7066666666667 |
+  | Cycle318 | 318 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23752311140272403 | 0.12272334672725224 | 1.0 | 0 | 0.0 | 1.19 | 357 | 107916 | 1386.7066666666667 |
+  | Cycle319 | 319 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.2380686549164164 | 0.12302035716358448 | 1.0 | 0 | 0.0 | 1.2066666666666668 | 362 | 109970 | 1385.2633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle319/cycle319_performance_summary.tsv`.
+  The official long-left terminal-walk replay and evaluation are
+  `work/readterm-partial-to-full-cycle319/cycle319_long_left_terminal_walk.fa`
+  and
+  `work/readterm-partial-to-full-cycle319/cycle319_long_left_terminal_walk.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle319/cycle319_long_left_terminal_walk.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle319/cycle319_long_left_terminal_walk.deltas.summary.tsv`.
+  The next backlog is still fullification-focused: `45` high-coverage
+  left-extension transcripts, `1` high-coverage right-extension transcript,
+  and `7` high-coverage extend-then-stitch transcripts. The next pass should
+  convert this new left-terminal sequence into actual full recovery by chaining
+  the terminal walk into mate/pair-window bridge or stitch evidence, rather
+  than widening support floors globally.
 - Cycle 318 moves from direct terminal read overlap to terminal read-graph
   walks, borrowing the unique-path continuation idea from transcript graph
   assemblers but keeping MinTx's replay gate local and auditable. The new
