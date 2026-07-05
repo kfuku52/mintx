@@ -51,6 +51,24 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle291 adds
+`bench/materialize_partial_terminal_extensions.py --allow-append-chained-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension`
+for second-round terminal continuations anchored on a prior materialized
+bounded-conflict extension. The gate requires `--terminal-record-prefix`, a
+materialized terminal-extension chain depth of at least
+`--min-append-chained-bounded-conflict-terminal-depth`, read-kmer safety, paired
+support/mate containment, and the bounded-conflict gap guards; the Cycle291
+official replay tightens the conflict caps to zero after an individually safe
+`AT2G16970.8` continuation showed no aggregate interval gain. On the Arabidopsis
+degraded seed3 replay, the official point applies one `AT1G02010.2` continuation
+from `cycle289_append_bounded_conflict_terminal_extension_5`, shrinking its right
+gap `126 -> 100` and also improving shared `AT1G02010.5/.4` interval coverage.
+Mean transcript coverage rises `0.23192200402558627 -> 0.23202784026064188`,
+while truth k-mer recall, full/contained/full+contained recall, precision,
+uncontained contigs, and path-chimeric rate remain unchanged
+(`0.12037798845414603`, `0.0`, `1.0`, `0`, and `0.0`, respectively). This is a
+small partial-to-less-partial step, not a strict full-recall breakthrough.
+
 Cycle290 adds
 `bench/materialize_partial_terminal_extensions.py --allow-append-near-closed-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension`
 for support-1 near-closed terminal continuations that are shared by an

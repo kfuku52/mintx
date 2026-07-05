@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 291 adds a chained bounded-conflict terminal gate for continuing a
+  materialized Cycle289 bounded-conflict endpoint. The new
+  `--allow-append-chained-bounded-conflict-strong-pair-read-kmer-safe-terminal-extension`
+  promotion requires `--terminal-record-prefix`, a materialized
+  terminal-extension chain depth at least
+  `--min-append-chained-bounded-conflict-terminal-depth`, read-kmer safety,
+  paired support/mate containment, positive support margins, bounded remaining
+  gap, and no overrun. The official replay uses the gate with near and distant
+  conflict caps set to `0` after the broader support-3 `AT2G16970.8` continuation
+  proved precision-safe but aggregate-neutral; this keeps the cycle focused on
+  the one continuation that moves transcript coverage.
+
+  The Cycle291 replay applies 1 appended record: `AT1G02010.2` right +26 bp from
+  `cycle289_append_bounded_conflict_terminal_extension_5`. It shrinks the
+  `AT1G02010.2` right gap `126 -> 100`, and because the added sequence is shared
+  it also improves `AT1G02010.5/.4` interval coverage. Strict full, contained,
+  and full+contained recall remain `0.0`; truth k-mer recall is unchanged, so
+  this is still partial-to-less-partial movement. Mean transcript coverage rises
+  `0.23192200402558627 -> 0.23202784026064188`, precision remains `1.0`,
+  uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle281 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22950146009647548 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91776 | 1387.7233333333334 |
+  | Cycle290 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23192200402558627 | 0.12037798845414603 | 1.0 | 0 | 0.0 | 1.15 | 345 | 99086 | 1386.9833333333333 |
+  | Cycle291 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23202784026064188 | 0.12037798845414603 | 1.0 | 0 | 0.0 | 1.1533333333333333 | 346 | 99318 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle291/cycle291_performance_summary.tsv`.
+  The official chained bounded-conflict terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle291/replay_cycle291_append_chained_bounded_conflict_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle291/cycle291_append_chained_bounded_conflict_terminal_extension.eval.tsv`.
+  Next cycle should stop spending only on short right-end appends if no chained
+  support remains; prioritize a replacement/stitch surface that can reduce the
+  large left gaps still dominating mean largest gap and blocking full recall.
 - Cycle 290 adds a shared near-closed support-1 terminal gate for the isoform
   group case that the Cycle288 singleton-only gate intentionally rejected. The
   new
