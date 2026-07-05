@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 310 focuses the partial-to-full path on isoform-shared terminal-chain
+  reuse rather than another generic terminal relaxation. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-same-gene-exact-closed-materialized-terminal-source` option keeps
+  `--require-materialized-partial-terminal-source` strict by default, but when
+  enabled it permits a same-gene/same-side materialized terminal chain to seed
+  a transcript whose tag does not overlap the source transcript tag, only for
+  exact-closed read-kmer-safe rows and only at or above
+  `--min-same-gene-exact-closed-materialized-terminal-source-chain-depth`.
+  This borrows the isoform-shared terminal reuse idea from transcript graph
+  assemblers while retaining MinTx's explicit read-kmer, mate, and gap-closure
+  checks.
+
+  The official Cycle310 replay starts from the Cycle309 FASTA and regenerates
+  terminal candidates. The strict Cycle309 gates select nothing, because the
+  exact AT2G46225.3 closure is anchored on a Cycle309 AT2G46225.1/2
+  materialized source. Enabling the new same-gene exact-closed source rule
+  selects that one row: `partial_terminal_extension_10`, right side,
+  read support `3`, support margin `3`, distant support margin `3`,
+  mate-containment support `3`, read-kmer safety `pass`, chain depth `1`, and
+  exact gap closure after trimming a 14 bp overrun to the 19 bp target gap.
+  The source record is suppressed, so record count and inflation stay
+  unchanged while bases increase by `19`.
+
+  This is still a safe partial-depth gain rather than a full conversion:
+  full, truth-contained, full+contained, partial, int25/int50/int75, k-mer
+  recall, precision, uncontained, path-chimeric rate, and record inflation are
+  unchanged. Mean transcript coverage rises
+  `0.23569997916433483 -> 0.23575138609074173`. The strict delta summary
+  reports `selected_rows=1`, `selected_added_bases=19`,
+  `interval_improved_transcripts=1`, `interval_worsened_transcripts=0`, and
+  AT2G46225.3 interval coverage moves `0.328734 -> 0.344156` with terminal
+  gap reduced `827 -> 808`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle300 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+  | Cycle309 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23569997916433483 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100671 | 1386.7066666666667 |
+  | Cycle310 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23575138609074173 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100690 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle310/cycle310_performance_summary.tsv`.
+  The official same-gene exact materialized-source replay and evaluation are
+  `work/readterm-partial-to-full-cycle310/cycle310_same_gene_exact_materialized_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle310/cycle310_same_gene_exact_materialized_terminal_extension.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle310/cycle310_same_gene_exact_materialized_terminal_extension.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle310/cycle310_same_gene_exact_materialized_terminal_extension.deltas.summary.tsv`.
 - Cycle 309 keeps the partial-to-full work on exact terminal closure, but makes
   chained terminal-extension replay auditable before widening it. The
   `bench/materialize_partial_terminal_extensions.py` applied/selected TSV now

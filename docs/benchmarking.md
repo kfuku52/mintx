@@ -719,6 +719,19 @@ and source suppression. Full/contained/threshold recall still does not move,
 but AT2G46225.3 interval coverage improves `0.300325 -> 0.328734`, mean
 transcript coverage improves `0.23560528219463786 -> 0.23569997916433483`,
 and precision/uncontained/path-chimeric safety remains unchanged.
+Cycle310 adds an opt-in isoform-shared terminal-chain source rule,
+`--allow-same-gene-exact-closed-materialized-terminal-source`. It keeps
+`--require-materialized-partial-terminal-source` strict by default, but when
+enabled it can reuse a same-gene/same-side materialized terminal chain across
+non-overlapping transcript tags only for exact-closed read-kmer-safe rows and
+only when `terminal_materialized_chain_depth` reaches
+`--min-same-gene-exact-closed-materialized-terminal-source-chain-depth`. The
+official replay selects one AT2G46225.3 right-terminal closure from the
+Cycle309 materialized chain, trims a 14 bp overrun to the exact 19 bp gap, and
+suppresses the source record. Full/contained recall remains `0.0`, but the
+changed transcript improves interval coverage `0.328734 -> 0.344156` and
+terminal gap `827 -> 808` while preserving k-mer recall, precision `1.0`,
+uncontained `0`, path-chimeric `0.0`, and record inflation.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`
