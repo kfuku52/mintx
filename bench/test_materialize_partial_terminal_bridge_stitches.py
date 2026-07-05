@@ -168,6 +168,244 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             replay_names = [record[0].split()[0] for record in read_fasta(replay)]
             self.assertEqual(replay_names, ["other", "partial_terminal_bridge_stitch_1"])
 
+    def test_pair_supported_terminal_rows_are_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nCCCCGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(">bridgeA\nAAAACCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\texact_boundary_pair_support\n"
+                "w1\tseedA\tgene1\ttx1\t\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\t2\n"
+            )
+
+            default_summary = root / "default.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--out",
+                    str(root / "default.tsv"),
+                    "--summary-out",
+                    str(default_summary),
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(default_summary)[0]["terminal_rows"], "0")
+
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-pair-supported-terminal-rows",
+                    "--min-terminal-exact-boundary-pair-support",
+                    "2",
+                    "--out",
+                    str(root / "accepted.tsv"),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(root / "accepted.tsv")[0]
+            self.assertEqual(row["materialization_ready"], "true")
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(summary_row["terminal_rows"], "1")
+            self.assertEqual(summary_row["selected_stitch_rows"], "1")
+            self.assertEqual(summary_row["allow_pair_supported_terminal_rows"], "true")
+            self.assertEqual(
+                summary_row["min_terminal_exact_boundary_pair_support"], "2"
+            )
+
+    def test_cross_label_terminal_rows_are_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nCCCCGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tcycleA\tgene1\ttx1\tsafe\tbridgeA\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(">bridgeA\nAAAACCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tcycleB\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\n"
+            )
+
+            default_summary = root / "default.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--out",
+                    str(root / "default.tsv"),
+                    "--summary-out",
+                    str(default_summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(default_summary)[0]
+            self.assertEqual(summary_row["candidate_pairs"], "0")
+            self.assertEqual(summary_row["selected_stitch_rows"], "0")
+
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-cross-label-terminal-rows",
+                    "--out",
+                    str(root / "accepted.tsv"),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(summary_row["candidate_pairs"], "1")
+            self.assertEqual(summary_row["selected_stitch_rows"], "1")
+            self.assertEqual(summary_row["allow_cross_label_terminal_rows"], "true")
+
+    def test_reverse_complement_terminal_first_stitch_is_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nAAAAGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(">bridgeA\nAAAACCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\n"
+            )
+            summary = root / "summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--allow-reverse-complement-bridge-stitches",
+                    "--allow-terminal-first-stitches",
+                    "--out",
+                    str(root / "stitches.tsv"),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            selected_rows = [
+                row for row in read_tsv(root / "stitches.tsv") if row["selected"] == "true"
+            ]
+            self.assertEqual(len(selected_rows), 1)
+            row = selected_rows[0]
+            self.assertEqual(row["source_orientation"], "-")
+            self.assertEqual(row["stitch_order"], "terminal_to_bridge")
+            self.assertEqual(row["overlap_bases"], "4")
+            self.assertEqual(row["stitch_sequence"], "AAAAGGGGTTTT")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["allow_reverse_complement_bridge_stitches"], "true"
+            )
+            self.assertEqual(summary_row["allow_terminal_first_stitches"], "true")
+
     def test_reports_no_overlap_without_selected_rows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

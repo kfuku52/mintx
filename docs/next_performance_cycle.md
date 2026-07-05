@@ -6,6 +6,63 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 256 keeps the partial-to-full work on the bridge/extend/stitch path,
+  but switches from widening read overlap extension to consolidating already
+  recovered partials. The direct read-thread follow-up from the Cycle255
+  AT4G27830 bridge was explicitly tested first: five single-candidate
+  read-overlap replays from `partial_terminal_mate_bridge_25` raised k-mer
+  recall slightly, but every one lowered precision and introduced one
+  uncontained/chimeric record. Those candidates therefore remain rejected rather
+  than being hidden behind a looser mate-source or pair-supported fraction
+  threshold.
+
+  The mutating Cycle256 path instead extends
+  `bench/materialize_partial_terminal_bridge_stitches.py` so a bridge/terminal
+  micro-stitch can opt into terminal rows that are exact-boundary
+  pair-supported even when `guard_roles` is empty, can pair selected bridges
+  with terminal rows generated in a later replay label for the same gene, and
+  can try reverse-complement bridge orientation plus terminal-first order. This
+  borrows the useful read/path-threading idea from short-read transcript
+  assemblers, but applies it only to a previously accepted mate bridge and a
+  pair-supported terminal partial, not to arbitrary short read overlaps.
+
+  Starting from the official Cycle255 replay, the new opt-in micro-stitch
+  surface evaluates `258` pair-supported terminal rows and `125` terminal
+  segments against the selected Cycle255 bridge. It selects one AT4G27830
+  stitch: the `129` bp terminal record
+  `work|readterm-terminal-walk-select-cycle121|work|readterm-partial-terminal-stitch-cycle119|work|readterm-partial-terminal-stitch-cycle119|MinTx_cp90`
+  followed by the reverse-complemented `156` bp `partial_terminal_mate_bridge_25`
+  across an `11` bp exact overlap. The replay drops both source records and
+  emits one `274` bp `partial_terminal_bridge_stitch_1`. The new stitched
+  record is truth-contained with `0` novel k-mers, `1.0` precision, and hits
+  AT4G27830.1/AT4G27830.2 as a single longer interval (`1508-1782` and
+  `1276-1550`).
+
+  This is still not a full/contained recall breakthrough: full, contained,
+  full+contained, partial, interval25/50/75 recall, and mean transcript
+  coverage are flat versus Cycle255. The gain is a safer consolidation signal:
+  k-mer recall increases from `0.11827843192145268` to
+  `0.11832281279124945`, precision remains `1.0`, uncontained records remain
+  `0`, and path-chimeric rate remains `0.0`, while record inflation improves
+  from `1.0533333333333332` to `1.0466666666666666`. The per-transcript delta
+  guard reports `2` k-mer-improved transcripts, `0` interval/k-mer/status/full
+  losses, and no terminal/largest-gap regression.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle246 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+  | Cycle255 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21712420482399328 | 0.11827843192145268 | 1.0 | 0 | 0.0 | 1.0533333333333332 | 316 | 86376 | 1398.0533333333333 |
+  | Cycle256 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21712420482399328 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0466666666666666 | 314 | 86070 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle256/cycle256_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle256/cycle256_performance_details.tsv`.
+  The next fullization cycle should use this longer truth-contained AT4G27830
+  path as the new anchor and look for a second independent bridge or terminal
+  extension that moves interval75/full/contained recall. The unsafe read-overlap
+  candidate set should remain rejected unless an orthogonal truth-free signal
+  explains the unsupported read k-mers without adding uncontained sequence.
 - Cycle 255 advances the partial-to-full bridge path by adding a separate
   tight-gap pair-supported mate-singleton bridge gate. Cycle254 deliberately
   kept the near-gap singleton gate at gap `<=1`, leaving the safe-looking

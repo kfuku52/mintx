@@ -25,6 +25,8 @@ STITCH_FIELDS = [
     "guard_roles",
     "source_bridge",
     "source_component_record",
+    "source_orientation",
+    "stitch_order",
     "source_bases",
     "target_terminal",
     "target_component_record",
@@ -54,6 +56,11 @@ SUMMARY_FIELDS = [
     "replay_bases",
     "min_overlap",
     "max_overlap",
+    "allow_pair_supported_terminal_rows",
+    "min_terminal_exact_boundary_pair_support",
+    "allow_cross_label_terminal_rows",
+    "allow_reverse_complement_bridge_stitches",
+    "allow_terminal_first_stitches",
     "drop_source_bridges",
     "drop_terminal_records",
     "terminal_drop_policy",
@@ -103,6 +110,41 @@ def main() -> int:
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
     parser.add_argument("--min-overlap", type=int, default=6)
     parser.add_argument("--max-overlap", type=int, default=16)
+    parser.add_argument(
+        "--allow-pair-supported-terminal-rows",
+        action="store_true",
+        help=(
+            "allow terminal rows with exact-boundary pair support even when "
+            "guard_roles does not include safe"
+        ),
+    )
+    parser.add_argument(
+        "--min-terminal-exact-boundary-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum exact_boundary_pair_support required by "
+            "--allow-pair-supported-terminal-rows"
+        ),
+    )
+    parser.add_argument(
+        "--allow-cross-label-terminal-rows",
+        action="store_true",
+        help=(
+            "allow selected bridges and terminal rows with different labels to "
+            "pair when their gene_id matches"
+        ),
+    )
+    parser.add_argument(
+        "--allow-reverse-complement-bridge-stitches",
+        action="store_true",
+        help="also try the reverse-complement bridge sequence when probing stitches",
+    )
+    parser.add_argument(
+        "--allow-terminal-first-stitches",
+        action="store_true",
+        help="also try terminal->bridge order instead of only bridge->terminal",
+    )
     parser.add_argument("--drop-source-bridges", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--drop-terminal-records", action="store_true")
     parser.add_argument(
@@ -127,6 +169,8 @@ def main() -> int:
         parser.error("--min-overlap must be positive")
     if args.max_overlap < args.min_overlap:
         parser.error("--max-overlap must be at least --min-overlap")
+    if args.min_terminal_exact_boundary_pair_support < 0:
+        parser.error("--min-terminal-exact-boundary-pair-support must be non-negative")
 
     component_records = read_fasta(args.component_fasta)
     bridge_rows = filtered_bridge_rows(read_tsv(args.selected_bridges), args)
@@ -199,10 +243,21 @@ def filtered_terminal_rows(rows: list[dict[str, str]], args: argparse.Namespace)
             continue
         if row.get("record_orientation", "+") != "+":
             continue
-        if not has_role(row.get("guard_roles", ""), "safe"):
+        if not terminal_row_is_allowed(row, args):
             continue
         out.append(row)
     return out
+
+
+def terminal_row_is_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    if has_role(row.get("guard_roles", ""), "safe"):
+        return True
+    if not args.allow_pair_supported_terminal_rows:
+        return False
+    return (
+        parse_int(row.get("exact_boundary_pair_support", "0"))
+        >= args.min_terminal_exact_boundary_pair_support
+    )
 
 
 def build_bridge_segments(
@@ -273,20 +328,66 @@ def probe_stitches(
     rows: list[dict[str, str]] = []
     for bridge in bridges:
         for terminal in terminals:
-            if bridge.label != terminal.label or bridge.gene_id != terminal.gene_id:
+            if bridge.gene_id != terminal.gene_id:
                 continue
-            rows.append(probe_stitch(bridge, terminal, args))
+            if (
+                bridge.label != terminal.label
+                and not args.allow_cross_label_terminal_rows
+            ):
+                continue
+            rows.extend(probe_stitches_for_pair(bridge, terminal, args))
+    return rows
+
+
+def probe_stitches_for_pair(
+    bridge: BridgeSegment,
+    terminal: TerminalSegment,
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    bridge_sequences = [("+", bridge.seq)]
+    if args.allow_reverse_complement_bridge_stitches:
+        bridge_sequences.append(("-", reverse_complement(bridge.seq)))
+
+    rows: list[dict[str, str]] = []
+    for orientation, bridge_sequence in bridge_sequences:
+        rows.append(
+            probe_stitch(
+                bridge,
+                terminal,
+                orientation,
+                "bridge_to_terminal",
+                bridge_sequence,
+                terminal.seq,
+                args,
+            )
+        )
+        if args.allow_terminal_first_stitches:
+            rows.append(
+                probe_stitch(
+                    bridge,
+                    terminal,
+                    orientation,
+                    "terminal_to_bridge",
+                    terminal.seq,
+                    bridge_sequence,
+                    args,
+                )
+            )
     return rows
 
 
 def probe_stitch(
     bridge: BridgeSegment,
     terminal: TerminalSegment,
+    source_orientation: str,
+    stitch_order: str,
+    first_sequence: str,
+    second_sequence: str,
     args: argparse.Namespace,
 ) -> dict[str, str]:
-    overlap = suffix_prefix_overlap(bridge.seq, terminal.seq, args.min_overlap)
+    overlap = suffix_prefix_overlap(first_sequence, second_sequence, args.min_overlap)
     ready = args.min_overlap <= overlap <= args.max_overlap
-    sequence = bridge.seq + terminal.seq[overlap:] if ready else ""
+    sequence = first_sequence + second_sequence[overlap:] if ready else ""
     terminal_contained = ready and terminal.seq in sequence
     status = "micro_overlap_stitch" if ready else "no_micro_overlap"
     return {
@@ -298,6 +399,8 @@ def probe_stitch(
         "guard_roles": join_ordered([bridge.guard_roles, terminal.guard_roles]),
         "source_bridge": bridge.bridge_id,
         "source_component_record": bridge.component_record,
+        "source_orientation": source_orientation,
+        "stitch_order": stitch_order,
         "source_bases": str(len(bridge.seq)),
         "target_terminal": terminal.terminal_id,
         "target_component_record": terminal.component_record,
@@ -339,6 +442,8 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             f" label={row['label']}"
             f" gene_id={row['gene_id']}"
             f" source_bridge={row['source_component_record']}"
+            f" source_orientation={row['source_orientation']}"
+            f" stitch_order={row['stitch_order']}"
             f" target_terminal={row['target_component_record']}"
             f" overlap_bases={row['overlap_bases']}"
         )
@@ -404,6 +509,21 @@ def summary_row(
         "replay_bases": str(sum(len(record.seq) for record in replay_records)) if replay_records else "",
         "min_overlap": str(args.min_overlap),
         "max_overlap": str(args.max_overlap),
+        "allow_pair_supported_terminal_rows": (
+            "true" if args.allow_pair_supported_terminal_rows else "false"
+        ),
+        "min_terminal_exact_boundary_pair_support": str(
+            args.min_terminal_exact_boundary_pair_support
+        ),
+        "allow_cross_label_terminal_rows": (
+            "true" if args.allow_cross_label_terminal_rows else "false"
+        ),
+        "allow_reverse_complement_bridge_stitches": (
+            "true" if args.allow_reverse_complement_bridge_stitches else "false"
+        ),
+        "allow_terminal_first_stitches": (
+            "true" if args.allow_terminal_first_stitches else "false"
+        ),
         "drop_source_bridges": "true" if args.drop_source_bridges else "false",
         "drop_terminal_records": "true" if terminal_drop_policy == "always" else "false",
         "terminal_drop_policy": terminal_drop_policy,
@@ -442,6 +562,11 @@ def selection_sort_key(row: dict[str, str]) -> tuple[int, int, str, str]:
         row.get("source_bridge", ""),
         row.get("target_terminal", ""),
     )
+
+
+def reverse_complement(sequence: str) -> str:
+    table = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+    return sequence.translate(table)[::-1].upper()
 
 
 def suffix_prefix_overlap(left: str, right: str, min_overlap: int) -> int:
