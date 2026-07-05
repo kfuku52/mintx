@@ -51,6 +51,37 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle326 adds a left near-full singleton raw-read terminal extension family to
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-left-near-full-singleton-read-kmer-safe-terminal-extension` gate is
+disabled by default and keeps transcript-graph-style terminal read-threading
+local: the row must be a left-terminal candidate with exactly one exact
+supporting read, support margins equal to that singleton support, zero local and
+distant conflicts, enough terminal/read overlap, read-kmer safety, a bounded
+extension length, no gap overrun, and a small positive residual terminal gap.
+The official Cycle326 Arabidopsis degraded replay starts from Cycle325,
+regenerates left-terminal read-overlap candidates on the seed3 reads, then
+materializes only the new singleton gate. It sees `119` left candidates and
+selects one AT1G56233.1 row with `32` added bases, `43` bp terminal/read
+overlap, and `16` bp remaining gap. The selected row improves one transcript,
+with zero interval, k-mer, or status regressions. Terminal and largest-gap sums
+move by `-32`.
+This is the first recent strict full conversion on this panel: full recall moves
+`0.0 -> 0.0033333333333333335`, contained recall remains `0.0`, and
+full-or-contained recall moves `0.0 -> 0.0033333333333333335`. Partial recall
+moves `0.6666666666666666 -> 0.6633333333333333` because that same transcript
+left the partial bucket after becoming full. Mean transcript coverage moves
+`0.24106340818256547 -> 0.24138181614276444`, truth k-mer recall moves
+`0.12552275543751004 -> 0.1256320006554713`, and mean largest gap moves
+`1382.15 -> 1382.0433333333333`. Precision stays `1.0`, uncontained contigs
+stay `0`, and path-chimeric rate stays `0.0`.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle326/cycle326_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle326/cycle326_left_near_full_singleton_read_terminal.fa`
+and
+`work/readterm-partial-to-full-cycle326/cycle326_left_near_full_singleton_read_terminal.eval.tsv`.
+
 Cycle325 adds a long-gap terminal-walk extension family to
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-long-gap-terminal-walk-read-kmer-safe-terminal-extension` gate is

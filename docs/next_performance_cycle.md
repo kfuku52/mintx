@@ -6,6 +6,55 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 326 moves the partial-to-full work from broader terminal walks into a
+  narrow raw-read terminal-threading gate for near-full left-terminal partials.
+  The new `bench/materialize_partial_terminal_extensions.py
+  --allow-left-near-full-singleton-read-kmer-safe-terminal-extension` option is
+  disabled by default and deliberately strict: it accepts only left-terminal
+  candidates with exactly one exact supporting read, both support margins equal
+  to that singleton support, no local or distant conflicts, enough terminal/read
+  overlap, read-kmer safety, a bounded extension-length band, no overrun, and a
+  small positive residual terminal gap. This uses a terminal read-threading idea
+  common in transcript graph assemblers, but keeps MinTx's mutation local and
+  auditable.
+
+  The official replay starts from the Cycle325 FASTA, regenerates left-terminal
+  read-overlap candidates on the same seed3 Arabidopsis degraded reads, then
+  materializes only the new singleton near-full gate. It sees `119` left
+  candidates and selects one AT1G56233.1 row with `32` added bases, `43` bp
+  terminal/read overlap, and `16` bp remaining gap. One transcript improves in
+  interval and k-mer coverage, with zero interval, k-mer, or status regressions.
+  Terminal and largest-gap sums both move by `-32`.
+
+  This is a real but small strict fullification step. Full recall moves from
+  `0.0` to `0.0033333333333333335` (`1 / 300`), contained recall remains
+  `0.0`, and full-or-contained recall moves from `0.0` to
+  `0.0033333333333333335`. Partial recall moves
+  `0.6666666666666666 -> 0.6633333333333333` because the recovered AT1G56233.1
+  transcript leaves the partial bucket after becoming full. Mean coverage moves
+  `0.24106340818256547 -> 0.24138181614276444`, truth k-mer recall moves
+  `0.12552275543751004 -> 0.1256320006554713`, mean largest gap moves
+  `1382.15 -> 1382.0433333333333`, precision remains `1.0`, uncontained
+  remains `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle316 | 316 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23705660065042952 | 0.1224980284652071 | 1.0 | 0 | 0.0 | 1.1766666666666667 | 353 | 105977 | 1386.7066666666667 |
+  | Cycle325 | 325 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24106340818256547 | 0.12552275543751004 | 1.0 | 0 | 0.0 | 1.3166666666666667 | 395 | 118577 | 1382.15 |
+  | Cycle326 | 326 | 0.0033333333333333335 | 0.0 | 0.0033333333333333335 | 0.6633333333333333 | 0.42 | 0.17666666666666667 | 0.06 | 0.24138181614276444 | 0.1256320006554713 | 1.0 | 0 | 0.0 | 1.32 | 396 | 118752 | 1382.0433333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle326/cycle326_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle326/cycle326_left_near_full_singleton_read_terminal.fa`,
+  `work/readterm-partial-to-full-cycle326/cycle326_left_near_full_singleton_read_terminal.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle326/cycle326_left_near_full_singleton_read_terminal.selected.tsv`.
+  The next pass should use the new Cycle326 completion plan to continue the
+  same conversion path before broadening it: the remaining high-coverage
+  terminal-extension backlog is `44` left-terminal transcripts including `13`
+  near-full partials, plus `1` right-terminal transcript and `7`
+  extend-then-stitch mixed transcripts.
 - Cycle 325 moves the partial-to-full work back onto local terminal walks for
   long unresolved endpoint gaps. The new
   `bench/materialize_partial_terminal_extensions.py

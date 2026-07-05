@@ -112,6 +112,8 @@ SUMMARY_FIELDS = [
     "applied_near_exact_chained_read_kmer_safe_rows",
     "near_full_conflict_free_read_kmer_safe_rows",
     "applied_near_full_conflict_free_read_kmer_safe_rows",
+    "left_near_full_singleton_read_kmer_safe_rows",
+    "applied_left_near_full_singleton_read_kmer_safe_rows",
     "bounded_terminal_walk_read_kmer_safe_rows",
     "applied_bounded_terminal_walk_read_kmer_safe_rows",
     "long_gap_terminal_walk_read_kmer_safe_rows",
@@ -184,6 +186,7 @@ SUMMARY_FIELDS = [
     "allow_exact_closed_read_kmer_safe_terminal_extension",
     "allow_near_exact_chained_read_kmer_safe_terminal_extension",
     "allow_near_full_conflict_free_read_kmer_safe_terminal_extension",
+    "allow_left_near_full_singleton_read_kmer_safe_terminal_extension",
     "allow_bounded_terminal_walk_read_kmer_safe_terminal_extension",
     "allow_long_gap_terminal_walk_read_kmer_safe_terminal_extension",
     "allow_long_left_terminal_walk_read_kmer_safe_terminal_extension",
@@ -221,6 +224,11 @@ SUMMARY_FIELDS = [
     "min_near_full_conflict_free_read_kmer_safe_gap_closed_fraction",
     "min_near_full_conflict_free_read_kmer_safe_extension_bases",
     "max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases",
+    "min_left_near_full_singleton_read_kmer_safe_overlap_bases",
+    "min_left_near_full_singleton_read_kmer_safe_gap_closed_fraction",
+    "min_left_near_full_singleton_read_kmer_safe_extension_bases",
+    "max_left_near_full_singleton_read_kmer_safe_extension_bases",
+    "max_left_near_full_singleton_read_kmer_safe_gap_remaining_bases",
     "min_bounded_terminal_walk_read_kmer_safe_edge_count",
     "min_bounded_terminal_walk_read_kmer_safe_gap_closed_fraction",
     "min_bounded_terminal_walk_read_kmer_safe_extension_bases",
@@ -438,6 +446,15 @@ def main() -> int:
             "allow high-support conflict-free read-kmer-safe terminal extensions "
             "that nearly close the reported terminal gap even when no supporting "
             "mate is contained by the extended record"
+        ),
+    )
+    parser.add_argument(
+        "--allow-left-near-full-singleton-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow a singleton left-terminal read-overlap extension only when it "
+            "is conflict-free, read-kmer-safe, nearly closes the terminal gap, "
+            "and leaves a bounded positive residual gap"
         ),
     )
     parser.add_argument(
@@ -763,6 +780,51 @@ def main() -> int:
         help=(
             "maximum remaining terminal-gap bases for "
             "--allow-near-full-conflict-free-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-left-near-full-singleton-read-kmer-safe-overlap-bases",
+        type=int,
+        default=40,
+        help=(
+            "minimum read/terminal overlap bases for "
+            "--allow-left-near-full-singleton-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-left-near-full-singleton-read-kmer-safe-gap-closed-fraction",
+        type=float,
+        default=0.6,
+        help=(
+            "minimum gap-closed fraction for "
+            "--allow-left-near-full-singleton-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-left-near-full-singleton-read-kmer-safe-extension-bases",
+        type=int,
+        default=30,
+        help=(
+            "minimum extension bases for "
+            "--allow-left-near-full-singleton-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-left-near-full-singleton-read-kmer-safe-extension-bases",
+        type=int,
+        default=40,
+        help=(
+            "maximum extension bases for "
+            "--allow-left-near-full-singleton-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-left-near-full-singleton-read-kmer-safe-gap-remaining-bases",
+        type=int,
+        default=20,
+        help=(
+            "maximum remaining terminal-gap bases for "
+            "--allow-left-near-full-singleton-read-kmer-safe-terminal-extension"
         ),
     )
     parser.add_argument(
@@ -1397,6 +1459,29 @@ def main() -> int:
     if args.max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases < 0:
         parser.error(
             "--max-near-full-conflict-free-read-kmer-safe-gap-remaining-bases must be non-negative"
+        )
+    if args.min_left_near_full_singleton_read_kmer_safe_overlap_bases < 1:
+        parser.error(
+            "--min-left-near-full-singleton-read-kmer-safe-overlap-bases must be positive"
+        )
+    if args.min_left_near_full_singleton_read_kmer_safe_gap_closed_fraction < 0:
+        parser.error(
+            "--min-left-near-full-singleton-read-kmer-safe-gap-closed-fraction must be non-negative"
+        )
+    if args.min_left_near_full_singleton_read_kmer_safe_extension_bases < 0:
+        parser.error(
+            "--min-left-near-full-singleton-read-kmer-safe-extension-bases must be non-negative"
+        )
+    if (
+        args.max_left_near_full_singleton_read_kmer_safe_extension_bases
+        < args.min_left_near_full_singleton_read_kmer_safe_extension_bases
+    ):
+        parser.error(
+            "--max-left-near-full-singleton-read-kmer-safe-extension-bases must be at least the singleton minimum"
+        )
+    if args.max_left_near_full_singleton_read_kmer_safe_gap_remaining_bases < 0:
+        parser.error(
+            "--max-left-near-full-singleton-read-kmer-safe-gap-remaining-bases must be non-negative"
         )
     if args.min_bounded_terminal_walk_read_kmer_safe_edge_count < 1:
         parser.error(
@@ -2284,6 +2369,11 @@ def read_kmer_safe_promotion_reason(
     ):
         return "near_full_conflict_free_read_kmer_safe_terminal_extension"
     if (
+        args.allow_left_near_full_singleton_read_kmer_safe_terminal_extension
+        and left_near_full_singleton_read_kmer_safe_terminal_extension(row, args)
+    ):
+        return "left_near_full_singleton_read_kmer_safe_terminal_extension"
+    if (
         args.allow_bounded_terminal_walk_read_kmer_safe_terminal_extension
         and bounded_terminal_walk_read_kmer_safe_terminal_extension(row, args)
     ):
@@ -2367,6 +2457,38 @@ def near_full_conflict_free_read_kmer_safe_terminal_extension(
         and remaining > 0
         and remaining
         <= args.max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases
+        and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def left_near_full_singleton_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    support = candidate_read_support(row)
+    extension_bases = candidate_extension_bases(row)
+    remaining = candidate_gap_remaining_bases(row)
+    return (
+        row.get("status") == "candidate"
+        and row.get("terminal_side", "") == "left"
+        and row.get("terminal_action", "") == "left_terminal_extend"
+        and support == 1
+        and parse_int(row.get("exact_read_support", "0")) == support
+        and candidate_support_margin(row) == support
+        and candidate_distant_support_margin(row) == support
+        and parse_int(row.get("conflicting_read_count", "0")) == 0
+        and distant_conflicting_read_count(row) == 0
+        and parse_int(row.get("overlap_bases", "0"))
+        >= args.min_left_near_full_singleton_read_kmer_safe_overlap_bases
+        and candidate_gap_closed_fraction(row)
+        >= args.min_left_near_full_singleton_read_kmer_safe_gap_closed_fraction
+        and extension_bases
+        >= args.min_left_near_full_singleton_read_kmer_safe_extension_bases
+        and extension_bases
+        <= args.max_left_near_full_singleton_read_kmer_safe_extension_bases
+        and remaining > 0
+        and remaining
+        <= args.max_left_near_full_singleton_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
     )
 
@@ -2802,6 +2924,8 @@ def support_gate_bypass_reason(
 ) -> str:
     if append_bounded_conflict_strong_pair_gate_bypass_allowed(row, safety, args):
         return "append_bounded_conflict_strong_pair_read_kmer_safe"
+    if left_near_full_singleton_read_kmer_safe_gate_bypass_allowed(row, safety, args):
+        return "left_near_full_singleton_read_kmer_safe"
     if bounded_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
         return "bounded_terminal_walk_read_kmer_safe"
     if long_gap_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
@@ -2897,6 +3021,8 @@ def mate_containment_bypass_reason(
 ) -> str:
     if append_bounded_conflict_strong_pair_gate_bypass_allowed(row, safety, args):
         return "append_bounded_conflict_strong_pair_read_kmer_safe"
+    if left_near_full_singleton_read_kmer_safe_gate_bypass_allowed(row, safety, args):
+        return "left_near_full_singleton_read_kmer_safe"
     if bounded_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
         return "bounded_terminal_walk_read_kmer_safe"
     if long_gap_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
@@ -2942,6 +3068,21 @@ def near_full_conflict_free_read_kmer_safe_mate_bypass_allowed(
     if args.read_kmer_safety_k <= 0 or not safety.passes:
         return False
     return near_full_conflict_free_read_kmer_safe_terminal_extension(row, args)
+
+
+def left_near_full_singleton_read_kmer_safe_gate_bypass_allowed(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> bool:
+    if (
+        row.get("read_kmer_safe_promotion_reason", "")
+        != "left_near_full_singleton_read_kmer_safe_terminal_extension"
+    ):
+        return False
+    if args.read_kmer_safety_k <= 0 or not safety.passes:
+        return False
+    return left_near_full_singleton_read_kmer_safe_terminal_extension(row, args)
 
 
 def bounded_terminal_walk_read_kmer_safe_gate_bypass_allowed(
@@ -3205,6 +3346,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "near_full_conflict_free_read_kmer_safe_terminal_extension"
     ]
+    left_near_full_singleton_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "left_near_full_singleton_read_kmer_safe_terminal_extension"
+    ]
     bounded_terminal_walk_read_kmer_safe = [
         row
         for row in applied_rows
@@ -3421,6 +3568,15 @@ def summary_row(
             sum(
                 row.get("status") == "applied"
                 for row in near_full_conflict_free_read_kmer_safe
+            )
+        ),
+        "left_near_full_singleton_read_kmer_safe_rows": str(
+            len(left_near_full_singleton_read_kmer_safe)
+        ),
+        "applied_left_near_full_singleton_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in left_near_full_singleton_read_kmer_safe
             )
         ),
         "bounded_terminal_walk_read_kmer_safe_rows": str(
@@ -3658,6 +3814,11 @@ def summary_row(
             if args.allow_near_full_conflict_free_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_left_near_full_singleton_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_left_near_full_singleton_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_bounded_terminal_walk_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_bounded_terminal_walk_read_kmer_safe_terminal_extension
@@ -3810,6 +3971,21 @@ def summary_row(
         ),
         "max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases": str(
             args.max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases
+        ),
+        "min_left_near_full_singleton_read_kmer_safe_overlap_bases": str(
+            args.min_left_near_full_singleton_read_kmer_safe_overlap_bases
+        ),
+        "min_left_near_full_singleton_read_kmer_safe_gap_closed_fraction": str(
+            args.min_left_near_full_singleton_read_kmer_safe_gap_closed_fraction
+        ),
+        "min_left_near_full_singleton_read_kmer_safe_extension_bases": str(
+            args.min_left_near_full_singleton_read_kmer_safe_extension_bases
+        ),
+        "max_left_near_full_singleton_read_kmer_safe_extension_bases": str(
+            args.max_left_near_full_singleton_read_kmer_safe_extension_bases
+        ),
+        "max_left_near_full_singleton_read_kmer_safe_gap_remaining_bases": str(
+            args.max_left_near_full_singleton_read_kmer_safe_gap_remaining_bases
         ),
         "min_bounded_terminal_walk_read_kmer_safe_edge_count": str(
             args.min_bounded_terminal_walk_read_kmer_safe_edge_count
