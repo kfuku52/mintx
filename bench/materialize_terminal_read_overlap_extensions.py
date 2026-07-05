@@ -119,6 +119,7 @@ SUMMARY_FIELDS = [
     "min_existing_extension_pair_bypass_component_novel_pair_supported_kmers",
     "min_existing_extension_pair_bypass_component_novel_pair_supported_fraction",
     "allow_zero_novel_terminal_extensions",
+    "zero_novel_reject_existing_sequence",
     "min_zero_novel_extension_overlap_bases",
     "min_zero_novel_extension_mate_source_kmers",
     "min_zero_novel_extension_read_kmer_support_fraction",
@@ -373,6 +374,14 @@ def main() -> int:
             "allow terminal read-overlap extensions with zero component-novel "
             "k-mers when they are strongly anchored by the selected read's mate "
             "and have full read-kmer support"
+        ),
+    )
+    parser.add_argument(
+        "--zero-novel-reject-existing-sequence",
+        action="store_true",
+        help=(
+            "for --allow-zero-novel-terminal-extensions, reject candidates whose "
+            "full extended sequence is already present in another component record"
         ),
     )
     parser.add_argument(
@@ -908,7 +917,12 @@ def extension_row(
     elif extension_bases > args.max_extension_bases:
         reason = "long_extension"
     elif novel <= 0:
-        if zero_novel_terminal_extension_allowed(
+        if (
+            args.zero_novel_reject_existing_sequence
+            and sequence_present(extended, components, exclude=record.name)
+        ):
+            reason = "zero_novel_existing_sequence"
+        elif zero_novel_terminal_extension_allowed(
             overlap,
             mate_source_kmers,
             support_fraction,
@@ -1338,6 +1352,9 @@ def summary_row(
         ),
         "allow_zero_novel_terminal_extensions": str(
             args.allow_zero_novel_terminal_extensions
+        ).lower(),
+        "zero_novel_reject_existing_sequence": str(
+            args.zero_novel_reject_existing_sequence
         ).lower(),
         "min_zero_novel_extension_overlap_bases": str(
             args.min_zero_novel_extension_overlap_bases

@@ -277,6 +277,101 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(row["materialize_reason"], "no_component_novel_kmers")
             self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
 
+    def test_zero_novel_terminal_extension_can_reject_existing_sequence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">source\nCCCCGGGG\n"
+                ">prefix\nAAAACCCC\n"
+                ">carrier\nAAAACCCCGGGG\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nCCCCGGGG\n+\n########\n")
+
+            accepted_out = root / "accepted.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--allow-zero-novel-terminal-extensions",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-mate-source-kmers",
+                    "3",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(root / "accepted.summary.tsv"),
+                ],
+                check=True,
+            )
+            self.assertEqual(
+                [row["selected"] for row in read_tsv(accepted_out)],
+                ["true"],
+            )
+
+            rejected_out = root / "rejected.tsv"
+            rejected_summary = root / "rejected.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--allow-zero-novel-terminal-extensions",
+                    "--zero-novel-reject-existing-sequence",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-mate-source-kmers",
+                    "3",
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(rejected_summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(rejected_out)[0]
+            self.assertEqual(row["materialize_reason"], "zero_novel_existing_sequence")
+            self.assertEqual(row["selected"], "false")
+            summary_row = read_tsv(rejected_summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "0")
+            self.assertEqual(summary_row["zero_novel_reject_existing_sequence"], "true")
+
     def test_can_append_without_dropping_source_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

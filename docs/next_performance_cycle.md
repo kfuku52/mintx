@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 258 tightens the Cycle257 zero-novel terminal closure so it behaves
+  more like a de novo consolidation primitive and less like a broad diagnostic
+  materializer. Cycle257 proved that zero component-novel k-mers plus strong
+  mate/source anchoring can safely reuse existing sequence, but it still
+  selected `23` rows and emitted many no-op closures. The new opt-in
+  `--zero-novel-reject-existing-sequence` rejects a zero-novel candidate when
+  its full extended sequence is already present in another component record.
+  This is truth-free and uses only current assembly sequence containment: a
+  closure still has to pass the existing overlap, mate/source, and read-kmer
+  support floors, but now it must also create a path sequence not already
+  materialized elsewhere.
+
+  Starting from the Cycle257 unique-name bridge replay, the same zero-novel
+  surface now has `14970` candidate rows, `17` ready rows, and selects `13`
+  instead of Cycle257's `23`. It rejects `95` otherwise plausible zero-novel
+  rows as `zero_novel_existing_sequence`. The selected rows still include the
+  AT4G25880 closure responsible for the Cycle257 coverage gain, so the final
+  metrics are unchanged for recall and coverage: full, contained, and
+  full+contained remain `0`; partial remains `0.6533333333333333`; mean
+  transcript coverage remains `0.2172722087942511`; k-mer recall remains
+  `0.11832281279124945`; precision remains `1.0`; uncontained remains `0`;
+  and chimeric remains `0.0`. The useful change is output discipline: assembly
+  bases drop from Cycle257 `87774` to Cycle258 `87168` with no per-transcript
+  interval, k-mer, status, full, or contained loss. This is not a full-recall
+  breakthrough, but it removes low-value materialization before the next
+  multi-record terminal-order proof.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle248 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.2149934596194692 | 0.11628812060672063 | 1.0 | 0 | 0.0 | 1.0233333333333334 | 307 | 84614 | 1398.3333333333333 |
+  | Cycle257 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.2172722087942511 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.05 | 315 | 87774 | 1398.0533333333333 |
+  | Cycle258 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.2172722087942511 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.05 | 315 | 87168 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle258/cycle258_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle258/cycle258_performance_details.tsv`.
+  The next cycle should spend its risk budget on the actual fullization
+  bottleneck: ordering multiple terminal-contained records into one path with
+  paired/read-thread evidence, especially for near-full left-gap transcripts
+  where single-read extension lacks safe 5' prefix support.
 - Cycle 257 focuses on partial-to-full conversion rather than another broad
   read-overlap relaxation. The diagnostic ranking first separated
   terminal-read candidates that could plausibly close an outer transcript gap
