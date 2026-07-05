@@ -732,6 +732,22 @@ suppresses the source record. Full/contained recall remains `0.0`, but the
 changed transcript improves interval coverage `0.328734 -> 0.344156` and
 terminal gap `827 -> 808` while preserving k-mer recall, precision `1.0`,
 uncontained `0`, path-chimeric `0.0`, and record inflation.
+Cycle311 generalizes the mate-confirmed exact-closure support bypass with
+`--max-exact-closed-read-kmer-safe-mate-confirmed-support`, defaulting to `1`
+to preserve the old singleton-only behavior. Setting it to `2` lets a
+read-kmer-safe exact closure with read/mate support `2` bypass the global
+support floor while the base cap, positive support margins, mate evidence, and
+exact gap closure remain mandatory. The official replay selects one
+AT1G19715.1 right-terminal closure from the Cycle308 materialized source,
+trimming a 6 bp overrun to the exact 21 bp gap. Suppressing that source record
+regressed AT1G19715.2, so the accepted Cycle311 replay keeps the source and
+adds the low-support closure as an extra record. Full/contained recall still
+remains `0.0`, but AT1G19715.1 interval coverage improves
+`0.507981 -> 0.512207`, k-mer coverage improves `0.502374 -> 0.506648`, mean
+transcript coverage improves `0.23575138609074173 -> 0.23576547059778402`,
+truth k-mer recall improves `0.12200301107132006 -> 0.12203373628887167`, and
+precision/uncontained/path-chimeric safety remains unchanged at the cost of
+record inflation moving `1.1333333333333333 -> 1.1366666666666667`.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

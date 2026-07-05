@@ -182,6 +182,7 @@ SUMMARY_FIELDS = [
     "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
+    "max_exact_closed_read_kmer_safe_mate_confirmed_support",
     "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases",
     "min_near_closed_read_kmer_safe_gap_closed_fraction",
     "max_near_closed_read_kmer_safe_gap_remaining_bases",
@@ -521,6 +522,15 @@ def main() -> int:
         help=(
             "when non-negative, mate-confirmed singleton support bypasses may add "
             "at most this many terminal-extension bases"
+        ),
+    )
+    parser.add_argument(
+        "--max-exact-closed-read-kmer-safe-mate-confirmed-support",
+        type=int,
+        default=1,
+        help=(
+            "maximum read_support allowed for the exact-closed mate-confirmed "
+            "support bypass; default 1 preserves the singleton-only behavior"
         ),
     )
     parser.add_argument(
@@ -1033,6 +1043,10 @@ def main() -> int:
     if args.max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases < -1:
         parser.error(
             "--max-exact-closed-read-kmer-safe-mate-confirmed-singleton-bases must be at least -1"
+        )
+    if args.max_exact_closed_read_kmer_safe_mate_confirmed_support < 1:
+        parser.error(
+            "--max-exact-closed-read-kmer-safe-mate-confirmed-support must be positive"
         )
     if args.min_append_bounded_conflict_strong_pair_read_support < 0:
         parser.error(
@@ -2126,7 +2140,8 @@ def support_gate_bypass_reason(
         return ""
     if args.read_kmer_safety_k <= 0 or not safety.passes:
         return ""
-    if candidate_read_support(row) != 1:
+    support = candidate_read_support(row)
+    if support < 1 or support > args.max_exact_closed_read_kmer_safe_mate_confirmed_support:
         return ""
     if candidate_support_margin(row) < 1:
         return ""
@@ -2146,7 +2161,9 @@ def support_gate_bypass_reason(
         > args.max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases
     ):
         return ""
-    return "exact_closed_read_kmer_safe_mate_confirmed_singleton"
+    if support == 1:
+        return "exact_closed_read_kmer_safe_mate_confirmed_singleton"
+    return "exact_closed_read_kmer_safe_mate_confirmed_low_support"
 
 
 def mate_containment_bypass_reason(
@@ -2738,6 +2755,9 @@ def summary_row(
         ),
         "allow_exact_closed_read_kmer_safe_mate_bypass": (
             "true" if args.allow_exact_closed_read_kmer_safe_mate_bypass else "false"
+        ),
+        "max_exact_closed_read_kmer_safe_mate_confirmed_support": str(
+            args.max_exact_closed_read_kmer_safe_mate_confirmed_support
         ),
         "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases": str(
             args.max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases

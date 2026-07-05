@@ -6,6 +6,54 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 311 continues the exact terminal-closure path, but targets the
+  support gate instead of broadening sequence ambiguity. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --max-exact-closed-read-kmer-safe-mate-confirmed-support` option generalizes
+  the Cycle308 singleton bypass into a bounded low-support bypass: the default
+  remains `1`, so existing singleton behavior is unchanged, while an explicit
+  value such as `2` can pass exact-closed, read-kmer-safe, mate-confirmed rows
+  that are below the global candidate support floor.
+
+  The official Cycle311 replay starts from the Cycle310 FASTA and regenerates
+  terminal candidates. With current strict gates, no row is selected. Setting
+  `--max-exact-closed-read-kmer-safe-mate-confirmed-support 2` selects one
+  AT1G19715.1 right-terminal closure from
+  `cycle308_singleton_exact_mate_closed_terminal_extension_1`: read support
+  `2`, support margin `2`, distant support margin `2`, mate-containment
+  support `2`, read-kmer safety `pass`, chain depth `1`, and exact gap closure
+  after trimming a 6 bp overrun to the 21 bp target gap. A suppression-mode
+  diagnostic regressed AT1G19715.2, so the accepted Cycle311 replay keeps the
+  source record and appends the closure as an extra record.
+
+  This is still not a full transcript conversion: full, truth-contained,
+  full+contained, partial, int25/int50/int75, precision, uncontained, and
+  path-chimeric rate are unchanged. Mean transcript coverage rises
+  `0.23575138609074173 -> 0.23576547059778402` and truth k-mer recall rises
+  `0.12200301107132006 -> 0.12203373628887167`. The tradeoff is output size:
+  record inflation moves `1.1333333333333333 -> 1.1366666666666667` because
+  the source is retained to avoid isoform regression. The strict delta summary
+  reports `selected_rows=1`, `selected_added_bases=21`,
+  `interval_improved_transcripts=1`, `interval_worsened_transcripts=0`,
+  `kmer_improved_transcripts=1`, and AT1G19715.1 interval coverage moves
+  `0.507981 -> 0.512207`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle301 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+  | Cycle310 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23575138609074173 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100690 | 1386.7066666666667 |
+  | Cycle311 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23576547059778402 | 0.12203373628887167 | 1.0 | 0 | 0.0 | 1.1366666666666667 | 341 | 100983 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle311/cycle311_performance_summary.tsv`.
+  The official bounded low-support exact mate-closed replay and evaluation are
+  `work/readterm-partial-to-full-cycle311/cycle311_low_support_exact_mate_closed_keep_source.fa`
+  and
+  `work/readterm-partial-to-full-cycle311/cycle311_low_support_exact_mate_closed_keep_source.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle311/cycle311_low_support_exact_mate_closed_keep_source.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle311/cycle311_low_support_exact_mate_closed_keep_source.deltas.summary.tsv`.
 - Cycle 310 focuses the partial-to-full path on isoform-shared terminal-chain
   reuse rather than another generic terminal relaxation. The new
   `bench/materialize_partial_terminal_extensions.py
