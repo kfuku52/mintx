@@ -838,6 +838,130 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "0",
         )
 
+    def test_fallback_alternate_walk_evidence_scores_noncurrent_path(self) -> None:
+        terminal = BRIDGES.Segment(
+            kind="terminal",
+            record="terminalA",
+            component_record="terminalA",
+            seq="GGGAAA",
+            terminal_sides="right",
+            label="seedA",
+            gene_id="gene1",
+            transcripts="tx1",
+            guard_roles="safe",
+        )
+        mate = BRIDGES.Segment(
+            kind="mate",
+            record="mate1",
+            component_record="mate1",
+            seq="TTTCCC",
+            terminal_sides="",
+            label="seedA",
+            gene_id="gene1",
+            transcripts="tx1",
+            guard_roles="safe",
+        )
+        args = SimpleNamespace(
+            max_extension_bases=12,
+            max_states=1000,
+            max_paths=8,
+            ready_min_path_edge_count=99,
+            require_safe=True,
+            scan_revcomp_reads=False,
+            fallback_alternate_max_paths=8,
+            fallback_alternate_max_node_visits=4,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+            selected_read_kmer_trim_k=3,
+            selected_read_kmer_trim_min_count=0,
+            selected_read_kmer_trim_ends="both",
+            selected_read_kmer_support_k=3,
+            selected_read_kmer_support_min_count=1,
+            selected_read_unsupported_island_trim="none",
+            selected_component_kmer_k=3,
+            min_selected_component_novel_pair_support=1,
+            min_selected_component_novel_source_pair_support=1,
+            min_selected_component_novel_target_pair_support=1,
+        )
+        source = BRIDGES.OrientedSegment(terminal, "+", terminal.seq)
+        target = BRIDGES.OrientedSegment(mate, "+", mate.seq)
+        graph = {
+            "AAA": {"AAC": 2, "AAG": 2},
+            "AAC": {"ACC": 2},
+            "ACC": {"CCT": 2},
+            "CCT": {"CTT": 2},
+            "CTT": {"TTT": 2},
+            "AAG": {"AGG": 2},
+            "AGG": {"GGT": 2},
+            "GGT": {"GTT": 2},
+            "GTT": {"TTT": 2},
+        }
+        current_walk = BRIDGES.WalkPath(
+            sequence="AAACCTTT",
+            extension_bases=5,
+            min_edge_count=2,
+            states_visited=8,
+            paths_found=2,
+            state_limit_hit=False,
+        )
+        row = BRIDGES.result_row(
+            source,
+            target,
+            "fallback_local_walk_bridge",
+            "AAA",
+            "TTT",
+            current_walk,
+            args,
+            [],
+            walk_k=3,
+        )
+        read_pairs = [
+            ("AAA", "AAAGGTTT"),
+            ("TTT", "AAAGGTTT"),
+        ]
+        pair_kmer_sets = BRIDGES.selected_component_read_pair_kmer_sets(
+            read_pairs,
+            args,
+        )
+        evidence = BRIDGES.build_component_selection_evidence(
+            [
+                BRIDGES.FastaRecord("terminalA", terminal.seq),
+                BRIDGES.FastaRecord("mate1", mate.seq),
+            ],
+            args,
+            BRIDGES.selected_component_read_pair_counts_from_kmer_sets(pair_kmer_sets),
+            read_pairs,
+            pair_kmer_sets,
+        )
+        BRIDGES.annotate_fallback_alternate_walk_evidence(
+            row,
+            source,
+            target,
+            graph,
+            args,
+            "AAA",
+            "TTT",
+            None,
+            BRIDGES.selected_read_kmer_support_counts(
+                [read for pair in read_pairs for read in pair],
+                args,
+            ),
+            evidence,
+            read_pairs,
+            3,
+        )
+
+        self.assertEqual(row["fallback_alternate_walk_rows"], "1")
+        self.assertEqual(
+            row["fallback_alternate_best_target_pair_supported_base_spans"],
+            "4:10",
+        )
+        self.assertEqual(
+            row["fallback_alternate_best_dual_seed_pair_supported_base_spans"],
+            "4:10",
+        )
+        self.assertEqual(row["fallback_alternate_best_component_novel_kmers"], "4")
+
     def test_source_anchored_zero_extension_stitch_bypasses_seed_extension_and_max_novel(
         self,
     ) -> None:

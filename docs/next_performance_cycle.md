@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 271 starts the partial-to-full conversion attack on the bridge/extend
+  bottleneck by borrowing a core transcript-assembler idea: do not trust the
+  first graph walk just because it exists; enumerate bounded alternate paths
+  and score them with paired-end evidence before promoting a bridge. The
+  fallback terminal-to-mate rescue now has opt-in
+  `--fallback-alternate-max-paths` and
+  `--fallback-alternate-max-node-visits` diagnostics. For each low-k fallback
+  row, the probe enumerates additional local walks on the same fallback graph,
+  excludes the currently emitted bridge sequence, annotates alternate candidates
+  with the existing read/component seed-pair support logic, and reports the best
+  target-seed and dual-source/target-seed supported spans.
+
+  The official Cycle271 probe reuses the Cycle270 candidate surface
+  (`2152` candidate pairs, `50` ready rows, `9` low-k fallback rows) and enables
+  `--fallback-alternate-max-paths 32 --fallback-alternate-max-node-visits 8`.
+  It selects `0` rows, produces an unchanged replay, and every fallback row has
+  `fallback_alternate_walk_rows=0`. In other words, within this bounded
+  traversal the current low-k fallback graph is not hiding an alternate
+  target/dual-supported branch; the next fullization step should move one level
+  upstream to relaxed seed/window discovery or downstream to stitch/extend
+  already recovered partial fragments with mate/order evidence, rather than
+  expecting a better branch inside these exact fallback walks.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle261 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89028 | 1388.9766666666667 |
+  | Cycle270 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle271 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle271/cycle271_performance_summary.tsv`.
+  The alternate fallback probe is
+  `work/readterm-partial-to-full-cycle271/cycle271_alternate_fallback.tsv`,
+  with compact fallback alternate diagnostics in
+  `work/readterm-partial-to-full-cycle271/cycle271_fallback_alternate_diagnostics.tsv`.
 - Cycle 270 localizes where the Cycle269 target/dual paired support appears
   inside low-k fallback bridges. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now reports base spans, prefix bases, and suffix bases for target-seed-supported

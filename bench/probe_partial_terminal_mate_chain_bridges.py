@@ -131,6 +131,18 @@ BRIDGE_FIELDS = [
     "selected_component_novel_dual_seed_pair_supported_base_spans",
     "selected_component_novel_dual_seed_pair_supported_prefix_bases",
     "selected_component_novel_dual_seed_pair_supported_suffix_bases",
+    "fallback_alternate_walk_rows",
+    "fallback_alternate_target_suffix_supported_rows",
+    "fallback_alternate_dual_suffix_supported_rows",
+    "fallback_alternate_best_target_pair_supported_fraction",
+    "fallback_alternate_best_target_pair_supported_base_spans",
+    "fallback_alternate_best_target_pair_supported_suffix_bases",
+    "fallback_alternate_best_dual_seed_pair_supported_fraction",
+    "fallback_alternate_best_dual_seed_pair_supported_base_spans",
+    "fallback_alternate_best_dual_seed_pair_supported_suffix_bases",
+    "fallback_alternate_best_component_novel_kmers",
+    "fallback_alternate_best_walk_extension_bases",
+    "fallback_alternate_best_gap_equivalent_bases",
     "selected_component_contained",
     "selected_component_containing_record_count",
     "selected_component_containing_records",
@@ -209,6 +221,9 @@ SUMMARY_FIELDS = [
     "state_limit_rows",
     "seed_too_short_rows",
     "fallback_local_walk_rows",
+    "fallback_alternate_walk_rows",
+    "fallback_alternate_target_suffix_supported_rows",
+    "fallback_alternate_dual_suffix_supported_rows",
     "carrier_avoidance_candidate_rows",
     "carrier_avoidance_no_accepted_path_rows",
     "carrier_avoidance_accepted_path_rows",
@@ -227,6 +242,8 @@ SUMMARY_FIELDS = [
     "fallback_no_local_walk_max_terminal_gap_bases",
     "fallback_no_local_walk_min_chained_target_candidate_count",
     "fallback_no_local_walk_min_chained_target_overlap_bases",
+    "fallback_alternate_max_paths",
+    "fallback_alternate_max_node_visits",
     "require_selected_terminal_bridge",
     "require_selected_terminal_source",
     "require_selected_terminal_boundary_extension",
@@ -468,6 +485,24 @@ def main() -> int:
         type=int,
         default=50,
         help="minimum chained mate overlap for fallback no-local-walk targets",
+    )
+    parser.add_argument(
+        "--fallback-alternate-max-paths",
+        type=int,
+        default=0,
+        help=(
+            "when positive, enumerate additional fallback local walks and report "
+            "the best read-pair supported alternate path diagnostics"
+        ),
+    )
+    parser.add_argument(
+        "--fallback-alternate-max-node-visits",
+        type=int,
+        default=8,
+        help=(
+            "maximum alternate fallback path prefixes retained per graph node "
+            "while collecting alternate path diagnostics"
+        ),
     )
     parser.add_argument(
         "--require-selected-terminal-bridge",
@@ -1757,6 +1792,16 @@ def main() -> int:
             "--fallback-no-local-walk-min-chained-target-overlap-bases "
             "must be non-negative"
         )
+    if args.fallback_alternate_max_paths < 0:
+        parser.error("--fallback-alternate-max-paths must be non-negative")
+    if (
+        args.fallback_alternate_max_paths > 0
+        and args.fallback_alternate_max_node_visits <= 0
+    ):
+        parser.error(
+            "--fallback-alternate-max-node-visits must be positive when "
+            "--fallback-alternate-max-paths is enabled"
+        )
     if args.min_selected_overlap_equivalent_bases < 0:
         parser.error("--min-selected-overlap-equivalent-bases must be non-negative")
     if (
@@ -2888,7 +2933,7 @@ def fallback_no_local_walk_result_row(
         read_pairs,
         walk_k=fallback_k,
     )
-    return carrier_avoiding_result_row(
+    row = carrier_avoiding_result_row(
         row,
         source,
         target,
@@ -2900,6 +2945,165 @@ def fallback_no_local_walk_result_row(
         read_support_counts,
         component_evidence,
         read_pairs,
+    )
+    annotate_fallback_alternate_walk_evidence(
+        row,
+        source,
+        target,
+        fallback_graph,
+        args,
+        source_seed,
+        target_seed,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+        read_pairs,
+        fallback_k,
+    )
+    return row
+
+
+def annotate_fallback_alternate_walk_evidence(
+    row: dict[str, str],
+    source: OrientedSegment,
+    target: OrientedSegment,
+    graph: dict[str, dict[str, int]],
+    args: argparse.Namespace,
+    source_seed: str,
+    target_seed: str,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str] | None,
+    component_evidence: ComponentSelectionEvidence | None,
+    read_pairs: list[tuple[str, str]] | None,
+    walk_k: int,
+) -> None:
+    max_paths = getattr(args, "fallback_alternate_max_paths", 0)
+    if max_paths <= 0 or read_support_counts is None or component_evidence is None:
+        return
+
+    walks = find_local_walk_candidates(
+        graph,
+        source_seed,
+        target_seed,
+        args.max_extension_bases,
+        args.max_states,
+        max_paths,
+        getattr(args, "fallback_alternate_max_node_visits", 8),
+    )
+    current_sequence = row.get("bridge_sequence", "")
+    candidates = [
+        result_row(
+            source,
+            target,
+            "fallback_local_walk_bridge",
+            source_seed,
+            target_seed,
+            walk,
+            args,
+            read_pairs,
+            walk_k=walk_k,
+        )
+        for walk in walks
+        if not walk.state_limit_hit
+    ]
+    candidates = [
+        candidate
+        for candidate in candidates
+        if candidate.get("bridge_sequence", "") != current_sequence
+    ]
+    if not candidates:
+        return
+
+    annotate_bridge_selection_evidence(
+        candidates,
+        args,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+    )
+    row["fallback_alternate_walk_rows"] = str(len(candidates))
+    row["fallback_alternate_target_suffix_supported_rows"] = str(
+        sum(
+            parse_int(
+                candidate.get(
+                    "selected_component_novel_target_pair_supported_suffix_bases",
+                    "0",
+                )
+            )
+            > 0
+            for candidate in candidates
+        )
+    )
+    row["fallback_alternate_dual_suffix_supported_rows"] = str(
+        sum(
+            parse_int(
+                candidate.get(
+                    "selected_component_novel_dual_seed_pair_supported_suffix_bases",
+                    "0",
+                )
+            )
+            > 0
+            for candidate in candidates
+        )
+    )
+
+    best = sorted(candidates, key=fallback_alternate_candidate_key)[0]
+    row["fallback_alternate_best_target_pair_supported_fraction"] = best.get(
+        "selected_component_novel_target_pair_supported_fraction",
+        "0",
+    )
+    row["fallback_alternate_best_target_pair_supported_base_spans"] = best.get(
+        "selected_component_novel_target_pair_supported_base_spans",
+        "",
+    )
+    row["fallback_alternate_best_target_pair_supported_suffix_bases"] = best.get(
+        "selected_component_novel_target_pair_supported_suffix_bases",
+        "0",
+    )
+    row["fallback_alternate_best_dual_seed_pair_supported_fraction"] = best.get(
+        "selected_component_novel_dual_seed_pair_supported_fraction",
+        "0",
+    )
+    row["fallback_alternate_best_dual_seed_pair_supported_base_spans"] = best.get(
+        "selected_component_novel_dual_seed_pair_supported_base_spans",
+        "",
+    )
+    row["fallback_alternate_best_dual_seed_pair_supported_suffix_bases"] = best.get(
+        "selected_component_novel_dual_seed_pair_supported_suffix_bases",
+        "0",
+    )
+    row["fallback_alternate_best_component_novel_kmers"] = best.get(
+        "selected_component_novel_kmers",
+        "0",
+    )
+    row["fallback_alternate_best_walk_extension_bases"] = best.get(
+        "walk_extension_bases",
+        "0",
+    )
+    row["fallback_alternate_best_gap_equivalent_bases"] = best.get(
+        "gap_equivalent_bases",
+        "0",
+    )
+
+
+def fallback_alternate_candidate_key(row: dict[str, str]) -> tuple:
+    return (
+        -parse_int(
+            row.get("selected_component_novel_dual_seed_pair_supported_suffix_bases", "0")
+        ),
+        -parse_float(
+            row.get("selected_component_novel_dual_seed_pair_supported_fraction", "0")
+        ),
+        -parse_int(
+            row.get("selected_component_novel_target_pair_supported_suffix_bases", "0")
+        ),
+        -parse_float(
+            row.get("selected_component_novel_target_pair_supported_fraction", "0")
+        ),
+        -parse_int(row.get("path_min_edge_count", "0")),
+        parse_int(row.get("selected_component_novel_kmers", "0")),
+        parse_int(row.get("gap_equivalent_bases", "0")),
+        parse_int(row.get("walk_extension_bases", "0")),
     )
 
 
@@ -3085,6 +3289,34 @@ def result_row(
         "selected_component_existing_kmers": "0",
         "selected_component_novel_kmers": "0",
         "selected_component_novel_fraction": "0",
+        "selected_component_novel_pair_supported_kmers": "0",
+        "selected_component_novel_pair_supported_fraction": "0",
+        "selected_component_novel_source_pair_supported_kmers": "0",
+        "selected_component_novel_source_pair_supported_fraction": "0",
+        "selected_component_novel_single_source_pair_supported_kmers": "0",
+        "selected_component_novel_single_source_pair_supported_fraction": "0",
+        "selected_component_novel_target_pair_supported_kmers": "0",
+        "selected_component_novel_target_pair_supported_fraction": "0",
+        "selected_component_novel_dual_seed_pair_supported_kmers": "0",
+        "selected_component_novel_dual_seed_pair_supported_fraction": "0",
+        "selected_component_novel_target_pair_supported_base_spans": "",
+        "selected_component_novel_target_pair_supported_prefix_bases": "0",
+        "selected_component_novel_target_pair_supported_suffix_bases": "0",
+        "selected_component_novel_dual_seed_pair_supported_base_spans": "",
+        "selected_component_novel_dual_seed_pair_supported_prefix_bases": "0",
+        "selected_component_novel_dual_seed_pair_supported_suffix_bases": "0",
+        "fallback_alternate_walk_rows": "0",
+        "fallback_alternate_target_suffix_supported_rows": "0",
+        "fallback_alternate_dual_suffix_supported_rows": "0",
+        "fallback_alternate_best_target_pair_supported_fraction": "0",
+        "fallback_alternate_best_target_pair_supported_base_spans": "",
+        "fallback_alternate_best_target_pair_supported_suffix_bases": "0",
+        "fallback_alternate_best_dual_seed_pair_supported_fraction": "0",
+        "fallback_alternate_best_dual_seed_pair_supported_base_spans": "",
+        "fallback_alternate_best_dual_seed_pair_supported_suffix_bases": "0",
+        "fallback_alternate_best_component_novel_kmers": "0",
+        "fallback_alternate_best_walk_extension_bases": "0",
+        "fallback_alternate_best_gap_equivalent_bases": "0",
         "selected_component_contained": "false",
         "selected_component_containing_record_count": "0",
         "selected_component_containing_records": "",
@@ -5650,6 +5882,25 @@ def summary_row(
         "state_limit_rows": str(counts.get("state_limit", 0)),
         "seed_too_short_rows": str(counts.get("seed_too_short", 0)),
         "fallback_local_walk_rows": str(counts.get("fallback_local_walk_bridge", 0)),
+        "fallback_alternate_walk_rows": str(
+            sum(parse_int(row.get("fallback_alternate_walk_rows", "0")) for row in rows)
+        ),
+        "fallback_alternate_target_suffix_supported_rows": str(
+            sum(
+                parse_int(
+                    row.get("fallback_alternate_target_suffix_supported_rows", "0")
+                )
+                for row in rows
+            )
+        ),
+        "fallback_alternate_dual_suffix_supported_rows": str(
+            sum(
+                parse_int(
+                    row.get("fallback_alternate_dual_suffix_supported_rows", "0")
+                )
+                for row in rows
+            )
+        ),
         "carrier_avoidance_candidate_rows": str(
             sum(row.get("carrier_avoidance_status", "") != "" for row in rows)
         ),
@@ -5718,6 +5969,12 @@ def summary_row(
                 "fallback_no_local_walk_min_chained_target_overlap_bases",
                 "",
             )
+        ),
+        "fallback_alternate_max_paths": str(
+            getattr(args, "fallback_alternate_max_paths", "")
+        ),
+        "fallback_alternate_max_node_visits": str(
+            getattr(args, "fallback_alternate_max_node_visits", "")
         ),
         "require_selected_terminal_bridge": (
             "true" if args.require_selected_terminal_bridge else "false"
