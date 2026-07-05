@@ -110,6 +110,8 @@ SUMMARY_FIELDS = [
     "applied_near_exact_chained_read_kmer_safe_rows",
     "strong_pair_read_kmer_safe_rows",
     "applied_strong_pair_read_kmer_safe_rows",
+    "trimmed_strong_pair_exact_read_kmer_safe_rows",
+    "applied_trimmed_strong_pair_exact_read_kmer_safe_rows",
     "support_bypassed_rows",
     "applied_support_bypassed_rows",
     "mate_containment_bypassed_rows",
@@ -140,6 +142,7 @@ SUMMARY_FIELDS = [
     "allow_exact_closed_read_kmer_safe_terminal_extension",
     "allow_near_exact_chained_read_kmer_safe_terminal_extension",
     "allow_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
@@ -152,6 +155,7 @@ SUMMARY_FIELDS = [
     "min_strong_pair_read_kmer_safe_mate_containment_support",
     "min_strong_pair_read_kmer_safe_gap_closed_fraction",
     "max_strong_pair_read_kmer_safe_gap_remaining_bases",
+    "max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
     "max_extension_novel_read_kmers",
@@ -323,6 +327,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-trimmed-strong-pair-exact-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow non-safe-role candidates when a bounded overrun trim makes "
+            "the extension exactly close the terminal gap, extension-boundary "
+            "k-mers pass read-kmer safety, and paired-read support is strong"
+        ),
+    )
+    parser.add_argument(
         "--allow-component-novel-pair-supported",
         action="store_true",
         help=(
@@ -401,6 +414,11 @@ def main() -> int:
         "--max-strong-pair-read-kmer-safe-gap-remaining-bases",
         type=int,
         default=25,
+    )
+    parser.add_argument(
+        "--max-trimmed-strong-pair-exact-read-kmer-safe-overrun-bases",
+        type=int,
+        default=10,
     )
     parser.add_argument(
         "--allow-walk-candidates",
@@ -679,6 +697,10 @@ def main() -> int:
     if args.max_strong_pair_read_kmer_safe_gap_remaining_bases < 0:
         parser.error(
             "--max-strong-pair-read-kmer-safe-gap-remaining-bases must be non-negative"
+        )
+    if args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases < 0:
+        parser.error(
+            "--max-trimmed-strong-pair-exact-read-kmer-safe-overrun-bases must be non-negative"
         )
     if args.min_candidate_read_support < 0:
         parser.error("--min-candidate-read-support must be non-negative")
@@ -1195,6 +1217,11 @@ def read_kmer_safe_promotion_reason(
     if args.allow_read_kmer_safe:
         return "read_kmer_safe"
     if (
+        args.allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension
+        and trimmed_strong_pair_exact_read_kmer_safe_terminal_extension(row, args)
+    ):
+        return "trimmed_strong_pair_exact_read_kmer_safe_terminal_extension"
+    if (
         args.allow_exact_closed_read_kmer_safe_terminal_extension
         and exact_closed_terminal_extension(row)
     ):
@@ -1264,6 +1291,26 @@ def strong_pair_read_kmer_safe_terminal_extension(
         and remaining > 0
         and remaining <= args.max_strong_pair_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def trimmed_strong_pair_exact_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    trimmed_overrun = parse_int(row.get("extension_trimmed_overrun_bases", "0"))
+    return (
+        trimmed_overrun > 0
+        and trimmed_overrun
+        <= args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases
+        and exact_closed_terminal_extension(row)
+        and candidate_read_support(row) >= args.min_strong_pair_read_kmer_safe_support
+        and candidate_support_margin(row)
+        >= args.min_strong_pair_read_kmer_safe_support_margin
+        and candidate_distant_support_margin(row)
+        >= args.min_strong_pair_read_kmer_safe_support_margin
+        and candidate_mate_containment_support(row)
+        >= args.min_strong_pair_read_kmer_safe_mate_containment_support
     )
 
 
@@ -1538,6 +1585,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "strong_pair_read_kmer_safe_terminal_extension"
     ]
+    trimmed_strong_pair_exact_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "trimmed_strong_pair_exact_read_kmer_safe_terminal_extension"
+    ]
     support_bypassed = [
         row
         for row in applied_rows
@@ -1638,6 +1691,15 @@ def summary_row(
         "applied_strong_pair_read_kmer_safe_rows": str(
             sum(row.get("status") == "applied" for row in strong_pair_read_kmer_safe)
         ),
+        "trimmed_strong_pair_exact_read_kmer_safe_rows": str(
+            len(trimmed_strong_pair_exact_read_kmer_safe)
+        ),
+        "applied_trimmed_strong_pair_exact_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in trimmed_strong_pair_exact_read_kmer_safe
+            )
+        ),
         "support_bypassed_rows": str(len(support_bypassed)),
         "applied_support_bypassed_rows": str(
             sum(row.get("status") == "applied" for row in support_bypassed)
@@ -1696,6 +1758,11 @@ def summary_row(
             if args.allow_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_component_novel_pair_supported": (
             "true" if args.allow_component_novel_pair_supported else "false"
         ),
@@ -1733,6 +1800,9 @@ def summary_row(
         ),
         "max_strong_pair_read_kmer_safe_gap_remaining_bases": str(
             args.max_strong_pair_read_kmer_safe_gap_remaining_bases
+        ),
+        "max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases": str(
+            args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases
         ),
         "read_kmer_safety_enabled": "true" if args.read_kmer_safety_k > 0 else "false",
         "read_kmer_safety_k": str(args.read_kmer_safety_k),

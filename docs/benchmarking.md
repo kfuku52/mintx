@@ -51,6 +51,20 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle279 adds
+`bench/materialize_partial_terminal_extensions.py --allow-trimmed-strong-pair-exact-read-kmer-safe-terminal-extension`
+for chained exact terminal cleanup when a read-supported extension overruns the
+reported terminal gap by only a bounded amount. Use it after a strong paired
+terminal source has been materialized, preferably with `--terminal-record-prefix`
+set to that prior cycle's output prefix. Promotion requires a nonzero bounded
+trim, exact closure after trimming, read-kmer safety, support and margin
+thresholds, mate-containment support, and the usual replay precision guards. On
+the Cycle279 Arabidopsis degraded seed3 replay this trims a 29 bp
+`AT3G48330.4;AT3G48330.3` extension to a 22 bp exact closure, raises mean
+transcript coverage `0.22897200347856242 -> 0.22919846115781384`, and keeps
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`.
+
 Cycle278 adds
 `bench/materialize_partial_terminal_extensions.py --allow-strong-pair-read-kmer-safe-terminal-extension`
 for partial-to-full terminal extension when the extension resembles a
