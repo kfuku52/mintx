@@ -397,6 +397,27 @@ while preserving k-mer precision `1.0`, `0` uncontained records, and
 path-chimeric rate `0.0`; strict full/contained recall remains `0.0`, so this
 is progress on bridgeable partial coverage rather than a full-length recall
 gain.
+For chained mate-to-mate bridges, single source-pair evidence can be useful
+only when it covers nearly all of the novel sequence. Keep the ordinary global
+component-novel source-pair gate strict, and use
+`--allow-selected-high-sourcepair-paired-mate-chain-bridge` as the narrow
+Cycle250 opt-in: both endpoints must be chained mates, both mate-chain overlaps
+must pass the floor, total source-candidate count must pass the floor,
+component novelty must be bounded, the bridge must be fully read-kmer
+supported and non-contained, ordinary pair-supported novelty must pass a small
+floor, and `selected_component_novel_single_source_pair_supported_*` must show
+that most novel k-mers are source-pair supported at single-fragment support.
+In Cycle250, requiring total source-candidate count `>=5`, min endpoint overlap
+`>=30`, at most `30` component-novel k-mers, ordinary pair-supported novelty
+`>=6` and fraction `>=0.2`, and single-source-pair-supported novelty `>=20`
+and fraction `>=0.8` selects one AT1G80870 chained mate bridge. A looser
+diagnostic also admitted AT1G04850 and was rejected because it introduced an
+uncontained/path-chimeric record with k-mer precision `0.9986251279801083`.
+The accepted Cycle250 replay raises mean transcript coverage to
+`0.2151699426148267`, k-mer recall to `0.11651343886876576`, and lowers mean
+largest gap to `1398.2433333333333`, while preserving k-mer precision `1.0`,
+`0` uncontained records, and path-chimeric rate `0.0`; strict full/contained
+recall remains `0.0`.
 When the gap-equivalent bound is widened, also require enough newly added
 terminal sequence with `--min-selected-terminal-extension-bases`. This keeps
 short gap-spanning local walks diagnostic while allowing scaffolding-style

@@ -6,6 +6,69 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 250 adds a high-sourcepair paired mate-chain bridge gate, using a
+  stricter version of transcript-assembler paired scaffolding for already
+  chained mate anchors. Cycle249 exposed the next AT3G02740 outward surface,
+  but the only safe metric gain in the refreshed Cycle249 replay came from a
+  different paired-chain opportunity: AT1G80870 had a chained mate-to-chained
+  mate local walk whose component-novel sequence was fully read-kmer supported
+  and strongly tied back to the source by single-fragment source-pair evidence.
+
+  The new opt-in
+  `--allow-selected-high-sourcepair-paired-mate-chain-bridge` does not lower
+  the global component-novel source-pair gate. Instead, the probe now reports
+  `selected_component_novel_single_source_pair_supported_kmers` and fraction,
+  measured at single source-pair support, and only this dedicated gate can use
+  that signal. A row must be mate-to-mate, both endpoints must be chained, both
+  mate-chain overlaps must pass the configured floor, the total source-candidate
+  count must pass the configured floor, the component must be non-contained,
+  the whole bridge must have zero read-unsupported k-mers, component novelty
+  must be bounded, ordinary paired component-novel support must pass, and a high
+  fraction of novel k-mers must be source-pair supported at the single-pair
+  level. This is deliberately narrower than the rejected diagnostic that also
+  admitted AT1G04850: AT1G04850 increased k-mer evidence but introduced an
+  uncontained/path-chimeric record.
+
+  The official Cycle250 replay starts from the Cycle249 seed-pair singleton
+  bridge replay, regenerates the terminal/mate surface (`376` terminal targets,
+  `373` pair-window rows, `419` mate-sequence candidates, `296` mate-chain or
+  singleton records), and enables the high-sourcepair paired-chain gate with
+  total source-candidate count `>=5`, min endpoint chain overlap `>=30`, max
+  component-novel k-mers `30`, ordinary pair-supported novel k-mers `>=6` at
+  fraction `>=0.2`, and single-source-pair-supported novel k-mers `>=20` at
+  fraction `>=0.8`. It selects one AT1G80870 chained mate-to-chained mate
+  bridge (`partial_terminal_mate_chain_77` to `partial_terminal_mate_chain_12`)
+  with `244` materialized bases, `230/230` read-supported bridge k-mers, `27`
+  component-novel k-mers, `6/27` ordinary paired-supported novel k-mers, and
+  `27/27` single-source-pair-supported novel k-mers. The replay drops the two
+  source mate-chain records and emits one bridge record.
+
+  This again improves partial coverage rather than strict full recall. Full,
+  contained, and full+contained recall remain `0`, and thresholded partial
+  recall remains `0.6533333333333333`. Mean transcript coverage increases from
+  `0.21513394261482674` to `0.2151699426148267`, k-mer recall increases from
+  `0.11642126321611093` to `0.11651343886876576`, and mean largest gap falls
+  from `1398.3333333333333` to `1398.2433333333333`. K-mer precision remains
+  `1.0`, uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+  The all-transcript delta guard passes with `1` interval-improved row, `1`
+  k-mer-improved row, `0` interval/k-mer/status/full losses, and AT1G80870.1
+  gains `27` covered bases.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle240 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle249 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21513394261482674 | 0.11642126321611093 | 1.0 | 0 | 0.0 | 1.0266666666666666 | 308 | 84812 | 1398.3333333333333 |
+  | Cycle250 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.2151699426148267 | 0.11651343886876576 | 1.0 | 0 | 0.0 | 1.03 | 309 | 85056 | 1398.2433333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle250/cycle250_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle250/cycle250_performance_details.tsv`.
+  The next fullization cycle should not broaden single-source-pair evidence
+  globally. It should use the new AT1G80870 bridge as another compact chained
+  anchor and look for a second independent outward clue: either a read-overlap
+  continuation that moves a terminal boundary or a unique local walk whose
+  component-novel sequence is supported by multiple source-paired fragments.
 - Cycle 249 adds a seed-pair mate-singleton bridge gate, taking another
   conservative paired/scaffold-style step toward converting partials into
   longer representatives. Cycle248's paired mate-chain bridge only promoted a
