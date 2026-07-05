@@ -51,6 +51,40 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle331 adds a raw-read terminal-overlap exact-closure family to
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension` option is
+disabled by default and handles rows where a supporting read overhang can be
+bounded-trimmed to close the reported terminal gap exactly. These rows are
+reported with a distinct
+`trimmed_exact_closed_read_kmer_safe_terminal_extension` promotion reason, so
+trimmed closure progress is not hidden inside the older generic exact-closed
+counter.
+The official Cycle331 Arabidopsis degraded replay starts from the Cycle330
+guarded mate-chain replay, first applies the Cycle330 safe mate-chain profile
+again to add one paired bridge, then enables the trimmed-exact raw-read gate
+with read-kmer safety `k=25`, read/support/distant-support floors `3`,
+mate-containment floor `1`, exact-closure support bypass up to `6`, and trim
+overrun cap `40`. It selects five trimmed exact terminal closures and trims
+`106` overrun bases. A reverse/zero-novel full-closure diagnostic stayed
+diagnostic because it produced one uncontained/path-chimeric record.
+Cycle331 does not increase strict full recall: full recall remains
+`0.006666666666666667`, contained recall remains `0.0`, and
+full-or-contained recall remains `0.006666666666666667`. The safe movement is
+smaller but measurable: mean transcript coverage moves
+`0.2475455432602682 -> 0.2477833700614489`, k-mer recall moves
+`0.1296911432853451 -> 0.13014519372249667`, precision stays `1.0`,
+uncontained contigs stay `0`, and path-chimeric rate stays `0.0`. Record
+inflation moves `1.41 -> 1.43`, so the next fullization pass should add
+contained-record replacement or source suppression for exact closures rather
+than only appending more extended partial records.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle331/cycle331_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.fa`
+and
+`work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.eval.tsv`.
+
 Cycle330 adds a low-closure/high-novel safety guard to
 `bench/probe_partial_terminal_mate_chain_bridges.py` for wider paired-read
 terminal/mate bridge sweeps. The new
@@ -6568,6 +6602,39 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 331 Performance Snapshot
+
+Cycle 331 is recorded under `work/readterm-partial-to-full-cycle331/`. The
+mutating replay is `cycle331_trimmed_exact_matechain.fa`: it starts from the
+Cycle330 guarded mate-chain assembly, applies one safe Cycle330-profile
+mate-chain bridge, then enables
+`--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension` for raw-read
+terminal overlaps whose overhang can be trimmed to close the terminal gap
+exactly. The gate selected five terminal closures after trimming `106` overrun
+bases and left the reverse/zero-novel full-closure diagnostic rejected because
+that diagnostic produced one uncontained/path-chimeric record.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle321 | 321 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.23928118344438082 | 0.12419132934360694 | 1.0 | 0 | 0.0 | 1.25 | 375 | 113614 | 1383.1 |
+| Cycle330 | 330 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2475455432602682 | 0.1296911432853451 | 1.0 | 0 | 0.0 | 1.41 | 423 | 126317 | 1374.86 |
+| Cycle331 | 331 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128181 | 1374.86 |
+
+Cycle 331 delta versus Cycle 330: strict full, contained, partial, and interval
+recall are unchanged, while mean transcript coverage gains
+`0.0002378268011807` and k-mer recall gains `0.00045405043715157`.
+Four transcripts improve and none regress in the per-transcript audit;
+precision remains `1.0`, uncontained remains `0`, and chimeric remains `0.0`.
+Because record inflation rises from `1.41` to `1.43` without moving strict full
+recall, the next cycle should prioritize direct contained-record replacement or
+source suppression for exact closures before broadening the raw-read gate.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.fa`,
+`work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.eval.tsv`,
+`work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.selected.tsv`,
+and `work/readterm-partial-to-full-cycle331/cycle331_performance_summary.tsv`.
 
 ## Cycle 330 Performance Snapshot
 

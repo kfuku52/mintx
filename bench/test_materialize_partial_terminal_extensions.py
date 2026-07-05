@@ -246,6 +246,78 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["filtered_mate_containment_rows"], "0")
             self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
 
+    def test_trimmed_exact_closed_read_kmer_safe_terminal_extension_is_separate_reason(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGT\t3\t2\t2\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension",
+                    "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["extension_sequence"], "GG")
+            self.assertEqual(rows[0]["extension_trimmed_overrun_bases"], "1")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "trimmed_exact_closed_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["trimmed_exact_closed_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["applied_trimmed_exact_closed_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row[
+                    "allow_trimmed_exact_closed_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+
     def test_near_exact_chained_read_kmer_safe_terminal_extension_bypasses_safe_role(
         self,
     ) -> None:

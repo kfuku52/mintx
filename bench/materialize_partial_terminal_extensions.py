@@ -108,6 +108,8 @@ SUMMARY_FIELDS = [
     "applied_near_closed_read_kmer_safe_rows",
     "exact_closed_read_kmer_safe_rows",
     "applied_exact_closed_read_kmer_safe_rows",
+    "trimmed_exact_closed_read_kmer_safe_rows",
+    "applied_trimmed_exact_closed_read_kmer_safe_rows",
     "near_exact_chained_read_kmer_safe_rows",
     "applied_near_exact_chained_read_kmer_safe_rows",
     "near_full_conflict_free_read_kmer_safe_rows",
@@ -188,6 +190,7 @@ SUMMARY_FIELDS = [
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
     "allow_exact_closed_read_kmer_safe_terminal_extension",
+    "allow_trimmed_exact_closed_read_kmer_safe_terminal_extension",
     "allow_near_exact_chained_read_kmer_safe_terminal_extension",
     "allow_near_full_conflict_free_read_kmer_safe_terminal_extension",
     "allow_left_near_full_singleton_read_kmer_safe_terminal_extension",
@@ -316,6 +319,7 @@ DNA_COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS = {
     "near_closed_read_kmer_safe",
     "exact_closed_read_kmer_safe_terminal_extension",
+    "trimmed_exact_closed_read_kmer_safe_terminal_extension",
     "trimmed_terminal_walk_exact_read_kmer_safe_terminal_extension",
 }
 APPEND_CONFLICT_FREE_SINGLETON_PROMOTION_REASONS = {
@@ -442,6 +446,15 @@ def main() -> int:
         help=(
             "allow non-safe-role candidates when extension-boundary k-mers pass "
             "read-kmer safety and the candidate exactly closes its terminal gap"
+        ),
+    )
+    parser.add_argument(
+        "--allow-trimmed-exact-closed-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow non-safe-role candidates when a bounded overrun trim makes "
+            "a raw read-overlap extension exactly close its terminal gap with "
+            "read-kmer-safe junction context"
         ),
     )
     parser.add_argument(
@@ -2496,6 +2509,11 @@ def read_kmer_safe_promotion_reason(
     ):
         return "conflict_free_long_strong_pair_read_kmer_safe_terminal_extension"
     if (
+        args.allow_trimmed_exact_closed_read_kmer_safe_terminal_extension
+        and trimmed_exact_closed_terminal_extension(row)
+    ):
+        return "trimmed_exact_closed_read_kmer_safe_terminal_extension"
+    if (
         args.allow_exact_closed_read_kmer_safe_terminal_extension
         and exact_closed_terminal_extension(row)
     ):
@@ -2575,6 +2593,13 @@ def exact_closed_terminal_extension(row: dict[str, str]) -> bool:
         candidate_gap_closed_fraction(row) >= 1.0
         and candidate_gap_remaining_bases(row) == 0
         and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def trimmed_exact_closed_terminal_extension(row: dict[str, str]) -> bool:
+    return (
+        exact_closed_terminal_extension(row)
+        and parse_int(row.get("extension_trimmed_overrun_bases", "0")) > 0
     )
 
 
@@ -3588,6 +3613,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "exact_closed_read_kmer_safe_terminal_extension"
     ]
+    trimmed_exact_closed_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "trimmed_exact_closed_read_kmer_safe_terminal_extension"
+    ]
     near_exact_chained_read_kmer_safe = [
         row
         for row in applied_rows
@@ -3817,6 +3848,15 @@ def summary_row(
         "exact_closed_read_kmer_safe_rows": str(len(exact_closed_read_kmer_safe)),
         "applied_exact_closed_read_kmer_safe_rows": str(
             sum(row.get("status") == "applied" for row in exact_closed_read_kmer_safe)
+        ),
+        "trimmed_exact_closed_read_kmer_safe_rows": str(
+            len(trimmed_exact_closed_read_kmer_safe)
+        ),
+        "applied_trimmed_exact_closed_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in trimmed_exact_closed_read_kmer_safe
+            )
         ),
         "near_exact_chained_read_kmer_safe_rows": str(
             len(near_exact_chained_read_kmer_safe)
@@ -4086,6 +4126,11 @@ def summary_row(
         "allow_exact_closed_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_exact_closed_read_kmer_safe_terminal_extension
+            else "false"
+        ),
+        "allow_trimmed_exact_closed_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_trimmed_exact_closed_read_kmer_safe_terminal_extension
             else "false"
         ),
         "allow_near_exact_chained_read_kmer_safe_terminal_extension": (

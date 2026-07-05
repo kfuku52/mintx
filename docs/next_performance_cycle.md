@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 331 turns the partial-to-full work toward raw-read terminal threading
+  used by graph transcript assemblers, but keeps it as a narrow audited
+  MinTx gate. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-trimmed-exact-closed-read-kmer-safe-terminal-extension` option is
+  disabled by default and accepts only read-kmer-safe terminal-overlap rows
+  where a supporting read overhang can be bounded-trimmed to close the reported
+  terminal gap exactly. These rows are recorded with the separate
+  `trimmed_exact_closed_read_kmer_safe_terminal_extension` promotion reason so
+  trimmed exact closures remain visible in summaries.
+
+  The official replay starts from the Cycle330 guarded mate-chain FASTA, first
+  reuses the Cycle330 safe mate-chain profile to add one paired bridge, then
+  applies the trimmed-exact raw-read gate with read-kmer safety `k=25`,
+  read/support/distant-support floors `3`, mate-containment floor `1`,
+  exact-closure support bypass up to `6`, and trim-overrun cap `40`. It selects
+  five trimmed exact terminal closures after trimming `106` overrun bases. A
+  reverse/zero-novel full-closure diagnostic selected two attractive rows but
+  produced one uncontained/chimeric record, so it remains diagnostic rather
+  than an official mutation.
+
+  Full recall remains `0.006666666666666667`, contained recall remains `0.0`,
+  full-or-contained recall remains `0.006666666666666667`, and partial recall
+  remains `0.66`. The useful movement is safe coverage gain: four transcripts
+  improve and none regress, mean transcript coverage moves
+  `0.2475455432602682 -> 0.2477833700614489`, k-mer recall moves
+  `0.1296911432853451 -> 0.13014519372249667`, precision remains `1.0`,
+  uncontained remains `0`, and chimeric remains `0.0`. Record inflation rises
+  `1.41 -> 1.43`, which is the warning sign that appending extended partials
+  alone is no longer enough for strict fullification.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle321 | 321 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.23928118344438082 | 0.12419132934360694 | 1.0 | 0 | 0.0 | 1.25 | 375 | 113614 | 1383.1 |
+  | Cycle330 | 330 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2475455432602682 | 0.1296911432853451 | 1.0 | 0 | 0.0 | 1.41 | 423 | 126317 | 1374.86 |
+  | Cycle331 | 331 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.43 | 429 | 128181 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle331/cycle331_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.fa`,
+  `work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle331/cycle331_trimmed_exact_matechain.selected.tsv`.
+  The next pass should focus on converting already recovered partial sequence
+  into strict full records: add contained-record replacement or source
+  suppression for exact closures, then rerun the high-yield queues from
+  `work/readterm-partial-to-full-cycle331/cycle331_partial_completion_plan.tsv`
+  (`44` high-coverage left-terminal partials, `1` right-terminal partial, and
+  `9` mixed extend-then-stitch partials) with reciprocal mate/overlap evidence.
+
 - Cycle 330 moves the partial-to-full work back into paired terminal/mate
   bridge logic instead of loosening the exhausted single-edge terminal-walk
   path. The new
