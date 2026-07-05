@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 299 moves the partial-to-full work from short terminal-read overlap
+  extension into pair-threaded terminal-overlap stitching between already
+  recovered partial records. `bench/materialize_terminal_overlap_stitches.py`
+  now supports `--preserve-source-record`, plus `--selected-out` and
+  `--drop-list-out`, so a replay can still select a bridge/stitch product while
+  keeping source records that a delta guard marks as regression-sensitive. The
+  selector still reserves every selected source record when `--drop-source-records`
+  is enabled, so preserved sources do not open the door to multiple competing
+  stitches through the same endpoint.
+
+  Starting from Cycle298, the strict pair-threaded overlap-stitch replay found
+  `5` selected stitch products (`850` added overlap-stitch bases) with
+  `0` component-novel k-mers, read-kmer support fraction `1.0`, and pair-thread
+  support at least `2`. Dropping every source record compacted the assembly but
+  worsened three partial transcripts, so the official Cycle299 replay preserves
+  the two regression-sensitive sources:
+  `terminal_read_overlap_extension_51` and
+  `cycle284_append_conflict_free_shared_terminal_extension_5`. With that guard,
+  the replay drops `8` source records, preserves `2`, emits `5` stitch records,
+  and reduces record inflation `1.15 -> 1.14` and evaluated records
+  `345 -> 342` while keeping full/contained/partial recall, mean coverage,
+  k-mer recall, precision, uncontained records, chimeric rate, and largest-gap
+  mean unchanged. This is not full conversion yet; it is a safe consolidation
+  step that turns redundant partial endpoints into bridge/stitch products
+  without losing the partial signal.
+
+  The remaining partial-completion backlog is still `44` left terminal-extend
+  transcripts, `1` right terminal-extend transcript, `6` extend-then-stitch
+  transcripts, and `149` low-coverage expansion partials. The next fullification
+  cycle should use the new selected/drop sidecars plus the AT1G30814 targeted
+  source-ladder probe result: that probe found paired source/target evidence
+  (`best_pair_thread_support=2`) but no 25-mer local walk, so the bridge/stitch
+  search needs either a smaller guarded walk-k or a pair-gap/read-chain segment
+  path rather than another global terminal-overlap relaxation.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle289 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23170889138844913 | 0.12027215714924604 | 1.0 | 0 | 0.0 | 1.1433333333333333 | 343 | 98381 | 1386.9833333333333 |
+  | Cycle298 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100318 | 1386.89 |
+  | Cycle299 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle299/cycle299_performance_summary.tsv`.
+  The official delta-preserved replay/evaluation is
+  `work/readterm-partial-to-full-cycle299/replay_cycle299_delta_preserved_terminal_overlap_stitches.fa`
+  and
+  `work/readterm-partial-to-full-cycle299/cycle299_delta_preserved_terminal_overlap_stitches.eval.tsv`.
+  The strict all-drop regression audit is
+  `work/readterm-partial-to-full-cycle299/cycle299_terminal_overlap_stitches_strict.deltas.summary.tsv`,
+  and the targeted AT1G30814 source-ladder probe is
+  `work/readterm-partial-to-full-cycle299/cycle299_at1g30814_source_ladder_walk.summary.tsv`.
 - Cycle 298 adds a terminal-context read-support audit to
   `bench/materialize_terminal_read_overlap_extensions.py` and wires it to an
   optional paired-end source anchor. Count-backed short-overlap candidates now

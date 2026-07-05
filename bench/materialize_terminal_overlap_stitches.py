@@ -62,6 +62,7 @@ SUMMARY_FIELDS = [
     "selected_bases",
     "selected_added_bases",
     "dropped_source_records",
+    "preserved_source_records",
     "output_records",
     "output_bases",
     "max_overlap_bases",
@@ -80,11 +81,14 @@ SUMMARY_FIELDS = [
     "max_selected_component_novel_kmers",
     "max_selected_stitches",
     "drop_source_records",
+    "preserve_source_records",
     "component_fasta",
     "left_reads",
     "right_reads",
     "out",
+    "selected_out",
     "fasta_out",
+    "drop_list_out",
     "replay_out",
 ]
 
@@ -117,9 +121,20 @@ def main() -> int:
         default=False,
         help="replace source records in the replay FASTA with selected stitches",
     )
+    parser.add_argument(
+        "--preserve-source-record",
+        action="append",
+        default=[],
+        help=(
+            "when --drop-source-records is enabled, keep this selected source "
+            "record in the replay FASTA; may be repeated"
+        ),
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--summary-out", required=True, type=Path)
+    parser.add_argument("--selected-out", type=Path)
     parser.add_argument("--fasta-out", type=Path)
+    parser.add_argument("--drop-list-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
     validate_args(parser, args)
@@ -150,14 +165,18 @@ def main() -> int:
         )
         used_names.add(name)
 
-    drops = dropped_source_records(selected, args.drop_source_records)
+    drops = dropped_source_records(selected, args)
     replay_records = [
         record for record in components if record.name not in drops
     ] + materialized_records(selected)
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
+    if args.selected_out:
+        write_tsv(args.selected_out, selected, OUTPUT_FIELDS)
     if args.fasta_out:
         write_fasta_records(args.fasta_out, materialized_records(selected))
+    if args.drop_list_out:
+        write_drop_list(args.drop_list_out, drops)
     if args.replay_out:
         write_fasta_records(args.replay_out, replay_records)
     write_tsv(
@@ -463,6 +482,7 @@ def summary_row(
         "selected_bases": str(sum(len(row.get("stitch_sequence", "")) for row in selected)),
         "selected_added_bases": str(sum(parse_int(row.get("total_added_bases", "0")) for row in selected)),
         "dropped_source_records": str(len(drops)),
+        "preserved_source_records": str(len(selected_preserved_source_records(selected, args))),
         "output_records": str(len(replay_records)),
         "output_bases": str(sum(len(record.seq) for record in replay_records)),
         "max_overlap_bases": str(max((int(edge["overlap"]) for edge in edges), default=0)),
@@ -483,22 +503,40 @@ def summary_row(
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
         "max_selected_stitches": str(args.max_selected_stitches),
         "drop_source_records": str(args.drop_source_records).lower(),
+        "preserve_source_records": ";".join(sorted(set(args.preserve_source_record))),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),
         "out": str(args.out),
+        "selected_out": str(args.selected_out or ""),
         "fasta_out": str(args.fasta_out or ""),
+        "drop_list_out": str(args.drop_list_out or ""),
         "replay_out": str(args.replay_out or ""),
     }
 
 
-def dropped_source_records(rows: list[dict[str, str]], drop: bool) -> set[str]:
-    if not drop:
-        return set()
+def selected_preserved_source_records(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> set[str]:
+    preserved = set(args.preserve_source_record)
     return {
         name
         for row in rows
         for name in split_values(row.get("source_records", ""))
+        if name in preserved
+    }
+
+
+def dropped_source_records(rows: list[dict[str, str]], args: argparse.Namespace) -> set[str]:
+    if not args.drop_source_records:
+        return set()
+    preserved = set(args.preserve_source_record)
+    return {
+        name
+        for row in rows
+        for name in split_values(row.get("source_records", ""))
+        if name not in preserved
     }
 
 
@@ -592,6 +630,13 @@ def write_fasta_records(path: Path, records: list[FastaRecord]) -> None:
             handle.write(f">{record.header}\n")
             for offset in range(0, len(record.seq), 80):
                 handle.write(record.seq[offset : offset + 80] + "\n")
+
+
+def write_drop_list(path: Path, drops: set[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as handle:
+        for name in sorted(drops):
+            handle.write(name + "\n")
 
 
 def parse_int(raw: str) -> int:

@@ -639,6 +639,16 @@ k-mers show the fragment is still tied to the source context. A short-overlap
 row that has strong novel-pair support but weak mate-source support should stay
 diagnostic until a bridge/stitch proof closes the gap without lowering
 per-transcript coverage.
+For terminal-overlap stitches between existing records,
+`bench/materialize_terminal_overlap_stitches.py --selected-out` and
+`--drop-list-out` write the concrete selected stitch rows and source records
+removed from the replay. When `--drop-source-records` would compact the
+assembly but per-transcript delta review shows a source-specific regression,
+repeat `--preserve-source-record RECORD` to keep that endpoint while still
+emitting the selected stitch and dropping the other sources. Cycle299 uses this
+as a delta-guarded consolidation mode: pair-threaded zero-novel stitches reduce
+record inflation without changing recall or precision, while regression-sensitive
+partial endpoints remain available for the next bridge/stitch pass.
 For chained lower-overlap passes, also require evidence that the extension
 chain remains anchored to the source context. A record materialized earlier in
 the same run should only be extended again when either the new read's mate, or
