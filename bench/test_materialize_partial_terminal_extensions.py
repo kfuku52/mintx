@@ -134,6 +134,7 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             out = root / "out.fa"
             applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
             subprocess.run(
@@ -153,6 +154,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     str(out),
                     "--applied-out",
                     str(applied),
+                    "--selected-out",
+                    str(selected),
                     "--summary-out",
                     str(summary),
                 ],
@@ -198,6 +201,7 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             out = root / "out.fa"
             applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
             subprocess.run(
@@ -220,6 +224,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     str(out),
                     "--applied-out",
                     str(applied),
+                    "--selected-out",
+                    str(selected),
                     "--summary-out",
                     str(summary),
                 ],
@@ -2903,6 +2909,7 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             out = root / "out.fa"
             applied = root / "applied.tsv"
+            selected = root / "selected.tsv"
             summary = root / "summary.tsv"
 
             subprocess.run(
@@ -2919,6 +2926,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     str(out),
                     "--applied-out",
                     str(applied),
+                    "--selected-out",
+                    str(selected),
                     "--summary-out",
                     str(summary),
                 ],
@@ -2932,12 +2941,17 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(rows[0]["reject_reason"], "min_candidate_mate_containment_support")
             self.assertEqual(rows[1]["candidate_id"], "paired")
             self.assertEqual(rows[1]["mate_containment_support"], "2")
+            selected_rows = read_tsv(selected)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["status"], "applied")
+            self.assertEqual(selected_rows[0]["candidate_id"], "paired")
             self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCTT")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["filtered_mate_containment_rows"], "1")
             self.assertEqual(summary_row["applied_rows"], "1")
             self.assertEqual(summary_row["min_candidate_mate_containment_support"], "2")
             self.assertEqual(summary_row["top_mate_containment_support"], "2")
+            self.assertEqual(summary_row["selected_out"], str(selected))
 
     def test_requires_materialized_partial_terminal_source_when_requested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

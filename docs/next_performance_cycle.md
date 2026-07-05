@@ -6,6 +6,53 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 307 shifts the partial-to-full work from the Cycle306 mate-chain stitch
+  into an exact terminal-extension closure, using the same paired/read-thread
+  idea that transcript graph assemblers use to keep extensions tied to their
+  source context. `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--selected-out`, an applied-only TSV sidecar for strict replay-delta
+  accounting; filtered calibration rows remain in `--applied-out` but no longer
+  inflate selected-row counts.
+
+  The official Cycle307 replay starts from the Cycle306 FASTA, reuses the
+  terminal-extension probe, requires read support `>=3`, support margin `>=1`,
+  distant support margin `>=1`, mate-containment support `>=3`, exact gap
+  closure, read-kmer safety, and trims at most `20` bp of overrun. It selects
+  one AT2G46225 right-terminal closure on `partial_terminal_bridge_stitch_3`,
+  trims a 14 bp overrun, suppresses the source record, and appends `35` net bp
+  without increasing record inflation. The selected sidecar therefore reports
+  `selected_rows=1`, not the `227` candidate/read-kmer-safe rows visible in
+  the full applied audit. The changed transcript is AT2G46225.3:
+  interval coverage moves `0.271916 -> 0.300325`, the terminal gap decreases
+  by `35` bp, and there are no interval, k-mer, precision, uncontained, or
+  path-chimeric regressions.
+
+  This is still a partial-depth gain, not a full conversion: full,
+  truth-contained, and full+contained recall remain `0.0`, while mean
+  transcript coverage rises
+  `0.23545106141541708 -> 0.23554575838511407` and precision remains `1.0`.
+  The next fullification target is the remaining opposite-side gap on the same
+  partially recovered transcript family, now with an applied-only accounting
+  path that can support bridge/extend/stitch iteration without overstating
+  progress.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle297 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100318 | 1386.89 |
+  | Cycle306 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23545106141541708 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100563 | 1386.7066666666667 |
+  | Cycle307 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23554575838511407 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100598 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle307/cycle307_performance_summary.tsv`.
+  The official exact mate-contained terminal-extension replay and evaluation
+  are
+  `work/readterm-partial-to-full-cycle307/replay_cycle307_exact_mate_closed_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle307/cycle307_exact_mate_closed_terminal_extension.eval.tsv`.
+  The applied-only selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle307/cycle307_exact_mate_closed_terminal_extension.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle307/cycle307_exact_mate_closed_terminal_extension.deltas.summary.tsv`.
 - Cycle 306 continues the partial-to-full mate-chain/terminal handoff by adding
   an absolute raw-read support floor for component-novel stitch k-mers, matching
   the de Bruijn/read-thread idea used by transcript graph assemblers: a relaxed

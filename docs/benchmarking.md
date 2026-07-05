@@ -679,6 +679,19 @@ stitch k-mers to be supported by raw reads. On the Cycle305 surface, requiring
 at least `10` component-novel 25-mers with 2-read support and fraction `>=0.3`
 selected one extra AT2G46225 stitch, kept all replay records truth-contained,
 and improved mean coverage/k-mer recall without creating a full conversion yet.
+Cycle307 moves that AT2G46225 surface into exact terminal-extension closure.
+`bench/materialize_partial_terminal_extensions.py --selected-out` now writes an
+applied-only sidecar so strict-delta accounting can ignore filtered calibration
+rows that remain visible in `--applied-out`. The official replay requires
+read support `>=3`, mate-containment support `>=3`, support margins `>=1`,
+exact gap closure, read-kmer safety, and at most `20` bp trimmed overrun. It
+selects one right-terminal closure on `partial_terminal_bridge_stitch_3`,
+trims a 14 bp overrun, suppresses the source record, and adds `35` net bp.
+The replay changes one transcript, AT2G46225.3, improving interval coverage
+`0.271916 -> 0.300325` and reducing terminal uncovered bases by `35`, while
+full/contained recall remains `0.0`, precision remains `1.0`, uncontained
+records stay `0`, path-chimeric rate stays `0.0`, and record inflation remains
+`1.1333333333333333`.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

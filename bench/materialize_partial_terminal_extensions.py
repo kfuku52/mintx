@@ -231,6 +231,7 @@ SUMMARY_FIELDS = [
     "suppress_extended_terminal_records",
     "out",
     "applied_out",
+    "selected_out",
 ]
 
 
@@ -922,6 +923,11 @@ def main() -> int:
     parser.add_argument("--record-prefix", default="partial_terminal_extension")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--applied-out", required=True, type=Path)
+    parser.add_argument(
+        "--selected-out",
+        type=Path,
+        help="optional applied-only TSV sidecar for replay-delta accounting",
+    )
     parser.add_argument("--summary-out", required=True, type=Path)
     args = parser.parse_args()
 
@@ -1095,12 +1101,18 @@ def main() -> int:
     )
     write_fasta(args.out, output)
     write_tsv(args.applied_out, applied, APPLIED_FIELDS)
+    if args.selected_out:
+        write_tsv(args.selected_out, applied_only_rows(applied), APPLIED_FIELDS)
     write_tsv(
         args.summary_out,
         [summary_row(records, candidates, output, applied, suppressed, args)],
         SUMMARY_FIELDS,
     )
     return 0
+
+
+def applied_only_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [row for row in rows if row.get("status") == "applied"]
 
 
 def materialize(
@@ -2783,6 +2795,7 @@ def summary_row(
         ),
         "out": str(args.out),
         "applied_out": str(args.applied_out),
+        "selected_out": str(args.selected_out or ""),
     }
 
 
