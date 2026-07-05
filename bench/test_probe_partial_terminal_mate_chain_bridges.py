@@ -3117,6 +3117,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             min_selected_zero_novel_contained_mate_subpath_bases=240,
             min_selected_zero_novel_contained_mate_subpath_path_edge_count=3,
             min_selected_zero_novel_contained_mate_subpath_containing_record_count=2,
+            reject_selected_zero_novel_contained_stitch_subpaths=False,
         )
         row = {
             "source_kind": "mate",
@@ -3148,6 +3149,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "selected_terminal_extension_carrier_duplicate": "false",
             "selected_component_contained": "true",
             "selected_component_containing_record_count": "2",
+            "selected_component_containing_records": "componentA:+:0;componentB:+:17",
             "selected_component_novel_kmers": "0",
             "selected_component_novel_fraction": "0",
             "selected_component_novel_pair_supported_kmers": "0",
@@ -3227,6 +3229,45 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             )
         )
         self.assertFalse(BRIDGES.selected_row_allowed(single_carrier, args))
+
+        args.reject_selected_zero_novel_contained_stitch_subpaths = True
+        plain_carrier = row.copy()
+        self.assertTrue(
+            BRIDGES.zero_novel_contained_mate_subpath_bridge_selection_allowed(
+                plain_carrier,
+                args,
+            )
+        )
+        self.assertFalse(
+            BRIDGES.zero_novel_contained_mate_subpath_stitch_subpath_filtered(
+                plain_carrier,
+                args,
+            )
+        )
+
+        stitch_absorbed = row.copy()
+        stitch_absorbed["selected_component_containing_records"] = (
+            "componentA:+:0;partial_terminal_bridge_stitch_3:+:159"
+        )
+        self.assertTrue(
+            BRIDGES.zero_novel_contained_mate_subpath_base_selection_allowed(
+                stitch_absorbed,
+                args,
+            )
+        )
+        self.assertTrue(
+            BRIDGES.zero_novel_contained_mate_subpath_stitch_subpath_filtered(
+                stitch_absorbed,
+                args,
+            )
+        )
+        self.assertFalse(
+            BRIDGES.zero_novel_contained_mate_subpath_bridge_selection_allowed(
+                stitch_absorbed,
+                args,
+            )
+        )
+        self.assertFalse(BRIDGES.selected_row_allowed(stitch_absorbed, args))
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

@@ -151,6 +151,7 @@ SUMMARY_FIELDS = [
     "selected_paired_mate_chain_bridge_rows",
     "selected_zero_novel_mate_chain_order_bridge_rows",
     "selected_zero_novel_contained_mate_subpath_bridge_rows",
+    "selected_zero_novel_contained_stitch_subpath_filtered_rows",
     "selected_high_sourcepair_paired_mate_chain_bridge_rows",
     "selected_seed_pair_mate_singleton_bridge_rows",
     "selected_low_novel_seed_pair_mate_singleton_bridge_rows",
@@ -281,6 +282,7 @@ SUMMARY_FIELDS = [
     "min_selected_zero_novel_contained_mate_subpath_bases",
     "min_selected_zero_novel_contained_mate_subpath_path_edge_count",
     "min_selected_zero_novel_contained_mate_subpath_containing_record_count",
+    "reject_selected_zero_novel_contained_stitch_subpaths",
     "allow_selected_high_sourcepair_paired_mate_chain_bridge",
     "min_selected_high_sourcepair_paired_mate_chain_total_source_candidate_count",
     "min_selected_high_sourcepair_paired_mate_chain_min_overlap_bases",
@@ -1027,6 +1029,14 @@ def main() -> int:
         help=(
             "minimum existing component records that must contain the selected "
             "subpath sequence"
+        ),
+    )
+    parser.add_argument(
+        "--reject-selected-zero-novel-contained-stitch-subpaths",
+        action="store_true",
+        help=(
+            "reject zero-novel contained mate subpaths already absorbed by an "
+            "existing partial_terminal_bridge_stitch_* record"
         ),
     )
     parser.add_argument(
@@ -3847,6 +3857,12 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_zero_novel_contained_stitch_subpath_filtered_rows": str(
+            sum(
+                zero_novel_contained_mate_subpath_stitch_subpath_filtered(row, args)
+                for row in ready_rows
+            )
+        ),
         "selected_high_sourcepair_paired_mate_chain_bridge_rows": str(
             sum(
                 high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -4881,6 +4897,9 @@ def summary_row(
         "min_selected_zero_novel_contained_mate_subpath_containing_record_count": str(
             args.min_selected_zero_novel_contained_mate_subpath_containing_record_count
         ),
+        "reject_selected_zero_novel_contained_stitch_subpaths": str(
+            args.reject_selected_zero_novel_contained_stitch_subpaths
+        ).lower(),
         "allow_selected_high_sourcepair_paired_mate_chain_bridge": str(
             args.allow_selected_high_sourcepair_paired_mate_chain_bridge
         ).lower(),
@@ -5321,6 +5340,26 @@ def zero_novel_contained_mate_subpath_bridge_selection_allowed(
     args: argparse.Namespace,
     read_trim_counts: Counter[str] | None = None,
 ) -> bool:
+    if not zero_novel_contained_mate_subpath_base_selection_allowed(
+        row,
+        args,
+        read_trim_counts,
+    ):
+        return False
+    if zero_novel_contained_mate_subpath_stitch_subpath_filtered(
+        row,
+        args,
+        read_trim_counts,
+    ):
+        return False
+    return True
+
+
+def zero_novel_contained_mate_subpath_base_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
     if not getattr(args, "allow_selected_zero_novel_contained_mate_subpath_bridge", False):
         return False
     if row.get("source_kind", "") != "mate" or row.get("target_kind", "") != "mate":
@@ -5367,6 +5406,27 @@ def zero_novel_contained_mate_subpath_bridge_selection_allowed(
         if parse_int(row.get(f"{side}_mate_source_candidate_count", "0")) < 1:
             return False
     return True
+
+
+def zero_novel_contained_mate_subpath_stitch_subpath_filtered(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(args, "reject_selected_zero_novel_contained_stitch_subpaths", False):
+        return False
+    if not zero_novel_contained_mate_subpath_base_selection_allowed(
+        row,
+        args,
+        read_trim_counts,
+    ):
+        return False
+    return any(
+        record.startswith("partial_terminal_bridge_stitch_")
+        for record, _orientation, _offset in parse_containing_records(
+            row.get("selected_component_containing_records", "")
+        )
+    )
 
 
 def high_sourcepair_paired_mate_chain_bridge_selection_allowed(
@@ -6670,6 +6730,11 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_zero_novel_mate_chain_order_chained_overlap_bases}"
         )
     if getattr(args, "allow_selected_zero_novel_contained_mate_subpath_bridge", False):
+        stitch_filter = (
+            ";reject_zero_novel_contained_stitch_subpaths"
+            if getattr(args, "reject_selected_zero_novel_contained_stitch_subpaths", False)
+            else ""
+        )
         component_filters += (
             ";allow_zero_novel_contained_mate_subpath_bridge"
             ";zero_novel_contained_mate_subpath_gap>="
@@ -6682,6 +6747,7 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_zero_novel_contained_mate_subpath_path_edge_count}"
             ";zero_novel_contained_mate_subpath_containing_record_count>="
             f"{args.min_selected_zero_novel_contained_mate_subpath_containing_record_count}"
+            f"{stitch_filter}"
         )
     if getattr(args, "allow_selected_high_sourcepair_paired_mate_chain_bridge", False):
         component_filters += (

@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 263 keeps the partial-to-full work on the stitched-path route by
+  preventing a regression that appeared after Cycle262. Regenerating the
+  terminal/mate-chain surface from
+  `work/readterm-partial-to-full-cycle262/replay_cycle262_long_overlap_terminal_stitches.fa`
+  found `6236` candidate pairs and `217` ready rows. Without an additional
+  guard, the existing zero-novel contained mate-subpath selector would
+  reselect `terminal_mate_bridge_candidate_97` as
+  `partial_terminal_mate_bridge_27`: a `346` bp AT3G48330 subpath with zero
+  novel k-mers and precision `1.0`, but already fully absorbed by
+  `partial_terminal_bridge_stitch_3` at offset `159`. Replaying that diagnostic
+  adds a redundant record without improving recall or coverage, raising record
+  inflation from Cycle262 `1.0666666666666667` to `1.07`.
+
+  The implementation adds the opt-in
+  `--reject-selected-zero-novel-contained-stitch-subpaths` guard to
+  `bench/probe_partial_terminal_mate_chain_bridges.py`. The new gate leaves the
+  base zero-novel contained subpath rule intact, but rejects subpaths whose
+  containing-record evidence includes an existing
+  `partial_terminal_bridge_stitch_*` record. The Cycle263 official replay uses
+  this guard, filters `2` stitch-absorbed zero-novel subpath rows, selects `0`
+  new bridges, and stays byte-identical to the Cycle262 replay. This is not a
+  full-recall gain, but it keeps the fullization path from cycling backward
+  into already stitched fragments while the next extension gate targets the
+  remaining AT3G48330 left gap.
+
+  A rejected diagnostic confirms why the guard is needed: candidate 25 would
+  extend `partial_terminal_bridge_stitch_3` to `636` bp, but per-record truth
+  evaluation classifies it as `uncontained` with `21` novel k-mers and
+  precision `0.9656862745098039`; candidate 28 is truth-contained but already
+  equivalent to existing `partial_terminal_extension_19`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle253 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21527849944752148 | 0.11689238321856896 | 1.0 | 0 | 0.0 | 1.04 | 312 | 85782 | 1398.0533333333333 |
+  | Cycle262 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88761 | 1388.9766666666667 |
+  | Cycle263 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88761 | 1388.9766666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle263/cycle263_performance_summary.tsv`,
+  with the rejected no-guard diagnostic in
+  `work/readterm-partial-to-full-cycle263/cycle263_rejected_diagnostic_summary.tsv`.
+  The next cycle should target a genuinely new terminal extension signal rather
+  than another contained subpath: focus on the AT3G48330 stitch left boundary
+  (`139` bp remaining for AT3G48330.2, larger for the other isoforms) and
+  require component-novel candidates to avoid the candidate-25 uncontained
+  profile.
 - Cycle 262 turns the Cycle261 AT3G48330 contained subpath into an actual
   stitched path. The existing
   `bench/materialize_partial_terminal_bridge_stitches.py` had been tuned for
