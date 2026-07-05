@@ -557,6 +557,104 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "true",
             )
 
+    def test_left_tiny_gap_singleton_read_kmer_safe_bypasses_global_floors(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nGGGGGAA\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\tterminal_action\t"
+                "extension_sequence\textension_bases\tgap_bases\tread_support\t"
+                "exact_read_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tleft\tleft_terminal_extend\tGGGGG\t5\t6\t1\t1\t0\t0\t0\t6\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-left-tiny-gap-singleton-read-kmer-safe-terminal-extension",
+                    "--min-left-tiny-gap-singleton-read-kmer-safe-overlap-bases",
+                    "6",
+                    "--min-left-tiny-gap-singleton-read-kmer-safe-gap-closed-fraction",
+                    "0.8",
+                    "--min-left-tiny-gap-singleton-read-kmer-safe-extension-bases",
+                    "5",
+                    "--max-left-tiny-gap-singleton-read-kmer-safe-extension-bases",
+                    "5",
+                    "--max-left-tiny-gap-singleton-read-kmer-safe-gap-remaining-bases",
+                    "1",
+                    "--min-candidate-read-support",
+                    "3",
+                    "--min-candidate-support-margin",
+                    "3",
+                    "--min-candidate-distant-support-margin",
+                    "3",
+                    "--min-candidate-mate-containment-support",
+                    "3",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["gap_remaining_bases"], "1")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "left_tiny_gap_singleton_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(
+                rows[0]["support_bypass_reason"],
+                "left_tiny_gap_singleton_read_kmer_safe",
+            )
+            self.assertEqual(
+                rows[0]["mate_containment_bypass_reason"],
+                "left_tiny_gap_singleton_read_kmer_safe",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "GGGGGAAAACCCC")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["left_tiny_gap_singleton_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["applied_left_tiny_gap_singleton_read_kmer_safe_rows"],
+                "1",
+            )
+            self.assertEqual(summary_row["support_bypassed_rows"], "1")
+            self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
+            self.assertEqual(
+                summary_row[
+                    "allow_left_tiny_gap_singleton_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+
     def test_trimmed_terminal_walk_exact_read_kmer_safe_can_bypass_global_floors(
         self,
     ) -> None:

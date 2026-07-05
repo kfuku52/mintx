@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 328 moves the terminal read-threading work into a narrower tiny-gap
+  singleton left-extension gate. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-left-tiny-gap-singleton-read-kmer-safe-terminal-extension` option is
+  disabled by default and deliberately avoids relaxing the Cycle326 near-full
+  singleton family globally. It accepts only left-terminal read-overlap
+  candidates with exactly one exact supporting read, both support margins equal
+  to that singleton support, zero local and distant conflicts, at least `45` bp
+  terminal/read overlap, read-kmer safety, extension length `20..29`, gap-closed
+  fraction at least `0.8`, no overrun, and a residual terminal gap of at most
+  `5` bp.
+
+  The official replay starts from the Cycle327 FASTA, regenerates terminal
+  targets and left/right read-overlap candidates on the same seed3 Arabidopsis
+  degraded reads, then enables only the left tiny-gap singleton gate. The
+  diagnostic right-terminal trimmed-exact replay selected five rows but changed
+  no interval coverage, so it was not promoted. The official gate selects
+  exactly one AT3G17140.1 left-terminal row with `28` selected
+  transcript-extension bases, `47` bp overlap, `0` read conflicts, read-kmer
+  safety, and `4` bp residual left gap.
+
+  This cycle is honest partial movement, not a new strict fullification. Full
+  recall remains `0.006666666666666667` (`2 / 300`), contained recall remains
+  `0.0`, and full-or-contained recall remains
+  `0.006666666666666667`. Partial recall remains `0.66`. The selected
+  transcript improves from interval coverage `0.383481` to `0.466077`, k-mer
+  coverage `0.323625` to `0.425397`, and terminal gap `209 -> 181`, with zero
+  interval, k-mer, or status regressions. Aggregate mean coverage moves
+  `0.24311354787449616 -> 0.24338886744185112`, k-mer recall moves
+  `0.1261440876146648 -> 0.12623967718038093`, precision remains `1.0`,
+  uncontained remains `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle318 | 318 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23752311140272403 | 0.12272334672725224 | 1.0 | 0 | 0.0 | 1.19 | 357 | 107916 | 1386.7066666666667 |
+  | Cycle327 | 327 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24311354787449616 | 0.1261440876146648 | 1.0 | 0 | 0.0 | 1.3233333333333333 | 397 | 118926 | 1381.5633333333333 |
+  | Cycle328 | 328 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24338886744185112 | 0.12623967718038093 | 1.0 | 0 | 0.0 | 1.3266666666666667 | 398 | 119084 | 1381.5633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle328/cycle328_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle328/cycle328_left_tiny_gap_singleton.fa`,
+  `work/readterm-partial-to-full-cycle328/cycle328_left_tiny_gap_singleton.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle328/cycle328_left_tiny_gap_singleton.selected.tsv`.
+  The next pass should not spend a cycle on the right-terminal trimmed-exact
+  diagnostic unless a replacement/containment signal appears. For full recall,
+  the better target is still bridge/extend/stitch completion of high-coverage
+  terminal partials, especially rows where a left tiny-gap cleanup can be paired
+  with right-side evidence rather than only shrinking one end.
 - Cycle 327 moves the fullification work from terminal-only extension into a
   pair-supported mate-chain ordering bridge. The existing
   `bench/probe_partial_terminal_mate_chain_bridges.py

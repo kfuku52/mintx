@@ -51,6 +51,36 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle328 adds a left tiny-gap singleton raw-read terminal extension family to
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-left-tiny-gap-singleton-read-kmer-safe-terminal-extension` gate is
+disabled by default and is intentionally narrower than lowering the Cycle326
+near-full singleton defaults: it accepts only left-terminal read-overlap
+candidates with exactly one exact supporting read, matching support margins,
+zero local and distant conflicts, at least `45` bp of terminal/read overlap,
+read-kmer safety, extension length `20..29`, gap-closed fraction at least
+`0.8`, no overrun, and a residual terminal gap of at most `5` bp.
+The official Cycle328 Arabidopsis degraded replay starts from the Cycle327
+replay, regenerates terminal targets and left read-overlap candidates on the
+same seed3 reads, then enables only this tiny-gap singleton gate. It selects one
+AT3G17140.1 row with `28` selected transcript-extension bases, `47` bp overlap,
+and a `4` bp residual left gap.
+Cycle328 does not increase strict full recall: full recall remains
+`0.006666666666666667`, contained recall remains `0.0`, and
+full-or-contained recall remains `0.006666666666666667`. The safe gain is
+partial recovery movement: AT3G17140.1 interval coverage moves
+`0.383481 -> 0.466077`, k-mer coverage moves `0.323625 -> 0.425397`, and
+terminal gap moves `209 -> 181`. Aggregate mean transcript coverage moves
+`0.24311354787449616 -> 0.24338886744185112`, k-mer recall moves
+`0.1261440876146648 -> 0.12623967718038093`, precision stays `1.0`,
+uncontained contigs stay `0`, and path-chimeric rate stays `0.0`.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle328/cycle328_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle328/cycle328_left_tiny_gap_singleton.fa`
+and
+`work/readterm-partial-to-full-cycle328/cycle328_left_tiny_gap_singleton.eval.tsv`.
+
 Cycle327 tightens paired mate-chain ordering bridges in
 `bench/probe_partial_terminal_mate_chain_bridges.py`. The existing
 `--allow-selected-paired-mate-chain-bridge` path now has optional
