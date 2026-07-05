@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 323 turns the terminal/mate graph bridge preset from zero-added
+  ordering into one safe boundary-moving mate-source to terminal-target
+  extension. The new
+  `bench/probe_partial_terminal_mate_chain_bridges.py
+  --allow-selected-mate-terminal-pair-supported-extension-bridge` family is
+  enabled by `degraded-terminal-mate-graph-retain-v1`, but it requires a
+  singleton or sufficiently chained mate source, exact-boundary pair support on
+  the terminal target, at least `120` extension bases, terminal gap-closed
+  fraction at least `0.1`, bounded read-unsupported k-mers, and ordinary
+  read-pair support over component-novel k-mers.
+
+  The official replay starts from the Cycle322 FASTA, regenerates terminal
+  targets, terminal pair windows, mate sequences, and mate chains, then reruns
+  the graph-bridge preset. It selects `3` bridge records: two zero-added
+  retained-terminal rows plus one AT3G25717 mate-to-terminal extension. That
+  extension adds `152` bases, moves the AT3G25717 terminal/largest gap
+  `419 -> 267`, and raises interval-25 recall without interval/k-mer/status
+  regressions. The looser `0.05` gap-closed diagnostic also selected AT1G71390
+  but introduced `1` uncontained/chimeric contig, so the official threshold is
+  intentionally `0.1`.
+
+  Full/contained recall remains `0.0`, so this is still partial-to-less-partial
+  progress, not a solved full conversion. The measurable gain is safe:
+  selected added bases `152`, changed transcripts `1`, interval-improved
+  transcripts `1`, k-mer-improved transcripts `1`, interval/k-mer/status
+  worsened transcripts `0`, terminal/largest gap delta `-152`, precision `1.0`,
+  uncontained `0`, and path-chimeric rate `0.0`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle313 | 313 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17666666666666667 | 0.06 | 0.23613916877309737 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.15 | 345 | 102589 | 1386.7066666666667 |
+  | Cycle322 | 322 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4166666666666667 | 0.17666666666666667 | 0.06 | 0.2393205079875221 | 0.12424936586564886 | 1.0 | 0 | 0.0 | 1.26 | 378 | 114322 | 1383.0433333333333 |
+  | Cycle323 | 323 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24020939687641094 | 0.12476828065096494 | 1.0 | 0 | 0.0 | 1.27 | 381 | 115109 | 1382.5366666666666 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle323/cycle323_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle323/cycle323_mate_terminal_pair_supported_extension.replay.fa`,
+  `work/readterm-partial-to-full-cycle323/cycle323_mate_terminal_pair_supported_extension.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle323/cycle323_mate_terminal_pair_supported_extension.selected.tsv`.
+  The next pass should mine the remaining `45` high-coverage left-terminal
+  extension transcripts and prefer candidates that either close at least `0.1`
+  of a terminal gap with pair-supported novel sequence or have target-seed
+  paired support strong enough to avoid the AT1G71390-style uncontained failure.
 - Cycle 322 makes the Cycle321 terminal/mate graph bridge path iterative but
   safer. The new
   `bench/probe_partial_terminal_mate_chain_bridges.py

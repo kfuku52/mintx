@@ -51,6 +51,33 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle323 adds a boundary-moving mate-source to terminal-target graph extension
+family to `bench/probe_partial_terminal_mate_chain_bridges.py`. The new
+`--allow-selected-mate-terminal-pair-supported-extension-bridge` gate is enabled
+by the `degraded-terminal-mate-graph-retain-v1` preset, but only for rows whose
+terminal target has exact-boundary pair support, mate source is a singleton or
+sufficiently chained, terminal extension length is at least `120` bp, terminal
+gap-closed fraction is at least `0.1`, read-unsupported k-mers are bounded, and
+component-novel k-mers have ordinary read-pair support. A looser `0.05`
+gap-closed diagnostic selected AT1G71390 and produced `1` uncontained/chimeric
+contig, so the official gate keeps the stricter `0.1` floor.
+The official Cycle323 Arabidopsis degraded replay starts from Cycle322,
+regenerates terminal targets, terminal pair windows, mate sequences, and mate
+chains, then reruns the graph-bridge preset. It selects `3` bridge records: two
+zero-added retained-terminal rows and one new AT3G25717 mate-to-terminal
+extension with `152` added bases. The AT3G25717 largest/terminal gap moves
+`419 -> 267`, interval-25 recall moves `0.4166666666666667 -> 0.42`, mean
+transcript coverage moves `0.2393205079875221 -> 0.24020939687641094`, truth
+k-mer recall moves `0.12424936586564886 -> 0.12476828065096494`, and mean
+largest gap moves `1383.0433333333333 -> 1382.5366666666666`. Precision stays
+`1.0`, uncontained contigs stay `0`, and path-chimeric rate stays `0.0`.
+Full/contained recall remains `0.0`; the cycle-numbered table is
+`work/readterm-partial-to-full-cycle323/cycle323_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle323/cycle323_mate_terminal_pair_supported_extension.replay.fa`
+and
+`work/readterm-partial-to-full-cycle323/cycle323_mate_terminal_pair_supported_extension.eval.tsv`.
+
 Cycle322 turns the Cycle321 terminal/mate graph preset into a safer iterative
 round. `bench/probe_partial_terminal_mate_chain_bridges.py` adds
 `--reject-selected-terminal-source-reverse-mate-unpaired-novel-bridge`, and the
