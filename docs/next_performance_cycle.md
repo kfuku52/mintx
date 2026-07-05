@@ -6,6 +6,46 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 303 extends `bench/materialize_terminal_read_overlap_extensions.py` with
+  a zero-novel existing-sequence source-absorption mode. When a terminal
+  read-overlap candidate passes the zero-novel overlap, mate-source, and
+  read-support guards but the full extended sequence is already present in
+  another component record, `--allow-existing-sequence-source-absorption` can
+  select that row as a source drop without appending a duplicate FASTA record.
+  Candidate rows now also report `existing_sequence_record`,
+  `existing_sequence_orientation`, and `existing_sequence_offset`, and repeated
+  `--preserve-source-record` keeps regression-sensitive sources in the replay.
+
+  Starting from Cycle302, a zero-novel existing-sequence absorption replay found
+  `5` selected absorption rows. A preliminary all-drop diagnostic showed that
+  two sources would reduce partial/mean coverage, so the official Cycle303
+  replay preserves `cycle277_near_exact_chained_terminal_extension_2` and
+  `work|readterm-terminal-walk-select-cycle121|work|readterm-partial-terminal-stitch-cycle119|work|readterm-partial-terminal-stitch-cycle119|MinTx_cp64`.
+  The accepted replay drops `3` redundant sources, appends no sequence, and
+  reduces records `342 -> 339`, bases `100436 -> 99906`, and record inflation
+  `1.14 -> 1.13` while keeping full/contained/partial recall, interval
+  thresholds, mean transcript coverage, k-mer recall, precision, uncontained
+  records, path-chimeric rate, and per-transcript deltas unchanged. This is not
+  a full/partial recall gain; it is a safe compaction/absorption step that
+  prevents already-recovered terminal evidence from staying as redundant
+  partial sources.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle293 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23454002461339282 | 0.1213099867198782 | 1.0 | 0 | 0.0 | 1.1533333333333333 | 346 | 100048 | 1386.9833333333333 |
+  | Cycle302 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100436 | 1386.89 |
+  | Cycle303 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.13 | 339 | 99906 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle303/cycle303_performance_summary.tsv`.
+  The official absorption replay/evaluation is
+  `work/readterm-partial-to-full-cycle303/replay_cycle303_zero_novel_existing_absorb.fa`
+  and
+  `work/readterm-partial-to-full-cycle303/cycle303_zero_novel_existing_absorb.eval.tsv`.
+  The selected absorption sidecar and no-change delta guard are
+  `work/readterm-partial-to-full-cycle303/cycle303_zero_novel_existing_absorb.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle303/cycle303_zero_novel_existing_absorb.deltas.summary.tsv`.
 - Cycle 302 adds a selected-row sidecar to
   `bench/materialize_terminal_read_overlap_extensions.py` via
   `--selected-out`, matching the bridge/stitch materializers. This keeps delta

@@ -387,6 +387,8 @@ def summarize(
 
 
 def selected_added_bases(row: dict[str, str]) -> int:
+    if row.get("materialize_reason") == "existing_sequence_source_absorption":
+        return 0
     for field in ("added_bases", "extension_bases", "selected_extension_bases"):
         if row.get(field) not in (None, ""):
             return parse_int(row.get(field))

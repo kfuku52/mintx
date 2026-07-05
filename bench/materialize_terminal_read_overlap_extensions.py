@@ -67,6 +67,9 @@ OUTPUT_FIELDS = [
     "source_existing_terminal_read_overlap_extension",
     "effective_min_existing_extension_mate_source_kmers",
     "existing_extension_pair_supported_bypass",
+    "existing_sequence_record",
+    "existing_sequence_orientation",
+    "existing_sequence_offset",
     "read_kmer_support_k",
     "read_kmers",
     "read_supported_kmers",
@@ -83,7 +86,9 @@ SUMMARY_FIELDS = [
     "candidate_rows",
     "ready_rows",
     "selected_rows",
+    "selected_absorption_rows",
     "dropped_source_records",
+    "absorbed_source_records",
     "preserved_source_records",
     "output_records",
     "output_bases",
@@ -135,6 +140,7 @@ SUMMARY_FIELDS = [
     "min_existing_extension_pair_bypass_component_novel_pair_supported_fraction",
     "allow_zero_novel_terminal_extensions",
     "zero_novel_reject_existing_sequence",
+    "allow_existing_sequence_source_absorption",
     "min_zero_novel_extension_overlap_bases",
     "min_zero_novel_extension_mate_source_kmers",
     "min_zero_novel_extension_read_kmer_support_fraction",
@@ -145,6 +151,7 @@ SUMMARY_FIELDS = [
     "min_count_backed_terminal_context_mate_source_kmers",
     "max_selected_component_novel_kmers",
     "drop_source_records",
+    "preserve_source_records",
     "preserve_short_overlap_source_records_max_overlap_bases",
     "component_fasta",
     "left_reads",
@@ -432,6 +439,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-existing-sequence-source-absorption",
+        action="store_true",
+        help=(
+            "select zero-novel terminal extensions whose extended sequence is already "
+            "present in another component record, dropping only the source record "
+            "instead of appending a duplicate materialized record"
+        ),
+    )
+    parser.add_argument(
         "--min-zero-novel-extension-overlap-bases",
         type=int,
         default=0,
@@ -494,6 +510,15 @@ def main() -> int:
         action=argparse.BooleanOptionalAction,
         default=True,
         help="replace selected source records in the replay FASTA",
+    )
+    parser.add_argument(
+        "--preserve-source-record",
+        action="append",
+        default=[],
+        help=(
+            "with --drop-source-records, keep this selected source in the replay; "
+            "repeatable for delta-guarded absorption/extension audits"
+        ),
     )
     parser.add_argument(
         "--preserve-short-overlap-source-records-max-overlap-bases",
@@ -729,7 +754,9 @@ def materialize_passes(
         pass_selected = selected_rows(pass_rows, active_components)
         next_materialized_index = len(selected) + 1
         for row in pass_selected:
-            name = next_materialized_name(used_names, next_materialized_index)
+            name = ""
+            if not existing_sequence_source_absorption(row):
+                name = next_materialized_name(used_names, next_materialized_index)
             row["selected"] = "true"
             row["materialized_record"] = name
             row["selection_reason"] = (
@@ -747,13 +774,15 @@ def materialize_passes(
                 f"chain_mate_source_kmers={row['chain_mate_source_kmers']};"
                 f"existing_extension_pair_supported_bypass="
                 f"{row['existing_extension_pair_supported_bypass']};"
+                f"existing_sequence_record={row['existing_sequence_record']};"
                 f"read_support_fraction={row['read_support_fraction']}"
             )
-            used_names.add(name)
-            source_run_mate_source_kmers[name] = parse_int(
-                row.get("chain_mate_source_kmers", "0")
-            )
-            next_materialized_index += 1
+            if name:
+                used_names.add(name)
+                source_run_mate_source_kmers[name] = parse_int(
+                    row.get("chain_mate_source_kmers", "0")
+                )
+                next_materialized_index += 1
 
         drops = source_records_to_drop(pass_selected, args)
         retained = (
@@ -935,6 +964,9 @@ def extension_row(
             args.min_existing_extension_mate_source_kmers
         ),
         "existing_extension_pair_supported_bypass": "false",
+        "existing_sequence_record": "",
+        "existing_sequence_orientation": "",
+        "existing_sequence_offset": "",
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "read_kmers": "0",
         "read_supported_kmers": "0",
@@ -1020,6 +1052,13 @@ def extension_row(
             args,
         )
     )
+    existing_sequence_match = sequence_match(extended, components, exclude=record.name)
+    existing_record = ""
+    existing_orientation = ""
+    existing_offset = ""
+    if existing_sequence_match is not None:
+        existing_record, existing_orientation, existing_offset_int = existing_sequence_match
+        existing_offset = str(existing_offset_int)
     row.update(
         {
             "component_kmers": str(len(kmers)),
@@ -1068,6 +1107,9 @@ def extension_row(
             "existing_extension_pair_supported_bypass": str(
                 existing_extension_pair_bypass
             ).lower(),
+            "existing_sequence_record": existing_record,
+            "existing_sequence_orientation": existing_orientation,
+            "existing_sequence_offset": existing_offset,
             "read_kmers": str(len(read_kmers)),
             "read_supported_kmers": str(supported),
             "read_support_fraction": format_float(support_fraction),
@@ -1080,11 +1122,18 @@ def extension_row(
     elif extension_bases > args.max_extension_bases:
         reason = "long_extension"
     elif novel <= 0:
-        if (
-            args.zero_novel_reject_existing_sequence
-            and sequence_present(extended, components, exclude=record.name)
-        ):
-            reason = "zero_novel_existing_sequence"
+        zero_novel_allowed = zero_novel_terminal_extension_allowed(
+            overlap,
+            mate_source_kmers,
+            support_fraction,
+            args,
+        )
+        if args.zero_novel_reject_existing_sequence and existing_record:
+            if args.allow_existing_sequence_source_absorption and zero_novel_allowed:
+                ready = True
+                reason = "existing_sequence_source_absorption"
+            else:
+                reason = "zero_novel_existing_sequence"
         elif zero_novel_terminal_extension_allowed(
             overlap,
             mate_source_kmers,
@@ -1131,7 +1180,7 @@ def extension_row(
         and not existing_extension_pair_bypass
     ):
         reason = "existing_extension_mate_source_anchor"
-    elif sequence_present(extended, components, exclude=record.name):
+    elif existing_record:
         reason = "existing_sequence"
     else:
         ready = True
@@ -1362,7 +1411,9 @@ def selected_rows(rows: list[dict[str, str]], components: list[FastaRecord]) -> 
         used_sources.add(source)
         used_reads.add(read_name)
         used_sequences.add(sequence_key)
-        selected_records.extend(materialized_records([row]))
+        selected_records.append(
+            FastaRecord(header=row.get("extension_id", "selected_extension"), seq=sequence)
+        )
     return selected
 
 
@@ -1381,6 +1432,8 @@ def source_records_to_drop(
 def preserve_selected_source_record(
     row: dict[str, str], args: argparse.Namespace
 ) -> bool:
+    if row.get("source_record", "") in set(args.preserve_source_record or []):
+        return True
     max_overlap = args.preserve_short_overlap_source_records_max_overlap_bases
     return bool(max_overlap and parse_int(row.get("overlap_bases", "0")) <= max_overlap)
 
@@ -1413,7 +1466,12 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             seq=row["extended_sequence"],
         )
         for row in rows
+        if not existing_sequence_source_absorption(row)
     ]
+
+
+def existing_sequence_source_absorption(row: dict[str, str]) -> bool:
+    return row.get("materialize_reason") == "existing_sequence_source_absorption"
 
 
 def next_materialized_name(used: set[str], start_index: int) -> str:
@@ -1436,6 +1494,7 @@ def summary_row(
     selected_sources = {row["source_record"] for row in selected}
     drops = source_records_to_drop(selected, args)
     preserved_sources = selected_sources - drops if args.drop_source_records else set()
+    selected_absorptions = [row for row in selected if existing_sequence_source_absorption(row)]
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -1443,7 +1502,11 @@ def summary_row(
         "candidate_rows": str(len(rows)),
         "ready_rows": str(sum(row.get("materialization_ready") == "true" for row in rows)),
         "selected_rows": str(len(selected)),
+        "selected_absorption_rows": str(len(selected_absorptions)),
         "dropped_source_records": str(len(drops)),
+        "absorbed_source_records": str(
+            sum(row.get("source_record", "") in drops for row in selected_absorptions)
+        ),
         "preserved_source_records": str(len(preserved_sources)),
         "output_records": str(len(replay_records)),
         "output_bases": str(sum(len(record.seq) for record in replay_records)),
@@ -1601,6 +1664,9 @@ def summary_row(
         "zero_novel_reject_existing_sequence": str(
             args.zero_novel_reject_existing_sequence
         ).lower(),
+        "allow_existing_sequence_source_absorption": str(
+            args.allow_existing_sequence_source_absorption
+        ).lower(),
         "min_zero_novel_extension_overlap_bases": str(
             args.min_zero_novel_extension_overlap_bases
         ),
@@ -1623,6 +1689,7 @@ def summary_row(
         ),
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
         "drop_source_records": str(args.drop_source_records).lower(),
+        "preserve_source_records": ";".join(args.preserve_source_record or []),
         "preserve_short_overlap_source_records_max_overlap_bases": str(
             args.preserve_short_overlap_source_records_max_overlap_bases
         ),
@@ -1657,6 +1724,28 @@ def write_fasta_records(path: Path, records: list[FastaRecord]) -> None:
             handle.write(f">{record.header}\n")
             for offset in range(0, len(record.seq), 80):
                 handle.write(record.seq[offset : offset + 80] + "\n")
+
+
+def sequence_match(
+    sequence: str,
+    records: list[FastaRecord],
+    *,
+    exclude: str = "",
+) -> tuple[str, str, int] | None:
+    if not sequence:
+        return None
+    reverse = reverse_complement(sequence)
+    for record in records:
+        if record.name == exclude:
+            continue
+        haystack = record.seq.upper()
+        offset = haystack.find(sequence)
+        if offset >= 0:
+            return record.name, "+", offset
+        offset = haystack.find(reverse)
+        if offset >= 0:
+            return record.name, "-", offset
+    return None
 
 
 def parse_int(raw: str) -> int:

@@ -640,6 +640,16 @@ rows and can overstate selected activity by orders of magnitude. Cycle302 uses
 the sidecar to show that a strict zero-novel mate-source terminal extension is
 precision-safe but transcript-metric-neutral, while broader read-support
 relaxation still creates uncontained/path-chimeric terminal joins.
+`--allow-existing-sequence-source-absorption` is the matching compaction mode
+for zero-novel rows whose full extended sequence is already present in another
+component record. Candidate rows report `existing_sequence_record`,
+`existing_sequence_orientation`, and `existing_sequence_offset`; selected
+absorption rows drop the source but append no duplicate FASTA record. Always
+pair this with a strict per-transcript delta guard and repeat
+`--preserve-source-record` for sources that still carry partial evidence not
+covered by the carrier record. Cycle303 showed the useful narrow band: three
+sources could be absorbed, lowering record inflation, while two superficially
+similar sources had to be preserved to avoid partial/mean-coverage regression.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

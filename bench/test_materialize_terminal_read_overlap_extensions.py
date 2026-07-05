@@ -380,6 +380,84 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "0")
             self.assertEqual(summary_row["zero_novel_reject_existing_sequence"], "true")
 
+    def test_can_absorb_source_when_zero_novel_extension_already_exists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n>carrier\nAAAACCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nCCCCGGGG\n+\n########\n")
+
+            out = root / "extensions.tsv"
+            selected_out = root / "selected.tsv"
+            summary = root / "summary.tsv"
+            replay = root / "replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--allow-zero-novel-terminal-extensions",
+                    "--zero-novel-reject-existing-sequence",
+                    "--allow-existing-sequence-source-absorption",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-mate-source-kmers",
+                    "3",
+                    "--out",
+                    str(out),
+                    "--selected-out",
+                    str(selected_out),
+                    "--summary-out",
+                    str(summary),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["materialization_ready"], "true")
+            self.assertEqual(row["materialize_reason"], "existing_sequence_source_absorption")
+            self.assertEqual(row["existing_sequence_record"], "carrier")
+            self.assertEqual(row["existing_sequence_orientation"], "+")
+            self.assertEqual(row["existing_sequence_offset"], "0")
+            self.assertEqual(row["materialized_record"], "")
+
+            selected_rows = read_tsv(selected_out)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(
+                selected_rows[0]["materialize_reason"],
+                "existing_sequence_source_absorption",
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["selected_absorption_rows"], "1")
+            self.assertEqual(summary_row["dropped_source_records"], "1")
+            self.assertEqual(summary_row["absorbed_source_records"], "1")
+            self.assertEqual(summary_row["allow_existing_sequence_source_absorption"], "true")
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["carrier"],
+            )
+
     def test_can_append_without_dropping_source_record(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
