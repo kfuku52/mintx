@@ -1585,6 +1585,55 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["transcript_filters"], "tx2")
             self.assertEqual(summary_row["terminal_record_filters"], "rec2")
 
+    def test_terminal_record_prefix_filter_selects_chained_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">round1_rec1\nAAAACCCC\n>base_rec2\nTTTTGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tread_support\toverlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "round1_rec1\t+\tright\tGG\t2\t1\t4\n"
+                "ext2\tseedA\tgene2\ttx2\t\tcandidate\t"
+                "base_rec2\t+\tright\tCC\t2\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--terminal-record-prefix",
+                    "round1_",
+                    "--no-require-safe",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["candidate_id"], "ext1")
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["candidate_rows"], "1")
+            self.assertEqual(summary_row["terminal_record_prefix_filters"], "round1_")
+
     def test_equivalent_candidate_transcript_floor_filters_singleton_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

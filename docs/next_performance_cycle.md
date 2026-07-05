@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 276 turns the Cycle275 exact terminal closure into an explicitly
+  chained replay step. A second probe over
+  `replay_cycle275_exact_closed_readsafe_terminal_extensions.fa` still finds
+  read-supported terminal extensions, but the useful no-reference move is to
+  restrict materialization to candidates anchored on the prior exact-closed
+  output records rather than reopening the whole terminal surface. To make that
+  reproducible,
+  `bench/materialize_partial_terminal_extensions.py` now supports
+  `--terminal-record-prefix`; the official replay uses
+  `--terminal-record-prefix cycle275_exact_closed_readsafe_terminal_extension_`
+  so only chained exact-closure sources are eligible.
+
+  The Cycle276 chained exact replay reduces the second-round candidate surface
+  to `14` rows, applies `4` grouped exact closures, suppresses their `4`
+  Cycle275 source terminal records, and adds `38` net bases. The new rows are
+  fully read-kmer-supported at `k=25`; the evaluation keeps k-mer precision
+  `1.0`, uncontained contigs `0`, and path-chimeric rate `0.0`. The only
+  transcript interval movement versus Cycle275 is a small gain for
+  `AT1G19715.2` (`0.475093984962406 -> 0.4849624060150376`), so this is still
+  not a strict full/contained breakthrough. A more aggressive bounded-overrun
+  materialization was tested and rejected because it regressed `AT2G37260.2`
+  interval coverage relative to Cycle275.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle266 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle275 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22853506277562252 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91581 | 1387.7233333333334 |
+  | Cycle276 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22856795751246467 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91619 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle276/cycle276_performance_summary.tsv`.
+  The official chained exact replay/evaluation is
+  `work/readterm-partial-to-full-cycle276/replay_cycle276_chained_exact_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle276/cycle276_chained_exact_terminal_extension.eval.tsv`.
 - Cycle 275 moves the partial-to-full work from the exhausted
   terminal-to-mate bridge surface back to direct terminal extension, but keeps
   the gate deliberately exact. The Cycle274 `maxext800` surface was audited

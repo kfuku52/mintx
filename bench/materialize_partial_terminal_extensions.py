@@ -130,6 +130,7 @@ SUMMARY_FIELDS = [
     "gene_id_filters",
     "transcript_filters",
     "terminal_record_filters",
+    "terminal_record_prefix_filters",
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
     "allow_exact_closed_read_kmer_safe_terminal_extension",
@@ -256,6 +257,15 @@ def main() -> int:
         action="append",
         default=[],
         help="only consider candidate rows anchored on this terminal_record; repeatable",
+    )
+    parser.add_argument(
+        "--terminal-record-prefix",
+        action="append",
+        default=[],
+        help=(
+            "only consider candidate rows anchored on a terminal_record starting "
+            "with this prefix; repeatable"
+        ),
     )
     parser.add_argument("--left", type=Path, help="left/single-end FASTQ/FASTA reads for read-kmer safety")
     parser.add_argument("--right", type=Path, help="right paired FASTQ/FASTA reads for read-kmer safety")
@@ -1498,6 +1508,7 @@ def summary_row(
         "gene_id_filters": ";".join(args.gene_id),
         "transcript_filters": ";".join(args.transcript),
         "terminal_record_filters": ";".join(args.terminal_record),
+        "terminal_record_prefix_filters": ";".join(args.terminal_record_prefix),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "allow_near_closed_read_kmer_safe": (
             "true" if args.allow_near_closed_read_kmer_safe else "false"
@@ -1638,6 +1649,11 @@ def candidate_filter_allowed(row: dict[str, str], args: argparse.Namespace) -> b
     if args.gene_id and row.get("gene_id", "") not in set(args.gene_id):
         return False
     if args.terminal_record and row.get("terminal_record", "") not in set(args.terminal_record):
+        return False
+    if args.terminal_record_prefix and not any(
+        row.get("terminal_record", "").startswith(prefix)
+        for prefix in args.terminal_record_prefix
+    ):
         return False
     if args.transcript and not (split_multi(row.get("transcript", "")) & set(args.transcript)):
         return False
