@@ -445,6 +445,21 @@ It raises interval-25 recall from `0.36333333333333334` to
 `0.214881073199733` with precision `1.0`, `0` uncontained records, and
 path-chimeric rate `0.0`; record inflation rises to `1.02` because the terminal
 target is deliberately retained.
+For mate-to-terminal zero-novel extensions whose mate source is not already
+chained, keep the default rejection unless the terminal side carries stronger
+endpoint evidence. `--allow-selected-singleton-mate-terminal-zero-novel-extension-bridge`
+is the narrow Cycle273 opt-in for this case: the source must be a singleton
+mate, the target must be a plus-oriented unique terminal, the existing
+mate-terminal gap and extension floors still apply, the target terminal exact
+boundary and source-target seed-pair support must pass the singleton thresholds,
+and any read-unsupported island must stay within the explicit whole-bridge and
+terminal-extension limits. This follows the paired-end path-confirmation logic
+used by transcript assemblers without promoting broad zero-novel rearrangements.
+In the Cycle273 replay it selects one AT1G30814 bridge, raises interval-50
+recall from `0.14333333333333334` to `0.14666666666666667`, and preserves
+precision `1.0`, `0` uncontained records, and path-chimeric rate `0.0`; full
+recall remains `0.0`, so this remains a partial-extension step rather than a
+full-transcript rescue.
 Paired mate-chain bridges are a separate scaffold-style evidence surface, not a
 terminal-extension shortcut. `--allow-selected-paired-mate-chain-bridge` is the
 narrow Cycle248 opt-in for mate-source to mate-target rows: the bridge must have

@@ -6,6 +6,44 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 273 makes a small but real partial-to-full conversion step by adapting
+  the read-pair assisted path-confirmation idea used by transcript assemblers
+  to MinTx's no-reference terminal/mate evidence. The previous
+  `--allow-selected-mate-terminal-zero-novel-extension-bridge` rule only
+  accepted perfect read-kmer support from a chained mate source. The new opt-in
+  `--allow-selected-singleton-mate-terminal-zero-novel-extension-bridge` lets a
+  singleton mate source rescue a mate-to-terminal zero-novel extension only when
+  the target terminal has strong exact-boundary pair support, the target
+  orientation is plus, the terminal is unique, the gap and extension fit the
+  existing mate-terminal limits, and the bridge has only a short bounded
+  read-unsupported island. This keeps the Cycle272 reverse-mate zero-novel
+  rearrangement guard intact while allowing a narrow read-pair/terminal-boundary
+  supported stitch.
+
+  On the Cycle272 expanded orientation surface (`6136` candidate pairs / `221`
+  ready rows), Cycle273 selects exactly one row:
+  `terminal_mate_bridge_candidate_15` for `AT1G30814`. The materialized record
+  `partial_terminal_mate_bridge_34` is truth-contained, has `0` novel truth
+  k-mers, truth-kmer precision `1.0`, and extends the relevant transcript
+  interval for `AT1G30814.4` from `0.456343792633015` to
+  `0.5743519781718963` while shrinking its largest uncovered gap from `796` to
+  `623` bases. This does not yet create a full transcript or contained-truth
+  hit, but it converts one existing partial over the 50% interval threshold with
+  no uncontained/chimeric regression.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle263 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88761 | 1388.9766666666667 |
+  | Cycle272 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle273 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14666666666666667 | 0.06 | 0.22768921167427217 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.0733333333333333 | 322 | 90567 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle273/cycle273_performance_summary.tsv`.
+  The official singleton mate-terminal probe is
+  `work/readterm-partial-to-full-cycle273/cycle273_singleton_mate_terminal.tsv`,
+  with replay/evaluation at
+  `work/readterm-partial-to-full-cycle273/replay_cycle273_singleton_mate_terminal.fa`
+  and `work/readterm-partial-to-full-cycle273/cycle273_eval.tsv`.
 - Cycle 272 tests the next upstream-discovery axis after Cycle271 found no
   hidden alternate paths inside the low-k fallback walks: allow reverse-oriented
   mate candidates during terminal-to-mate probing, but guard the zero-novel path
