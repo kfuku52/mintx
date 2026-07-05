@@ -50,6 +50,9 @@ OUTPUT_FIELDS = [
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
     "effective_min_component_novel_pair_supported_fraction",
+    "component_novel_pair_support_count_backed",
+    "count_backed_min_component_novel_pair_supported_kmers",
+    "count_backed_min_component_novel_pair_supported_fraction",
     "min_component_novel_pair_support",
     "mate_source_kmer_k",
     "effective_min_mate_source_kmers",
@@ -85,6 +88,7 @@ SUMMARY_FIELDS = [
     "max_component_novel_kmers",
     "max_component_novel_pair_supported_kmers",
     "max_component_novel_pair_supported_fraction",
+    "count_backed_component_novel_pair_supported_rows",
     "max_mate_source_kmers",
     "max_chain_mate_source_kmers",
     "passes",
@@ -103,6 +107,9 @@ SUMMARY_FIELDS = [
     "ultra_low_overlap_pair_support_max_overlap_bases",
     "ultra_low_overlap_min_selected_component_novel_pair_supported_kmers",
     "ultra_low_overlap_min_selected_component_novel_pair_supported_fraction",
+    "count_backed_pair_support_max_overlap_bases",
+    "count_backed_min_selected_component_novel_pair_supported_kmers",
+    "count_backed_min_selected_component_novel_pair_supported_fraction",
     "min_selected_mate_source_kmers",
     "low_overlap_min_selected_mate_source_kmers",
     "ultra_low_overlap_min_selected_mate_source_kmers",
@@ -234,6 +241,34 @@ def main() -> int:
         help=(
             "second-tier minimum pair-supported component-novel fraction for "
             "ultra-short overlap passes; 0 disables it"
+        ),
+    )
+    parser.add_argument(
+        "--count-backed-pair-support-max-overlap-bases",
+        type=int,
+        default=0,
+        help=(
+            "allow short-overlap component-novel pair-support fraction failures "
+            "to pass when enough absolute component-novel k-mers are independently "
+            "pair-supported; 0 disables this opt-in bypass"
+        ),
+    )
+    parser.add_argument(
+        "--count-backed-min-selected-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum pair-supported component-novel k-mers required by "
+            "--count-backed-pair-support-max-overlap-bases"
+        ),
+    )
+    parser.add_argument(
+        "--count-backed-min-selected-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum pair-supported component-novel fraction required by "
+            "--count-backed-pair-support-max-overlap-bases"
         ),
     )
     parser.add_argument(
@@ -505,6 +540,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if not 0 <= args.ultra_low_overlap_min_selected_component_novel_pair_supported_fraction <= 1:
         parser.error(
             "--ultra-low-overlap-min-selected-component-novel-pair-supported-fraction "
+            "must be in [0, 1]"
+        )
+    if args.count_backed_pair_support_max_overlap_bases < 0:
+        parser.error("--count-backed-pair-support-max-overlap-bases must be non-negative")
+    if args.count_backed_min_selected_component_novel_pair_supported_kmers < 0:
+        parser.error(
+            "--count-backed-min-selected-component-novel-pair-supported-kmers "
+            "must be non-negative"
+        )
+    if not (
+        0
+        <= args.count_backed_min_selected_component_novel_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--count-backed-min-selected-component-novel-pair-supported-fraction "
             "must be in [0, 1]"
         )
     if args.max_single_pair_component_novel_kmers < 0:
@@ -806,6 +857,13 @@ def extension_row(
         "effective_min_component_novel_pair_supported_fraction": format_float(
             effective_min_pair_supported_fraction(args)
         ),
+        "component_novel_pair_support_count_backed": "false",
+        "count_backed_min_component_novel_pair_supported_kmers": str(
+            args.count_backed_min_selected_component_novel_pair_supported_kmers
+        ),
+        "count_backed_min_component_novel_pair_supported_fraction": format_float(
+            args.count_backed_min_selected_component_novel_pair_supported_fraction
+        ),
         "min_component_novel_pair_support": "0",
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": str(effective_min_mate_source_kmers(args)),
@@ -861,6 +919,13 @@ def extension_row(
         chain_mate_source=chain_mate_source,
         source_run_mate_source=source_run_mate_source,
     )
+    count_backed_support = count_backed_pair_support_allowed(
+        overlap,
+        novel,
+        novel_pair_supported,
+        novel_pair_supported_fraction,
+        args,
+    )
     effective_min_mate_source = effective_min_mate_source_kmers(args)
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
@@ -890,6 +955,15 @@ def extension_row(
             ),
             "effective_min_component_novel_pair_supported_fraction": format_float(
                 effective_min_fraction
+            ),
+            "component_novel_pair_support_count_backed": str(
+                count_backed_support
+            ).lower(),
+            "count_backed_min_component_novel_pair_supported_kmers": str(
+                args.count_backed_min_selected_component_novel_pair_supported_kmers
+            ),
+            "count_backed_min_component_novel_pair_supported_fraction": format_float(
+                args.count_backed_min_selected_component_novel_pair_supported_fraction
             ),
             "min_component_novel_pair_support": str(min_novel_pair_support),
             "effective_min_mate_source_kmers": str(effective_min_mate_source),
@@ -938,12 +1012,14 @@ def extension_row(
         effective_min_kmers
         and pair_guard_applied
         and novel_pair_supported < effective_min_kmers
+        and not count_backed_support
     ):
         reason = "component_novel_pair_support"
     elif (
         effective_min_fraction
         and pair_guard_applied
         and novel_pair_supported_fraction < effective_min_fraction
+        and not count_backed_support
     ):
         reason = "component_novel_pair_support_fraction"
     elif effective_min_mate_source and mate_source_kmers < effective_min_mate_source:
@@ -1026,6 +1102,30 @@ def existing_extension_pair_supported_bypass_allowed(
     return (
         novel_pair_supported_fraction
         >= args.min_existing_extension_pair_bypass_component_novel_pair_supported_fraction
+    )
+
+
+def count_backed_pair_support_allowed(
+    overlap: int,
+    novel: int,
+    novel_pair_supported: int,
+    novel_pair_supported_fraction: float,
+    args: argparse.Namespace,
+) -> bool:
+    if not args.count_backed_pair_support_max_overlap_bases:
+        return False
+    if overlap > args.count_backed_pair_support_max_overlap_bases:
+        return False
+    if novel <= 0:
+        return False
+    if (
+        novel_pair_supported
+        < args.count_backed_min_selected_component_novel_pair_supported_kmers
+    ):
+        return False
+    return (
+        novel_pair_supported_fraction
+        >= args.count_backed_min_selected_component_novel_pair_supported_fraction
     )
 
 
@@ -1266,6 +1366,12 @@ def summary_row(
                 default=0.0,
             )
         ),
+        "count_backed_component_novel_pair_supported_rows": str(
+            sum(
+                row.get("component_novel_pair_support_count_backed") == "true"
+                for row in rows
+            )
+        ),
         "max_mate_source_kmers": str(
             max((parse_int(row.get("mate_source_kmers", "0")) for row in rows), default=0)
         ),
@@ -1308,6 +1414,15 @@ def summary_row(
         ),
         "ultra_low_overlap_min_selected_component_novel_pair_supported_fraction": format_float(
             args.ultra_low_overlap_min_selected_component_novel_pair_supported_fraction
+        ),
+        "count_backed_pair_support_max_overlap_bases": str(
+            args.count_backed_pair_support_max_overlap_bases
+        ),
+        "count_backed_min_selected_component_novel_pair_supported_kmers": str(
+            args.count_backed_min_selected_component_novel_pair_supported_kmers
+        ),
+        "count_backed_min_selected_component_novel_pair_supported_fraction": format_float(
+            args.count_backed_min_selected_component_novel_pair_supported_fraction
         ),
         "min_selected_mate_source_kmers": str(args.min_selected_mate_source_kmers),
         "low_overlap_min_selected_mate_source_kmers": str(

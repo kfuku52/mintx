@@ -679,6 +679,110 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "0")
             self.assertEqual(summary_row["max_component_novel_pair_supported_fraction"], "0.5")
 
+    def test_count_backed_pair_support_allows_sparse_fraction_with_strong_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nAAAAC\n+\n#####\n"
+            )
+            right.write_text(
+                "@read1/2\nTTTTTTTT\n+\n########\n"
+                "@read2/2\nGGGGG\n+\n#####\n"
+            )
+
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--component-fasta",
+                str(component),
+                "--left",
+                str(left),
+                "--right",
+                str(right),
+                "--side",
+                "left",
+                "--min-overlap-bases",
+                "4",
+                "--component-kmer-k",
+                "4",
+                "--component-novel-pair-support-threshold",
+                "2",
+                "--min-selected-component-novel-pair-supported-kmers",
+                "1",
+                "--min-selected-component-novel-pair-supported-fraction",
+                "0.75",
+                "--read-kmer-support-k",
+                "4",
+                "--min-read-kmer-support-fraction",
+                "0.6",
+            ]
+
+            rejected_out = root / "rejected.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(root / "rejected.summary.tsv"),
+                ],
+                check=True,
+            )
+            rejected_row = read_tsv(rejected_out)[0]
+            self.assertEqual(
+                rejected_row["materialize_reason"],
+                "component_novel_pair_support_fraction",
+            )
+            self.assertEqual(
+                rejected_row["component_novel_pair_support_count_backed"],
+                "false",
+            )
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--count-backed-pair-support-max-overlap-bases",
+                    "4",
+                    "--count-backed-min-selected-component-novel-pair-supported-kmers",
+                    "2",
+                    "--count-backed-min-selected-component-novel-pair-supported-fraction",
+                    "0.5",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_row = read_tsv(accepted_out)[0]
+            self.assertEqual(accepted_row["materialization_ready"], "true")
+            self.assertEqual(accepted_row["selected"], "true")
+            self.assertEqual(accepted_row["component_novel_pair_supported_kmers"], "2")
+            self.assertEqual(accepted_row["component_novel_pair_supported_fraction"], "0.5")
+            self.assertEqual(
+                accepted_row["component_novel_pair_support_count_backed"],
+                "true",
+            )
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(
+                summary_row["count_backed_component_novel_pair_supported_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "count_backed_min_selected_component_novel_pair_supported_kmers"
+                ],
+                "2",
+            )
+
     def test_unanchored_fraction_guard_rejects_sparse_unanchored_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

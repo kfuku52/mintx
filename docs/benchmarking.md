@@ -605,6 +605,17 @@ new shortest pass require stronger independent pair evidence while preserving
 previously accepted longer low-overlap candidates. Promote the tier only when it
 adds interval or k-mer coverage with no precision, uncontained, path-chimeric,
 or per-transcript regression.
+`--count-backed-pair-support-max-overlap-bases` adds a disabled-by-default
+audit companion for that short-overlap surface. When paired with
+`--count-backed-min-selected-component-novel-pair-supported-kmers` and
+`--count-backed-min-selected-component-novel-pair-supported-fraction`, candidate
+rows record `component_novel_pair_support_count_backed=true` if the absolute
+number of pair-supported component-novel k-mers is high enough to explain a
+fraction-only failure. This does not bypass the later read-kmer support gate:
+Cycle297 showed that lowering full-record `--min-read-kmer-support-fraction`
+below `1.0` for those rows quickly introduces uncontained/path-chimeric terminal
+joins, so count-backed terminal overlap evidence should feed bridge/stitch or
+boundary-spanning proofs rather than global read-support relaxation.
 For `5/6` bp passes, also require the selected read's mate to anchor back into
 the source record before promotion. `--min-selected-mate-source-kmers`,
 `--low-overlap-min-selected-mate-source-kmers`, and

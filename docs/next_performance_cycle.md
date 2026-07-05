@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 297 returns the partial-to-full focus to terminal extension and adds an
+  opt-in count-backed audit gate to
+  `bench/materialize_terminal_read_overlap_extensions.py`. Short-overlap
+  terminal-read candidates can now record
+  `component_novel_pair_support_count_backed=true` when their absolute count of
+  pair-supported component-novel k-mers is high enough even if the stricter
+  fraction-only guard would fail. The default remains disabled, and the normal
+  full `read_support_fraction` gate still has to pass before a candidate can be
+  selected. This mirrors the useful count-backed idea from the internal-bridge
+  replacement path while keeping terminal boundary safety stricter.
+
+  Starting from the Cycle296 assembly, a both-side terminal read-overlap ladder
+  with the strict read-kmer support gate selected `2` terminal extensions
+  (`140` added bases) and replaced their source records. Four low-coverage
+  partial transcripts improved, with terminal-gap sum `-90` bp, largest-gap sum
+  `-28` bp, and no transcript-level interval/k-mer/gap regressions. Mean
+  transcript coverage rose `0.23478809773889112 -> 0.23495562531279846`, truth
+  k-mer recall rose `0.12159675541702655 -> 0.1217503815047846`, precision
+  stayed `1.0`, uncontained records stayed `0`, and path-chimeric rate stayed
+  `0.0`. Strict full, contained, and full+contained recall are still `0.0`.
+
+  The count-backed audit marked `1221` short-overlap candidates with enough
+  absolute pair-supported component-novel k-mers, but all of them failed the
+  strict full-record read-support fraction. Relaxing that read-support gate to
+  `0.98` already introduced `3` uncontained/path-chimeric records and lowered
+  precision to `0.9984946895994202`; at `0.7` it produced `234` uncontained
+  records and path-chimeric rate `0.6782608695652174`. The conclusion is that
+  absolute pair support alone is not yet a safe terminal boundary proof. The
+  high-coverage terminal-extend backlog remains `44` left-side transcripts and
+  `1` right-side transcript, so the next cycle should use these count-backed
+  diagnostics to build a bridge/stitch or boundary-spanning proof instead of
+  lowering terminal read-support globally.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle287 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23042583695996274 | 0.11969179192882674 | 1.0 | 0 | 0.0 | 1.1133333333333333 | 334 | 95705 | 1387.2633333333333 |
+  | Cycle296 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100178 | 1386.9833333333333 |
+  | Cycle297 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100318 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle297/cycle297_performance_summary.tsv`.
+  The official terminal ladder replay/evaluation is
+  `work/readterm-partial-to-full-cycle297/replay_cycle297_count_backed_terminal_ladder.fa`
+  and
+  `work/readterm-partial-to-full-cycle297/cycle297_count_backed_terminal_ladder.eval.tsv`.
+  The count-backed safety audit is
+  `work/readterm-partial-to-full-cycle297/cycle297_count_backed_terminal_ladder.summary.tsv`,
+  with unsafe relaxed read-support probes in
+  `work/readterm-partial-to-full-cycle297/cycle297_count_backed_terminal_ladder_read098.eval.tsv`
+  and
+  `work/readterm-partial-to-full-cycle297/cycle297_count_backed_terminal_ladder_read07.eval.tsv`.
 - Cycle 296 moves the component-novel read-pair discriminator one step
   upstream into local-walk selection. `bench/validate_partial_internal_local_walks.py`
   now accepts the same low-pair component-novel pair-support knobs used by
