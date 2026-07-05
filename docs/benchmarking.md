@@ -51,6 +51,24 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle333 adds a reproducible bridge-id allowlist to
+`bench/probe_partial_terminal_mate_chain_bridges.py`. The new
+`--selected-bridge-id` option keeps broad candidate TSV diagnostics intact but
+restricts materialization/replay to audited candidate IDs. The official
+Arabidopsis degraded replay uses it to promote only
+`terminal_mate_bridge_candidate_27`, a mate-threaded terminal extension of the
+`AT1G02010.4/AT1G02010.5` partial. It adds one selected bridge / `165` bases,
+improves interval coverage on two transcripts, reduces terminal gap sum by
+`330` bases, and keeps precision `1.0`, uncontained contigs `0`, and
+path-chimeric rate `0.0`. Strict full and full-or-contained recall remain
+flat at `0.006666666666666667`, so this cycle is a controlled partial-extension
+step rather than a completed fullification. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle333/cycle333_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.replay.fa`
+and
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.eval.tsv`.
+
 Cycle332 makes terminal source suppression delta-guardable in
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--suppress-extended-terminal-records-promotion-reason` option limits
@@ -6633,6 +6651,39 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 333 Performance Snapshot
+
+Cycle 333 is recorded under `work/readterm-partial-to-full-cycle333/`. The
+mutating replay is
+`cycle333_focused_terminal_mate_extension.replay.fa`: it starts from the
+Cycle332 guarded source-suppressed FASTA, reruns the terminal/mate-chain bridge
+surface, and uses `--selected-bridge-id terminal_mate_bridge_candidate_27` to
+materialize only the broad diagnostic row that improved transcript coverage.
+The selected row extends the `AT1G02010.4/AT1G02010.5` terminal partial by
+`165` bases with zero component-novel k-mers and full read support.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle323 | 323 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24020939687641094 | 0.12476828065096494 | 1.0 | 0 | 0.0 | 1.27 | 381 | 115109 | 1382.5366666666666 |
+| Cycle332 | 332 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.42 | 426 | 127369 | 1374.86 |
+| Cycle333 | 333 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2482005112915172 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.4233333333333333 | 427 | 127866 | 1374.86 |
+
+Cycle 333 delta versus Cycle 332: strict full, contained, partial, interval
+bucket recall, k-mer recall, precision, uncontained, and chimeric metrics are
+unchanged. The measurable gain is partial extension: `2` transcripts improve
+interval coverage, `0` worsen, terminal gap sum improves by `330` bases, and
+mean transcript coverage moves `0.2477833700614489 -> 0.2482005112915172`.
+The cost is small but visible: record inflation moves `1.42 -> 1.4233333333333333`,
+records move `426 -> 427`, and assembly bases move `127369 -> 127866`.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.replay.fa`,
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.eval.tsv`,
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.selected.tsv`,
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.deltas.tsv`,
+`work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.deltas.records.tsv`,
+and `work/readterm-partial-to-full-cycle333/cycle333_performance_summary.tsv`.
 
 ## Cycle 332 Performance Snapshot
 

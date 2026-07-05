@@ -256,6 +256,8 @@ SUMMARY_FIELDS = [
     "require_selected_read_kmer_trim",
     "terminal_orientations",
     "terminal_record_filters",
+    "selected_bridge_id_filters",
+    "selected_bridge_id_filtered_rows",
     "min_selected_source_exact_boundary_pair_support",
     "min_selected_target_mate_source_candidate_count",
     "min_selected_target_mate_min_overlap_bases",
@@ -550,6 +552,15 @@ def main() -> int:
         action="append",
         default=[],
         help="only use terminal pair-window rows for this terminal record; repeatable",
+    )
+    parser.add_argument(
+        "--selected-bridge-id",
+        action="append",
+        default=[],
+        help=(
+            "only materialize selected bridge candidate IDs; repeatable. All "
+            "candidate rows are still written to --out for diagnostics"
+        ),
     )
     parser.add_argument("--left", required=True, type=Path)
     parser.add_argument("--right", required=True, type=Path)
@@ -4602,6 +4613,8 @@ def selected_row_allowed(
     args: argparse.Namespace,
     read_trim_counts: Counter[str] | None = None,
 ) -> bool:
+    if not selected_bridge_id_filter_allowed(row, args):
+        return False
     if (
         args.require_selected_terminal_bridge
         and not terminal_bridge_row(row)
@@ -4982,6 +4995,11 @@ def selected_row_allowed(
     if not component_novel_max_selection_allowed(row, args, read_trim_counts):
         return False
     return True
+
+
+def selected_bridge_id_filter_allowed(row: dict[str, str], args: argparse.Namespace) -> bool:
+    selected_bridge_ids = set(getattr(args, "selected_bridge_id", []))
+    return not selected_bridge_ids or row.get("bridge_id", "") in selected_bridge_ids
 
 
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
@@ -7099,6 +7117,12 @@ def summary_row(
         ),
         "terminal_orientations": args.terminal_orientations,
         "terminal_record_filters": ";".join(args.terminal_record),
+        "selected_bridge_id_filters": ";".join(
+            getattr(args, "selected_bridge_id", [])
+        ),
+        "selected_bridge_id_filtered_rows": str(
+            sum(not selected_bridge_id_filter_allowed(row, args) for row in ready_rows)
+        ),
         "min_selected_source_exact_boundary_pair_support": (
             ""
             if args.min_selected_source_exact_boundary_pair_support is None

@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 333 narrows the partial-to-full front to a single mate-threaded
+  terminal extension that was positive in the broad diagnostic. The new
+  `bench/probe_partial_terminal_mate_chain_bridges.py --selected-bridge-id`
+  option is disabled unless explicitly supplied and lets an audited broad
+  bridge surface write all candidate rows while materializing only chosen
+  `bridge_id`s. This makes truth-reviewed candidate promotion reproducible
+  without relaxing the mate/terminal selection profile.
+
+  The official replay starts from the Cycle332 guarded source-suppressed FASTA,
+  regenerates terminal pair windows, mate sequences, and mate chains on the
+  same Arabidopsis degraded seed3 reads, and materializes only
+  `terminal_mate_bridge_candidate_27`. That bridge extends the
+  `AT1G02010.4/AT1G02010.5` terminal partial by `165` bases with zero component
+  novel k-mers, full read-kmer support, full terminal-extension read-kmer
+  support, and `0.825` terminal gap closure. The broad diagnostic selected five
+  rows and added `307` bases, but the focused replay keeps only the row that
+  improved per-transcript coverage and terminal gap.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, full-or-contained recall remains `0.006666666666666667`, and partial
+  recall remains `0.66`. The useful movement is a safer partial-to-less-partial
+  conversion: two target transcripts improve interval coverage, terminal gap
+  sum drops by `330` bases, mean transcript coverage moves
+  `0.2477833700614489 -> 0.2482005112915172`, precision remains `1.0`,
+  uncontained remains `0`, and chimeric remains `0.0`. This is not yet
+  fullification; it is a controlled extension step toward the next stitch/close
+  attempt.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle323 | 323 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24020939687641094 | 0.12476828065096494 | 1.0 | 0 | 0.0 | 1.27 | 381 | 115109 | 1382.5366666666666 |
+  | Cycle332 | 332 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2477833700614489 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.42 | 426 | 127369 | 1374.86 |
+  | Cycle333 | 333 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2482005112915172 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.4233333333333333 | 427 | 127866 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle333/cycle333_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.replay.fa`,
+  `work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle333/cycle333_focused_terminal_mate_extension.selected.tsv`.
+  The next pass should use the extended `AT1G02010` interval as a concrete
+  bridge/stitch target: try to connect the remaining upstream island to the
+  newly extended terminal under reciprocal mate placement, exact/near-exact
+  overlap, and source-record absorption guards.
+
 - Cycle 332 converts the Cycle331 trimmed-exact terminal closures from pure
   append into guarded source replacement. The new
   `bench/materialize_partial_terminal_extensions.py

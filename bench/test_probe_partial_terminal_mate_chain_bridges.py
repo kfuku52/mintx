@@ -314,6 +314,38 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         row["bridge_sequence"] = "ACG"
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
+    def test_selected_bridge_id_filter_restricts_selection(self) -> None:
+        args = SimpleNamespace(
+            require_selected_terminal_bridge=True,
+            require_selected_terminal_source=False,
+            require_selected_terminal_boundary_extension=True,
+            selected_bridge_id=["candidate_keep"],
+            min_selected_overlap_equivalent_bases=0,
+            max_selected_gap_equivalent_bases=None,
+            selected_trim_left_bases=0,
+            selected_trim_right_bases=0,
+        )
+        row = {
+            "bridge_id": "candidate_skip",
+            "source_kind": "mate",
+            "target_kind": "terminal",
+            "overlap_equivalent_bases": "0",
+            "gap_equivalent_bases": "0",
+            "terminal_boundary_extension_bases": "3",
+            "bridge_sequence": "AAACCC",
+        }
+
+        self.assertFalse(BRIDGES.selected_bridge_id_filter_allowed(row, args))
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        row["bridge_id"] = "candidate_keep"
+        self.assertTrue(BRIDGES.selected_bridge_id_filter_allowed(row, args))
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.selected_bridge_id = []
+        row["bridge_id"] = "candidate_skip"
+        self.assertTrue(BRIDGES.selected_bridge_id_filter_allowed(row, args))
+
     def test_materialized_records_apply_selected_end_trim(self) -> None:
         row = {
             "materialized_record": "bridge1",
@@ -3904,6 +3936,8 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
                     "left",
                     "--terminal-record",
                     "terminalA",
+                    "--selected-bridge-id",
+                    "terminal_mate_bridge_candidate_1",
                     "--left",
                     str(left),
                     "--right",
@@ -3947,6 +3981,11 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             self.assertEqual(summary_row["require_safe"], "true")
             self.assertEqual(summary_row["scan_revcomp_reads"], "true")
             self.assertEqual(summary_row["terminal_record_filters"], "terminalA")
+            self.assertEqual(
+                summary_row["selected_bridge_id_filters"],
+                "terminal_mate_bridge_candidate_1",
+            )
+            self.assertEqual(summary_row["selected_bridge_id_filtered_rows"], "1")
             self.assertEqual(summary_row["input_terminal_rows"], "1")
             self.assertEqual(summary_row["selected_bridge_rows"], "1")
             self.assertEqual(summary_row["selected_terminal_boundary_extension_bases"], "3")

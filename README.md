@@ -797,6 +797,14 @@ the next variant sweep. The semi-real and real-read panel runners forward the
 same options and enable them automatically when a `recall_failure_*` aggregate
 summary delta gate is present, or when panel-level partial-completion plan
 aggregation/recommendation output is requested.
+Cycle333's partial-to-full replay records the current focused workflow:
+`bench/probe_partial_terminal_mate_chain_bridges.py --selected-bridge-id` keeps
+the broad mate/terminal candidate TSV intact while materializing only audited
+candidate IDs. The focused Arabidopsis degraded replay promotes
+`terminal_mate_bridge_candidate_27`, extends two `AT1G02010` partial
+transcripts by `165` bases, improves mean transcript coverage without
+uncontained/chimeric records, and is summarized in
+`work/readterm-partial-to-full-cycle333/cycle333_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as
