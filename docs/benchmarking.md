@@ -51,6 +51,30 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle317 adds a narrow no-mate terminal rescue for near-full conflict-free
+read-kmer-safe rows in `bench/materialize_partial_terminal_extensions.py`. The
+new `--allow-near-full-conflict-free-read-kmer-safe-terminal-extension` option
+is disabled by default and can bypass the global mate-containment floor only
+after read-kmer safety passes, read support equals both support margins,
+conflicting reads are absent, the extension closes at least `0.90` of the
+terminal gap, the extension is at least `20` bases, and at most `5` terminal-gap
+bases remain. The official Arabidopsis degraded replay starts from Cycle316,
+keeps global read-support and mate-containment floors at `3`, and uses a local
+support floor of `6`. It selects one AT1G02010.2 right-terminal row adding `48`
+bases. The replay improves mean transcript coverage
+`0.23705660065042952 -> 0.23725199062283997` and terminal gap bases
+`242599 -> 242455`, with selected rows `1`, selected added transcript bases
+`48`, interval-improved transcripts `3`, k-mer-improved transcripts `0`,
+worsened transcripts `0`, precision `1.0`, uncontained contigs `0`, and
+path-chimeric rate `0.0`. Full/contained recall remains `0.0`, so this is still
+partial-to-less-partial fullification rather than a complete transcript
+conversion. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle317/cycle317_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle317/cycle317_near_full_conflict_free_nomate.fa`
+and
+`work/readterm-partial-to-full-cycle317/cycle317_near_full_conflict_free_nomate.eval.tsv`.
+
 Cycle316 adds an append-only paired-evidence bypass for bounded-conflict
 terminal extensions in `bench/materialize_partial_terminal_extensions.py`. The
 new `--allow-append-bounded-conflict-strong-pair-gate-bypass` option is

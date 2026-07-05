@@ -6,6 +6,60 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 317 targets the no-mate terminal-read edge case that transcript graph
+  assemblers often handle by trusting a strongly supported terminal path, but
+  keeps the MinTx replay gate much narrower. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-near-full-conflict-free-read-kmer-safe-terminal-extension` option is
+  off by default. When enabled, it can bypass the global mate-containment floor
+  only for rows that already pass read-kmer safety, have read support equal to
+  both local support margins, have no conflicting or distant-conflicting reads,
+  close almost all of the terminal gap, add a minimum amount of sequence, and
+  leave only a bounded positive residual gap.
+
+  The official Cycle317 replay starts from the Cycle316 FASTA and keeps the
+  strict global thresholds (`min_candidate_read_support=3`,
+  `min_candidate_mate_containment_support=3`). It enables the new near-full
+  gate with local read support at least `6`, gap-closed fraction at least
+  `0.90`, extension length at least `20`, and remaining gap at most `5`.
+  One AT1G02010.2 right-terminal row is selected from
+  `partial_terminal_extension_115`: it adds `48` bases, closes `48/51` terminal
+  gap bases, has read support `7`, support margins `7/7`, mate-containment
+  support `0`, read-kmer safety `pass`, and records
+  `near_full_conflict_free_read_kmer_safe` as the mate-bypass reason.
+
+  This still does not create a strict full/contained transcript. It does reduce
+  the remaining terminal gap of an already recovered partial with no measured
+  safety regression: selected rows `1`, selected added transcript bases `48`,
+  changed transcripts `3`, interval-improved transcripts `3`,
+  k-mer-improved transcripts `0`, worsened transcripts `0`, terminal gap bases
+  `242599 -> 242455`, precision `1.0`, uncontained `0`, and path-chimeric rate
+  `0.0`. Mean transcript coverage rises
+  `0.23705660065042952 -> 0.23725199062283997`; truth k-mer recall is unchanged
+  at `0.1224980284652071`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle307 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23554575838511407 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100598 | 1386.7066666666667 |
+  | Cycle316 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23705660065042952 | 0.1224980284652071 | 1.0 | 0 | 0.0 | 1.1766666666666667 | 353 | 105977 | 1386.7066666666667 |
+  | Cycle317 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23725199062283997 | 0.1224980284652071 | 1.0 | 0 | 0.0 | 1.18 | 354 | 106306 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle317/cycle317_performance_summary.tsv`.
+  The official near-full no-mate replay and evaluation are
+  `work/readterm-partial-to-full-cycle317/cycle317_near_full_conflict_free_nomate.fa`
+  and
+  `work/readterm-partial-to-full-cycle317/cycle317_near_full_conflict_free_nomate.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle317/cycle317_near_full_conflict_free_nomate.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle317/cycle317_near_full_conflict_free_nomate.deltas.summary.tsv`.
+  The next backlog remains explicitly fullification-focused: `45`
+  high-coverage left-extension transcripts, `1` high-coverage right-extension
+  transcript, and `7` high-coverage extend-then-stitch transcripts. The next
+  pass should generate stronger left-terminal source or pair-walk evidence
+  rather than globally lowering mate containment for the many long low-support
+  left gaps.
 - Cycle 316 shifts the partial-to-full work toward transcript-graph-style
   paired terminal scaffolding without dropping source partials. The new
   `bench/materialize_partial_terminal_extensions.py

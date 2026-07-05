@@ -110,6 +110,8 @@ SUMMARY_FIELDS = [
     "applied_exact_closed_read_kmer_safe_rows",
     "near_exact_chained_read_kmer_safe_rows",
     "applied_near_exact_chained_read_kmer_safe_rows",
+    "near_full_conflict_free_read_kmer_safe_rows",
+    "applied_near_full_conflict_free_read_kmer_safe_rows",
     "strong_pair_read_kmer_safe_rows",
     "applied_strong_pair_read_kmer_safe_rows",
     "trimmed_strong_pair_exact_read_kmer_safe_rows",
@@ -171,6 +173,7 @@ SUMMARY_FIELDS = [
     "allow_near_closed_read_kmer_safe",
     "allow_exact_closed_read_kmer_safe_terminal_extension",
     "allow_near_exact_chained_read_kmer_safe_terminal_extension",
+    "allow_near_full_conflict_free_read_kmer_safe_terminal_extension",
     "allow_strong_pair_read_kmer_safe_terminal_extension",
     "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension",
     "allow_chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension",
@@ -199,6 +202,10 @@ SUMMARY_FIELDS = [
     "max_near_closed_read_kmer_safe_gap_remaining_bases",
     "min_near_exact_chained_read_kmer_safe_gap_closed_fraction",
     "max_near_exact_chained_read_kmer_safe_gap_remaining_bases",
+    "min_near_full_conflict_free_read_kmer_safe_support",
+    "min_near_full_conflict_free_read_kmer_safe_gap_closed_fraction",
+    "min_near_full_conflict_free_read_kmer_safe_extension_bases",
+    "max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases",
     "min_strong_pair_read_kmer_safe_support",
     "min_strong_pair_read_kmer_safe_support_margin",
     "min_strong_pair_read_kmer_safe_mate_containment_support",
@@ -390,6 +397,15 @@ def main() -> int:
             "allow non-safe-role candidates anchored on --terminal-record-prefix "
             "sources when extension-boundary k-mers pass read-kmer safety and "
             "the candidate leaves only a tiny terminal gap"
+        ),
+    )
+    parser.add_argument(
+        "--allow-near-full-conflict-free-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow high-support conflict-free read-kmer-safe terminal extensions "
+            "that nearly close the reported terminal gap even when no supporting "
+            "mate is contained by the extended record"
         ),
     )
     parser.add_argument(
@@ -634,6 +650,42 @@ def main() -> int:
         help=(
             "maximum remaining terminal-gap bases for "
             "--allow-near-exact-chained-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-near-full-conflict-free-read-kmer-safe-support",
+        type=int,
+        default=6,
+        help=(
+            "minimum read_support for "
+            "--allow-near-full-conflict-free-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-near-full-conflict-free-read-kmer-safe-gap-closed-fraction",
+        type=float,
+        default=0.9,
+        help=(
+            "minimum gap-closed fraction for "
+            "--allow-near-full-conflict-free-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-near-full-conflict-free-read-kmer-safe-extension-bases",
+        type=int,
+        default=20,
+        help=(
+            "minimum extension bases for "
+            "--allow-near-full-conflict-free-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-near-full-conflict-free-read-kmer-safe-gap-remaining-bases",
+        type=int,
+        default=5,
+        help=(
+            "maximum remaining terminal-gap bases for "
+            "--allow-near-full-conflict-free-read-kmer-safe-terminal-extension"
         ),
     )
     parser.add_argument("--min-strong-pair-read-kmer-safe-support", type=int, default=5)
@@ -1107,6 +1159,22 @@ def main() -> int:
     if args.max_near_exact_chained_read_kmer_safe_gap_remaining_bases < 0:
         parser.error(
             "--max-near-exact-chained-read-kmer-safe-gap-remaining-bases must be non-negative"
+        )
+    if args.min_near_full_conflict_free_read_kmer_safe_support < 0:
+        parser.error(
+            "--min-near-full-conflict-free-read-kmer-safe-support must be non-negative"
+        )
+    if args.min_near_full_conflict_free_read_kmer_safe_gap_closed_fraction < 0:
+        parser.error(
+            "--min-near-full-conflict-free-read-kmer-safe-gap-closed-fraction must be non-negative"
+        )
+    if args.min_near_full_conflict_free_read_kmer_safe_extension_bases < 0:
+        parser.error(
+            "--min-near-full-conflict-free-read-kmer-safe-extension-bases must be non-negative"
+        )
+    if args.max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases < 0:
+        parser.error(
+            "--max-near-full-conflict-free-read-kmer-safe-gap-remaining-bases must be non-negative"
         )
     if args.min_strong_pair_read_kmer_safe_support < 0:
         parser.error("--min-strong-pair-read-kmer-safe-support must be non-negative")
@@ -1922,6 +1990,11 @@ def read_kmer_safe_promotion_reason(
     ):
         return "near_exact_chained_read_kmer_safe_terminal_extension"
     if (
+        args.allow_near_full_conflict_free_read_kmer_safe_terminal_extension
+        and near_full_conflict_free_read_kmer_safe_terminal_extension(row, args)
+    ):
+        return "near_full_conflict_free_read_kmer_safe_terminal_extension"
+    if (
         args.allow_strong_pair_read_kmer_safe_terminal_extension
         and strong_pair_read_kmer_safe_terminal_extension(row, args)
     ):
@@ -1959,6 +2032,27 @@ def near_exact_chained_terminal_extension(
         >= args.min_near_exact_chained_read_kmer_safe_gap_closed_fraction
         and remaining > 0
         and remaining <= args.max_near_exact_chained_read_kmer_safe_gap_remaining_bases
+        and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def near_full_conflict_free_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    support = candidate_read_support(row)
+    remaining = candidate_gap_remaining_bases(row)
+    return (
+        support >= args.min_near_full_conflict_free_read_kmer_safe_support
+        and candidate_support_margin(row) == support
+        and candidate_distant_support_margin(row) == support
+        and candidate_gap_closed_fraction(row)
+        >= args.min_near_full_conflict_free_read_kmer_safe_gap_closed_fraction
+        and candidate_extension_bases(row)
+        >= args.min_near_full_conflict_free_read_kmer_safe_extension_bases
+        and remaining > 0
+        and remaining
+        <= args.max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
     )
 
@@ -2374,6 +2468,8 @@ def mate_containment_bypass_reason(
 ) -> str:
     if append_bounded_conflict_strong_pair_gate_bypass_allowed(row, safety, args):
         return "append_bounded_conflict_strong_pair_read_kmer_safe"
+    if near_full_conflict_free_read_kmer_safe_mate_bypass_allowed(row, safety, args):
+        return "near_full_conflict_free_read_kmer_safe"
     if near_closed_mate_confirmed_low_support_bypass_allowed(row, safety, args):
         return "near_closed_read_kmer_safe_mate_confirmed_low_support"
     if not args.allow_exact_closed_read_kmer_safe_mate_bypass:
@@ -2392,6 +2488,21 @@ def mate_containment_bypass_reason(
     if candidate_gap_overrun_bases(row) != 0:
         return ""
     return "exact_closed_read_kmer_safe"
+
+
+def near_full_conflict_free_read_kmer_safe_mate_bypass_allowed(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> bool:
+    if (
+        row.get("read_kmer_safe_promotion_reason", "")
+        != "near_full_conflict_free_read_kmer_safe_terminal_extension"
+    ):
+        return False
+    if args.read_kmer_safety_k <= 0 or not safety.passes:
+        return False
+    return near_full_conflict_free_read_kmer_safe_terminal_extension(row, args)
 
 
 def append_bounded_conflict_strong_pair_gate_bypass_allowed(
@@ -2565,6 +2676,12 @@ def summary_row(
         for row in applied_rows
         if row.get("read_kmer_safe_promotion_reason", "")
         == "near_exact_chained_read_kmer_safe_terminal_extension"
+    ]
+    near_full_conflict_free_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "near_full_conflict_free_read_kmer_safe_terminal_extension"
     ]
     strong_pair_read_kmer_safe = [
         row
@@ -2743,6 +2860,15 @@ def summary_row(
             sum(
                 row.get("status") == "applied"
                 for row in near_exact_chained_read_kmer_safe
+            )
+        ),
+        "near_full_conflict_free_read_kmer_safe_rows": str(
+            len(near_full_conflict_free_read_kmer_safe)
+        ),
+        "applied_near_full_conflict_free_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in near_full_conflict_free_read_kmer_safe
             )
         ),
         "strong_pair_read_kmer_safe_rows": str(len(strong_pair_read_kmer_safe)),
@@ -2930,6 +3056,11 @@ def summary_row(
             if args.allow_near_exact_chained_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_near_full_conflict_free_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_near_full_conflict_free_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_strong_pair_read_kmer_safe_terminal_extension
@@ -3045,6 +3176,18 @@ def summary_row(
         ),
         "max_near_exact_chained_read_kmer_safe_gap_remaining_bases": str(
             args.max_near_exact_chained_read_kmer_safe_gap_remaining_bases
+        ),
+        "min_near_full_conflict_free_read_kmer_safe_support": str(
+            args.min_near_full_conflict_free_read_kmer_safe_support
+        ),
+        "min_near_full_conflict_free_read_kmer_safe_gap_closed_fraction": str(
+            args.min_near_full_conflict_free_read_kmer_safe_gap_closed_fraction
+        ),
+        "min_near_full_conflict_free_read_kmer_safe_extension_bases": str(
+            args.min_near_full_conflict_free_read_kmer_safe_extension_bases
+        ),
+        "max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases": str(
+            args.max_near_full_conflict_free_read_kmer_safe_gap_remaining_bases
         ),
         "min_strong_pair_read_kmer_safe_support": str(
             args.min_strong_pair_read_kmer_safe_support
