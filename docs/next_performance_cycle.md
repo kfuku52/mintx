@@ -6,6 +6,58 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 252 advances the partial-to-full bridge path by adding a narrow
+  low-novel seed-pair mate-singleton bridge gate, using the useful
+  paired-scaffold idea from transcript assemblers without lowering the global
+  bridge thresholds. The new opt-in
+  `--allow-selected-low-novel-seed-pair-mate-singleton-bridge` only applies to
+  mate-to-mate singleton rows where both endpoints are unchained, each endpoint
+  has exactly one source candidate, the source and target component records are
+  distinct, no terminal record is already involved, the selected terminal
+  extension is zero, the component is not contained, and the selected bridge has
+  zero read-unsupported k-mers, zero internal unsupported spans, and zero
+  longest unsupported span. Unlike the broader seed-pair singleton bridge gate,
+  this path is only for low-novel rows: the accepted Cycle252 setting caps
+  component-novel k-mers at `15` and requires at least `10` ordinary
+  pair-supported and `10` source-pair-supported component-novel k-mers, each at
+  fraction `1.0`.
+
+  Starting from the official Cycle251 replay, the strict terminal mate-chain
+  bridge probe again exposed `116` ready local-walk bridges but selected no
+  rows under the existing global component-novel pair/source-pair floors. A
+  diagnostic threshold-lowering probe identified exactly one safe-looking
+  AT4G03450 mate-to-mate singleton bridge, so Cycle252 makes that specific
+  pattern a dedicated guarded gate rather than relaxing the global floor. The
+  official Cycle252 replay selects only `terminal_mate_bridge_candidate_113`
+  from `partial_terminal_mate_single_221` to
+  `partial_terminal_mate_single_149`. The selected bridge has `11/11`
+  component-novel k-mers ordinary pair-supported, `11/11` source-pair
+  supported, and `182/182` selected read k-mers supported.
+
+  This is still a partial-coverage gain, not a fullization breakthrough yet.
+  Full, contained, and full+contained recall remain `0`, and partial and
+  interval-threshold recall are unchanged. Mean transcript coverage increases
+  from Cycle251 `0.21526093878340907` to `0.21527849944752148`, k-mer recall
+  increases from `0.11670803191325929` to `0.11674558495693349`, k-mer
+  precision remains `1.0`, uncontained records remain `0`, and path-chimeric
+  rate remains `0.0`. The all-transcript delta guard passes with `1`
+  interval-improved row, `2` k-mer-improved rows, and `0`
+  interval/k-mer/status/full losses. AT4G03450.2 gains `11` covered bases and
+  both AT4G03450 isoforms gain k-mer coverage.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle242 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13333333333333333 | 0.06 | 0.21360773723362403 | 0.11567703016874972 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83767 | 1399.3566666666666 |
+  | Cycle251 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21526093878340907 | 0.11670803191325929 | 1.0 | 0 | 0.0 | 1.03 | 309 | 85113 | 1398.0533333333333 |
+  | Cycle252 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21527849944752148 | 0.11674558495693349 | 1.0 | 0 | 0.0 | 1.0333333333333334 | 310 | 85309 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle252/cycle252_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle252/cycle252_performance_details.tsv`.
+  The next cycle should use the new AT4G03450 singleton bridge as a stitched
+  partial record and search for a second bridge/extension that closes a real
+  interval gap, rather than merely adding another low-novel partial fragment.
 - Cycle 251 adds a pair-supported bypass for existing terminal read-overlap
   extensions, borrowing the useful overlap-layout/scaffold idea without
   globally lowering mate-source anchoring. The prior cross-cycle guard

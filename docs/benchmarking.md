@@ -316,6 +316,24 @@ use before raising the max component-novel ceiling. In the Cycle242 replay,
 AT4G03450 had `102/117` unanchored pair-supported novel k-mers, but `0/117`
 source-anchored supported novel k-mers, and was rejected without losing any
 covered transcript.
+For low-novel mate-to-mate singleton bridge rows, keep the global component
+novelty and source-pair thresholds strict and use the dedicated
+`--allow-selected-low-novel-seed-pair-mate-singleton-bridge` gate only when
+the bridge is fully pair-threaded. This gate is the MinTx analogue of a
+paired-scaffold proof: both endpoints must be mate records, both must be
+unchained singletons, each side must have exactly one source candidate, the
+source-target seed pair must pass the configured support floor, no terminal
+record may already be involved, the selected terminal extension must be zero,
+the source and target component records must be distinct, the component must
+not be contained, and the whole selected bridge must have no unsupported read
+k-mers or unsupported internal spans. Then cap low-novel component k-mers and
+require both ordinary pair-supported and source-pair-supported component-novel
+k-mers at high fraction. Cycle252 used component-novel `<=15`,
+pair-supported novel k-mers `>=10` at fraction `1.0`, and source-pair-supported
+novel k-mers `>=10` at fraction `1.0`; it selected one AT4G03450 singleton
+bridge with `11/11` novel k-mers supported by both pair views, improving mean
+coverage and k-mer recall while preserving precision `1.0`, `0` uncontained
+records, and path-chimeric rate `0.0`.
 For constructive terminal-to-mate stitching, the same source-anchored evidence
 can be used as a secondary path rather than only as a reject gate. Set
 `--allow-selected-source-anchored-zero-extension-stitch` when a zero
