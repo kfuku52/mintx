@@ -51,6 +51,19 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle280 adds
+`bench/materialize_partial_terminal_extensions.py --allow-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`
+for longer partial-gap terminal extension when a group is read-kmer-safe,
+conflict-free, mate-supported, and isoform-shared by the materialization
+`--min-equivalent-candidate-transcripts` gate. It is intentionally separate
+from the relaxed Cycle278 strong-pair gate because singleton continuations can
+replace a shared partial source and make other isoforms missing. On the Cycle280
+Arabidopsis degraded seed3 replay, the accepted `AT3G28960` group raises
+interval-25 recall `0.3933333333333333 -> 0.39666666666666667` and mean
+transcript coverage `0.22919846115781384 -> 0.22932768129341952` while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`.
+
 Cycle279 adds
 `bench/materialize_partial_terminal_extensions.py --allow-trimmed-strong-pair-exact-read-kmer-safe-terminal-extension`
 for chained exact terminal cleanup when a read-supported extension overruns the

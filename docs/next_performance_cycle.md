@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 280 adds a conflict-free, isoform-shared strong-pair terminal-extension
+  gate for longer partial-gap cleanup. The new
+  `--allow-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`
+  promotion requires read-kmer safety, zero conflicting and distant-conflicting
+  read evidence (`support_margin == read_support` and
+  `distant_support_margin == read_support`), strong mate-containment support,
+  a bounded remaining gap, no overrun, and the normal grouped replay filters.
+  The official replay uses `min_equivalent_candidate_transcripts=4`, so a
+  singleton continuation cannot replace an isoform-shared source.
+
+  A relaxed combined strong-pair replay was rejected: it accepted both an
+  `AT3G48330.1` singleton continuation and the `AT3G28960` shared extension,
+  but suppressing the shared Cycle279 `AT3G48330` source made
+  `AT3G48330.3` and `AT3G48330.4` become missing and dropped interval-50 recall.
+  The official Cycle280 gate therefore keeps only the conflict-free
+  `AT3G28960.3;AT3G28960.2;AT3G28960.1;AT3G28960.5` group from
+  `partial_terminal_mate_bridge_26`.
+
+  Cycle280 applies one grouped 29 bp right-terminal extension, suppresses the
+  old terminal source, and keeps truth-kmer precision `1.0`, uncontained
+  contigs `0`, and path-chimeric rate `0.0`. It improves `AT3G28960.1`
+  interval coverage `0.3209408194233687 -> 0.34294385432473445` and
+  `AT3G28960.5` `0.2445086705202312 -> 0.261271676300578`. Strict full,
+  contained, and full+contained recall remain `0.0`, but interval-25 recall
+  rises `0.3933333333333333 -> 0.39666666666666667` and mean transcript
+  coverage rises `0.22919846115781384 -> 0.22932768129341952`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle270 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle279 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15666666666666668 | 0.06 | 0.22919846115781384 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91708 | 1387.7233333333334 |
+  | Cycle280 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22932768129341952 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91737 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle280/cycle280_performance_summary.tsv`.
+  The official conflict-free isoform-shared replay/evaluation is
+  `work/readterm-partial-to-full-cycle280/replay_cycle280_conflict_free_isoform_shared_strong_pair_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle280/cycle280_conflict_free_isoform_shared_strong_pair_terminal_extension.eval.tsv`.
 - Cycle 279 follows the Cycle278 paired-read terminal extension with a bounded
   exact-closure cleanup, borrowing the assembler/scaffolder habit of trimming a
   read-supported overhang only when the remaining anchored path is strongly
