@@ -122,6 +122,8 @@ SUMMARY_FIELDS = [
     "applied_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "applied_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
+    "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows",
+    "applied_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows",
     "append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "applied_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "append_bounded_conflict_strong_pair_read_kmer_safe_rows",
@@ -166,6 +168,7 @@ SUMMARY_FIELDS = [
     "allow_append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_bounded_conflict_strong_pair_read_kmer_safe_terminal_extension",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
@@ -431,6 +434,15 @@ def main() -> int:
             "allow append-only singleton continuations only when the terminal "
             "record matches --terminal-record-prefix and already belongs to a "
             "materialized terminal-extension chain of the requested depth"
+        ),
+    )
+    parser.add_argument(
+        "--allow-append-near-closed-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow append-only near-closed conflict-free terminal extensions "
+            "only when equivalent extended-sequence grouping spans at least "
+            "--min-equivalent-candidate-transcripts transcripts"
         ),
     )
     parser.add_argument(
@@ -1609,6 +1621,13 @@ def read_kmer_safe_promotion_reason(
     ):
         return "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
     if (
+        args.allow_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension
+        and append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension(
+            row, args
+        )
+    ):
+        return "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension"
+    if (
         args.allow_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
         and append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
             row, args
@@ -1836,6 +1855,32 @@ def append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal
         and parse_int(row.get("_terminal_materialized_chain_depth", "0"))
         >= args.min_append_rechained_conflict_free_singleton_terminal_depth
         and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
+    )
+
+
+def append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    support = candidate_read_support(row)
+    remaining = candidate_gap_remaining_bases(row)
+    return (
+        not args.suppress_extended_terminal_records
+        and args.min_equivalent_candidate_transcripts >= 2
+        and support >= args.min_strong_pair_read_kmer_safe_support
+        and candidate_support_margin(row) == support
+        and candidate_distant_support_margin(row) == support
+        and support >= args.min_strong_pair_read_kmer_safe_support_margin
+        and candidate_mate_containment_support(row)
+        >= args.min_strong_pair_read_kmer_safe_mate_containment_support
+        and candidate_gap_closed_fraction(row)
+        >= args.min_append_near_closed_conflict_free_singleton_gap_closed_fraction
+        and candidate_extension_bases(row)
+        >= args.min_append_near_closed_conflict_free_singleton_extension_bases
+        and remaining > 0
+        and remaining
+        <= args.max_append_near_closed_conflict_free_singleton_gap_remaining_bases
+        and candidate_gap_overrun_bases(row) == 0
     )
 
 
@@ -2201,6 +2246,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
     ]
+    append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension"
+    ]
     append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe = [
         row
         for row in applied_rows
@@ -2379,6 +2430,15 @@ def summary_row(
                 for row in append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe
             )
         ),
+        "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows": str(
+            len(append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe)
+        ),
+        "applied_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe
+            )
+        ),
         "append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_rows": str(
             len(append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe)
         ),
@@ -2501,6 +2561,11 @@ def summary_row(
         "allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
+            else "false"
+        ),
+        "allow_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
         "allow_append_near_closed_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension": (

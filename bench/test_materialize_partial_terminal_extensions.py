@@ -1838,6 +1838,162 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["filtered_role_rows"], "1")
 
+    def test_append_near_closed_conflict_free_shared_applies_equivalent_group(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGGGGGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGGGGGGGGG\t10\t20\t1\t0\t0\t1\t4\n"
+                "ext2\tseedA\tgene1\ttx2\t\tcandidate\t"
+                "rec1\t+\tright\tGGGGGGGGGG\t10\t20\t1\t0\t0\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-near-closed-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension",
+                    "--min-equivalent-candidate-transcripts",
+                    "2",
+                    "--min-strong-pair-read-kmer-safe-support",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-support-margin",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-mate-containment-support",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(len([row for row in rows if row["status"] == "applied"]), 1)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["transcripts"], "tx1;tx2")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGGGGGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "applied_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "allow_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+
+    def test_append_near_closed_conflict_free_shared_rejects_singleton_group(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGGGGGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGGGGGGGGGG\t10\t20\t1\t0\t0\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-near-closed-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension",
+                    "--min-equivalent-candidate-transcripts",
+                    "2",
+                    "--min-strong-pair-read-kmer-safe-support",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-support-margin",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-mate-containment-support",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_equivalent_transcripts")
+            self.assertEqual(rows[0]["reject_reason"], "min_equivalent_candidate_transcripts")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "applied_append_near_closed_conflict_free_shared_strong_pair_read_kmer_safe_rows"
+                ],
+                "0",
+            )
+
     def test_append_bounded_conflict_strong_pair_applies_with_mate_support(
         self,
     ) -> None:

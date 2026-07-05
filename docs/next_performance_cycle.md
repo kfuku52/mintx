@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 290 adds a shared near-closed support-1 terminal gate for the isoform
+  group case that the Cycle288 singleton-only gate intentionally rejected. The
+  new
+  `--allow-append-near-closed-conflict-free-shared-strong-pair-read-kmer-safe-terminal-extension`
+  promotion still requires read-kmer safety, conflict-free support and
+  distant-support, mate containment, no overrun, and near-closed residual-gap
+  guards, but it only becomes usable when the run also asks for
+  `--min-equivalent-candidate-transcripts 2` or higher. This keeps support-1
+  singletons, including the previously rejected `AT5G16970.1` row, out of the
+  official replay while allowing equivalent-sequence isoform groups to carry the
+  same terminal completion.
+
+  The Cycle290 replay applies 2 grouped appended records:
+  `AT2G27700.1/.2` right +31 bp and `AT5G27680.3/.2` right +37 bp. The rejected
+  `AT5G16970.1` support-1 candidate is visible in the applied TSV as
+  `filtered_equivalent_transcripts`. Strict full, contained, and full+contained
+  recall remain `0.0`, so this is still not a full-recall breakthrough. Mean
+  transcript coverage rises `0.23170889138844913 -> 0.23192200402558627`, truth
+  k-mer recall rises `0.12027215714924604 -> 0.12037798845414603`, precision
+  remains `1.0`, uncontained contigs remain `0`, and path-chimeric rate remains
+  `0.0`. Transcript-level terminal gaps shrink for the intended shared groups:
+  `AT2G27700.1/.2` right gap `70 -> 39`, and `AT5G27680.3/.2` right gap
+  `99 -> 62`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle280 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22932768129341952 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91737 | 1387.7233333333334 |
+  | Cycle289 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23170889138844913 | 0.12027215714924604 | 1.0 | 0 | 0.0 | 1.1433333333333333 | 343 | 98381 | 1386.9833333333333 |
+  | Cycle290 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23192200402558627 | 0.12037798845414603 | 1.0 | 0 | 0.0 | 1.15 | 345 | 99086 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle290/cycle290_performance_summary.tsv`.
+  The official shared near-closed terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle290/replay_cycle290_append_near_closed_shared_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle290/cycle290_append_near_closed_shared_terminal_extension.eval.tsv`.
+  Next cycle should continue from the newly materialized Cycle290 termini and
+  look for chained support-2 continuations or a replacement/stitch move that
+  closes the large left gaps still blocking full recovery.
 - Cycle 289 adds an append-only bounded-conflict strong-pair terminal gate for
   partial-to-full work after the strictly conflict-free singleton surface stopped
   yielding much movement. The new
