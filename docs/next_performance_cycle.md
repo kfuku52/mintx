@@ -6,6 +6,47 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 268 moves the partial-to-full path toward a bounded version of the
+  multi-k graph rescue logic used by transcript assemblers: when the primary
+  `k=13` terminal-to-mate walk has `no_local_walk`, the probe can now retry
+  only strong terminal-to-mate candidates on an optional smaller graph via
+  `--fallback-no-local-walk-k`. The fallback is deliberately narrow. It requires
+  a terminal source and mate target in plus orientation, original-k seed-pair
+  support, exact terminal-boundary support, a bounded terminal gap, and either a
+  unique unchained mate target or a chained mate target with enough source
+  candidates and overlap. This makes the smaller-k path a paired-read rescue
+  step, not a broad low-k assembly pass.
+
+  The official Cycle268 replay keeps the Cycle267 strict selector settings and
+  adds only `--fallback-no-local-walk-k 11`. The fallback recovered `9`
+  previously `no_local_walk` terminal-to-mate rows and increased ready rows from
+  `41` to `50`, but selected `0` rows after the strict component-novel,
+  source-pair, and long terminal-extension gates. The official replay and
+  headline metrics are therefore unchanged from Cycle267. This is not a
+  performance win. The useful result is that the fullization bottleneck has
+  moved from "can we find a path at all?" to "can we prove that the low-k path is
+  the isoform-consistent path?"
+
+  A forced diagnostic on the `9` fallback rows explains why the selector should
+  not be relaxed yet: all `9` are `uncontained` when evaluated as standalone
+  materialized records, with truth-kmer precision only `0.7103658536585366` to
+  `0.8794992175273866` and `50` to `106` novel truth-missing k-mers. The next
+  cycle should keep the fallback path finder, but add a mate-chain/order or
+  coverage-consistency veto before any fallback row can enter the long-extension
+  selector.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle258 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.2172722087942511 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.05 | 315 | 87168 | 1398.0533333333333 |
+  | Cycle267 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle268 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle268/cycle268_performance_summary.tsv`.
+  The official fallback probe is
+  `work/readterm-partial-to-full-cycle268/cycle268_fallback_no_local_walk.tsv`,
+  with forced fallback truth diagnostics in
+  `work/readterm-partial-to-full-cycle268/cycle268_fallback_candidate_truth.tsv`.
 - Cycle 267 adds a fullization-focused long terminal-to-mate extension gate,
   but the current regenerated surface does not yet expose a safe candidate for
   it. `bench/probe_partial_terminal_mate_chain_bridges.py` now has an opt-in

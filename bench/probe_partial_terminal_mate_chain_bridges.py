@@ -198,6 +198,7 @@ SUMMARY_FIELDS = [
     "ambiguous_rows",
     "state_limit_rows",
     "seed_too_short_rows",
+    "fallback_local_walk_rows",
     "carrier_avoidance_candidate_rows",
     "carrier_avoidance_no_accepted_path_rows",
     "carrier_avoidance_accepted_path_rows",
@@ -210,6 +211,12 @@ SUMMARY_FIELDS = [
     "walk_k",
     "min_edge_count",
     "ready_min_path_edge_count",
+    "fallback_no_local_walk_k",
+    "fallback_no_local_walk_min_source_target_seed_pair_support",
+    "fallback_no_local_walk_min_source_exact_boundary_pair_support",
+    "fallback_no_local_walk_max_terminal_gap_bases",
+    "fallback_no_local_walk_min_chained_target_candidate_count",
+    "fallback_no_local_walk_min_chained_target_overlap_bases",
     "require_selected_terminal_bridge",
     "require_selected_terminal_source",
     "require_selected_terminal_boundary_extension",
@@ -410,6 +417,45 @@ def main() -> int:
     parser.add_argument("--walk-k", type=int, default=17)
     parser.add_argument("--min-edge-count", type=int, default=1)
     parser.add_argument("--ready-min-path-edge-count", type=int, default=1)
+    parser.add_argument(
+        "--fallback-no-local-walk-k",
+        type=int,
+        default=None,
+        help=(
+            "optional smaller k used only to retry terminal-to-mate no-local-walk "
+            "pairs that have strong seed-pair and terminal-boundary evidence"
+        ),
+    )
+    parser.add_argument(
+        "--fallback-no-local-walk-min-source-target-seed-pair-support",
+        type=int,
+        default=2,
+        help="minimum original-k seed-pair support before the fallback walk is tried",
+    )
+    parser.add_argument(
+        "--fallback-no-local-walk-min-source-exact-boundary-pair-support",
+        type=int,
+        default=2,
+        help="minimum source terminal exact-boundary support before fallback walk",
+    )
+    parser.add_argument(
+        "--fallback-no-local-walk-max-terminal-gap-bases",
+        type=int,
+        default=200,
+        help="maximum source terminal gap for fallback no-local-walk retries",
+    )
+    parser.add_argument(
+        "--fallback-no-local-walk-min-chained-target-candidate-count",
+        type=int,
+        default=3,
+        help="minimum source-candidate count for chained mate fallback targets",
+    )
+    parser.add_argument(
+        "--fallback-no-local-walk-min-chained-target-overlap-bases",
+        type=int,
+        default=50,
+        help="minimum chained mate overlap for fallback no-local-walk targets",
+    )
     parser.add_argument(
         "--require-selected-terminal-bridge",
         action="store_true",
@@ -1640,6 +1686,33 @@ def main() -> int:
         parser.error("--min-edge-count must be positive")
     if args.ready_min_path_edge_count <= 0:
         parser.error("--ready-min-path-edge-count must be positive")
+    if args.fallback_no_local_walk_k is not None:
+        if args.fallback_no_local_walk_k <= 0:
+            parser.error("--fallback-no-local-walk-k must be positive")
+        if args.fallback_no_local_walk_k >= args.walk_k:
+            parser.error("--fallback-no-local-walk-k must be smaller than --walk-k")
+    if args.fallback_no_local_walk_min_source_target_seed_pair_support < 0:
+        parser.error(
+            "--fallback-no-local-walk-min-source-target-seed-pair-support "
+            "must be non-negative"
+        )
+    if args.fallback_no_local_walk_min_source_exact_boundary_pair_support < 0:
+        parser.error(
+            "--fallback-no-local-walk-min-source-exact-boundary-pair-support "
+            "must be non-negative"
+        )
+    if args.fallback_no_local_walk_max_terminal_gap_bases < 0:
+        parser.error("--fallback-no-local-walk-max-terminal-gap-bases must be non-negative")
+    if args.fallback_no_local_walk_min_chained_target_candidate_count < 0:
+        parser.error(
+            "--fallback-no-local-walk-min-chained-target-candidate-count "
+            "must be non-negative"
+        )
+    if args.fallback_no_local_walk_min_chained_target_overlap_bases < 0:
+        parser.error(
+            "--fallback-no-local-walk-min-chained-target-overlap-bases "
+            "must be non-negative"
+        )
     if args.min_selected_overlap_equivalent_bases < 0:
         parser.error("--min-selected-overlap-equivalent-bases must be non-negative")
     if (
@@ -2295,6 +2368,16 @@ def main() -> int:
     reads = left_reads + right_reads
     read_pairs = list(zip(left_reads, right_reads, strict=False))
     graph = build_kmer_graph(reads, args.walk_k, args.min_edge_count, args.scan_revcomp_reads)
+    fallback_graph = (
+        build_kmer_graph(
+            reads,
+            args.fallback_no_local_walk_k,
+            args.min_edge_count,
+            args.scan_revcomp_reads,
+        )
+        if args.fallback_no_local_walk_k is not None
+        else None
+    )
     read_trim_counts = selected_read_kmer_trim_counts(reads, args)
     read_support_counts = selected_read_kmer_support_counts(reads, args)
     component_pair_kmer_sets = selected_component_read_pair_kmer_sets(read_pairs, args)
@@ -2312,6 +2395,7 @@ def main() -> int:
     rows = probe_pairs(
         terminal_segments + mate_segments,
         graph,
+        fallback_graph,
         args,
         read_trim_counts,
         read_support_counts,
@@ -2482,6 +2566,7 @@ def build_mate_segments(
 def probe_pairs(
     segments: list[Segment],
     graph: dict[str, dict[str, int]],
+    fallback_graph: dict[str, dict[str, int]] | None,
     args: argparse.Namespace,
     read_trim_counts: Counter[str] | None = None,
     read_support_counts: Counter[str] | None = None,
@@ -2499,6 +2584,7 @@ def probe_pairs(
                     source,
                     target,
                     graph,
+                    fallback_graph,
                     args,
                     read_trim_counts,
                     read_support_counts,
@@ -2582,6 +2668,7 @@ def probe_pair(
     source: OrientedSegment,
     target: OrientedSegment,
     graph: dict[str, dict[str, int]],
+    fallback_graph: dict[str, dict[str, int]] | None,
     args: argparse.Namespace,
     read_trim_counts: Counter[str] | None = None,
     read_support_counts: Counter[str] | None = None,
@@ -2601,6 +2688,20 @@ def probe_pair(
         args.max_paths,
     )
     if walk is None:
+        fallback_row = fallback_no_local_walk_result_row(
+            source,
+            target,
+            fallback_graph,
+            source_seed,
+            target_seed,
+            args,
+            read_trim_counts,
+            read_support_counts,
+            component_evidence,
+            read_pairs,
+        )
+        if fallback_row is not None:
+            return fallback_row
         return result_row(
             source,
             target,
@@ -2672,6 +2773,115 @@ def probe_pair(
     )
 
 
+def fallback_no_local_walk_result_row(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    fallback_graph: dict[str, dict[str, int]] | None,
+    original_source_seed: str,
+    original_target_seed: str,
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    read_support_counts: Counter[str] | None,
+    component_evidence: ComponentSelectionEvidence | None,
+    read_pairs: list[tuple[str, str]] | None = None,
+) -> dict[str, str] | None:
+    fallback_k = getattr(args, "fallback_no_local_walk_k", None)
+    if fallback_graph is None or fallback_k is None:
+        return None
+    if not fallback_no_local_walk_candidate_allowed(
+        source,
+        target,
+        original_source_seed,
+        original_target_seed,
+        args,
+        read_pairs,
+    ):
+        return None
+    if len(source.seq) < fallback_k or len(target.seq) < fallback_k:
+        return None
+    source_seed = source.seq[-fallback_k:]
+    target_seed = target.seq[:fallback_k]
+    walk = find_local_walk(
+        fallback_graph,
+        source_seed,
+        target_seed,
+        args.max_extension_bases,
+        args.max_states,
+        args.max_paths,
+    )
+    if walk is None or walk.state_limit_hit or walk.paths_found != 1:
+        return None
+    row = result_row(
+        source,
+        target,
+        "fallback_local_walk_bridge",
+        source_seed,
+        target_seed,
+        walk,
+        args,
+        read_pairs,
+        walk_k=fallback_k,
+    )
+    return carrier_avoiding_result_row(
+        row,
+        source,
+        target,
+        fallback_graph,
+        args,
+        source_seed,
+        target_seed,
+        read_trim_counts,
+        read_support_counts,
+        component_evidence,
+        read_pairs,
+    )
+
+
+def fallback_no_local_walk_candidate_allowed(
+    source: OrientedSegment,
+    target: OrientedSegment,
+    source_seed: str,
+    target_seed: str,
+    args: argparse.Namespace,
+    read_pairs: list[tuple[str, str]] | None = None,
+) -> bool:
+    if source.segment.kind != "terminal" or target.segment.kind != "mate":
+        return False
+    if source.orientation != "+" or target.orientation != "+":
+        return False
+    if (
+        parse_int(source.segment.terminal_exact_boundary_pair_support)
+        < args.fallback_no_local_walk_min_source_exact_boundary_pair_support
+    ):
+        return False
+    if (
+        parse_int(source.segment.terminal_gap_bases)
+        > args.fallback_no_local_walk_max_terminal_gap_bases
+    ):
+        return False
+    seed_support = source_target_seed_pair_support(
+        source_seed,
+        target_seed,
+        read_pairs or [],
+        getattr(args, "scan_revcomp_reads", True),
+    )
+    if seed_support < args.fallback_no_local_walk_min_source_target_seed_pair_support:
+        return False
+    if target.segment.mate_status == "unchained":
+        return parse_int(target.segment.mate_source_candidate_count) == 1
+    if target.segment.mate_status != "chained":
+        return False
+    if (
+        parse_int(target.segment.mate_source_candidate_count)
+        < args.fallback_no_local_walk_min_chained_target_candidate_count
+    ):
+        return False
+    return (
+        parse_int(target.segment.mate_min_overlap_bases)
+        >= args.fallback_no_local_walk_min_chained_target_overlap_bases
+    )
+
+
 def result_row(
     source: OrientedSegment,
     target: OrientedSegment,
@@ -2681,14 +2891,20 @@ def result_row(
     walk,
     args: argparse.Namespace,
     read_pairs: list[tuple[str, str]] | None = None,
+    walk_k: int | None = None,
 ) -> dict[str, str]:
+    effective_walk_k = walk_k if walk_k is not None else args.walk_k
     extension = walk.extension_bases if walk else 0
-    overlap_equivalent = max(0, args.walk_k - extension) if walk else 0
-    gap_equivalent = max(0, extension - args.walk_k) if walk else 0
-    sequence = output_bridge_sequence(source, target, walk.sequence, args.walk_k) if walk else ""
+    overlap_equivalent = max(0, effective_walk_k - extension) if walk else 0
+    gap_equivalent = max(0, extension - effective_walk_k) if walk else 0
+    sequence = (
+        output_bridge_sequence(source, target, walk.sequence, effective_walk_k)
+        if walk
+        else ""
+    )
     boundary = terminal_boundary_info(source, target, sequence)
     ready = (
-        status == "local_walk_bridge"
+        status in {"local_walk_bridge", "fallback_local_walk_bridge"}
         and walk is not None
         and walk.min_edge_count >= args.ready_min_path_edge_count
         and (not args.require_safe or both_safe(source.segment, target.segment))
@@ -2742,7 +2958,7 @@ def result_row(
                 getattr(args, "scan_revcomp_reads", True),
             )
         ),
-        "walk_k": str(args.walk_k),
+        "walk_k": str(effective_walk_k),
         "source_seed": source_seed,
         "target_seed": target_seed,
         "walk_extension_bases": str(extension),
@@ -2832,7 +3048,8 @@ def carrier_avoiding_result_row(
         not getattr(args, "avoid_selected_terminal_extension_carrier_duplicate", False)
         or read_support_counts is None
         or component_evidence is None
-        or row.get("status") not in {"local_walk_bridge", "ambiguous_local_walk"}
+        or row.get("status")
+        not in {"local_walk_bridge", "fallback_local_walk_bridge", "ambiguous_local_walk"}
     ):
         return row
 
@@ -5230,6 +5447,7 @@ def summary_row(
         "ambiguous_rows": str(counts.get("ambiguous_local_walk", 0)),
         "state_limit_rows": str(counts.get("state_limit", 0)),
         "seed_too_short_rows": str(counts.get("seed_too_short", 0)),
+        "fallback_local_walk_rows": str(counts.get("fallback_local_walk_bridge", 0)),
         "carrier_avoidance_candidate_rows": str(
             sum(row.get("carrier_avoidance_status", "") != "" for row in rows)
         ),
@@ -5263,6 +5481,42 @@ def summary_row(
         "walk_k": str(args.walk_k),
         "min_edge_count": str(args.min_edge_count),
         "ready_min_path_edge_count": str(args.ready_min_path_edge_count),
+        "fallback_no_local_walk_k": (
+            ""
+            if getattr(args, "fallback_no_local_walk_k", None) is None
+            else str(getattr(args, "fallback_no_local_walk_k"))
+        ),
+        "fallback_no_local_walk_min_source_target_seed_pair_support": str(
+            getattr(
+                args,
+                "fallback_no_local_walk_min_source_target_seed_pair_support",
+                "",
+            )
+        ),
+        "fallback_no_local_walk_min_source_exact_boundary_pair_support": str(
+            getattr(
+                args,
+                "fallback_no_local_walk_min_source_exact_boundary_pair_support",
+                "",
+            )
+        ),
+        "fallback_no_local_walk_max_terminal_gap_bases": str(
+            getattr(args, "fallback_no_local_walk_max_terminal_gap_bases", "")
+        ),
+        "fallback_no_local_walk_min_chained_target_candidate_count": str(
+            getattr(
+                args,
+                "fallback_no_local_walk_min_chained_target_candidate_count",
+                "",
+            )
+        ),
+        "fallback_no_local_walk_min_chained_target_overlap_bases": str(
+            getattr(
+                args,
+                "fallback_no_local_walk_min_chained_target_overlap_bases",
+                "",
+            )
+        ),
         "require_selected_terminal_bridge": (
             "true" if args.require_selected_terminal_bridge else "false"
         ),
@@ -8119,8 +8373,23 @@ def selection_reason(args: argparse.Namespace) -> str:
         read_support_filters += ";avoid_terminal_extension_carrier_duplicate"
     if getattr(args, "reject_selected_terminal_extension_carrier_duplicate", False):
         read_support_filters += ";reject_terminal_extension_carrier_duplicate"
+    fallback = ""
+    if getattr(args, "fallback_no_local_walk_k", None) is not None:
+        fallback = (
+            f";fallback_no_local_walk_k={args.fallback_no_local_walk_k}"
+            ";fallback_no_local_walk_seed_pair_support>="
+            f"{args.fallback_no_local_walk_min_source_target_seed_pair_support}"
+            ";fallback_no_local_walk_source_exact_boundary_pair_support>="
+            f"{args.fallback_no_local_walk_min_source_exact_boundary_pair_support}"
+            ";fallback_no_local_walk_terminal_gap<="
+            f"{args.fallback_no_local_walk_max_terminal_gap_bases}"
+            ";fallback_no_local_walk_chained_target_candidate_count>="
+            f"{args.fallback_no_local_walk_min_chained_target_candidate_count}"
+            ";fallback_no_local_walk_chained_target_overlap>="
+            f"{args.fallback_no_local_walk_min_chained_target_overlap_bases}"
+        )
     return (
-        f"walk_k={args.walk_k};unique_local_walk;"
+        f"walk_k={args.walk_k};unique_local_walk{fallback};"
         f"path_min_edge_count>={args.ready_min_path_edge_count}"
         f"{safe}{boundary}{extension_bases}{terminal_gap_filters}"
         f"{trim}{read_trim}{require_read_trim};"

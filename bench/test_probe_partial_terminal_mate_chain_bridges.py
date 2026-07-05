@@ -28,6 +28,132 @@ MODULE_SPEC.loader.exec_module(BRIDGES)
 
 
 class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
+    def test_fallback_no_local_walk_materializes_only_strong_terminal_mate_pair(
+        self,
+    ) -> None:
+        terminal = BRIDGES.Segment(
+            kind="terminal",
+            record="terminalA",
+            component_record="terminalA",
+            seq="AAACCC",
+            terminal_sides="right",
+            label="seedA",
+            gene_id="gene1",
+            transcripts="tx1",
+            guard_roles="",
+            terminal_exact_boundary_pair_support="3",
+            terminal_gap_bases="6",
+        )
+        mate = BRIDGES.Segment(
+            kind="mate",
+            record="mate1",
+            component_record="mate1",
+            seq="GGGTTT",
+            terminal_sides="",
+            label="seedA",
+            gene_id="gene1",
+            transcripts="tx1",
+            guard_roles="",
+            mate_status="unchained",
+            mate_source_candidate_count="1",
+        )
+        args = SimpleNamespace(
+            fallback_no_local_walk_k=3,
+            fallback_no_local_walk_min_source_target_seed_pair_support=1,
+            fallback_no_local_walk_min_source_exact_boundary_pair_support=2,
+            fallback_no_local_walk_max_terminal_gap_bases=10,
+            fallback_no_local_walk_min_chained_target_candidate_count=3,
+            fallback_no_local_walk_min_chained_target_overlap_bases=20,
+            max_extension_bases=20,
+            max_states=1000,
+            max_paths=10,
+            ready_min_path_edge_count=1,
+            require_safe=True,
+            scan_revcomp_reads=False,
+            selected_read_kmer_support_k=3,
+            selected_component_kmer_k=3,
+        )
+        source = BRIDGES.OrientedSegment(terminal, "+", terminal.seq)
+        target = BRIDGES.OrientedSegment(mate, "+", mate.seq)
+        fallback_graph = BRIDGES.build_kmer_graph(["CCCGGG"], 3, 1, False)
+
+        row = BRIDGES.fallback_no_local_walk_result_row(
+            source,
+            target,
+            fallback_graph,
+            "ACCC",
+            "GGGT",
+            args,
+            None,
+            None,
+            None,
+            [("TTACCCAA", "AAGGGTAA")],
+        )
+
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual(row["status"], "fallback_local_walk_bridge")
+        self.assertEqual(row["walk_k"], "3")
+        self.assertEqual(row["bridge_sequence"], "AAACCCGGGTTT")
+        self.assertEqual(row["terminal_boundary_extension_bases"], "6")
+        self.assertEqual(row["materialization_ready"], "false")
+
+        self.assertIsNone(
+            BRIDGES.fallback_no_local_walk_result_row(
+                source,
+                target,
+                fallback_graph,
+                "ACCC",
+                "GGGT",
+                args,
+                None,
+                None,
+                None,
+                [("TTACCCAA", "AACCCAAA")],
+            )
+        )
+
+        high_gap = BRIDGES.Segment(
+            **{**terminal.__dict__, "terminal_gap_bases": "11"}
+        )
+        self.assertIsNone(
+            BRIDGES.fallback_no_local_walk_result_row(
+                BRIDGES.OrientedSegment(high_gap, "+", high_gap.seq),
+                target,
+                fallback_graph,
+                "ACCC",
+                "GGGT",
+                args,
+                None,
+                None,
+                None,
+                [("TTACCCAA", "AAGGGTAA")],
+            )
+        )
+
+        weak_chain = BRIDGES.Segment(
+            **{
+                **mate.__dict__,
+                "mate_status": "chained",
+                "mate_source_candidate_count": "2",
+                "mate_min_overlap_bases": "20",
+            }
+        )
+        self.assertIsNone(
+            BRIDGES.fallback_no_local_walk_result_row(
+                source,
+                BRIDGES.OrientedSegment(weak_chain, "+", weak_chain.seq),
+                fallback_graph,
+                "ACCC",
+                "GGGT",
+                args,
+                None,
+                None,
+                None,
+                [("TTACCCAA", "AAGGGTAA")],
+            )
+        )
+
     def test_terminal_boundary_extension_gate_rejects_redundant_left_target(self) -> None:
         terminal = BRIDGES.Segment(
             kind="terminal",
@@ -2741,6 +2867,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             source,
             target,
             graph,
+            None,
             args,
             None,
             read_support_counts,
