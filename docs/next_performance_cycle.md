@@ -6,6 +6,62 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 254 advances the partial-to-full bridge path by adding a narrow
+  near-gap pair-supported mate-singleton bridge gate. This borrows the useful
+  paired/scaffold idea from other short-read transcript assemblers, but keeps
+  it out of the default output unless the join is nearly gapless and strongly
+  supported by independent read-pair evidence. The new opt-in
+  `--allow-selected-near-gap-pair-supported-mate-singleton-bridge` only applies
+  to mate-to-mate rows where both endpoints are unchained singleton mates, each
+  endpoint has exactly one source candidate, the source and target component
+  records are distinct, no terminal record is involved, the selected terminal
+  extension is zero, the component is not contained, and the selected bridge
+  has zero read-unsupported k-mers, zero unsupported internal spans, and zero
+  longest unsupported span. The accepted Cycle254 setting caps gap-equivalent
+  bases at `1`, component-novel k-mers at `150`, and requires at least `60`
+  pair-supported component-novel k-mers at fraction `0.5`.
+
+  Starting from the official Cycle253 replay, the regenerated surface contains
+  `376` terminal targets, `372` exact-boundary pair-supported pair-window rows,
+  `419` terminal mate-sequence candidates, and `297` mate-chain/singleton
+  records. The strict bridge probe exposed `116` ready local-walk bridges but
+  selected no rows under the existing source-pair component-novel floors. The
+  new Cycle254 gate selects exactly three near-gap singleton mate bridges:
+  `terminal_mate_bridge_candidate_30` for AT1G04310, candidate `32` for
+  AT1G45223, and candidate `35` for AT4G29950. Their component-novel paired
+  support is `72/72`, `75/137`, and `63/63`, respectively, with full selected
+  read-kmer support and no uncontained/chimeric fallout. Broader diagnostics
+  were rejected when they reduced precision or introduced uncontained/chimeric
+  records: candidates `15`, `56`, `57`, `78`, and `96` are not promoted.
+  Candidate `36` looked safe and larger, but requires a wider gap policy
+  (`6` bp) and remains a follow-up rather than being smuggled into this gate.
+
+  This is still not a full-recall breakthrough. Full, contained, and
+  full+contained recall remain `0`, and partial recall remains
+  `0.6533333333333333`. The safe gain is in covered partial sequence:
+  interval25 recall increases from Cycle253 `0.36666666666666664` to `0.37`,
+  mean transcript coverage increases from `0.21527849944752148` to
+  `0.21655991422838067`, and k-mer recall increases from
+  `0.11689238321856896` to `0.1178277953973624`. K-mer precision remains
+  `1.0`, uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+  The all-transcript delta guard passes with `6` interval-improved rows, `6`
+  k-mer-improved rows, and `0` interval/k-mer/status/full losses.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle244 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.0166666666666666 | 305 | 83902 | 1398.9066666666668 |
+  | Cycle253 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21527849944752148 | 0.11689238321856896 | 1.0 | 0 | 0.0 | 1.04 | 312 | 85782 | 1398.0533333333333 |
+  | Cycle254 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21655991422838067 | 0.1178277953973624 | 1.0 | 0 | 0.0 | 1.05 | 315 | 86220 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle254/cycle254_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle254/cycle254_performance_details.tsv`.
+  The next fullization cycle should use these three mate-singleton bridges as
+  new compact anchors, then test whether the wider safe-looking candidate `36`
+  can be admitted by an explicit gap-6 proof without losing precision, and
+  whether any of the newly improved transcripts can be extended or stitched
+  into interval75/full/contained recovery.
 - Cycle 253 advances the partial-to-full bridge path by adding a narrow
   terminal-target pair-supported mate bridge gate, using the paired/scaffold
   idea from transcript assemblers without relaxing the global component-novel

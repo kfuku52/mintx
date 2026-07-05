@@ -353,6 +353,26 @@ k-mer recall while preserving precision `1.0`, `0` uncontained records, and
 path-chimeric rate `0.0`. Do not promote single-source-pair-only mate-to-mate
 rows from this surface: the rejected AT4G03450 diagnostic raised k-mer recall
 but lowered precision, added one uncontained record, and became path-chimeric.
+For near-gap mate-to-mate singleton rows, source-pair evidence can be bypassed
+only by a separate paired-support proof. Use
+`--allow-selected-near-gap-pair-supported-mate-singleton-bridge` when both
+endpoints are unchained mate singletons, each endpoint has exactly one source
+candidate, source and target component records are distinct, no terminal record
+is involved, no terminal-extension bases are selected, the component is not
+contained, the selected read path has no unsupported k-mers or internal
+unsupported spans, and the gap-equivalent bases stay within the configured
+near-gap ceiling. Then bound component novelty and require a strong ordinary
+pair-supported component-novel k-mer count/fraction. Cycle254 used gap `<=1`,
+component-novel k-mers `<=150`, pair-supported novel k-mers `>=60`, and
+pair-supported fraction `>=0.5`; it selected three mate-singleton bridges
+for AT1G04310, AT1G45223, and AT4G29950. The guarded replay improved
+interval25 recall, mean transcript coverage, and k-mer recall while preserving
+precision `1.0`, `0` uncontained records, and path-chimeric rate `0.0`; strict
+full/contained recall remained `0.0`, so this is a safe partial-coverage
+bridge, not yet fullization. Do not raise the near-gap ceiling by reusing this
+gate silently: the safe-looking gap-6 candidate from Cycle254 needs its own
+explicit proof, and broader diagnostics that lowered precision or created
+uncontained/path-chimeric records remain rejected.
 For constructive terminal-to-mate stitching, the same source-anchored evidence
 can be used as a secondary path rather than only as a reject gate. Set
 `--allow-selected-source-anchored-zero-extension-stitch` when a zero
