@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 329 adds a separate single-edge short-left terminal-walk gate instead
+  of lowering the existing multi-edge short-left gate. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-single-edge-short-left-terminal-walk-read-kmer-safe-terminal-extension`
+  option is disabled by default and accepts only left `walk_candidate` rows with
+  `terminal_action=left_terminal_extend`, `walk_stop_reason=dead_end`, exactly
+  one path edge, zero branch points, read-kmer-safe junction context, no
+  overrun, extension length `10..24`, and a bounded remaining terminal gap.
+  This is the current MinTx version of the unique terminal-path continuation
+  used by graph transcript assemblers, but with the one-edge case isolated for
+  auditability.
+
+  The official replay starts from the Cycle328 FASTA, regenerates terminal
+  targets and k=21 terminal walks on the same seed3 Arabidopsis degraded reads,
+  then enables only the single-edge short-left gate. It selects 20 walk groups
+  and `335` selected transcript-extension bases. Full recall remains
+  `0.006666666666666667`, contained recall remains `0.0`, and
+  full-or-contained recall remains `0.006666666666666667`; partial recall
+  remains `0.66`. The useful movement is below the full threshold: 44
+  transcripts improve interval coverage, none worsen, int25 recall moves
+  `0.42 -> 0.42333333333333334`, mean coverage moves
+  `0.24338886744185112 -> 0.24505806659352847`, k-mer recall moves
+  `0.12623967718038093 -> 0.12738333805591306`, terminal gap sum drops by
+  `698` bases, precision remains `1.0`, uncontained remains `0`, and chimeric
+  remains `0.0`.
+
+  A second immediate single-edge short-left pass on the Cycle329 replay selects
+  no rows, while broader long-gap single-edge diagnostics improve coverage but
+  are not yet the right official mutation surface. Next cycle should take the
+  remaining near-full and high-coverage partials from
+  `work/readterm-partial-to-full-cycle329/cycle329_partial_completion_plan.tsv`
+  and prefer mate/pair-supported bridge or stitch evidence over a looser
+  one-edge walk gate. The top queues are still `44` high-coverage left-terminal
+  partials, `1` high-coverage right-terminal partial, and `7` mixed
+  extend-then-stitch partials.
+
 - Cycle 328 moves the terminal read-threading work into a narrower tiny-gap
   singleton left-extension gate. The new
   `bench/materialize_partial_terminal_extensions.py

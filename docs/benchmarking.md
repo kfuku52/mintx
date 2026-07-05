@@ -6535,6 +6535,31 @@ Focused Arabidopsis component replay:
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
 
+## Cycle 329 Performance Snapshot
+
+Cycle 329 is recorded under `work/readterm-partial-to-full-cycle329/`. The
+mutating replay is `cycle329_single_edge_short_left_walk.fa`, generated with
+the opt-in
+`--allow-single-edge-short-left-terminal-walk-read-kmer-safe-terminal-extension`
+gate after probing Cycle 328 terminal targets at `k=21`. The gate accepts only
+left dead-end terminal walks with one path edge, zero branches, no overrun, and
+read-kmer-safe junction context. It selected 20 walk groups and added `335`
+selected transcript-extension bases.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle319 | 319 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.2380686549164164 | 0.12302035716358448 | 1.0 | 0 | 0.0 | 1.2066666666666668 | 362 | 109970 | 1385.2633333333333 |
+| Cycle328 | 328 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24338886744185112 | 0.12623967718038093 | 1.0 | 0 | 0.0 | 1.3266666666666667 | 398 | 119084 | 1381.5633333333333 |
+| Cycle329 | 329 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42333333333333334 | 0.18 | 0.06333333333333334 | 0.24505806659352847 | 0.12738333805591306 | 1.0 | 0 | 0.0 | 1.3933333333333333 | 418 | 124515 | 1379.2233333333334 |
+
+Cycle 329 delta versus Cycle 328: full/contained recall is unchanged at
+`0.006666666666666667`, int25 improves by one transcript, mean coverage rises
+by `0.00166919915167735`, k-mer recall rises by `0.00114366087553213`, and mean
+largest gap drops by `2.34` bp. The follow-up worklist remains terminal-heavy:
+the Cycle 329 partial-completion plan still has `44` high-coverage left-terminal
+partials, `1` high-coverage right-terminal partial, and `7` mixed
+extend-then-stitch partials.
+
 ## Cycle 99 Performance Snapshot
 
 Cycle 99 makes the Cycle 98 boundary diagnosis part of the normal
