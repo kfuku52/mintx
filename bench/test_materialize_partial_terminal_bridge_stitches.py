@@ -101,6 +101,68 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             replay_names = [record[0].split()[0] for record in read_fasta(replay)]
             self.assertEqual(replay_names, ["terminalA", "other", "partial_terminal_bridge_stitch_1"])
 
+    def test_default_max_overlap_accepts_long_exact_consolidation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=30\nAAAAAAAAAACCCCCCCCCCCCCCCCCCCC\n"
+                ">terminalA len=30\nCCCCCCCCCCCCCCCCCCCCGGGGGGGGGG\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(">bridgeA\nAAAAAAAAAACCCCCCCCCCCCCCCCCCCC\n")
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tright\t"
+                "terminalA\t+\n"
+            )
+            out = root / "stitches.tsv"
+            summary = root / "summary.tsv"
+            stitch_fasta = root / "stitches.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(stitch_fasta),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            self.assertEqual(rows[0]["status"], "micro_overlap_stitch")
+            self.assertEqual(rows[0]["overlap_bases"], "20")
+            self.assertEqual(rows[0]["stitched_bases"], "40")
+            self.assertEqual(
+                rows[0]["stitch_sequence"],
+                "AAAAAAAAAACCCCCCCCCCCCCCCCCCCCGGGGGGGGGG",
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["max_overlap"], "340")
+            self.assertEqual(summary_row["selected_stitch_rows"], "1")
+            self.assertEqual(read_fasta(stitch_fasta)[0][1], rows[0]["stitch_sequence"])
+
     def test_contained_policy_drops_terminal_that_is_inside_stitch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

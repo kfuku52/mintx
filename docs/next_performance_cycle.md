@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 262 turns the Cycle261 AT3G48330 contained subpath into an actual
+  stitched path. The existing
+  `bench/materialize_partial_terminal_bridge_stitches.py` had been tuned for
+  short micro-overlaps (`--max-overlap` default `16`), so it missed the useful
+  case where two already accepted partial records have a long exact
+  suffix-prefix overlap. The implementation broadens that default to `340` and
+  adds a regression test proving that a `20` bp exact overlap is accepted
+  without an explicit `--max-overlap`. This is still a truth-free exact-overlap
+  consolidation: it does not invent sequence, and terminal rows still need the
+  existing safe or pair-supported filters.
+
+  The Cycle262 replay starts from the Cycle261 assembly and selected
+  AT3G48330 subpath, uses `--min-overlap 25` with the new default maximum, and
+  selects one bridge-to-terminal stitch:
+  `partial_terminal_mate_bridge_30 + partial_terminal_mate_bridge_27` across a
+  `267` bp exact overlap, producing a `505` bp
+  `partial_terminal_bridge_stitch_3`. The stitched record is truth-contained,
+  has precision `1.0`, contains zero novel k-mers, and covers the same
+  AT3G48330 intervals that Cycle261 previously recovered only as two separate
+  partial records.
+
+  Strict full, contained, full+contained, partial, interval50, mean coverage,
+  and k-mer recall are flat versus Cycle261 because the evaluator already
+  counted the two separate intervals as a union. The useful movement is path
+  consolidation toward fullization: record inflation drops from `1.07` to
+  `1.0666666666666667`, records drop `321 -> 320`, bases drop
+  `89028 -> 88761`, k-mer precision stays `1.0`, uncontained records stay `0`,
+  and chimeric rate stays `0.0`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle252 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21527849944752148 | 0.11674558495693349 | 1.0 | 0 | 0.0 | 1.0333333333333334 | 310 | 85309 | 1398.0533333333333 |
+  | Cycle261 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89028 | 1388.9766666666667 |
+  | Cycle262 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88761 | 1388.9766666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle262/cycle262_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle262/cycle262_performance_details.tsv`.
+  The next cycle should use the new `505` bp stitched AT3G48330 path as the
+  anchor for a terminal prefix/suffix extension, especially the left gap that
+  still prevents AT3G48330.2 from becoming a full path. Generic component-novel
+  mate-chain bridges remain rejected until their uncontained cases can be
+  separated by an independent graph/path consistency signal.
 - Cycle 261 keeps the partial-to-full work on the assembler-style path
   threading route, but narrows the promoted signal back to contained path
   enumeration rather than generic novel mate-chain bridges. A direct Cycle260

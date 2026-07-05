@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Materialize exact micro-overlap stitches from bridge records to terminal records."""
+"""Materialize exact suffix-prefix stitches from bridge records to terminal records."""
 
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ def main() -> int:
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="both")
     parser.add_argument("--min-overlap", type=int, default=6)
-    parser.add_argument("--max-overlap", type=int, default=16)
+    parser.add_argument("--max-overlap", type=int, default=340)
     parser.add_argument(
         "--allow-pair-supported-terminal-rows",
         action="store_true",
