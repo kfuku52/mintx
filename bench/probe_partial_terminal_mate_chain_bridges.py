@@ -4585,8 +4585,16 @@ def select_materialization_rows(
         row["selected_terminal_extension_bases"] = str(
             selected_terminal_extension_bases_for_selection(row, args, read_trim_counts)
         )
-        row["added_bases"] = row["selected_terminal_extension_bases"]
-        row["materialized_bases"] = str(len(trim_sequence_by_bases(row, trim)))
+        materialized_sequence = trim_sequence_by_bases(row, trim)
+        row["added_bases"] = str(
+            selected_added_bases_for_selection(
+                row,
+                args,
+                read_trim_counts,
+                materialized_sequence,
+            )
+        )
+        row["materialized_bases"] = str(len(materialized_sequence))
         output_name, next_name_index = next_materialized_record_name(
             used_output_names,
             next_name_index,
@@ -4597,6 +4605,28 @@ def select_materialization_rows(
         used_records.add(target)
         used_output_names.add(output_name)
     return selected
+
+
+def selected_added_bases_for_selection(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None,
+    materialized_sequence: str,
+) -> int:
+    terminal_extension_bases = parse_int(
+        row.get("selected_terminal_extension_bases", "0")
+    )
+    if terminal_extension_bases > 0:
+        return terminal_extension_bases
+    if source_anchored_zero_extension_stitch_selection_allowed(
+        row,
+        args,
+        read_trim_counts,
+    ):
+        source_bases = parse_int(row.get("source_bases", "0"))
+        if source_bases > 0:
+            return max(0, len(materialized_sequence) - source_bases)
+    return terminal_extension_bases
 
 
 def next_materialized_record_name(used_names: set[str], start_index: int) -> tuple[str, int]:

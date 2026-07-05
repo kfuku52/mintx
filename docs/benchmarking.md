@@ -51,6 +51,18 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle334 promotes one source-anchored zero-extension stitch through the existing
+terminal/mate-chain bridge surface. The selected
+`terminal_mate_bridge_candidate_40` has terminal source exact-boundary support,
+a chained mate target, complete read-kmer support, and ordinary paired-end
+support over the component-novel k-mers. `added_bases` is now computed for this
+class as materialized bridge length minus terminal source length, so the
+selected row reports `111` effective added bases instead of `0`. The official
+replay improves `AT4G02725.1` interval coverage and terminal gap while keeping
+full/contained recall flat, k-mer precision `1.0`, uncontained contigs `0`, and
+chimeric rate `0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle334/cycle334_performance_summary.tsv`.
+
 Cycle333 adds a reproducible bridge-id allowlist to
 `bench/probe_partial_terminal_mate_chain_bridges.py`. The new
 `--selected-bridge-id` option keeps broad candidate TSV diagnostics intact but
@@ -6651,6 +6663,42 @@ Focused Arabidopsis component replay:
 | k-mer recall | 0.8001958310580526 | 0.8001958310580526 | 0 |
 | uncontained contigs | 13 | 13 | 0 |
 | assembly records | 51 | 51 | 0 |
+
+## Cycle 334 Performance Snapshot
+
+Cycle 334 is recorded under `work/readterm-partial-to-full-cycle334/`. The
+mutating replay is `cycle334_terminal_source_mate_stitch.replay.fa`: it starts
+from the Cycle333 focused terminal-mate replay and uses
+`--selected-bridge-id terminal_mate_bridge_candidate_40` plus
+`--allow-selected-source-anchored-zero-extension-stitch` to materialize one
+terminal-source to mate-chain stitch. This is the guarded version of a
+scaffold-like paired-end completion step: the source is a terminal fragment,
+the target is a chained mate record, the bridge has full read-kmer support, and
+`58/111` component-novel k-mers are paired-end supported.
+
+| cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle324 | 324 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24031880000617137 | 0.12503797978280684 | 1.0 | 0 | 0.0 | 1.28 | 384 | 115822 | 1382.2733333333333 |
+| Cycle333 | 333 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2482005112915172 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.4233333333333333 | 427 | 127866 | 1374.86 |
+| Cycle334 | 334 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13052413807229984 | 1.0 | 0 | 0.0 | 1.4266666666666667 | 428 | 128122 | 1374.86 |
+
+Cycle 334 delta versus Cycle 333: strict full, contained, full-or-contained,
+partial, and interval bucket recall are unchanged. The focused gain is
+partial-to-less-partial conversion: one transcript improves interval coverage,
+two improve k-mer coverage, terminal gap sum improves by `111` bases, and
+completion uncovered bases drop by `111`. The selected row now reports
+`selected_added_bases=111`, matching the materialized bridge's effective
+extension beyond the terminal source. Precision stays `1.0`, uncontained stays
+`0`, and chimeric stays `0.0`.
+
+Artifacts:
+`work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.replay.fa`,
+`work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.eval.tsv`,
+`work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.selected.tsv`,
+`work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.deltas.tsv`,
+`work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.deltas.records.tsv`,
+and
+`work/readterm-partial-to-full-cycle334/cycle334_performance_summary.tsv`.
 
 ## Cycle 333 Performance Snapshot
 

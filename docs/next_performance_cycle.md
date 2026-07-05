@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 334 shifts the partial-to-full front from terminal-only extension to a
+  source-anchored mate-chain stitch. This reuses the same kind of paired-end
+  scaffold evidence that Trinity/RNA-Bloom-style transcript completion depends
+  on, but keeps it inside the existing MinTx terminal/mate bridge gate. The
+  implementation also corrects `added_bases` for zero-extension stitches: when
+  the selected bridge does not extend past a terminal boundary but does stitch a
+  terminal source to mate-chain sequence, `added_bases` is now the materialized
+  bridge length minus the terminal source length.
+
+  The official replay starts from the Cycle333 focused replay and materializes
+  only `terminal_mate_bridge_candidate_40` with
+  `--selected-bridge-id terminal_mate_bridge_candidate_40` and
+  `--allow-selected-source-anchored-zero-extension-stitch`. The selected bridge
+  has source terminal exact-boundary pair support `2`, target mate-source
+  candidate count `2`, target mate overlap `34`, full read-kmer support, zero
+  read-unsupported k-mers, and `58/111` component-novel k-mers supported by
+  paired-end evidence. It adds `111` effective bases beyond the terminal source.
+
+  Strict full recall remains `0.006666666666666667`, contained recall remains
+  `0.0`, full-or-contained recall remains `0.006666666666666667`, and partial
+  recall remains `0.66`. The useful movement is local: `AT4G02725.1` interval
+  coverage improves `0.053984 -> 0.095309`, its terminal gap shrinks by `111`
+  bases, two `AT4G02725` isoforms improve k-mer coverage, mean transcript
+  coverage moves `0.2482005112915172 -> 0.24833826259457006`, k-mer recall
+  moves `0.13014519372249667 -> 0.13052413807229984`, precision remains `1.0`,
+  uncontained remains `0`, and chimeric remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle324 | 324 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24031880000617137 | 0.12503797978280684 | 1.0 | 0 | 0.0 | 1.28 | 384 | 115822 | 1382.2733333333333 |
+  | Cycle333 | 333 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.2482005112915172 | 0.13014519372249667 | 1.0 | 0 | 0.0 | 1.4233333333333333 | 427 | 127866 | 1374.86 |
+  | Cycle334 | 334 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.4266666666666667 | 0.18666666666666668 | 0.06333333333333334 | 0.24833826259457006 | 0.13052413807229984 | 1.0 | 0 | 0.0 | 1.4266666666666667 | 428 | 128122 | 1374.86 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle334/cycle334_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.replay.fa`,
+  `work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle334/cycle334_terminal_source_mate_stitch.selected.tsv`.
+  The next pass should broaden this exact class cautiously: rank other
+  terminal-source/mate-chain zero-extension stitches by exact boundary support,
+  target mate overlap, read-kmer completeness, and pair-supported novel-kmer
+  fraction, then test whether multiple such rows shrink terminal gaps without
+  adding uncontained or chimeric records.
+
 - Cycle 333 narrows the partial-to-full front to a single mate-threaded
   terminal extension that was positive in the broad diagnostic. The new
   `bench/probe_partial_terminal_mate_chain_bridges.py --selected-bridge-id`

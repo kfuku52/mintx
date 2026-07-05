@@ -805,6 +805,17 @@ candidate IDs. The focused Arabidopsis degraded replay promotes
 transcripts by `165` bases, improves mean transcript coverage without
 uncontained/chimeric records, and is summarized in
 `work/readterm-partial-to-full-cycle333/cycle333_performance_summary.tsv`.
+Cycle334 continues the partial-to-full route with a source-anchored
+zero-extension stitch, reusing the mate-chain/read-pair style of evidence that
+external RNA assemblers use for scaffold-like transcript completion. The
+official replay promotes only `terminal_mate_bridge_candidate_40`: a terminal
+source plus mate-chain target with exact terminal-boundary support, full
+read-kmer support, and pair-supported component-novel k-mers. The selected
+bridge adds `111` effective bases beyond the terminal source, improves
+`AT4G02725.1` interval coverage and terminal gap, and leaves full/contained
+recall flat with precision `1.0`, uncontained contigs `0`, and chimeric rate
+`0.0`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle334/cycle334_performance_summary.tsv`.
 Use `bench/summarize_partial_completion_plans.py --summary panel_summary.tsv`
 to aggregate those per-run plans by species, scenario, sample, or variant; the
 panel runners expose the same post-processing step as

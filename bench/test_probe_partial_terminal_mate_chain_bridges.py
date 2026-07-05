@@ -1489,6 +1489,28 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
 
         args.allow_selected_source_anchored_zero_extension_stitch = True
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+        selected = BRIDGES.select_materialization_rows(
+            [
+                row
+                | {
+                    "materialization_ready": "true",
+                    "source_component_record": "terminalA",
+                    "target_component_record": "mateA",
+                    "source_bases": "5",
+                    "path_min_edge_count": "1",
+                    "source_orientation": "+",
+                    "target_orientation": "-",
+                    "source_record": "terminalA",
+                    "target_record": "mateA",
+                }
+            ],
+            args,
+            set(),
+            None,
+        )
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(selected[0]["added_bases"], "11")
+        self.assertEqual(selected[0]["materialized_bases"], "16")
 
         row["selected_component_novel_source_pair_supported_kmers"] = "29"
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
