@@ -618,6 +618,90 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["filtered_role_rows"], "1")
 
+    def test_chained_trimmed_exact_strong_pair_requires_prefix(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">round1_rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "round1_rec1\t+\tright\tGGGGGG\t6\t4\t4\t0\t0\t4\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--terminal-record-prefix",
+                    "round1_",
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-chained-trimmed-exact-strong-pair-read-kmer-safe-terminal-extension",
+                    "--min-strong-pair-read-kmer-safe-support",
+                    "4",
+                    "--min-strong-pair-read-kmer-safe-support-margin",
+                    "4",
+                    "--min-strong-pair-read-kmer-safe-mate-containment-support",
+                    "4",
+                    "--max-trimmed-strong-pair-exact-read-kmer-safe-overrun-bases",
+                    "2",
+                    "--max-candidate-trim-overrun-bases",
+                    "2",
+                    "--max-candidate-gap-overrun-bases",
+                    "0",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["extension_sequence"], "GGGG")
+            self.assertEqual(rows[0]["gap_overrun_bases"], "0")
+            self.assertEqual(rows[0]["extension_trimmed_overrun_bases"], "2")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "chained_trimmed_exact_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "applied_chained_trimmed_exact_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+
     def test_conflict_free_long_strong_pair_terminal_extension_bypasses_safe_role(
         self,
     ) -> None:

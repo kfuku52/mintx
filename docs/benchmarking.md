@@ -51,6 +51,20 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle283 adds
+`bench/materialize_partial_terminal_extensions.py --allow-chained-trimmed-exact-strong-pair-read-kmer-safe-terminal-extension`
+for prefix-scoped bounded-trim exact terminal closure. Use it when a chained
+read-supported source reaches an isoform-specific terminal gap but the
+supporting read overhang is longer than that isoform's remaining gap; the gate
+requires read-kmer safety, conflict-free support, mate containment, bounded
+trim, exact closure after trimming, and a matching `--terminal-record-prefix`.
+On the Cycle283 Arabidopsis degraded seed3 replay, two AT3G28960 right-terminal
+closures set `AT3G28960.1` and `AT3G28960.5` right gaps to `0`, raising mean
+transcript coverage `0.22965295956580634 -> 0.22972027999349934` while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. An untrimmed shared-tail replay was
+rejected because it overran shorter isoforms and regressed mean coverage.
+
 Cycle282 adds
 `bench/materialize_partial_terminal_extensions.py --min-strong-pair-read-kmer-safe-extension-bases`
 for strong-pair read-kmer-safe terminal-extension promotions. Use it together

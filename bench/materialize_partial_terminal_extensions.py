@@ -112,6 +112,8 @@ SUMMARY_FIELDS = [
     "applied_strong_pair_read_kmer_safe_rows",
     "trimmed_strong_pair_exact_read_kmer_safe_rows",
     "applied_trimmed_strong_pair_exact_read_kmer_safe_rows",
+    "chained_trimmed_exact_strong_pair_read_kmer_safe_rows",
+    "applied_chained_trimmed_exact_strong_pair_read_kmer_safe_rows",
     "conflict_free_long_strong_pair_read_kmer_safe_rows",
     "applied_conflict_free_long_strong_pair_read_kmer_safe_rows",
     "chained_conflict_free_long_strong_pair_read_kmer_safe_rows",
@@ -147,6 +149,7 @@ SUMMARY_FIELDS = [
     "allow_near_exact_chained_read_kmer_safe_terminal_extension",
     "allow_strong_pair_read_kmer_safe_terminal_extension",
     "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension",
+    "allow_chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
@@ -340,6 +343,15 @@ def main() -> int:
             "allow non-safe-role candidates when a bounded overrun trim makes "
             "the extension exactly close the terminal gap, extension-boundary "
             "k-mers pass read-kmer safety, and paired-read support is strong"
+        ),
+    )
+    parser.add_argument(
+        "--allow-chained-trimmed-exact-strong-pair-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow prefix-matched strong-pair rows whose full read extension "
+            "overruns this isoform's terminal gap only by a bounded amount and "
+            "would exactly close that isoform after trimming"
         ),
     )
     parser.add_argument(
@@ -1181,6 +1193,16 @@ def aggregate_candidate_rows(rows: list[dict[str, str]]) -> dict[str, str]:
     primary["candidate_id"] = unique_join(row.get("candidate_id", "") for row in rows)
     primary["transcript"] = unique_join(row.get("transcript", "") for row in rows)
     primary["guard_roles"] = role_join(row.get("guard_roles", "") for row in rows)
+    promotion_reasons = {
+        row.get("read_kmer_safe_promotion_reason", "") for row in rows
+    }
+    if (
+        "chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension"
+        in promotion_reasons
+    ):
+        primary["read_kmer_safe_promotion_reason"] = (
+            "chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension"
+        )
     primary["read_support"] = max_int_string(candidate_read_support(row) for row in rows)
     for field in ("overlap_bases", "extension_bases", "gap_bases"):
         primary[field] = max_int_string(row.get(field, "") for row in rows)
@@ -1255,6 +1277,13 @@ def read_kmer_safe_promotion_reason(
         return ""
     if args.allow_read_kmer_safe:
         return "read_kmer_safe"
+    if (
+        args.allow_chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension
+        and chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension(
+            row, args
+        )
+    ):
+        return "chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension"
     if (
         args.allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension
         and trimmed_strong_pair_exact_read_kmer_safe_terminal_extension(row, args)
@@ -1362,6 +1391,30 @@ def trimmed_strong_pair_exact_read_kmer_safe_terminal_extension(
         >= args.min_strong_pair_read_kmer_safe_support_margin
         and candidate_distant_support_margin(row)
         >= args.min_strong_pair_read_kmer_safe_support_margin
+        and candidate_mate_containment_support(row)
+        >= args.min_strong_pair_read_kmer_safe_mate_containment_support
+        and candidate_extension_bases(row)
+        >= args.min_strong_pair_read_kmer_safe_extension_bases
+    )
+
+
+def chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    support = candidate_read_support(row)
+    trimmed_overrun = parse_int(row.get("extension_trimmed_overrun_bases", "0"))
+    return (
+        bool(args.terminal_record_prefix)
+        and terminal_record_prefix_allowed(row, args.terminal_record_prefix)
+        and trimmed_overrun > 0
+        and trimmed_overrun
+        <= args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases
+        and exact_closed_terminal_extension(row)
+        and support >= args.min_strong_pair_read_kmer_safe_support
+        and candidate_support_margin(row) == support
+        and candidate_distant_support_margin(row) == support
+        and support >= args.min_strong_pair_read_kmer_safe_support_margin
         and candidate_mate_containment_support(row)
         >= args.min_strong_pair_read_kmer_safe_mate_containment_support
         and candidate_extension_bases(row)
@@ -1680,6 +1733,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "trimmed_strong_pair_exact_read_kmer_safe_terminal_extension"
     ]
+    chained_trimmed_exact_strong_pair_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension"
+    ]
     conflict_free_long_strong_pair_read_kmer_safe = [
         row
         for row in applied_rows
@@ -1801,6 +1860,15 @@ def summary_row(
                 for row in trimmed_strong_pair_exact_read_kmer_safe
             )
         ),
+        "chained_trimmed_exact_strong_pair_read_kmer_safe_rows": str(
+            len(chained_trimmed_exact_strong_pair_read_kmer_safe)
+        ),
+        "applied_chained_trimmed_exact_strong_pair_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in chained_trimmed_exact_strong_pair_read_kmer_safe
+            )
+        ),
         "conflict_free_long_strong_pair_read_kmer_safe_rows": str(
             len(conflict_free_long_strong_pair_read_kmer_safe)
         ),
@@ -1880,6 +1948,11 @@ def summary_row(
         "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension
+            else "false"
+        ),
+        "allow_chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_chained_trimmed_exact_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
         "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (

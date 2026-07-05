@@ -6,6 +6,54 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 283 adds a prefix-scoped bounded-trim exact terminal-closure gate for
+  the point where a read-supported chain has reached an isoform-specific end
+  but the observed read overhang is longer than that isoform's remaining
+  terminal gap. The new
+  `--allow-chained-trimmed-exact-strong-pair-read-kmer-safe-terminal-extension`
+  promotion requires `--terminal-record-prefix`, read-kmer safety, a bounded
+  overrun trim, exact closure after trimming, conflict-free support, strong
+  mate containment, and the normal candidate filters. This is deliberately
+  stricter than the older generic trimmed exact gate so chained fullization can
+  continue a known materialized source without promoting unrelated singleton
+  terminal rows.
+
+  The Cycle283 probe over the Cycle282 replay found a 29 bp AT3G28960 right
+  extension. Keeping the untrimmed shared tail was rejected: it looked attractive
+  as a single shared extension, but overran the shorter `AT3G28960.1` and
+  `AT3G28960.5` isoforms and dropped mean transcript coverage to
+  `0.2278661570010515`. A single longer trimmed closure for `AT3G28960.1` was
+  also rejected because suppressing the shared source made `AT3G28960.5`
+  regress. The official replay therefore materializes two isoform-specific
+  bounded-trim exact closures from
+  `cycle282_abslen_chained_conflict_free_strong_pair_terminal_extension_1`.
+  Both have read support `4`, support margin `4`, mate-containment support `4`,
+  zero conflicting reads, and read-kmer safety at `k=25`.
+
+  Strict full, contained, and full+contained recall remain `0.0`: this closes
+  only the right terminal gap, while the left gap remains `664` bases for
+  `AT3G28960.1` and `1085` bases for `AT3G28960.5`. It is still a real
+  partial-to-full step. `AT3G28960.1` interval coverage improves
+  `0.3983308042488619 -> 0.41274658573596357` and right gap `19 -> 0`;
+  `AT3G28960.5` improves `0.30346820809248554 -> 0.3092485549132948` and
+  right gap `10 -> 0`. Aggregate mean transcript coverage rises
+  `0.22965295956580634 -> 0.22972027999349934`; truth-kmer precision remains
+  `1.0`, uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  The tradeoff is one extra output record (`323 -> 324`) and record inflation
+  `1.0766666666666667 -> 1.08`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle273 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14666666666666667 | 0.06 | 0.22768921167427217 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.0733333333333333 | 322 | 90567 | 1387.7233333333334 |
+  | Cycle282 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22965295956580634 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91810 | 1387.7233333333334 |
+  | Cycle283 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22972027999349934 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.08 | 324 | 92240 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle283/cycle283_performance_summary.tsv`.
+  The official chained trimmed exact terminal-closure replay/evaluation is
+  `work/readterm-partial-to-full-cycle283/replay_cycle283_chained_trimmed_exact_terminal_closure.fa`
+  and
+  `work/readterm-partial-to-full-cycle283/cycle283_chained_trimmed_exact_terminal_closure.eval.tsv`.
 - Cycle 282 continues the Cycle281 chained conflict-free strong-pair source,
   but adds an extra safety knob before using the slightly lower fractional
   closure point. `bench/materialize_partial_terminal_extensions.py` now has
