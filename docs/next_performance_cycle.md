@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 281 turns the Cycle280 conflict-free isoform-shared extension into an
+  explicitly chained continuation step. This follows the paired-end
+  path-threading logic used by transcript assemblers and scaffolders: extend a
+  partial only when the new terminal sequence is read-kmer-safe, multiple reads
+  agree, mate containment confirms the right branch, and the candidate has no
+  near or distant conflicting read evidence. Unlike the broad Cycle280 gate,
+  the new
+  `--allow-chained-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`
+  promotion also requires `--terminal-record-prefix`, so a second-round replay
+  can continue a known high-confidence source without re-opening unrelated
+  singleton terminal candidates.
+
+  The official Cycle281 replay uses the Cycle280 conflict-free prefix, support
+  and support margin `>=6`, distant-support margin `>=6`, mate containment
+  support `>=4`, gap-closed fraction `>=0.35`, remaining gap `<=80`, extension
+  length `<=45`, no overrun, no trim overrun, and
+  `min_equivalent_candidate_transcripts=4`. It applies only the shared
+  `AT3G28960.3;AT3G28960.1;AT3G28960.2;AT3G28960.5` continuation from
+  `cycle280_conflict_free_isoform_shared_strong_pair_terminal_extension_1`.
+  The grouped extension adds `39` right-terminal bases, suppresses the Cycle280
+  source, has read support `6`, support margin `6`, mate-containment support
+  `4`, zero conflicting/distant-conflicting reads, and leaves `60` bases of
+  the reported terminal gap.
+
+  Strict full, contained, and full+contained recall remain `0.0`, so this is
+  still not the desired full-length breakthrough. It does, however, make a
+  measured partial-to-full step without precision loss: truth-kmer precision
+  stays `1.0`, uncontained contigs stay `0`, path-chimeric rate stays `0.0`,
+  and mean transcript coverage rises
+  `0.22932768129341952 -> 0.22950146009647548`. The visible transcript-level
+  gains are `AT3G28960.1` interval coverage
+  `0.34294385432473445 -> 0.37253414264036416` and `AT3G28960.5`
+  `0.261271676300578 -> 0.2838150289017341`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle271 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle280 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22932768129341952 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91737 | 1387.7233333333334 |
+  | Cycle281 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.22950146009647548 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91776 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle281/cycle281_performance_summary.tsv`.
+  The official chained conflict-free strong-pair replay/evaluation is
+  `work/readterm-partial-to-full-cycle281/replay_cycle281_chained_conflict_free_strong_pair_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle281/cycle281_chained_conflict_free_strong_pair_terminal_extension.eval.tsv`.
 - Cycle 280 adds a conflict-free, isoform-shared strong-pair terminal-extension
   gate for longer partial-gap cleanup. The new
   `--allow-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`

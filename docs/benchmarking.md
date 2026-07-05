@@ -51,6 +51,19 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle281 adds
+`bench/materialize_partial_terminal_extensions.py --allow-chained-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`
+for second-round partial-to-full terminal extension after a prior
+conflict-free strong-pair source has been materialized. It borrows the
+paired-end path-threading idea used by transcript assemblers and scaffolders,
+but it requires `--terminal-record-prefix` so the replay can continue only a
+known high-confidence output record instead of re-opening the broad terminal
+surface. On the Cycle281 Arabidopsis degraded seed3 replay, the chained
+`AT3G28960` source extension adds `39` bases, raises mean transcript coverage
+`0.22932768129341952 -> 0.22950146009647548`, and keeps
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`.
+
 Cycle280 adds
 `bench/materialize_partial_terminal_extensions.py --allow-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension`
 for longer partial-gap terminal extension when a group is read-kmer-safe,

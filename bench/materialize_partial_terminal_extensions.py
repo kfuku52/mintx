@@ -114,6 +114,8 @@ SUMMARY_FIELDS = [
     "applied_trimmed_strong_pair_exact_read_kmer_safe_rows",
     "conflict_free_long_strong_pair_read_kmer_safe_rows",
     "applied_conflict_free_long_strong_pair_read_kmer_safe_rows",
+    "chained_conflict_free_long_strong_pair_read_kmer_safe_rows",
+    "applied_chained_conflict_free_long_strong_pair_read_kmer_safe_rows",
     "support_bypassed_rows",
     "applied_support_bypassed_rows",
     "mate_containment_bypassed_rows",
@@ -146,6 +148,7 @@ SUMMARY_FIELDS = [
     "allow_strong_pair_read_kmer_safe_terminal_extension",
     "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton",
     "allow_exact_closed_read_kmer_safe_mate_bypass",
@@ -345,6 +348,15 @@ def main() -> int:
             "allow non-safe-role candidates when extension-boundary k-mers pass "
             "read-kmer safety, read support has no conflicting reads, paired-read "
             "support is strong, and a longer partial terminal gap is closed"
+        ),
+    )
+    parser.add_argument(
+        "--allow-chained-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow conflict-free long strong-pair read-kmer-safe terminal "
+            "extensions only when the terminal record matches "
+            "--terminal-record-prefix"
         ),
     )
     parser.add_argument(
@@ -1234,6 +1246,13 @@ def read_kmer_safe_promotion_reason(
     ):
         return "trimmed_strong_pair_exact_read_kmer_safe_terminal_extension"
     if (
+        args.allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
+        and chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(
+            row, args
+        )
+    ):
+        return "chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension"
+    if (
         args.allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
         and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
     ):
@@ -1349,6 +1368,17 @@ def conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(
         and remaining > 0
         and remaining <= args.max_strong_pair_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        bool(args.terminal_record_prefix)
+        and terminal_record_prefix_allowed(row, args.terminal_record_prefix)
+        and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
     )
 
 
@@ -1635,6 +1665,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "conflict_free_long_strong_pair_read_kmer_safe_terminal_extension"
     ]
+    chained_conflict_free_long_strong_pair_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension"
+    ]
     support_bypassed = [
         row
         for row in applied_rows
@@ -1753,6 +1789,15 @@ def summary_row(
                 for row in conflict_free_long_strong_pair_read_kmer_safe
             )
         ),
+        "chained_conflict_free_long_strong_pair_read_kmer_safe_rows": str(
+            len(chained_conflict_free_long_strong_pair_read_kmer_safe)
+        ),
+        "applied_chained_conflict_free_long_strong_pair_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in chained_conflict_free_long_strong_pair_read_kmer_safe
+            )
+        ),
         "support_bypassed_rows": str(len(support_bypassed)),
         "applied_support_bypassed_rows": str(
             sum(row.get("status") == "applied" for row in support_bypassed)
@@ -1819,6 +1864,11 @@ def summary_row(
         "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
+            else "false"
+        ),
+        "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
         "allow_component_novel_pair_supported": (
