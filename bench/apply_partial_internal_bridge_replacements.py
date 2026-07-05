@@ -121,6 +121,7 @@ def required_remaining_containers(row: dict[str, str]) -> set[str]:
         return split_names(row.get("containing_nonbridge_records", ""))
     if recommendation in {
         "bridge_pair_validated_suppression_candidate",
+        "bridge_pair_count_validated_suppression_candidate",
         "guarded_suppression_candidate",
     }:
         return split_names(row.get("containing_bridge_records", ""))

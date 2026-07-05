@@ -51,6 +51,27 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle295 extends the partial-internal bridge replacement audit with an opt-in
+count-backed pair-support gate. In addition to the existing fraction-backed
+`bridge_pair_validated_suppression_candidate`,
+`bench/summarize_partial_internal_bridge_replacements.py` can emit
+`bridge_pair_count_validated_suppression_candidate` when an applied bridge has
+enough absolute component-novel k-mers supported by read pairs and passes the
+cycle's explicit minimum support fraction. `0` keeps this gate disabled by
+default. `bench/apply_partial_internal_bridge_replacements.py` suppresses this
+new recommendation only when the containing bridge record remains in the
+assembly. On the Arabidopsis degraded seed3 Cycle294 replay, this absorbs the
+two old `AT5G66420` endpoints contained by `partial_internal_bridge_18`
+(`32/84` component-novel k-mers pair-supported, fraction
+`0.380952380952`) using a count floor of `20` and fraction floor `0.3`. The
+official Cycle295 point preserves full/contained/full+contained recall `0.0`,
+partial recall `0.6666666666666666`, interval-50 recall `0.17`, mean transcript
+coverage `0.23478809773889112`, truth k-mer recall `0.12159675541702655`,
+precision `1.0`, uncontained contigs `0`, and path-chimeric rate `0.0`, while
+record inflation improves `1.1566666666666667 -> 1.15` and records drop
+`347 -> 345`. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle295/cycle295_performance_summary.tsv`.
+
 Cycle294 adds an opt-in pair-supported junction slack to
 `bench/validate_partial_internal_local_walks.py`. Keep the default final
 junction read-kmer safety strict; enable

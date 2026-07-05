@@ -38,6 +38,7 @@ FIELDS = [
     "max_applied_bridge_component_novel_pair_supported_kmers",
     "max_applied_bridge_component_novel_pair_supported_fraction",
     "bridge_pair_validated_suppression_ready",
+    "bridge_pair_count_validated_suppression_ready",
     "recommendation",
     "recommendation_reason",
 ]
@@ -51,12 +52,15 @@ SUMMARY_FIELDS = [
     "contained_by_nonbridge_rows",
     "automatic_suppression_rows",
     "bridge_pair_validated_suppression_rows",
+    "bridge_pair_count_validated_suppression_rows",
     "guarded_suppression_rows",
     "requires_interval_guard_rows",
     "keep_unique_kmer_rows",
     "min_bridge_component_novel_kmers",
     "min_bridge_component_novel_pair_supported_kmers",
     "min_bridge_component_novel_pair_supported_fraction",
+    "min_bridge_component_novel_pair_supported_kmers_for_count",
+    "min_bridge_component_novel_pair_supported_count_fraction",
     "k",
     "assembly",
     "applied",
@@ -88,6 +92,21 @@ def main() -> int:
         type=float,
         default=0.6,
     )
+    parser.add_argument(
+        "--min-bridge-component-novel-pair-supported-kmers-for-count",
+        type=int,
+        default=0,
+        help=(
+            "opt-in absolute pair-supported component-novel k-mer floor for bridge endpoint "
+            "suppression; 0 disables the count-backed gate"
+        ),
+    )
+    parser.add_argument(
+        "--min-bridge-component-novel-pair-supported-count-fraction",
+        type=float,
+        default=0.0,
+        help="minimum support fraction for the opt-in count-backed bridge endpoint gate",
+    )
     args = parser.parse_args()
 
     if args.kmer_size < 1:
@@ -98,6 +117,14 @@ def main() -> int:
         parser.error("--min-bridge-component-novel-pair-supported-kmers must be non-negative")
     if not 0 <= args.min_bridge_component_novel_pair_supported_fraction <= 1:
         parser.error("--min-bridge-component-novel-pair-supported-fraction must be in [0, 1]")
+    if args.min_bridge_component_novel_pair_supported_kmers_for_count < 0:
+        parser.error(
+            "--min-bridge-component-novel-pair-supported-kmers-for-count must be non-negative"
+        )
+    if not 0 <= args.min_bridge_component_novel_pair_supported_count_fraction <= 1:
+        parser.error(
+            "--min-bridge-component-novel-pair-supported-count-fraction must be in [0, 1]"
+        )
 
     records = read_fasta(args.assembly)
     applied_rows = read_tsv(args.applied)
@@ -146,6 +173,8 @@ def replacement_rows(
         ]
         materialized_sides = materialized_endpoint_sides(endpoint, applied_for_endpoint)
         bridge_evidence = bridge_pair_evidence(applied_for_endpoint)
+        bridge_pair_validated_ready = bridge_pair_validated(bridge_evidence, args)
+        bridge_pair_count_validated_ready = bridge_pair_count_validated(bridge_evidence, args)
         recommendation, reason = recommendation_for(
             endpoint_kmers=endpoint_kmers,
             redundant_kmers=redundant,
@@ -157,7 +186,8 @@ def replacement_rows(
                 "filtered_low_pair_bridge_read_kmers", 0
             ),
             materialized_endpoint=bool(materialized_sides),
-            bridge_pair_validated=bridge_pair_validated(bridge_evidence, args),
+            bridge_pair_validated=bridge_pair_validated_ready,
+            bridge_pair_count_validated=bridge_pair_count_validated_ready,
         )
         rows.append(
             {
@@ -199,7 +229,10 @@ def replacement_rows(
                     bridge_evidence[2]
                 ),
                 "bridge_pair_validated_suppression_ready": (
-                    "true" if bridge_pair_validated(bridge_evidence, args) else "false"
+                    "true" if bridge_pair_validated_ready else "false"
+                ),
+                "bridge_pair_count_validated_suppression_ready": (
+                    "true" if bridge_pair_count_validated_ready else "false"
                 ),
                 "recommendation": recommendation,
                 "recommendation_reason": reason,
@@ -254,6 +287,7 @@ def missing_endpoint_row(endpoint: str, applied_rows: list[dict[str, str]], k: i
         "max_applied_bridge_component_novel_pair_supported_kmers": "0",
         "max_applied_bridge_component_novel_pair_supported_fraction": "0",
         "bridge_pair_validated_suppression_ready": "false",
+        "bridge_pair_count_validated_suppression_ready": "false",
         "recommendation": "missing_endpoint",
         "recommendation_reason": f"endpoint record not found in assembly for k={k}",
     }
@@ -269,6 +303,7 @@ def recommendation_for(
     filtered_low_pair_bridge_read_kmers_rows: int = 0,
     materialized_endpoint: bool = False,
     bridge_pair_validated: bool = False,
+    bridge_pair_count_validated: bool = False,
 ) -> tuple[str, str]:
     if len(redundant_kmers) != len(endpoint_kmers):
         return "keep_unique_kmers", "endpoint has k-mers not represented by the remaining assembly"
@@ -280,6 +315,11 @@ def recommendation_for(
         return (
             "bridge_pair_validated_suppression_candidate",
             "endpoint is redundant and contained by a bridge with pair-supported component-novel sequence",
+        )
+    if containing_bridge and bridge_pair_count_validated:
+        return (
+            "bridge_pair_count_validated_suppression_candidate",
+            "endpoint is redundant and contained by a bridge with enough pair-supported component-novel k-mers",
         )
     if containing_bridge:
         if (
@@ -322,6 +362,20 @@ def bridge_pair_validated(
         novel >= args.min_bridge_component_novel_kmers
         and supported >= args.min_bridge_component_novel_pair_supported_kmers
         and fraction >= args.min_bridge_component_novel_pair_supported_fraction
+    )
+
+
+def bridge_pair_count_validated(
+    evidence: tuple[int, int, float],
+    args: argparse.Namespace,
+) -> bool:
+    novel, supported, fraction = evidence
+    count_floor = args.min_bridge_component_novel_pair_supported_kmers_for_count
+    return (
+        count_floor > 0
+        and novel >= args.min_bridge_component_novel_kmers
+        and supported >= count_floor
+        and fraction >= args.min_bridge_component_novel_pair_supported_count_fraction
     )
 
 
@@ -395,6 +449,9 @@ def summary_row(rows: list[dict[str, str]], args: argparse.Namespace) -> dict[st
         "bridge_pair_validated_suppression_rows": str(
             counts.get("bridge_pair_validated_suppression_candidate", 0)
         ),
+        "bridge_pair_count_validated_suppression_rows": str(
+            counts.get("bridge_pair_count_validated_suppression_candidate", 0)
+        ),
         "guarded_suppression_rows": str(counts.get("guarded_suppression_candidate", 0)),
         "requires_interval_guard_rows": str(counts.get("requires_interval_guard", 0)),
         "keep_unique_kmer_rows": str(counts.get("keep_unique_kmers", 0)),
@@ -404,6 +461,12 @@ def summary_row(rows: list[dict[str, str]], args: argparse.Namespace) -> dict[st
         ),
         "min_bridge_component_novel_pair_supported_fraction": format_fraction_float(
             args.min_bridge_component_novel_pair_supported_fraction
+        ),
+        "min_bridge_component_novel_pair_supported_kmers_for_count": str(
+            args.min_bridge_component_novel_pair_supported_kmers_for_count
+        ),
+        "min_bridge_component_novel_pair_supported_count_fraction": format_fraction_float(
+            args.min_bridge_component_novel_pair_supported_count_fraction
         ),
         "k": str(args.kmer_size),
         "assembly": str(args.assembly),
@@ -416,11 +479,12 @@ def replacement_sort_key(row: dict[str, str]) -> tuple[int, int, str]:
     rank = {
         "automatic_suppression_candidate": 0,
         "bridge_pair_validated_suppression_candidate": 1,
-        "guarded_suppression_candidate": 2,
-        "requires_interval_guard": 3,
-        "kmer_redundant_not_contained": 4,
-        "keep_unique_kmers": 5,
-        "missing_endpoint": 6,
+        "bridge_pair_count_validated_suppression_candidate": 2,
+        "guarded_suppression_candidate": 3,
+        "requires_interval_guard": 4,
+        "kmer_redundant_not_contained": 5,
+        "keep_unique_kmers": 6,
+        "missing_endpoint": 7,
     }.get(row.get("recommendation", ""), 9)
     return (
         rank,

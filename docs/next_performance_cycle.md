@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 295 adds an opt-in count-backed endpoint suppression gate for applied
+  internal bridges. This is the consolidation half of the Cycle294
+  junction-slack bridge: `bench/summarize_partial_internal_bridge_replacements.py`
+  can now mark a bridge-contained endpoint as
+  `bridge_pair_count_validated_suppression_candidate` when the containing bridge
+  has enough absolute component-novel k-mers supported by read pairs, even if
+  the supported fraction is below the stricter fraction-only gate. The default
+  count floor is disabled (`0`), so the older fraction-backed behavior remains
+  unchanged unless a cycle explicitly passes the count threshold.
+
+  On the Cycle294 replay, the `AT5G66420` bridge contains both adjacent partial
+  endpoints and carries `84` component-novel k-mers, `32` of them pair
+  supported, for a supported fraction of `0.380952380952`. That misses the
+  Cycle293 fraction gate (`0.6`) but passes the Cycle295 explicit count gate
+  (`--min-bridge-component-novel-pair-supported-kmers-for-count 20` and
+  `--min-bridge-component-novel-pair-supported-count-fraction 0.3`). Applying
+  the new recommendation suppresses the two old endpoint records
+  (`MinTx_cp80` and `MinTx_cp121`) while retaining the bridge record. The
+  transcript-delta audit reports zero changed transcripts relative to Cycle294:
+  no interval, k-mer, terminal-gap, or largest-gap regressions. Strict full,
+  contained, and full+contained recall are still `0.0`; the measurable win this
+  cycle is safer partial absorption, lowering record inflation while preserving
+  the Cycle294 coverage gain.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle285 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39666666666666667 | 0.15666666666666668 | 0.06 | 0.23021157770100786 | 0.11943574844923 | 1.0 | 0 | 0.0 | 1.1033333333333333 | 331 | 94636 | 1387.2633333333333 |
+  | Cycle294 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.1566666666666667 | 347 | 100435 | 1386.9833333333333 |
+  | Cycle295 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23478809773889112 | 0.12159675541702655 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100178 | 1386.9833333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle295/cycle295_performance_summary.tsv`.
+  The official count-backed replacement replay/evaluation is
+  `work/readterm-partial-to-full-cycle295/replay_cycle295_count_validated_replacements.fa`
+  and
+  `work/readterm-partial-to-full-cycle295/cycle295_count_validated_replacements.eval.tsv`.
+  Next cycle should turn the same count-supported bridge evidence into an
+  upstream bridge/stitch selector so candidate generation prefers absorbing
+  already-recovered partials instead of only pruning them after materialization.
 - Cycle 294 adds a guarded junction-slack promotion for partial-internal local
   walks. The new `bench/validate_partial_internal_local_walks.py
   --allow-pair-supported-junction-slack` path keeps the default final-junction
