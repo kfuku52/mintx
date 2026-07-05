@@ -6,6 +6,49 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 267 adds a fullization-focused long terminal-to-mate extension gate,
+  but the current regenerated surface does not yet expose a safe candidate for
+  it. `bench/probe_partial_terminal_mate_chain_bridges.py` now has an opt-in
+  `--allow-selected-long-terminal-mate-extension-bridge` selector for the case
+  that should matter most for partial-to-full conversion: a terminal source can
+  be extended by at least `100` bp into a mate path, fully closes the terminal
+  gap, has complete read-k-mer support, has source exact-boundary support, has
+  seed-pair support, and has either a unique unchained mate target or a chained
+  mate target with enough source candidates and overlap. Small amounts of
+  component-novel sequence are allowed only when every novel k-mer is ordinary
+  pair-supported and source-pair-supported, so the selector is still a
+  no-reference paired-read path-resolution rule rather than a truth-guided
+  shortcut.
+
+  Regenerating the terminal/mate surface from the Cycle266 replay assembly
+  produced `2152` candidate pairs and `41` ready bridge rows. The strict new
+  gate selected `0` rows, so the official replay is unchanged from Cycle266 and
+  the performance table is flat. This is not a metric win. The useful evidence
+  is negative: a diagnostic relaxation that allowed ordinary pair support
+  without source-pair support selected the tempting AT1G02010 bridge
+  `terminal_mate_bridge_candidate_5`, a `270` bp terminal extension, but truth
+  evaluation marked the materialized record `uncontained` with precision
+  `0.9454976303317536`, `23` novel truth-missing k-mers, and no transcript
+  coverage gain. That validates keeping the source-pair and seed-pair gates
+  strict for now.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle257 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.2172722087942511 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.05 | 315 | 87774 | 1398.0533333333333 |
+  | Cycle266 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle267 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle267/cycle267_performance_summary.tsv`.
+  The strict selected-candidate truth table is empty at
+  `work/readterm-partial-to-full-cycle267/cycle267_selected_candidate_truth.tsv`,
+  and the rejected relaxed long-extension diagnostic is
+  `work/readterm-partial-to-full-cycle267/cycle267_rejected_long_extension_diagnostics.tsv`.
+  The next cycle should not relax the precision gates. Instead, it should attack
+  why previously promising source-pair-supported long-extension candidates turn
+  into `no_local_walk` after surface regeneration, likely by carrying forward
+  prior mate-path evidence or by adding a bounded alternate seed/window fallback
+  for terminal-to-mate walks.
 - Cycle 266 explicitly moves the partial-to-full route toward the logic used by
   transcript assemblers that resolve ambiguous graph paths with paired-read
   evidence. `bench/probe_partial_terminal_mate_chain_bridges.py` now has an
