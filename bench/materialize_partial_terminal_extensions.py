@@ -120,6 +120,8 @@ SUMMARY_FIELDS = [
     "applied_append_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "applied_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
+    "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
+    "applied_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows",
     "conflict_free_long_strong_pair_read_kmer_safe_rows",
     "applied_conflict_free_long_strong_pair_read_kmer_safe_rows",
     "chained_conflict_free_long_strong_pair_read_kmer_safe_rows",
@@ -159,6 +161,7 @@ SUMMARY_FIELDS = [
     "allow_append_conflict_free_shared_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
+    "allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_chained_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension",
     "allow_component_novel_pair_supported",
@@ -174,6 +177,7 @@ SUMMARY_FIELDS = [
     "min_strong_pair_read_kmer_safe_gap_closed_fraction",
     "min_strong_pair_read_kmer_safe_extension_bases",
     "max_strong_pair_read_kmer_safe_gap_remaining_bases",
+    "min_append_rechained_conflict_free_singleton_terminal_depth",
     "max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases",
     "read_kmer_safety_enabled",
     "read_kmer_safety_k",
@@ -214,6 +218,7 @@ EXACT_CLOSED_READ_KMER_SAFE_PROMOTION_REASONS = {
 APPEND_CONFLICT_FREE_SINGLETON_PROMOTION_REASONS = {
     "append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
     "append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
+    "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
 }
 
 
@@ -402,6 +407,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow append-only singleton continuations only when the terminal "
+            "record matches --terminal-record-prefix and already belongs to a "
+            "materialized terminal-extension chain of the requested depth"
+        ),
+    )
+    parser.add_argument(
         "--allow-chained-conflict-free-long-strong-pair-read-kmer-safe-terminal-extension",
         action="store_true",
         help=(
@@ -499,6 +513,15 @@ def main() -> int:
         "--max-strong-pair-read-kmer-safe-gap-remaining-bases",
         type=int,
         default=25,
+    )
+    parser.add_argument(
+        "--min-append-rechained-conflict-free-singleton-terminal-depth",
+        type=int,
+        default=2,
+        help=(
+            "minimum materialized terminal-extension chain depth required by "
+            "--allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension"
+        ),
     )
     parser.add_argument(
         "--max-trimmed-strong-pair-exact-read-kmer-safe-overrun-bases",
@@ -787,6 +810,10 @@ def main() -> int:
         parser.error(
             "--max-strong-pair-read-kmer-safe-gap-remaining-bases must be non-negative"
         )
+    if args.min_append_rechained_conflict_free_singleton_terminal_depth < 1:
+        parser.error(
+            "--min-append-rechained-conflict-free-singleton-terminal-depth must be positive"
+        )
     if args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases < 0:
         parser.error(
             "--max-trimmed-strong-pair-exact-read-kmer-safe-overrun-bases must be non-negative"
@@ -888,6 +915,10 @@ def materialize(
             applied_rows.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
             continue
         row = trim_candidate_extension_to_gap(row, args.max_candidate_trim_overrun_bases)
+        row = dict(row)
+        row["_terminal_materialized_chain_depth"] = str(
+            terminal_materialized_chain_depth(terminal, by_name)
+        )
         seq = extended_sequence(terminal_seq, row)
         safety = extension_read_kmer_safety(terminal_seq, row, read_kmers, args)
         component_novel_evidence = component_novel_pair_evidence(
@@ -1229,6 +1260,35 @@ def source_contained_by_extension(source_seq: str, extended_seq: str) -> bool:
     return source in extended or reverse_complement(source) in extended
 
 
+def terminal_materialized_chain_depth(
+    terminal: FastaRecord,
+    by_name: dict[str, FastaRecord],
+) -> int:
+    depth = 0
+    current = terminal
+    seen = {terminal.name}
+    while header_flag(current.header, "materialized_partial_terminal_extension"):
+        depth += 1
+        source_name = header_value(current.header, "terminal_record")
+        if not source_name or source_name in seen:
+            break
+        source = by_name.get(source_name)
+        if source is None:
+            break
+        seen.add(source_name)
+        current = source
+    return depth
+
+
+def header_flag(header: str, key: str) -> bool:
+    return header_value(header, key).lower() == "true"
+
+
+def header_value(header: str, key: str) -> str:
+    match = re.search(rf"(?:^|\s){re.escape(key)}=([^\s]+)", header)
+    return match.group(1) if match else ""
+
+
 def group_equivalent_candidates(candidates: list[PreparedCandidate]) -> list[list[PreparedCandidate]]:
     groups: list[list[PreparedCandidate]] = []
     index_by_seq: dict[str, int] = {}
@@ -1364,6 +1424,13 @@ def read_kmer_safe_promotion_reason(
         )
     ):
         return "append_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
+    if (
+        args.allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
+        and append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
+            row, args
+        )
+    ):
+        return "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
     if (
         args.allow_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
         and append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
@@ -1562,6 +1629,21 @@ def append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_e
         and candidate_transcript_count(row) == 1
         and bool(args.terminal_record_prefix)
         and terminal_record_prefix_allowed(row, args.terminal_record_prefix)
+        and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
+    )
+
+
+def append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        not args.suppress_extended_terminal_records
+        and candidate_transcript_count(row) == 1
+        and bool(args.terminal_record_prefix)
+        and terminal_record_prefix_allowed(row, args.terminal_record_prefix)
+        and parse_int(row.get("_terminal_materialized_chain_depth", "0"))
+        >= args.min_append_rechained_conflict_free_singleton_terminal_depth
         and conflict_free_long_strong_pair_read_kmer_safe_terminal_extension(row, args)
     )
 
@@ -1867,6 +1949,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
     ]
+    append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
+    ]
     conflict_free_long_strong_pair_read_kmer_safe = [
         row
         for row in applied_rows
@@ -2024,6 +2112,15 @@ def summary_row(
                 for row in append_chained_conflict_free_singleton_strong_pair_read_kmer_safe
             )
         ),
+        "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows": str(
+            len(append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe)
+        ),
+        "applied_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe
+            )
+        ),
         "conflict_free_long_strong_pair_read_kmer_safe_rows": str(
             len(conflict_free_long_strong_pair_read_kmer_safe)
         ),
@@ -2125,6 +2222,11 @@ def summary_row(
             if args.allow_append_chained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_conflict_free_long_strong_pair_read_kmer_safe_terminal_extension
@@ -2175,6 +2277,9 @@ def summary_row(
         ),
         "max_strong_pair_read_kmer_safe_gap_remaining_bases": str(
             args.max_strong_pair_read_kmer_safe_gap_remaining_bases
+        ),
+        "min_append_rechained_conflict_free_singleton_terminal_depth": str(
+            args.min_append_rechained_conflict_free_singleton_terminal_depth
         ),
         "max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases": str(
             args.max_trimmed_strong_pair_exact_read_kmer_safe_overrun_bases

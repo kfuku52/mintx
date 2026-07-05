@@ -1520,6 +1520,181 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
             )
             self.assertEqual(summary_row["filtered_role_rows"], "1")
 
+    def test_append_rechained_conflict_free_singleton_requires_chain_depth(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">base\nAAAATTTT\n"
+                ">chain_source_1 materialized_partial_terminal_extension=true terminal_record=base\n"
+                "AAAACCCC\n"
+                ">chain_source_2 materialized_partial_terminal_extension=true terminal_record=chain_source_1\n"
+                "AAAACCCCGG\n"
+            )
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "chain_source_2\t+\tright\tGG\t2\t10\t1\t0\t0\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension",
+                    "--terminal-record-prefix",
+                    "chain_source_",
+                    "--min-strong-pair-read-kmer-safe-support",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-support-margin",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-mate-containment-support",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-gap-closed-fraction",
+                    "0.2",
+                    "--min-strong-pair-read-kmer-safe-extension-bases",
+                    "2",
+                    "--max-strong-pair-read-kmer-safe-gap-remaining-bases",
+                    "100",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "applied_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "allow_append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                summary_row[
+                    "min_append_rechained_conflict_free_singleton_terminal_depth"
+                ],
+                "2",
+            )
+
+    def test_append_rechained_conflict_free_singleton_rejects_shallow_chain(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">base\nAAAATTTT\n"
+                ">chain_source_1 materialized_partial_terminal_extension=true terminal_record=base\n"
+                "AAAACCCC\n"
+            )
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tconflicting_read_count\t"
+                "distant_conflicting_read_count\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "chain_source_1\t+\tright\tGG\t2\t10\t1\t0\t0\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension",
+                    "--terminal-record-prefix",
+                    "chain_source_",
+                    "--min-strong-pair-read-kmer-safe-support",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-support-margin",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-mate-containment-support",
+                    "1",
+                    "--min-strong-pair-read-kmer-safe-gap-closed-fraction",
+                    "0.2",
+                    "--min-strong-pair-read-kmer-safe-extension-bases",
+                    "2",
+                    "--max-strong-pair-read-kmer-safe-gap-remaining-bases",
+                    "100",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_role")
+            self.assertEqual(rows[0]["read_kmer_safe_promotion_reason"], "")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "append_rechained_conflict_free_singleton_strong_pair_read_kmer_safe_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(summary_row["filtered_role_rows"], "1")
+
     def test_exact_closed_read_kmer_safe_can_bypass_mate_containment_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

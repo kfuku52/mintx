@@ -51,6 +51,23 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle287 adds
+`bench/materialize_partial_terminal_extensions.py --allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+for a stricter second-or-later singleton terminal continuation. Use it only with
+`--terminal-record-prefix`: the terminal record must match that prefix, its
+header must trace to a materialized terminal-extension chain of depth at least
+`--min-append-rechained-conflict-free-singleton-terminal-depth` (default `2`),
+and the candidate must remain singleton, conflict-free, mate-contained, and
+read-kmer-safe under the strong-pair gap guards. On the Cycle287 Arabidopsis
+degraded seed3 replay, this extends `AT1G74000.1` another `23` bp, improving
+mean transcript coverage `0.23036862302961447 -> 0.23042583695996274` and
+truth k-mer recall `0.11961327192841707 -> 0.11969179192882674` while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. A broader support-1 shared probe was
+rejected because it introduced uncontained/chimeric output, and a narrower
+shared single-pair point was not adopted because k-mer evidence worsened under
+the saved cycle metric.
+
 Cycle286 adds
 `bench/materialize_partial_terminal_extensions.py --allow-append-chained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
 for append-only continuation of a previously materialized singleton terminal

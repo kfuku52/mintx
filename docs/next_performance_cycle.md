@@ -6,6 +6,55 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 287 adds an append-only re-chained conflict-free singleton terminal
+  gate for continuing a terminal-extension source only after it has already
+  survived multiple materialized singleton-extension rounds. The new
+  `--allow-append-rechained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
+  promotion follows the paired-end path-threading/scaffolding idea used by
+  transcript assemblers, but keeps it deliberately narrow: it requires append
+  mode, `--terminal-record-prefix`, a prefix-matched terminal record whose FASTA
+  header traces to a materialized terminal-extension chain of depth at least
+  `2`, read-kmer safety, singleton grouping, zero conflicting and
+  distant-conflicting read evidence, mate containment, and the normal
+  strong-pair gap guards.
+
+  The broader Cycle287 support-1 shared probe was rejected even though it raised
+  mean transcript coverage, because the all-shared point dropped k-mer
+  precision below `1.0` and introduced an uncontained/path-chimeric record. A
+  narrower near-closed shared single-pair point kept precision at `1.0`, but
+  still made the aggregate k-mer evidence worse under the saved cycle metric.
+  The official replay therefore keeps only the re-chained singleton continuation:
+  `AT1G74000.1` right +23 bp from
+  `cycle286_short_shared_chained_singleton_terminal_extension_1` with support
+  `1`, mate containment `1`, zero conflicts, read-kmer safety, and remaining
+  right terminal gap `107 -> 84`.
+
+  Strict full, contained, and full+contained recall remain `0.0`; this is still
+  partial-to-less-partial fullization rather than a full-length breakthrough.
+  Mean transcript coverage rises
+  `0.23036862302961447 -> 0.23042583695996274`, truth k-mer recall rises
+  `0.11961327192841707 -> 0.11969179192882674`, precision remains `1.0`,
+  uncontained contigs remain `0`, and path-chimeric rate remains `0.0`.
+  Transcript-level delta versus Cycle286 is exactly one positive row:
+  `AT1G74000.1` interval coverage
+  `0.2664179104477612 -> 0.2835820895522388`, k-mer coverage
+  `0.2530395136778115 -> 0.270516717325228`, and right gap `107 -> 84`.
+  No transcript has a negative interval or k-mer delta. The tradeoff is output
+  growth: records `333 -> 334`, assembly bases `95325 -> 95705`, and record
+  inflation `1.11 -> 1.1133333333333333`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle277 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15 | 0.06 | 0.22869407814493575 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91659 | 1387.7233333333334 |
+  | Cycle286 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23036862302961447 | 0.11961327192841707 | 1.0 | 0 | 0.0 | 1.11 | 333 | 95325 | 1387.2633333333333 |
+  | Cycle287 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23042583695996274 | 0.11969179192882674 | 1.0 | 0 | 0.0 | 1.1133333333333333 | 334 | 95705 | 1387.2633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle287/cycle287_performance_summary.tsv`.
+  The official re-chained singleton terminal replay/evaluation is
+  `work/readterm-partial-to-full-cycle287/replay_cycle287_append_rechained_singleton_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle287/cycle287_append_rechained_singleton_terminal_extension.eval.tsv`.
 - Cycle 286 adds an append-only chained conflict-free singleton terminal gate
   for continuing a previously materialized singleton record. The new
   `--allow-append-chained-conflict-free-singleton-strong-pair-read-kmer-safe-terminal-extension`
