@@ -334,6 +334,25 @@ novel k-mers `>=10` at fraction `1.0`; it selected one AT4G03450 singleton
 bridge with `11/11` novel k-mers supported by both pair views, improving mean
 coverage and k-mer recall while preserving precision `1.0`, `0` uncontained
 records, and path-chimeric rate `0.0`.
+For mate-to-retained-terminal rows, use unanchored paired component-novel
+support only as a tightly scoped scaffold proof, not as a global relaxation of
+source-pair evidence. The Cycle253 opt-in
+`--allow-selected-terminal-target-pair-supported-mate-bridge` is restricted to
+mate-source to terminal-target rows when terminal records are retained, the
+retained terminal occurs once, the selected terminal extension is zero, the
+component is not contained, and the full selected bridge has no unsupported
+read k-mers or unsupported internal spans. It caps gap-equivalent bases and
+component-novel k-mers, requires all component-novel k-mers to be ordinary
+pair-supported at the configured floor/fraction, requires exact-boundary pair
+support on the retained target terminal, and requires a high source-overlap
+floor when the source mate is already chained. Cycle253 used gap `<=30`,
+component-novel `<=15`, pair-supported component-novel k-mers `>=9` at fraction
+`1.0`, target exact-boundary support `>=1`, and chained source overlap `>=60`;
+it selected AT2G37678 and AT1G56233 mate-to-terminal scaffold rows, improving
+k-mer recall while preserving precision `1.0`, `0` uncontained records, and
+path-chimeric rate `0.0`. Do not promote single-source-pair-only mate-to-mate
+rows from this surface: the rejected AT4G03450 diagnostic raised k-mer recall
+but lowered precision, added one uncontained record, and became path-chimeric.
 For constructive terminal-to-mate stitching, the same source-anchored evidence
 can be used as a secondary path rather than only as a reject gate. Set
 `--allow-selected-source-anchored-zero-extension-stitch` when a zero

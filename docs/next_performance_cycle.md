@@ -6,6 +6,57 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 253 advances the partial-to-full bridge path by adding a narrow
+  terminal-target pair-supported mate bridge gate, using the paired/scaffold
+  idea from transcript assemblers without relaxing the global component-novel
+  source-pair floors. The new opt-in
+  `--allow-selected-terminal-target-pair-supported-mate-bridge` only applies to
+  mate-to-terminal rows when terminal records are retained, the source and
+  target component records are distinct, the retained target terminal occurs
+  once, the selected terminal extension is zero, the component is not contained,
+  and the selected bridge has zero read-unsupported k-mers, zero internal
+  unsupported spans, and zero longest unsupported span. The accepted Cycle253
+  setting caps gap-equivalent bases at `30`, component-novel k-mers at `15`,
+  requires at least `9` pair-supported component-novel k-mers at fraction
+  `1.0`, requires target exact-boundary pair support `>=1`, and only lets a
+  chained source mate pass when its source overlap is at least `60` bp.
+
+  Starting from the official Cycle252 replay, the strict bridge probe again
+  exposed `116` ready local-walk bridges but selected no rows under the existing
+  global source-pair component-novel floors. The Cycle253 gate selects exactly
+  two mate-to-retained-terminal rows:
+  `terminal_mate_bridge_candidate_5` for AT2G37678 and
+  `terminal_mate_bridge_candidate_9` for AT1G56233. The selected rows have
+  `14/14` and `9/9` component-novel k-mers pair-supported, respectively, with
+  `238/238` and `207/207` selected read k-mers supported. A relaxed
+  single-source-only mate-to-mate diagnostic on AT4G03450 increased k-mer
+  recall slightly, but was rejected because it lowered k-mer precision to
+  `0.9992987582176771`, added one uncontained record, and raised path-chimeric
+  rate to `0.003215434083601286`.
+
+  This is safe scaffold evidence for later fullization, not a full-recall
+  breakthrough yet. Full, contained, and full+contained recall remain `0`;
+  partial and interval-threshold recall are unchanged; mean transcript coverage
+  is unchanged from Cycle252 at `0.21527849944752148`. K-mer recall increases
+  from Cycle252 `0.11674558495693349` to `0.11689238321856896`, k-mer precision
+  remains `1.0`, uncontained records remain `0`, and path-chimeric rate remains
+  `0.0`. The all-transcript delta guard passes with `3` k-mer-improved rows and
+  `0` interval/k-mer/status/full losses.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle243 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36333333333333334 | 0.13666666666666666 | 0.06 | 0.2145945793388872 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.02 | 306 | 84030 | 1398.9066666666668 |
+  | Cycle252 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21527849944752148 | 0.11674558495693349 | 1.0 | 0 | 0.0 | 1.0333333333333334 | 310 | 85309 | 1398.0533333333333 |
+  | Cycle253 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.21527849944752148 | 0.11689238321856896 | 1.0 | 0 | 0.0 | 1.04 | 312 | 85782 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle253/cycle253_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle253/cycle253_performance_details.tsv`.
+  The next fullization cycle should use these retained-terminal mate bridges as
+  outward anchors and require either direct read-overlap closure or
+  isoform-local branch-order proof before replacing/dropping retained terminal
+  records.
 - Cycle 252 advances the partial-to-full bridge path by adding a narrow
   low-novel seed-pair mate-singleton bridge gate, using the useful
   paired-scaffold idea from transcript assemblers without lowering the global
