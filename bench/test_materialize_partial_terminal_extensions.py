@@ -3085,11 +3085,13 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 ["filtered_materialized_partial_terminal_source", "applied"],
             )
             self.assertEqual(rows[0]["candidate_id"], "plain")
+            self.assertEqual(rows[0]["terminal_materialized_chain_depth"], "0")
             self.assertEqual(
                 rows[0]["reject_reason"],
                 "require_materialized_partial_terminal_source",
             )
             self.assertEqual(rows[1]["candidate_id"], "continued")
+            self.assertEqual(rows[1]["terminal_materialized_chain_depth"], "1")
             self.assertEqual(read_fasta(out)[-1][1], "TTTTCCCCTT")
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["filtered_materialized_partial_terminal_source_rows"], "1")

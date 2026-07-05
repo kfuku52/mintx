@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 309 keeps the partial-to-full work on exact terminal closure, but makes
+  chained terminal-extension replay auditable before widening it. The
+  `bench/materialize_partial_terminal_extensions.py` applied/selected TSV now
+  includes `terminal_materialized_chain_depth`, exposing the existing internal
+  materialized-source depth used by chain guards. This lets a replay distinguish
+  first-pass source extensions from continued extensions of records that were
+  already materialized in prior cycles.
+
+  The official Cycle309 replay starts from the Cycle308 FASTA, regenerates the
+  terminal-extension probe, and requires
+  `--require-materialized-partial-terminal-source` in addition to the Cycle308
+  exact read-kmer-safe gates. It selects one AT2G46225 right-terminal
+  continuation from `cycle307_exact_mate_closed_terminal_extension_1` with
+  `terminal_materialized_chain_depth=1`, read support `4`, support margin `4`,
+  distant support margin `4`, mate-containment support `4`, and read-kmer
+  safety `pass`. The 46 bp read extension is trimmed to the exact 35 bp
+  terminal gap, the source record is suppressed, and record inflation stays
+  unchanged.
+
+  This is again a safe partial-depth gain rather than fullification: full,
+  truth-contained, full+contained, partial, int25/int50/int75, and k-mer recall
+  remain unchanged. Mean transcript coverage rises
+  `0.23560528219463786 -> 0.23569997916433483`, precision remains `1.0`,
+  uncontained records remain `0`, and path-chimeric rate remains `0.0`. The
+  strict delta summary reports `selected_rows=1`, `selected_added_bases=35`,
+  `interval_improved_transcripts=1`, `interval_worsened_transcripts=0`, and
+  AT2G46225.3 interval coverage moves `0.300325 -> 0.328734` with its terminal
+  gap reduced by another `35` bp.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle299 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+  | Cycle308 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23560528219463786 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100636 | 1386.7066666666667 |
+  | Cycle309 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23569997916433483 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100671 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle309/cycle309_performance_summary.tsv`.
+  The official materialized-chain exact terminal-extension replay and
+  evaluation are
+  `work/readterm-partial-to-full-cycle309/replay_cycle309_materialized_chain_exact_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle309/cycle309_materialized_chain_exact_terminal_extension.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle309/cycle309_materialized_chain_exact_terminal_extension.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle309/cycle309_materialized_chain_exact_terminal_extension.deltas.summary.tsv`.
 - Cycle 308 makes the exact mate-contained terminal-closure path more usable
   for singleton evidence without opening the broad singleton floodgate.
   `bench/materialize_partial_terminal_extensions.py` now accepts

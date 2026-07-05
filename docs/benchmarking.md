@@ -706,6 +706,19 @@ is still `0.0`, but interval-50 recall improves
 `0.17 -> 0.17333333333333334`, mean transcript coverage improves
 `0.23554575838511407 -> 0.23560528219463786`, and precision/uncontained/
 path-chimeric/record-inflation safety stays unchanged.
+Cycle309 exposes `terminal_materialized_chain_depth` in
+`bench/materialize_partial_terminal_extensions.py` applied/selected TSV rows,
+using the existing materialized-source chain walker that already powers the
+chain guards. The official replay also turns on
+`--require-materialized-partial-terminal-source`, so the selected row must
+continue a previously materialized terminal extension rather than a raw source
+record. It selects one AT2G46225 continuation from
+`cycle307_exact_mate_closed_terminal_extension_1` with chain depth `1`,
+read/mate support `4`, exact 35 bp gap closure after trimming an 11 bp overrun,
+and source suppression. Full/contained/threshold recall still does not move,
+but AT2G46225.3 interval coverage improves `0.300325 -> 0.328734`, mean
+transcript coverage improves `0.23560528219463786 -> 0.23569997916433483`,
+and precision/uncontained/path-chimeric safety remains unchanged.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`

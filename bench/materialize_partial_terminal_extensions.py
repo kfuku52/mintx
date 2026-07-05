@@ -23,6 +23,7 @@ APPLIED_FIELDS = [
     "transcripts",
     "guard_roles",
     "terminal_record",
+    "terminal_materialized_chain_depth",
     "record_orientation",
     "terminal_side",
     "walk_stop_reason",
@@ -2200,6 +2201,9 @@ def report_row(
         "transcripts": row.get("transcript", ""),
         "guard_roles": row.get("guard_roles", ""),
         "terminal_record": row.get("terminal_record", ""),
+        "terminal_materialized_chain_depth": row.get(
+            "_terminal_materialized_chain_depth", ""
+        ),
         "record_orientation": row.get("record_orientation", "+") or "+",
         "terminal_side": row.get("terminal_side", ""),
         "walk_stop_reason": row.get("walk_stop_reason", ""),
