@@ -51,6 +51,32 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle325 adds a long-gap terminal-walk extension family to
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-long-gap-terminal-walk-read-kmer-safe-terminal-extension` gate is
+disabled by default and keeps the unique-path de Bruijn-walk idea local: the row
+must be a dead-end terminal walk with zero branch points, no gap overrun, enough
+walk edge support, enough added bases, read-kmer safety, and a bounded remaining
+terminal gap. This is intentionally separate from the older bounded-gap walk
+gate so Cycle318's near-closure thresholds do not get relaxed globally.
+The official Cycle325 Arabidopsis degraded replay starts from Cycle324,
+regenerates terminal targets and terminal walks on the seed3 reads, then
+materializes the new long-gap gate. It sees `33` walk candidates and selects
+`11` right-terminal groups. Selected added transcript bases are `346`;
+`13` transcripts improve interval and k-mer coverage, with zero interval,
+k-mer, or status regressions. Terminal gap sum moves by `-241` and largest-gap
+sum by `-37`. Mean transcript coverage moves
+`0.24031880000617137 -> 0.24106340818256547`, truth k-mer recall moves
+`0.12503797978280684 -> 0.12552275543751004`, and mean largest gap moves
+`1382.2733333333333 -> 1382.15`. Precision stays `1.0`, uncontained contigs
+stay `0`, and path-chimeric rate stays `0.0`.
+Full/contained recall remains `0.0`; the cycle-numbered table is
+`work/readterm-partial-to-full-cycle325/cycle325_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle325/cycle325_long_gap_terminal_walk.fa`
+and
+`work/readterm-partial-to-full-cycle325/cycle325_long_gap_terminal_walk.eval.tsv`.
+
 Cycle324 adds a short-gap mate-source to terminal-target extension family to
 `bench/probe_partial_terminal_mate_chain_bridges.py`. The new
 `--allow-selected-short-gap-mate-terminal-pair-supported-extension-bridge` gate

@@ -651,6 +651,119 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                 "true",
             )
 
+    def test_long_gap_terminal_walk_read_kmer_safe_can_bypass_global_floors(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGGGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\twalk_stop_reason\t"
+                "branch_points\textension_sequence\textension_bases\tgap_bases\t"
+                "path_min_edge_count\tmate_containment_support\toverlap_bases\n"
+                "walk1\tseedA\tgene1\ttx1\t\twalk_candidate\t"
+                "rec1\t+\tright\tdead_end\t0\tGGGG\t4\t200\t2\t0\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-walk-candidates",
+                    "--allow-walk-stop-reason",
+                    "dead_end",
+                    "--allow-long-gap-terminal-walk-read-kmer-safe-terminal-extension",
+                    "--min-long-gap-terminal-walk-read-kmer-safe-edge-count",
+                    "2",
+                    "--min-long-gap-terminal-walk-read-kmer-safe-extension-bases",
+                    "4",
+                    "--max-long-gap-terminal-walk-read-kmer-safe-gap-remaining-bases",
+                    "200",
+                    "--min-candidate-read-support",
+                    "3",
+                    "--min-candidate-support-margin",
+                    "3",
+                    "--min-candidate-distant-support-margin",
+                    "3",
+                    "--min-candidate-mate-containment-support",
+                    "3",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "applied")
+            self.assertEqual(rows[0]["gap_remaining_bases"], "196")
+            self.assertEqual(
+                rows[0]["read_kmer_safe_promotion_reason"],
+                "long_gap_terminal_walk_read_kmer_safe_terminal_extension",
+            )
+            self.assertEqual(
+                rows[0]["support_bypass_reason"],
+                "long_gap_terminal_walk_read_kmer_safe",
+            )
+            self.assertEqual(
+                rows[0]["mate_containment_bypass_reason"],
+                "long_gap_terminal_walk_read_kmer_safe",
+            )
+            self.assertEqual(read_fasta(out)[-1][1], "AAAACCCCGGGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["long_gap_terminal_walk_read_kmer_safe_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row[
+                    "applied_long_gap_terminal_walk_read_kmer_safe_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(summary_row["support_bypassed_rows"], "1")
+            self.assertEqual(summary_row["mate_containment_bypassed_rows"], "1")
+            self.assertEqual(
+                summary_row[
+                    "allow_long_gap_terminal_walk_read_kmer_safe_terminal_extension"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                summary_row["min_long_gap_terminal_walk_read_kmer_safe_edge_count"],
+                "2",
+            )
+            self.assertEqual(
+                summary_row[
+                    "min_long_gap_terminal_walk_read_kmer_safe_extension_bases"
+                ],
+                "4",
+            )
+            self.assertEqual(
+                summary_row[
+                    "max_long_gap_terminal_walk_read_kmer_safe_gap_remaining_bases"
+                ],
+                "200",
+            )
+
     def test_long_left_terminal_walk_read_kmer_safe_can_bypass_global_floors(
         self,
     ) -> None:

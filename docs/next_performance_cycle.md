@@ -6,6 +6,48 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 325 moves the partial-to-full work back onto local terminal walks for
+  long unresolved endpoint gaps. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-long-gap-terminal-walk-read-kmer-safe-terminal-extension` gate is
+  disabled by default and deliberately narrow: it accepts only dead-end
+  terminal-walk rows with zero branch points, no gap overrun, read-kmer safety,
+  enough walk edge support, enough added bases, and a bounded remaining gap.
+  This borrows the unique-path continuation logic used by transcript graph
+  assemblers while keeping MinTx's mutation gate local and auditable.
+
+  The official replay starts from the Cycle324 FASTA, regenerates terminal
+  targets and terminal walks on the same seed3 Arabidopsis degraded reads, then
+  materializes only the new long-gap terminal-walk gate. It sees `33` walk
+  candidates and selects `11` right-terminal walk groups. Selected added bases
+  are `346`; `13` transcripts improve interval and k-mer coverage, with zero
+  interval, k-mer, or status regressions. Terminal gap sum moves by `-241`, and
+  largest-gap sum moves by `-37`.
+
+  Full/contained recall remains `0.0`, so this is still partial-to-less-partial
+  progress rather than a solved full conversion. The measurable gain is safe:
+  mean coverage `0.24031880000617137 -> 0.24106340818256547`, truth k-mer
+  recall `0.12503797978280684 -> 0.12552275543751004`, mean largest gap
+  `1382.2733333333333 -> 1382.15`, precision `1.0`, uncontained `0`, and
+  path-chimeric rate `0.0`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle315 | 315 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23666382476460532 | 0.12234781629051035 | 1.0 | 0 | 0.0 | 1.17 | 351 | 105069 | 1386.7066666666667 |
+  | Cycle324 | 324 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24031880000617137 | 0.12503797978280684 | 1.0 | 0 | 0.0 | 1.28 | 384 | 115822 | 1382.2733333333333 |
+  | Cycle325 | 325 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.42 | 0.17666666666666667 | 0.06 | 0.24106340818256547 | 0.12552275543751004 | 1.0 | 0 | 0.0 | 1.3166666666666667 | 395 | 118577 | 1382.15 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle325/cycle325_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle325/cycle325_long_gap_terminal_walk.fa`,
+  `work/readterm-partial-to-full-cycle325/cycle325_long_gap_terminal_walk.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle325/cycle325_long_gap_terminal_walk.selected.tsv`.
+  The next pass should use the new Cycle325 completion plan to attack the
+  remaining terminal-extend and extend-then-stitch queues. The top backlog is
+  still left-terminal extension: `45` high-coverage partial transcripts,
+  including `14` near-full partials, with `27980` terminal-gap bases.
 - Cycle 324 narrows the mate-source to terminal-target graph extension work to
   a short-gap family. The new
   `bench/probe_partial_terminal_mate_chain_bridges.py
