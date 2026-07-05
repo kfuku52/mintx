@@ -184,6 +184,7 @@ SUMMARY_FIELDS = [
     "allow_exact_closed_read_kmer_safe_mate_bypass",
     "max_exact_closed_read_kmer_safe_mate_confirmed_support",
     "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases",
+    "max_exact_closed_read_kmer_safe_trim_overrun_bases",
     "min_near_closed_read_kmer_safe_gap_closed_fraction",
     "max_near_closed_read_kmer_safe_gap_remaining_bases",
     "min_near_exact_chained_read_kmer_safe_gap_closed_fraction",
@@ -531,6 +532,15 @@ def main() -> int:
         help=(
             "maximum read_support allowed for the exact-closed mate-confirmed "
             "support bypass; default 1 preserves the singleton-only behavior"
+        ),
+    )
+    parser.add_argument(
+        "--max-exact-closed-read-kmer-safe-trim-overrun-bases",
+        type=int,
+        default=-1,
+        help=(
+            "when non-negative, raise the terminal-extension trim-overrun cap "
+            "for candidates that can become exact-closed read-kmer-safe after trimming"
         ),
     )
     parser.add_argument(
@@ -1048,6 +1058,10 @@ def main() -> int:
         parser.error(
             "--max-exact-closed-read-kmer-safe-mate-confirmed-support must be positive"
         )
+    if args.max_exact_closed_read_kmer_safe_trim_overrun_bases < -1:
+        parser.error(
+            "--max-exact-closed-read-kmer-safe-trim-overrun-bases must be at least -1"
+        )
     if args.min_append_bounded_conflict_strong_pair_read_support < 0:
         parser.error(
             "--min-append-bounded-conflict-strong-pair-read-support must be non-negative"
@@ -1198,7 +1212,7 @@ def materialize(
         if terminal_seq is None:
             applied_rows.append(report_row(row, "", "unsupported_orientation", "unsupported_orientation"))
             continue
-        row = trim_candidate_extension_to_gap(row, args.max_candidate_trim_overrun_bases)
+        row = trim_candidate_extension_to_gap(row, effective_trim_overrun_cap(args))
         row = dict(row)
         row["_terminal_materialized_chain_depth"] = str(
             terminal_materialized_chain_depth(terminal, by_name)
@@ -2224,6 +2238,16 @@ def trim_candidate_extension_to_gap(
     return trimmed
 
 
+def effective_trim_overrun_cap(args: argparse.Namespace) -> int:
+    cap = args.max_candidate_trim_overrun_bases
+    exact_cap = args.max_exact_closed_read_kmer_safe_trim_overrun_bases
+    if exact_cap < 0:
+        return cap
+    if cap < 0:
+        return exact_cap
+    return max(cap, exact_cap)
+
+
 def report_row(
     row: dict[str, str],
     output_name: str,
@@ -2761,6 +2785,9 @@ def summary_row(
         ),
         "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases": str(
             args.max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases
+        ),
+        "max_exact_closed_read_kmer_safe_trim_overrun_bases": str(
+            args.max_exact_closed_read_kmer_safe_trim_overrun_bases
         ),
         "min_near_closed_read_kmer_safe_gap_closed_fraction": str(
             args.min_near_closed_read_kmer_safe_gap_closed_fraction

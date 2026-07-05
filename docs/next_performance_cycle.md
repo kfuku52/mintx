@@ -6,6 +6,51 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 312 attacks the exact terminal-closure overrun bottleneck. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --max-exact-closed-read-kmer-safe-trim-overrun-bases` option keeps the
+  global `--max-candidate-trim-overrun-bases` conservative while allowing an
+  explicit, bounded trim cap for candidates that become exact-closed after
+  read-path overrun trimming. This is the same kind of terminal read-path
+  clipping used by transcript graph assemblers, but only after read-kmer
+  safety, mate confirmation, and the materialized-source guard agree.
+
+  The official Cycle312 replay starts from the Cycle311 FASTA and regenerates
+  terminal candidates. With the old 20 bp trim cap, two exact closures remain
+  rejected. Setting
+  `--max-exact-closed-read-kmer-safe-trim-overrun-bases 40` selects two
+  right-terminal closures: AT1G16360.2 closes a 9 bp gap from
+  `cycle277_near_exact_chained_terminal_extension_1` after trimming a 37 bp
+  read overrun, and AT5G27680.6 closes a 17 bp gap from
+  `partial_terminal_extension_114` after trimming a 24 bp read overrun. Both
+  pass read-kmer safety, mate containment bypass, support/mate evidence, and
+  materialized-terminal chain depth `1`.
+
+  This still does not create a strict full/contained transcript. It does move
+  one transcript over the int25 threshold and improves terminal gaps without
+  introducing unsafe contigs: selected rows `2`, selected extension bases `26`,
+  changed transcripts `8`, interval-improved transcripts `6`, k-mer-improved
+  transcripts `6`, worsened transcripts `0`, terminal gap bases
+  `243416 -> 243330`, precision `1.0`, uncontained `0`, and path-chimeric rate
+  `0.0`. Record inflation rises because the replay keeps sources to avoid
+  isoform regression.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle302 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100436 | 1386.89 |
+  | Cycle311 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23576547059778402 | 0.12203373628887167 | 1.0 | 0 | 0.0 | 1.1366666666666667 | 341 | 100983 | 1386.7066666666667 |
+  | Cycle312 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4066666666666667 | 0.17333333333333334 | 0.06 | 0.2358813243457999 | 0.1220917728109136 | 1.0 | 0 | 0.0 | 1.1433333333333333 | 343 | 101729 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle312/cycle312_performance_summary.tsv`.
+  The official exact trim-overrun replay and evaluation are
+  `work/readterm-partial-to-full-cycle312/cycle312_exact_trim_overrun_keep_source.fa`
+  and
+  `work/readterm-partial-to-full-cycle312/cycle312_exact_trim_overrun_keep_source.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle312/cycle312_exact_trim_overrun_keep_source.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle312/cycle312_exact_trim_overrun_keep_source.deltas.summary.tsv`.
 - Cycle 311 continues the exact terminal-closure path, but targets the
   support gate instead of broadening sequence ambiguity. The new
   `bench/materialize_partial_terminal_extensions.py

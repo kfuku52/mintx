@@ -748,6 +748,24 @@ transcript coverage improves `0.23575138609074173 -> 0.23576547059778402`,
 truth k-mer recall improves `0.12200301107132006 -> 0.12203373628887167`, and
 precision/uncontained/path-chimeric safety remains unchanged at the cost of
 record inflation moving `1.1333333333333333 -> 1.1366666666666667`.
+Cycle312 keeps the fullification pressure on exact terminal closure, but moves
+from support gating to bounded read-overrun trimming. The new
+`--max-exact-closed-read-kmer-safe-trim-overrun-bases` option leaves the global
+`--max-candidate-trim-overrun-bases` unchanged unless an explicit exact-closure
+cap is supplied. With `N=40`, Cycle312 trims two mate-confirmed read paths to
+their exact terminal gaps instead of rejecting them under the old 20 bp trim
+cap: AT1G16360.2 closes a 9 bp right-terminal gap after a 37 bp read overrun,
+and AT5G27680.6 closes a 17 bp right-terminal gap after a 24 bp read overrun.
+Both pass read-kmer safety, mate containment, and the materialized-terminal
+chain guard. Full/contained recall still remains `0.0`, but the replay improves
+int25 recall `0.4033333333333333 -> 0.4066666666666667`, mean transcript
+coverage `0.23576547059778402 -> 0.2358813243457999`, mean transcript k-mer
+coverage `0.24005546976424041 -> 0.240156728664913`, and truth k-mer recall
+`0.12203373628887167 -> 0.1220917728109136`. The strict delta summary reports
+`selected_rows=2`, `selected_added_bases=26`,
+`interval_improved_transcripts=6`, `kmer_improved_transcripts=6`, no worsened
+transcripts, and terminal gap bases `243416 -> 243330`, while preserving
+precision `1.0`, uncontained `0`, and path-chimeric rate `0.0`.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`
