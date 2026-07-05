@@ -118,6 +118,10 @@ SUMMARY_FIELDS = [
     "min_existing_extension_pair_bypass_overlap_bases",
     "min_existing_extension_pair_bypass_component_novel_pair_supported_kmers",
     "min_existing_extension_pair_bypass_component_novel_pair_supported_fraction",
+    "allow_zero_novel_terminal_extensions",
+    "min_zero_novel_extension_overlap_bases",
+    "min_zero_novel_extension_mate_source_kmers",
+    "min_zero_novel_extension_read_kmer_support_fraction",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
     "max_selected_component_novel_kmers",
@@ -362,6 +366,42 @@ def main() -> int:
             "--allow-existing-extension-pair-supported-bypass"
         ),
     )
+    parser.add_argument(
+        "--allow-zero-novel-terminal-extensions",
+        action="store_true",
+        help=(
+            "allow terminal read-overlap extensions with zero component-novel "
+            "k-mers when they are strongly anchored by the selected read's mate "
+            "and have full read-kmer support"
+        ),
+    )
+    parser.add_argument(
+        "--min-zero-novel-extension-overlap-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum terminal overlap for --allow-zero-novel-terminal-extensions; "
+            "0 falls back to the active pass overlap"
+        ),
+    )
+    parser.add_argument(
+        "--min-zero-novel-extension-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum selected-read mate/source k-mers required for "
+            "--allow-zero-novel-terminal-extensions"
+        ),
+    )
+    parser.add_argument(
+        "--min-zero-novel-extension-read-kmer-support-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum read-kmer support fraction required for "
+            "--allow-zero-novel-terminal-extensions"
+        ),
+    )
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
@@ -509,6 +549,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--min-existing-extension-pair-bypass-component-novel-pair-supported-fraction "
             "must be in [0, 1]"
+        )
+    if args.min_zero_novel_extension_overlap_bases < 0:
+        parser.error("--min-zero-novel-extension-overlap-bases must be non-negative")
+    if args.min_zero_novel_extension_mate_source_kmers < 0:
+        parser.error("--min-zero-novel-extension-mate-source-kmers must be non-negative")
+    if not 0 <= args.min_zero_novel_extension_read_kmer_support_fraction <= 1:
+        parser.error(
+            "--min-zero-novel-extension-read-kmer-support-fraction must be in [0, 1]"
         )
     if args.read_kmer_support_k <= 0:
         parser.error("--read-kmer-support-k must be positive")
@@ -860,7 +908,16 @@ def extension_row(
     elif extension_bases > args.max_extension_bases:
         reason = "long_extension"
     elif novel <= 0:
-        reason = "no_component_novel_kmers"
+        if zero_novel_terminal_extension_allowed(
+            overlap,
+            mate_source_kmers,
+            support_fraction,
+            args,
+        ):
+            ready = True
+            reason = "zero_novel_terminal_extension"
+        else:
+            reason = "no_component_novel_kmers"
     elif novel > args.max_selected_component_novel_kmers:
         reason = "component_novel_kmers_too_high"
     elif (
@@ -956,6 +1013,22 @@ def existing_extension_pair_supported_bypass_allowed(
         novel_pair_supported_fraction
         >= args.min_existing_extension_pair_bypass_component_novel_pair_supported_fraction
     )
+
+
+def zero_novel_terminal_extension_allowed(
+    overlap: int,
+    mate_source_kmers: int,
+    support_fraction: float,
+    args: argparse.Namespace,
+) -> bool:
+    if not args.allow_zero_novel_terminal_extensions:
+        return False
+    min_overlap = args.min_zero_novel_extension_overlap_bases or args.min_overlap_bases
+    if overlap < min_overlap:
+        return False
+    if mate_source_kmers < args.min_zero_novel_extension_mate_source_kmers:
+        return False
+    return support_fraction >= args.min_zero_novel_extension_read_kmer_support_fraction
 
 
 def effective_min_pair_supported_kmers(args: argparse.Namespace) -> int:
@@ -1262,6 +1335,18 @@ def summary_row(
         ),
         "min_existing_extension_pair_bypass_component_novel_pair_supported_fraction": format_float(
             args.min_existing_extension_pair_bypass_component_novel_pair_supported_fraction
+        ),
+        "allow_zero_novel_terminal_extensions": str(
+            args.allow_zero_novel_terminal_extensions
+        ).lower(),
+        "min_zero_novel_extension_overlap_bases": str(
+            args.min_zero_novel_extension_overlap_bases
+        ),
+        "min_zero_novel_extension_mate_source_kmers": str(
+            args.min_zero_novel_extension_mate_source_kmers
+        ),
+        "min_zero_novel_extension_read_kmer_support_fraction": format_float(
+            args.min_zero_novel_extension_read_kmer_support_fraction
         ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),

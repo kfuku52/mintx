@@ -168,6 +168,68 @@ class MaterializePartialTerminalBridgeStitchesTest(unittest.TestCase):
             replay_names = [record[0].split()[0] for record in read_fasta(replay)]
             self.assertEqual(replay_names, ["other", "partial_terminal_bridge_stitch_1"])
 
+    def test_materialized_name_skips_existing_component_and_bridge_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">bridgeA len=8\nAAAACCCC\n"
+                ">terminalA len=8\nCCCCGGGG\n"
+                ">partial_terminal_bridge_stitch_1 len=4\nTTTT\n"
+            )
+            selected = root / "selected.tsv"
+            selected.write_text(
+                "materialization_ready\tselected\tlabel\tgene_id\ttranscripts\t"
+                "guard_roles\tmaterialized_record\n"
+                "true\ttrue\tseedA\tgene1\ttx1\tsafe\tbridgeA\n"
+            )
+            bridge_fasta = root / "bridges.fa"
+            bridge_fasta.write_text(
+                ">bridgeA\nAAAACCCC\n"
+                ">partial_terminal_bridge_stitch_2\nACAC\n"
+            )
+            windows = root / "windows.tsv"
+            windows.write_text(
+                "row_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\t"
+                "terminal_record\trecord_orientation\n"
+                "w1\tseedA\tgene1\ttx1\tsafe\tterminal_pair_window_candidate\tleft\t"
+                "terminalA\t+\n"
+            )
+            out = root / "stitches.tsv"
+            replay = root / "replay.fa"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--selected-bridges",
+                    str(selected),
+                    "--bridge-fasta",
+                    str(bridge_fasta),
+                    "--terminal-pair-windows",
+                    str(windows),
+                    "--component-fasta",
+                    str(component),
+                    "--min-overlap",
+                    "4",
+                    "--max-overlap",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected_rows = [row for row in read_tsv(out) if row["selected"] == "true"]
+            self.assertEqual(selected_rows[0]["materialized_record"], "partial_terminal_bridge_stitch_3")
+            replay_names = [record[0].split()[0] for record in read_fasta(replay)]
+            self.assertEqual(len(replay_names), len(set(replay_names)))
+            self.assertIn("partial_terminal_bridge_stitch_3", replay_names)
+
     def test_pair_supported_terminal_rows_are_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

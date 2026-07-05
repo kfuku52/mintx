@@ -183,7 +183,9 @@ def main() -> int:
     for index, row in enumerate(rows, start=1):
         row["stitch_id"] = f"partial_terminal_bridge_stitch_candidate_{index}"
 
-    selected = select_rows(rows)
+    used_materialized_names = {record.name for record in component_records}
+    used_materialized_names.update(bridge_records)
+    selected = select_rows(rows, used_materialized_names)
     materialized = materialized_records(selected)
     terminal_drop_policy = "always" if args.drop_terminal_records else args.terminal_drop_policy
     drops = dropped_component_records(selected, args.drop_source_bridges, terminal_drop_policy)
@@ -416,9 +418,13 @@ def probe_stitch(
     }
 
 
-def select_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+def select_rows(
+    rows: list[dict[str, str]],
+    used_materialized_names: set[str],
+) -> list[dict[str, str]]:
     selected: list[dict[str, str]] = []
     used_sources: set[str] = set()
+    next_index = 1
     for row in sorted(
         [row for row in rows if row.get("materialization_ready") == "true"],
         key=selection_sort_key,
@@ -427,9 +433,11 @@ def select_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         if source in used_sources:
             continue
         row["selected"] = "true"
-        row["materialized_record"] = f"partial_terminal_bridge_stitch_{len(selected) + 1}"
+        name, next_index = next_materialized_name(used_materialized_names, next_index)
+        row["materialized_record"] = name
         selected.append(row)
         used_sources.add(source)
+        used_materialized_names.add(name)
     return selected
 
 
@@ -583,6 +591,15 @@ def selection_reason(args: argparse.Namespace, overlap: int) -> str:
         f"min_overlap>={args.min_overlap};max_overlap<={args.max_overlap};"
         "terminal_retained_by_default"
     )
+
+
+def next_materialized_name(used_names: set[str], start_index: int) -> tuple[str, int]:
+    index = start_index
+    while True:
+        name = f"partial_terminal_bridge_stitch_{index}"
+        index += 1
+        if name not in used_names:
+            return name, index
 
 
 def find_component_record(records: list[FastaRecord], wanted: str) -> FastaRecord | None:

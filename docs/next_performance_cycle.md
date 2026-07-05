@@ -6,6 +6,63 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 257 focuses on partial-to-full conversion rather than another broad
+  read-overlap relaxation. The diagnostic ranking first separated
+  terminal-read candidates that could plausibly close an outer transcript gap
+  from candidates that merely add unsupported sequence. As in Trinity-style
+  path extension and RNA-Bloom-style paired support, the useful signal is not
+  the short overlap alone: low-overlap candidates with component-novel sequence
+  looked tempting for near-full transcripts such as AT2G16970, AT1G56233,
+  AT2G22320, AT4G32100, and AT3G48330, but single-candidate replays showed the
+  same failure mode as earlier cycles. They raised k-mer recall slightly only
+  by lowering precision and adding one uncontained/chimeric record, so they
+  remain rejected.
+
+  The implemented Cycle257 selector instead adds an explicit opt-in
+  zero-novel terminal closure gate to
+  `bench/materialize_terminal_read_overlap_extensions.py`. A candidate with
+  `component_novel_kmers == 0` can now be materialized only when the caller
+  enables `--allow-zero-novel-terminal-extensions` and the read overlap,
+  selected-read mate/source anchor, and read-kmer support floors all pass. The
+  accepted Cycle257 replay uses overlap `>=8`, mate/source k-mers `>=51`, and
+  read-kmer support fraction `1.0`. This is a conservative version of the
+  assembler scaffold/extend idea: it lets MinTx reuse already observed
+  component sequence to make a longer terminal path, while forbidding new
+  unsupported k-mers. The cycle also fixes
+  `bench/materialize_partial_terminal_bridge_stitches.py` so bridge-terminal
+  stitches skip materialized record names already present in the component or
+  bridge FASTA. Replaying the Cycle256 AT4G27830 micro-stitch now emits
+  `partial_terminal_bridge_stitch_2` instead of colliding with an older
+  `partial_terminal_bridge_stitch_1`.
+
+  Starting from the unique-name bridge replay, the zero-novel closure surface
+  has `14871` candidate rows, `38` ready zero-novel rows, and selects `23`.
+  All selected rows have zero component-novel k-mers, mate/source support `51`,
+  and read support fraction `1.0`. The final replay keeps k-mer precision at
+  `1.0`, uncontained records at `0`, and path-chimeric rate at `0.0`. The
+  useful interval movement is small but real: two AT4G25880 isoforms improve
+  interval coverage, with no interval, k-mer, status, full, or contained
+  losses. The strict full/contained metrics still do not move; this is not a
+  full-recall breakthrough yet. It is a safe terminal-path consolidation that
+  raises mean transcript coverage from Cycle256 `0.21712420482399328` to
+  `0.2172722087942511`.
+
+  | cycle | full | contained | full+contained | partial | interval25 | interval50 | interval75 | mean coverage | k-mer recall | precision | uncontained | chimeric | record inflation | records | bases | mean largest gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle247 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.36666666666666664 | 0.13666666666666666 | 0.06 | 0.214881073199733 | 0.11613790843202387 | 1.0 | 0 | 0.0 | 1.02 | 306 | 84385 | 1398.4866666666667 |
+  | Cycle256 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.21712420482399328 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0466666666666666 | 314 | 86070 | 1398.0533333333333 |
+  | Cycle257 | 0.0 | 0.0 | 0.0 | 0.6533333333333333 | 0.37 | 0.13666666666666666 | 0.06 | 0.2172722087942511 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.05 | 315 | 87774 | 1398.0533333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle257/cycle257_performance_summary.tsv`,
+  with details in
+  `work/readterm-partial-to-full-cycle257/cycle257_performance_details.tsv`.
+  The next fullization cycle should keep this zero-novel gate but avoid
+  widening low-overlap novel extensions unless a second truth-free signal can
+  explain the sequence without precision loss. The remaining hard problem is
+  still the missing 5' prefix evidence on near-full left-gap transcripts; the
+  next useful branch is a multi-record terminal path order proof, not another
+  single-read overlap relaxation.
 - Cycle 256 keeps the partial-to-full work on the bridge/extend/stitch path,
   but switches from widening read overlap extension to consolidating already
   recovered partials. The direct read-thread follow-up from the Cycle255
