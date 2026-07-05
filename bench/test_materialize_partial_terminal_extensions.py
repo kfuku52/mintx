@@ -2385,6 +2385,8 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "--min-candidate-mate-containment-support",
                     "1",
                     "--allow-exact-closed-read-kmer-safe-mate-confirmed-singleton",
+                    "--max-exact-closed-read-kmer-safe-mate-confirmed-singleton-bases",
+                    "2",
                     "--out",
                     str(out),
                     "--applied-out",
@@ -2414,6 +2416,86 @@ class MaterializePartialTerminalExtensionsTest(unittest.TestCase):
                     "allow_exact_closed_read_kmer_safe_mate_confirmed_singleton"
                 ],
                 "true",
+            )
+            self.assertEqual(
+                summary_row[
+                    "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases"
+                ],
+                "2",
+            )
+
+    def test_exact_closed_read_kmer_safe_singleton_support_bypass_respects_max_bases(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1\nAAAACCCC\n")
+            reads = root / "reads.fa"
+            reads.write_text(">r1\nCCGG\n")
+            candidates = root / "candidates.tsv"
+            candidates.write_text(
+                "candidate_id\tlabel\tgene_id\ttranscript\tguard_roles\tstatus\t"
+                "terminal_record\trecord_orientation\tterminal_side\textension_sequence\t"
+                "extension_bases\tgap_bases\tread_support\tmate_containment_support\t"
+                "overlap_bases\n"
+                "ext1\tseedA\tgene1\ttx1\t\tcandidate\t"
+                "rec1\t+\tright\tGG\t2\t2\t1\t1\t4\n"
+            )
+            out = root / "out.fa"
+            applied = root / "applied.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--terminal-extensions",
+                    str(candidates),
+                    "--left",
+                    str(reads),
+                    "--read-kmer-safety-k",
+                    "3",
+                    "--allow-near-closed-read-kmer-safe",
+                    "--min-near-closed-read-kmer-safe-gap-closed-fraction",
+                    "1.0",
+                    "--max-near-closed-read-kmer-safe-gap-remaining-bases",
+                    "0",
+                    "--min-candidate-read-support",
+                    "2",
+                    "--min-candidate-support-margin",
+                    "2",
+                    "--min-candidate-distant-support-margin",
+                    "2",
+                    "--min-candidate-mate-containment-support",
+                    "1",
+                    "--allow-exact-closed-read-kmer-safe-mate-confirmed-singleton",
+                    "--max-exact-closed-read-kmer-safe-mate-confirmed-singleton-bases",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--applied-out",
+                    str(applied),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(applied)
+            self.assertEqual(rows[0]["status"], "filtered_support")
+            self.assertEqual(rows[0]["support_bypass_reason"], "")
+            self.assertEqual(rows[0]["reject_reason"], "min_candidate_read_support")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["filtered_support_rows"], "1")
+            self.assertEqual(summary_row["support_bypassed_rows"], "0")
+            self.assertEqual(
+                summary_row[
+                    "max_exact_closed_read_kmer_safe_mate_confirmed_singleton_bases"
+                ],
+                "1",
             )
 
     def test_exact_closed_read_kmer_safe_singleton_support_bypass_requires_mate(

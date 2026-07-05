@@ -6,6 +6,52 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 308 makes the exact mate-contained terminal-closure path more usable
+  for singleton evidence without opening the broad singleton floodgate.
+  `bench/materialize_partial_terminal_extensions.py` now accepts
+  `--max-exact-closed-read-kmer-safe-mate-confirmed-singleton-bases`, so
+  `--allow-exact-closed-read-kmer-safe-mate-confirmed-singleton` can be bounded
+  to short scaffold-style closures: exactly gap-closing, read-kmer-safe,
+  support-1 candidates still need a positive support margin, distant support
+  margin, and at least one supporting mate contained by the terminal source.
+
+  The official Cycle308 replay starts from the Cycle307 FASTA and keeps the
+  Cycle307 exact-closure gates, but enables the mate-confirmed singleton bypass
+  with a `40` bp maximum. It selects one AT1G19715.2 right-terminal closure on
+  `partial_terminal_bridge_stitch_6`, trims a 12 bp overrun, suppresses the
+  source record, and appends `38` net bp. The row has read support `1`,
+  conflict `0`, support margin `1`, distant support margin `1`,
+  mate-containment support `1`, read-kmer safety `pass`, and
+  `support_bypass_reason=exact_closed_read_kmer_safe_mate_confirmed_singleton`.
+
+  This still does not convert a full transcript: full, truth-contained, and
+  full+contained recall remain `0.0`. It does move one recovered partial across
+  the 50% interval threshold, so `int50` improves
+  `0.17 -> 0.17333333333333334`, mean transcript coverage rises
+  `0.23554575838511407 -> 0.23560528219463786`, precision remains `1.0`,
+  uncontained records remain `0`, and path-chimeric rate remains `0.0`.
+  The strict delta summary reports `selected_rows=1`, `selected_added_bases=38`,
+  `interval_improved_transcripts=1`, `interval_worsened_transcripts=0`, and
+  `completion_low_coverage_expand_transcripts` drops by `1` while the target
+  becomes an extend-left partial for the next fullification pass.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle298 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100318 | 1386.89 |
+  | Cycle307 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23554575838511407 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100598 | 1386.7066666666667 |
+  | Cycle308 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23560528219463786 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100636 | 1386.7066666666667 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle308/cycle308_performance_summary.tsv`.
+  The official singleton exact mate-contained terminal-extension replay and
+  evaluation are
+  `work/readterm-partial-to-full-cycle308/replay_cycle308_singleton_exact_mate_closed_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle308/cycle308_singleton_exact_mate_closed_terminal_extension.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle308/cycle308_singleton_exact_mate_closed_terminal_extension.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle308/cycle308_singleton_exact_mate_closed_terminal_extension.deltas.summary.tsv`.
 - Cycle 307 shifts the partial-to-full work from the Cycle306 mate-chain stitch
   into an exact terminal-extension closure, using the same paired/read-thread
   idea that transcript graph assemblers use to keep extensions tied to their

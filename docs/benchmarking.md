@@ -692,6 +692,20 @@ The replay changes one transcript, AT2G46225.3, improving interval coverage
 full/contained recall remains `0.0`, precision remains `1.0`, uncontained
 records stay `0`, path-chimeric rate stays `0.0`, and record inflation remains
 `1.1333333333333333`.
+Cycle308 bounds the existing exact-closed mate-confirmed singleton support
+bypass with
+`--max-exact-closed-read-kmer-safe-mate-confirmed-singleton-bases`. This keeps
+the paired/scaffold-style logic short and truth-free: support-1 rows may bypass
+the read/support-margin gates only when the extension exactly closes the gap,
+passes read-kmer safety, has positive local and distant support margins, has at
+least one supporting mate contained by the terminal source, and stays under the
+configured base cap. With the cap set to `40`, the official replay selects one
+AT1G19715.2 right-terminal closure, trims a 12 bp overrun, suppresses
+`partial_terminal_bridge_stitch_6`, and adds `38` net bp. Full/contained recall
+is still `0.0`, but interval-50 recall improves
+`0.17 -> 0.17333333333333334`, mean transcript coverage improves
+`0.23554575838511407 -> 0.23560528219463786`, and precision/uncontained/
+path-chimeric/record-inflation safety stays unchanged.
 `--allow-count-backed-terminal-context-read-support` is a narrower calibration
 surface for the same rows: it checks read-kmer support across only the proposed
 extension plus the source terminal flank, recorded as the `terminal_context_*`
