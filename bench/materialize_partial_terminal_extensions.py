@@ -116,6 +116,8 @@ SUMMARY_FIELDS = [
     "applied_bounded_terminal_walk_read_kmer_safe_rows",
     "long_left_terminal_walk_read_kmer_safe_rows",
     "applied_long_left_terminal_walk_read_kmer_safe_rows",
+    "short_left_terminal_walk_read_kmer_safe_rows",
+    "applied_short_left_terminal_walk_read_kmer_safe_rows",
     "trimmed_terminal_walk_exact_read_kmer_safe_rows",
     "applied_trimmed_terminal_walk_exact_read_kmer_safe_rows",
     "strong_pair_read_kmer_safe_rows",
@@ -182,6 +184,7 @@ SUMMARY_FIELDS = [
     "allow_near_full_conflict_free_read_kmer_safe_terminal_extension",
     "allow_bounded_terminal_walk_read_kmer_safe_terminal_extension",
     "allow_long_left_terminal_walk_read_kmer_safe_terminal_extension",
+    "allow_short_left_terminal_walk_read_kmer_safe_terminal_extension",
     "allow_trimmed_terminal_walk_exact_read_kmer_safe_terminal_extension",
     "allow_strong_pair_read_kmer_safe_terminal_extension",
     "allow_trimmed_strong_pair_exact_read_kmer_safe_terminal_extension",
@@ -222,6 +225,10 @@ SUMMARY_FIELDS = [
     "min_long_left_terminal_walk_read_kmer_safe_edge_count",
     "min_long_left_terminal_walk_read_kmer_safe_extension_bases",
     "max_long_left_terminal_walk_read_kmer_safe_gap_remaining_bases",
+    "min_short_left_terminal_walk_read_kmer_safe_edge_count",
+    "min_short_left_terminal_walk_read_kmer_safe_extension_bases",
+    "max_short_left_terminal_walk_read_kmer_safe_extension_bases",
+    "max_short_left_terminal_walk_read_kmer_safe_gap_remaining_bases",
     "min_trimmed_terminal_walk_exact_read_kmer_safe_edge_count",
     "max_trimmed_terminal_walk_exact_read_kmer_safe_overrun_bases",
     "min_strong_pair_read_kmer_safe_support",
@@ -443,6 +450,15 @@ def main() -> int:
             "allow no-branch left-terminal dead-end walks that pass read-kmer "
             "safety, add enough bases, and leave only a bounded terminal gap "
             "without overrun"
+        ),
+    )
+    parser.add_argument(
+        "--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension",
+        action="store_true",
+        help=(
+            "allow short no-branch left-terminal dead-end walks that pass "
+            "read-kmer safety and leave only a bounded terminal gap without "
+            "overrun"
         ),
     )
     parser.add_argument(
@@ -795,6 +811,42 @@ def main() -> int:
         help=(
             "maximum remaining terminal-gap bases for "
             "--allow-long-left-terminal-walk-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-short-left-terminal-walk-read-kmer-safe-edge-count",
+        type=int,
+        default=2,
+        help=(
+            "minimum terminal-walk path_min_edge_count for "
+            "--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--min-short-left-terminal-walk-read-kmer-safe-extension-bases",
+        type=int,
+        default=10,
+        help=(
+            "minimum extension bases for "
+            "--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-short-left-terminal-walk-read-kmer-safe-extension-bases",
+        type=int,
+        default=24,
+        help=(
+            "maximum extension bases for "
+            "--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension"
+        ),
+    )
+    parser.add_argument(
+        "--max-short-left-terminal-walk-read-kmer-safe-gap-remaining-bases",
+        type=int,
+        default=2500,
+        help=(
+            "maximum remaining terminal-gap bases for "
+            "--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension"
         ),
     )
     parser.add_argument(
@@ -1331,6 +1383,25 @@ def main() -> int:
     if args.max_long_left_terminal_walk_read_kmer_safe_gap_remaining_bases < 0:
         parser.error(
             "--max-long-left-terminal-walk-read-kmer-safe-gap-remaining-bases must be non-negative"
+        )
+    if args.min_short_left_terminal_walk_read_kmer_safe_edge_count < 1:
+        parser.error(
+            "--min-short-left-terminal-walk-read-kmer-safe-edge-count must be positive"
+        )
+    if args.min_short_left_terminal_walk_read_kmer_safe_extension_bases < 0:
+        parser.error(
+            "--min-short-left-terminal-walk-read-kmer-safe-extension-bases must be non-negative"
+        )
+    if (
+        args.max_short_left_terminal_walk_read_kmer_safe_extension_bases
+        < args.min_short_left_terminal_walk_read_kmer_safe_extension_bases
+    ):
+        parser.error(
+            "--max-short-left-terminal-walk-read-kmer-safe-extension-bases must be at least the short-left minimum"
+        )
+    if args.max_short_left_terminal_walk_read_kmer_safe_gap_remaining_bases < 0:
+        parser.error(
+            "--max-short-left-terminal-walk-read-kmer-safe-gap-remaining-bases must be non-negative"
         )
     if args.min_trimmed_terminal_walk_exact_read_kmer_safe_edge_count < 1:
         parser.error(
@@ -2169,6 +2240,11 @@ def read_kmer_safe_promotion_reason(
     ):
         return "long_left_terminal_walk_read_kmer_safe_terminal_extension"
     if (
+        args.allow_short_left_terminal_walk_read_kmer_safe_terminal_extension
+        and short_left_terminal_walk_read_kmer_safe_terminal_extension(row, args)
+    ):
+        return "short_left_terminal_walk_read_kmer_safe_terminal_extension"
+    if (
         args.allow_trimmed_terminal_walk_exact_read_kmer_safe_terminal_extension
         and trimmed_terminal_walk_exact_read_kmer_safe_terminal_extension(row, args)
     ):
@@ -2275,6 +2351,31 @@ def long_left_terminal_walk_read_kmer_safe_terminal_extension(
         and remaining > 0
         and remaining
         <= args.max_long_left_terminal_walk_read_kmer_safe_gap_remaining_bases
+        and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def short_left_terminal_walk_read_kmer_safe_terminal_extension(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    extension_bases = candidate_extension_bases(row)
+    remaining = candidate_gap_remaining_bases(row)
+    return (
+        row.get("status") == "walk_candidate"
+        and row.get("terminal_side", "") == "left"
+        and row.get("terminal_action", "") == "left_terminal_extend"
+        and row.get("walk_stop_reason", "") == "dead_end"
+        and candidate_path_edge_count(row)
+        >= args.min_short_left_terminal_walk_read_kmer_safe_edge_count
+        and candidate_branch_points(row) == 0
+        and extension_bases
+        >= args.min_short_left_terminal_walk_read_kmer_safe_extension_bases
+        and extension_bases
+        <= args.max_short_left_terminal_walk_read_kmer_safe_extension_bases
+        and remaining > 0
+        and remaining
+        <= args.max_short_left_terminal_walk_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
     )
 
@@ -2626,6 +2727,8 @@ def support_gate_bypass_reason(
         return "bounded_terminal_walk_read_kmer_safe"
     if long_left_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
         return "long_left_terminal_walk_read_kmer_safe"
+    if short_left_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
+        return "short_left_terminal_walk_read_kmer_safe"
     if trimmed_terminal_walk_exact_read_kmer_safe_gate_bypass_allowed(row, safety, args):
         return "trimmed_terminal_walk_exact_read_kmer_safe"
     if near_closed_mate_confirmed_low_support_bypass_allowed(row, safety, args):
@@ -2717,6 +2820,8 @@ def mate_containment_bypass_reason(
         return "bounded_terminal_walk_read_kmer_safe"
     if long_left_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
         return "long_left_terminal_walk_read_kmer_safe"
+    if short_left_terminal_walk_read_kmer_safe_gate_bypass_allowed(row, safety, args):
+        return "short_left_terminal_walk_read_kmer_safe"
     if trimmed_terminal_walk_exact_read_kmer_safe_gate_bypass_allowed(row, safety, args):
         return "trimmed_terminal_walk_exact_read_kmer_safe"
     if near_full_conflict_free_read_kmer_safe_mate_bypass_allowed(row, safety, args):
@@ -2784,6 +2889,21 @@ def long_left_terminal_walk_read_kmer_safe_gate_bypass_allowed(
     if args.read_kmer_safety_k <= 0 or not safety.passes:
         return False
     return long_left_terminal_walk_read_kmer_safe_terminal_extension(row, args)
+
+
+def short_left_terminal_walk_read_kmer_safe_gate_bypass_allowed(
+    row: dict[str, str],
+    safety: ReadKmerSafety,
+    args: argparse.Namespace,
+) -> bool:
+    if (
+        row.get("read_kmer_safe_promotion_reason", "")
+        != "short_left_terminal_walk_read_kmer_safe_terminal_extension"
+    ):
+        return False
+    if args.read_kmer_safety_k <= 0 or not safety.passes:
+        return False
+    return short_left_terminal_walk_read_kmer_safe_terminal_extension(row, args)
 
 
 def trimmed_terminal_walk_exact_read_kmer_safe_gate_bypass_allowed(
@@ -2999,6 +3119,12 @@ def summary_row(
         if row.get("read_kmer_safe_promotion_reason", "")
         == "long_left_terminal_walk_read_kmer_safe_terminal_extension"
     ]
+    short_left_terminal_walk_read_kmer_safe = [
+        row
+        for row in applied_rows
+        if row.get("read_kmer_safe_promotion_reason", "")
+        == "short_left_terminal_walk_read_kmer_safe_terminal_extension"
+    ]
     trimmed_terminal_walk_exact_read_kmer_safe = [
         row
         for row in applied_rows
@@ -3211,6 +3337,15 @@ def summary_row(
                 for row in long_left_terminal_walk_read_kmer_safe
             )
         ),
+        "short_left_terminal_walk_read_kmer_safe_rows": str(
+            len(short_left_terminal_walk_read_kmer_safe)
+        ),
+        "applied_short_left_terminal_walk_read_kmer_safe_rows": str(
+            sum(
+                row.get("status") == "applied"
+                for row in short_left_terminal_walk_read_kmer_safe
+            )
+        ),
         "trimmed_terminal_walk_exact_read_kmer_safe_rows": str(
             len(trimmed_terminal_walk_exact_read_kmer_safe)
         ),
@@ -3420,6 +3555,11 @@ def summary_row(
             if args.allow_long_left_terminal_walk_read_kmer_safe_terminal_extension
             else "false"
         ),
+        "allow_short_left_terminal_walk_read_kmer_safe_terminal_extension": (
+            "true"
+            if args.allow_short_left_terminal_walk_read_kmer_safe_terminal_extension
+            else "false"
+        ),
         "allow_trimmed_terminal_walk_exact_read_kmer_safe_terminal_extension": (
             "true"
             if args.allow_trimmed_terminal_walk_exact_read_kmer_safe_terminal_extension
@@ -3573,6 +3713,18 @@ def summary_row(
         ),
         "max_long_left_terminal_walk_read_kmer_safe_gap_remaining_bases": str(
             args.max_long_left_terminal_walk_read_kmer_safe_gap_remaining_bases
+        ),
+        "min_short_left_terminal_walk_read_kmer_safe_edge_count": str(
+            args.min_short_left_terminal_walk_read_kmer_safe_edge_count
+        ),
+        "min_short_left_terminal_walk_read_kmer_safe_extension_bases": str(
+            args.min_short_left_terminal_walk_read_kmer_safe_extension_bases
+        ),
+        "max_short_left_terminal_walk_read_kmer_safe_extension_bases": str(
+            args.max_short_left_terminal_walk_read_kmer_safe_extension_bases
+        ),
+        "max_short_left_terminal_walk_read_kmer_safe_gap_remaining_bases": str(
+            args.max_short_left_terminal_walk_read_kmer_safe_gap_remaining_bases
         ),
         "min_trimmed_terminal_walk_exact_read_kmer_safe_edge_count": str(
             args.min_trimmed_terminal_walk_exact_read_kmer_safe_edge_count

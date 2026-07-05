@@ -6,6 +6,61 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 320 follows the Cycle319 left-terminal fullification work with a
+  shorter-tail gate instead of weakening the long-left gate. The new
+  `bench/materialize_partial_terminal_extensions.py
+  --allow-short-left-terminal-walk-read-kmer-safe-terminal-extension` option is
+  off by default. It can promote only `walk_candidate` rows with
+  `terminal_side=left`, `terminal_action=left_terminal_extend`,
+  `walk_stop_reason=dead_end`, no branch points, passing read-kmer safety,
+  enough local walk edge support, an extension length inside a configured short
+  band, no overrun, and a bounded positive residual terminal gap.
+
+  The official Cycle320 replay starts from the Cycle319 FASTA, regenerates
+  terminal targets, probes terminal walks at `walk_k=21` with edge count `2`,
+  and keeps the strict global thresholds (`min_candidate_read_support=3`,
+  `min_candidate_mate_containment_support=3`). It enables the short-left gate
+  with local edge count at least `2`, extension length `10..24`, and remaining
+  gap at most `2500`. Five short left-terminal walk groups are selected:
+  AT2G27700.1/.2 adds `16` bases, AT1G53903.1 adds `10` bases,
+  AT5G62260.1/.3/.2 adds `14` bases, AT4G03340.2/.1 adds `18` bases, and
+  AT4G29950.2/.3/.1 adds `16` bases. All selected rows have read-kmer safety
+  `pass`, walk edge count `2`, no branches, no overrun, and record
+  `short_left_terminal_walk_read_kmer_safe` support/mate bypass reasons while
+  the global floors stay strict.
+
+  This still does not create a strict full/contained transcript. It does move
+  another set of already recovered partials toward full length with no measured
+  safety regression: selected rows `5`, selected added transcript bases `74`,
+  changed transcripts `11`, interval-improved transcripts `11`,
+  k-mer-improved transcripts `11`, worsened transcripts `0`, terminal gap
+  bases `241842 -> 241674`, precision `1.0`, uncontained `0`, and
+  path-chimeric rate `0.0`. Mean transcript coverage rises
+  `0.2380686549164164 -> 0.23836702470583593`, and truth k-mer recall rises
+  `0.12302035716358448 -> 0.12327298673011992`.
+
+  | cycle | cycle_num | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle310 | 310 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17333333333333334 | 0.06 | 0.23575138609074173 | 0.12200301107132006 | 1.0 | 0 | 0.0 | 1.1333333333333333 | 340 | 100690 | 1386.7066666666667 |
+  | Cycle319 | 319 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.2380686549164164 | 0.12302035716358448 | 1.0 | 0 | 0.0 | 1.2066666666666668 | 362 | 109970 | 1385.2633333333333 |
+  | Cycle320 | 320 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23836702470583593 | 0.12327298673011992 | 1.0 | 0 | 0.0 | 1.2233333333333334 | 367 | 111412 | 1384.7033333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle320/cycle320_performance_summary.tsv`.
+  The official short-left terminal-walk replay and evaluation are
+  `work/readterm-partial-to-full-cycle320/cycle320_short_left_terminal_walk.fa`
+  and
+  `work/readterm-partial-to-full-cycle320/cycle320_short_left_terminal_walk.eval.tsv`.
+  The selected sidecar and strict-delta summary are
+  `work/readterm-partial-to-full-cycle320/cycle320_short_left_terminal_walk.selected.tsv`
+  and
+  `work/readterm-partial-to-full-cycle320/cycle320_short_left_terminal_walk.deltas.summary.tsv`.
+  The next backlog is still fullification-focused: `45` high-coverage
+  left-extension transcripts, `1` high-coverage right-extension transcript,
+  and `7` high-coverage extend-then-stitch transcripts. The next pass should
+  stop collecting small terminal tails and instead try to convert the high-
+  coverage terminal-extend queue into full records through mate/pair-window
+  bridge or terminal-then-stitch evidence.
 - Cycle 319 targets the fullification backlog on the left terminal side. It
   adds the disabled-by-default
   `bench/materialize_partial_terminal_extensions.py

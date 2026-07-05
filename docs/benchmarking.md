@@ -51,6 +51,37 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle320 adds an opt-in short-left terminal-walk promotion for
+`bench/materialize_partial_terminal_extensions.py`. The new
+`--allow-short-left-terminal-walk-read-kmer-safe-terminal-extension` option is
+disabled by default and applies only to left-side `walk_candidate` rows from
+`bench/probe_partial_terminal_walk_extensions.py` whose action is
+`left_terminal_extend`, whose walk stops at `dead_end`, has no branch points,
+passes read-kmer safety, reaches a local read-graph edge-count floor, falls
+inside the configured short extension-length band, does not overrun the
+terminal gap, and leaves no more than the configured residual gap. This keeps
+short terminal-path continuation separate from the Cycle319 long-left gate
+instead of lowering the long-left threshold globally.
+The official Arabidopsis degraded replay starts from Cycle319, probes terminal
+walks with `walk_k=21` and edge count `2`, keeps global read-support and
+mate-containment floors at `3`, and uses local edge count `2`, extension length
+`10..24`, and remaining-gap cap `2500`. It selects five short left-terminal
+walk groups: AT2G27700.1/.2, AT1G53903.1, AT5G62260.1/.3/.2,
+AT4G03340.2/.1, and AT4G29950.2/.3/.1. The replay improves mean transcript
+coverage `0.2380686549164164 -> 0.23836702470583593`, truth k-mer recall
+`0.12302035716358448 -> 0.12327298673011992`, and terminal gap bases
+`241842 -> 241674`, with selected rows `5`, selected added transcript bases
+`74`, changed transcripts `11`, interval-improved transcripts `11`,
+k-mer-improved transcripts `11`, worsened transcripts `0`, precision `1.0`,
+uncontained contigs `0`, and path-chimeric rate `0.0`. Full/contained recall
+remains `0.0`, so this is still guarded partial extension rather than complete
+transcript conversion. The cycle-numbered table is
+`work/readterm-partial-to-full-cycle320/cycle320_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle320/cycle320_short_left_terminal_walk.fa`
+and
+`work/readterm-partial-to-full-cycle320/cycle320_short_left_terminal_walk.eval.tsv`.
+
 Cycle319 adds an opt-in long-left terminal-walk promotion for
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-long-left-terminal-walk-read-kmer-safe-terminal-extension` option is
