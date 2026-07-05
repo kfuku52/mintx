@@ -1907,6 +1907,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             max_selected_long_terminal_mate_extension_component_novel_kmers=30,
             min_selected_long_terminal_mate_extension_component_novel_pair_supported_fraction=1.0,
             min_selected_long_terminal_mate_extension_component_novel_source_pair_supported_fraction=1.0,
+            reject_selected_reverse_mate_zero_novel_long_extension=True,
             min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support=3,
             min_selected_long_terminal_mate_extension_seed_pair_support=1,
             min_selected_long_terminal_mate_extension_chained_target_candidate_count=3,
@@ -1917,6 +1918,7 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
             "target_kind": "mate",
             "source_component_record": "partial_terminal_extension_29",
             "target_component_record": "partial_terminal_mate_single_298",
+            "target_orientation": "+",
             "source_terminal_exact_boundary_pair_support": "4",
             "target_terminal_exact_boundary_pair_support": "0",
             "source_terminal_gap_bases": "156",
@@ -1980,6 +1982,14 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
         row["selected_component_novel_source_pair_supported_fraction"] = "0"
         self.assertTrue(BRIDGES.selected_row_allowed(row, args))
 
+        row["target_orientation"] = "-"
+        self.assertFalse(BRIDGES.selected_row_allowed(row, args))
+
+        args.reject_selected_reverse_mate_zero_novel_long_extension = False
+        self.assertTrue(BRIDGES.selected_row_allowed(row, args))
+
+        args.reject_selected_reverse_mate_zero_novel_long_extension = True
+        row["target_orientation"] = "+"
         row["target_mate_source_candidate_count"] = "2"
         self.assertFalse(BRIDGES.selected_row_allowed(row, args))
 
@@ -3363,6 +3373,9 @@ class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["terminal_orientations"], "side-aware")
+            self.assertEqual(summary_row["mate_orientations"], "both")
+            self.assertEqual(summary_row["require_safe"], "true")
+            self.assertEqual(summary_row["scan_revcomp_reads"], "true")
             self.assertEqual(summary_row["terminal_record_filters"], "terminalA")
             self.assertEqual(summary_row["input_terminal_rows"], "1")
             self.assertEqual(summary_row["selected_bridge_rows"], "1")

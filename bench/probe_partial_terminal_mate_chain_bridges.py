@@ -261,6 +261,9 @@ SUMMARY_FIELDS = [
     "max_selected_terminal_gap_overrun_bases",
     "max_selected_terminal_gap_remaining_bases",
     "max_extension_bases",
+    "mate_orientations",
+    "require_safe",
+    "scan_revcomp_reads",
     "selected_trim_left_bases",
     "selected_trim_right_bases",
     "selected_read_kmer_trim_k",
@@ -340,6 +343,7 @@ SUMMARY_FIELDS = [
     "min_selected_long_terminal_mate_extension_component_novel_source_pair_supported_fraction",
     "min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction",
     "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
+    "reject_selected_reverse_mate_zero_novel_long_extension",
     "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support",
     "min_selected_long_terminal_mate_extension_seed_pair_support",
     "min_selected_long_terminal_mate_extension_chained_target_candidate_count",
@@ -1280,6 +1284,17 @@ def main() -> int:
             "minimum fraction of component-novel k-mers that must have both "
             "source-seed and target-seed paired support for "
             "--allow-selected-long-terminal-mate-extension-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--reject-selected-reverse-mate-zero-novel-long-extension",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "reject long terminal-to-mate extensions that use a reverse-oriented "
+            "mate target, introduce no component-novel k-mers, and are not "
+            "component-contained; these k-mer-only path rearrangements are a "
+            "high-risk orientation-expansion diagnostic"
         ),
     )
     parser.add_argument(
@@ -6038,6 +6053,9 @@ def summary_row(
             else str(args.max_selected_terminal_gap_remaining_bases)
         ),
         "max_extension_bases": str(args.max_extension_bases),
+        "mate_orientations": args.mate_orientations,
+        "require_safe": ("true" if args.require_safe else "false"),
+        "scan_revcomp_reads": ("true" if args.scan_revcomp_reads else "false"),
         "selected_trim_left_bases": str(args.selected_trim_left_bases),
         "selected_trim_right_bases": str(args.selected_trim_right_bases),
         "selected_read_kmer_trim_k": str(args.selected_read_kmer_trim_k),
@@ -6321,6 +6339,9 @@ def summary_row(
                 0.0,
             )
         ),
+        "reject_selected_reverse_mate_zero_novel_long_extension": str(
+            getattr(args, "reject_selected_reverse_mate_zero_novel_long_extension", True)
+        ).lower(),
         "min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support": str(
             getattr(
                 args,
@@ -7079,6 +7100,8 @@ def long_terminal_mate_extension_bridge_selection_allowed(
         30,
     ):
         return False
+    if reverse_mate_zero_novel_long_extension_rejected(row, args):
+        return False
     if novel_kmers <= 0:
         return True
     if parse_float(row.get("selected_component_novel_pair_supported_fraction", "0")) < getattr(
@@ -7109,6 +7132,20 @@ def long_terminal_mate_extension_bridge_selection_allowed(
         args,
         "min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction",
         0.0,
+    )
+
+
+def reverse_mate_zero_novel_long_extension_rejected(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        getattr(args, "reject_selected_reverse_mate_zero_novel_long_extension", True)
+        and row.get("source_kind", "") == "terminal"
+        and row.get("target_kind", "") == "mate"
+        and row.get("target_orientation", "+") == "-"
+        and parse_int(row.get("selected_component_novel_kmers", "0")) == 0
+        and row.get("selected_component_contained", "false") != "true"
     )
 
 
@@ -8705,7 +8742,12 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{format_float(getattr(args, 'min_selected_long_terminal_mate_extension_component_novel_target_pair_supported_fraction', 0.0))}"
             ";long_terminal_mate_extension_dual_seed_pair_fraction>="
             f"{format_float(getattr(args, 'min_selected_long_terminal_mate_extension_component_novel_dual_seed_pair_supported_fraction', 0.0))}"
-            ";long_terminal_mate_extension_source_exact_boundary_pair_support>="
+            + (
+                ";reject_reverse_mate_zero_novel_long_extension"
+                if getattr(args, "reject_selected_reverse_mate_zero_novel_long_extension", True)
+                else ""
+            )
+            + ";long_terminal_mate_extension_source_exact_boundary_pair_support>="
             f"{args.min_selected_long_terminal_mate_extension_source_exact_boundary_pair_support}"
             ";long_terminal_mate_extension_seed_pair_support>="
             f"{args.min_selected_long_terminal_mate_extension_seed_pair_support}"

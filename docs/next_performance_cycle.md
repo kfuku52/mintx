@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 272 tests the next upstream-discovery axis after Cycle271 found no
+  hidden alternate paths inside the low-k fallback walks: allow reverse-oriented
+  mate candidates during terminal-to-mate probing, but guard the zero-novel path
+  rearrangement corner. `bench/probe_partial_terminal_mate_chain_bridges.py`
+  now records `mate_orientations`, `require_safe`, and `scan_revcomp_reads` in
+  the probe summary so cycle commands can be reconstructed without losing the
+  search surface. It also rejects long terminal-to-mate extensions where the
+  mate target is reverse-oriented, the bridge introduces `0` component-novel
+  k-mers, and the bridge is not component-contained. That is the exact
+  no-reference signature of a k-mer-supported rearrangement rather than a
+  demonstrated path completion.
+
+  The diagnostic ungated orientation-expanded run (`--mate-orientations both`)
+  raised the surface from Cycle271's `2152` candidate pairs / `50` ready rows to
+  `6136` candidate pairs / `221` ready rows, but selected a single AT2G16970
+  reverse-mate bridge that did not improve any interval metric. Per-record truth
+  labels mark it `uncontained` despite truth k-mer precision `1.0`, increasing
+  uncontained contigs `0 -> 1` and path-chimeric rate `0.0 ->
+  0.003105590062111801`. With the new guard enabled, the same expanded surface
+  stays available (`6136`/`221`) but selects `0` rows and preserves the Cycle271
+  replay. This is not a recall win; it is a useful safety result for future
+  orientation-expanded fullization searches.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle262 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.2268314316210486 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88761 | 1388.9766666666667 |
+  | Cycle271 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle272 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle272/cycle272_performance_summary.tsv`.
+  The guarded orientation-expanded probe is
+  `work/readterm-partial-to-full-cycle272/cycle272_reverse_mate_guard.tsv`,
+  with the rejected unguarded truth diagnostic in
+  `work/readterm-partial-to-full-cycle272/cycle272_reverse_mate_guard_diagnostics.tsv`.
 - Cycle 271 starts the partial-to-full conversion attack on the bridge/extend
   bottleneck by borrowing a core transcript-assembler idea: do not trust the
   first graph walk just because it exists; enumerate bounded alternate paths
