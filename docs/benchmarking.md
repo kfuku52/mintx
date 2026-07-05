@@ -51,6 +51,22 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle274 adds an opt-in long terminal-to-mate paired-support gate in
+`bench/probe_partial_terminal_mate_chain_bridges.py`:
+`--allow-selected-long-pair-supported-terminal-mate-gap-bridge`. It is meant for
+fullization probes where a longer local walk is not zero-novel but is strongly
+supported by paired reads over its component-novel k-mers. The current accepted
+smoke point uses `--max-extension-bases 800`, gap `<=600`, chained target mate
+count `>=3`, chained overlap `>=30`, component-novel k-mers `200..260`, novel
+pair-supported k-mers `>=200`, novel pair-supported fraction `>=0.95`, read
+support fraction `>=0.989`, and one read-unsupported island of at most `35`
+bases. On the Cycle274 Arabidopsis degraded seed3 replay, this selects
+AT1G19715 `terminal_mate_bridge_candidate_30` together with the Cycle273
+AT1G30814 bridge, raising interval-50 recall `0.14666666666666667 -> 0.15`,
+mean transcript coverage `0.22768921167427217 -> 0.22833427209527773`, and
+k-mer recall `0.11838084931329139 -> 0.11916604931738808` while keeping k-mer
+precision `1.0`, uncontained contigs `0`, and path-chimeric rate `0.0`.
+
 Paired-read seed bridge probes should require three independent checks before a
 candidate can move from diagnostic surface to guarded materialization:
 terminal-boundary-to-mate-seed reachability in the read graph, carrier-extension

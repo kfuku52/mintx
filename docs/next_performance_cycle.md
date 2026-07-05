@@ -6,6 +6,46 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 274 moves the partial-to-full work from short zero-novel gap probes to
+  a stricter paired-read scaffold-style long-gap gate. The rejected
+  zero-novel diagnostics (`terminal_mate_bridge_candidate_19` and the
+  perfect-read `candidate_29`) were both truth-contained but redundant with
+  existing intervals, so they increased record output without changing any
+  per-transcript coverage row. The new opt-in
+  `--allow-selected-long-pair-supported-terminal-mate-gap-bridge` instead
+  requires a plus-oriented terminal-to-mate bridge, a unique terminal source,
+  a chained mate target, high whole-bridge read-kmer support, one bounded
+  read-unsupported island, and strong pair support over the component-novel
+  k-mers. This adapts the paired-end path/scaffold logic used by transcript
+  assemblers while keeping it no-reference and explicitly gated.
+
+  With `--max-extension-bases 800`, the expanded surface grows from Cycle273's
+  `221` ready rows to `228`. Cycle274 selects the Cycle273 AT1G30814 singleton
+  bridge plus one new long pair-supported row:
+  `terminal_mate_bridge_candidate_30` for `AT1G19715`. The new materialized
+  record `partial_terminal_mate_bridge_35` is truth-contained, has truth-kmer
+  precision `1.0`, introduces `0` novel truth k-mers, and extends
+  `AT1G19715.1` interval coverage `0.4112676056338028 -> 0.507981220657277`
+  and `AT1G19715.2` `0.3684210526315789 -> 0.46522556390977443`; it also
+  lifts `AT1G19715.3` k-mer coverage `0.3445554971067859 ->
+  0.4655444502893214`. This still does not create a full or contained-truth
+  recovery, but it converts another partial over the interval-50 threshold
+  with no precision, uncontained, or chimeric regression.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle264 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22725435112991624 | 0.11832281279124945 | 1.0 | 0 | 0.0 | 1.0666666666666667 | 320 | 88947 | 1388.3566666666666 |
+  | Cycle273 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14666666666666667 | 0.06 | 0.22768921167427217 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.0733333333333333 | 322 | 90567 | 1387.7233333333334 |
+  | Cycle274 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.15 | 0.06 | 0.22833427209527773 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91489 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle274/cycle274_performance_summary.tsv`.
+  The official long pair-supported probe is
+  `work/readterm-partial-to-full-cycle274/cycle274_long_pair_terminal_mate.tsv`,
+  with replay/evaluation at
+  `work/readterm-partial-to-full-cycle274/replay_cycle274_long_pair_terminal_mate.fa`
+  and
+  `work/readterm-partial-to-full-cycle274/cycle274_long_pair_terminal_mate.eval.tsv`.
 - Cycle 273 makes a small but real partial-to-full conversion step by adapting
   the read-pair assisted path-confirmation idea used by transcript assemblers
   to MinTx's no-reference terminal/mate evidence. The previous

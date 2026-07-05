@@ -174,6 +174,7 @@ SUMMARY_FIELDS = [
     "selected_singleton_mate_terminal_zero_novel_extension_bridge_rows",
     "selected_low_novel_chained_mate_bridge_rows",
     "selected_zero_novel_terminal_mate_junction_bridge_rows",
+    "selected_long_pair_supported_terminal_mate_gap_bridge_rows",
     "selected_long_terminal_mate_extension_bridge_rows",
     "selected_paired_mate_chain_bridge_rows",
     "selected_zero_novel_mate_chain_order_bridge_rows",
@@ -344,6 +345,19 @@ SUMMARY_FIELDS = [
     "min_selected_zero_novel_terminal_mate_junction_source_target_seed_pair_support",
     "min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count",
     "min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases",
+    "allow_selected_long_pair_supported_terminal_mate_gap_bridge",
+    "max_selected_long_pair_supported_terminal_mate_gap_bases",
+    "min_selected_long_pair_supported_terminal_mate_source_exact_boundary_pair_support",
+    "min_selected_long_pair_supported_terminal_mate_chained_target_candidate_count",
+    "min_selected_long_pair_supported_terminal_mate_chained_target_overlap_bases",
+    "min_selected_long_pair_supported_terminal_mate_component_novel_kmers",
+    "max_selected_long_pair_supported_terminal_mate_component_novel_kmers",
+    "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_kmers",
+    "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_fraction",
+    "min_selected_long_pair_supported_terminal_mate_read_support_fraction",
+    "max_selected_long_pair_supported_terminal_mate_read_unsupported_kmers",
+    "max_selected_long_pair_supported_terminal_mate_read_internal_unsupported_base_spans",
+    "max_selected_long_pair_supported_terminal_mate_read_longest_unsupported_base_span_bases",
     "allow_selected_long_terminal_mate_extension_bridge",
     "min_selected_long_terminal_mate_extension_bases",
     "min_selected_long_terminal_mate_extension_gap_closed_fraction",
@@ -1291,6 +1305,124 @@ def main() -> int:
         help=(
             "minimum chained mate overlap that can qualify a mate-source to "
             "terminal-target zero-novel junction bridge"
+        ),
+    )
+    parser.add_argument(
+        "--allow-selected-long-pair-supported-terminal-mate-gap-bridge",
+        action="store_true",
+        help=(
+            "allow a plus-oriented long terminal-to-mate gap bridge with "
+            "source exact-boundary support, a chained mate target, strong "
+            "pair support across novel k-mers, and only one bounded "
+            "read-unsupported island"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-long-pair-supported-terminal-mate-gap-bases",
+        type=int,
+        default=600,
+        help=(
+            "maximum gap-equivalent bases allowed by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-source-exact-boundary-pair-support",
+        type=int,
+        default=1,
+        help=(
+            "minimum source terminal exact-boundary pair support required by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-chained-target-candidate-count",
+        type=int,
+        default=3,
+        help=(
+            "minimum chained target mate source-candidate count required by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-chained-target-overlap-bases",
+        type=int,
+        default=30,
+        help=(
+            "minimum chained target mate overlap required by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-component-novel-kmers",
+        type=int,
+        default=200,
+        help=(
+            "minimum selected component-novel k-mers required by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-long-pair-supported-terminal-mate-component-novel-kmers",
+        type=int,
+        default=260,
+        help=(
+            "maximum selected component-novel k-mers allowed by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-component-novel-pair-supported-kmers",
+        type=int,
+        default=200,
+        help=(
+            "minimum pair-supported selected component-novel k-mers required by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-component-novel-pair-supported-fraction",
+        type=float,
+        default=0.95,
+        help=(
+            "minimum pair-supported fraction among selected component-novel k-mers "
+            "required by --allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--min-selected-long-pair-supported-terminal-mate-read-support-fraction",
+        type=float,
+        default=0.989,
+        help=(
+            "minimum whole-bridge read-kmer support fraction required by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-long-pair-supported-terminal-mate-read-unsupported-kmers",
+        type=int,
+        default=9,
+        help=(
+            "maximum whole-bridge read-unsupported k-mers allowed by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-long-pair-supported-terminal-mate-read-internal-unsupported-base-spans",
+        type=int,
+        default=1,
+        help=(
+            "maximum internal read-unsupported base spans allowed by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
+        ),
+    )
+    parser.add_argument(
+        "--max-selected-long-pair-supported-terminal-mate-read-longest-unsupported-base-span-bases",
+        type=int,
+        default=35,
+        help=(
+            "maximum longest read-unsupported base span allowed by "
+            "--allow-selected-long-pair-supported-terminal-mate-gap-bridge"
         ),
     )
     parser.add_argument(
@@ -2334,6 +2466,92 @@ def main() -> int:
     if args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases < 0:
         parser.error(
             "--min-selected-zero-novel-terminal-mate-junction-chained-overlap-bases "
+            "must be non-negative"
+        )
+    if args.max_selected_long_pair_supported_terminal_mate_gap_bases < 0:
+        parser.error(
+            "--max-selected-long-pair-supported-terminal-mate-gap-bases "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_long_pair_supported_terminal_mate_source_exact_boundary_pair_support
+        < 0
+    ):
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-source-exact-boundary-pair-support "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_long_pair_supported_terminal_mate_chained_target_candidate_count
+        < 0
+    ):
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-chained-target-candidate-count "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_long_pair_supported_terminal_mate_chained_target_overlap_bases
+        < 0
+    ):
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-chained-target-overlap-bases "
+            "must be non-negative"
+        )
+    if args.min_selected_long_pair_supported_terminal_mate_component_novel_kmers < 0:
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-component-novel-kmers "
+            "must be non-negative"
+        )
+    if args.max_selected_long_pair_supported_terminal_mate_component_novel_kmers < 0:
+        parser.error(
+            "--max-selected-long-pair-supported-terminal-mate-component-novel-kmers "
+            "must be non-negative"
+        )
+    if (
+        args.min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_kmers
+        < 0
+    ):
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-component-novel-pair-supported-kmers "
+            "must be non-negative"
+        )
+    if not (
+        0
+        <= args.min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-component-novel-pair-supported-fraction "
+            "must be between 0 and 1"
+        )
+    if not (
+        0
+        <= args.min_selected_long_pair_supported_terminal_mate_read_support_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-selected-long-pair-supported-terminal-mate-read-support-fraction "
+            "must be between 0 and 1"
+        )
+    if args.max_selected_long_pair_supported_terminal_mate_read_unsupported_kmers < 0:
+        parser.error(
+            "--max-selected-long-pair-supported-terminal-mate-read-unsupported-kmers "
+            "must be non-negative"
+        )
+    if (
+        args.max_selected_long_pair_supported_terminal_mate_read_internal_unsupported_base_spans
+        < 0
+    ):
+        parser.error(
+            "--max-selected-long-pair-supported-terminal-mate-read-internal-unsupported-base-spans "
+            "must be non-negative"
+        )
+    if (
+        args.max_selected_long_pair_supported_terminal_mate_read_longest_unsupported_base_span_bases
+        < 0
+    ):
+        parser.error(
+            "--max-selected-long-pair-supported-terminal-mate-read-longest-unsupported-base-span-bases "
             "must be non-negative"
         )
     if args.min_selected_long_terminal_mate_extension_bases < 0:
@@ -3934,6 +4152,11 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     ):
         return False
     if not terminal_boundary_selection_allowed(row, args, read_trim_counts):
@@ -3963,6 +4186,16 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     ):
         return False
     max_unsupported = getattr(args, "max_selected_read_unsupported_kmers", None)
@@ -3970,6 +4203,16 @@ def selected_row_allowed(
         max_unsupported is not None
         and parse_int(row.get("selected_read_unsupported_kmers", "0")) > max_unsupported
         and not mate_terminal_zero_novel_extension_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -3990,6 +4233,16 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
     ):
         return False
     max_longest_span = getattr(
@@ -4002,6 +4255,16 @@ def selected_row_allowed(
         and parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0"))
         > max_longest_span
         and not mate_terminal_zero_novel_extension_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -4045,6 +4308,11 @@ def selected_row_allowed(
             args,
             read_trim_counts,
         )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
         and not long_terminal_mate_extension_bridge_selection_allowed(
             row,
             args,
@@ -4072,6 +4340,11 @@ def selected_row_allowed(
             read_trim_counts,
         )
         and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -4104,6 +4377,11 @@ def selected_row_allowed(
             read_trim_counts,
         )
         and not zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        and not long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -5342,6 +5620,16 @@ def summary_row(
                 for row in selected
             )
         ),
+        "selected_long_pair_supported_terminal_mate_gap_bridge_rows": str(
+            sum(
+                long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
+                    row,
+                    args,
+                    read_trim_counts,
+                )
+                for row in selected
+            )
+        ),
         "selected_long_terminal_mate_extension_bridge_rows": str(
             sum(
                 long_terminal_mate_extension_bridge_selection_allowed(
@@ -6507,6 +6795,89 @@ def summary_row(
         "min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases": str(
             args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases
         ),
+        "allow_selected_long_pair_supported_terminal_mate_gap_bridge": str(
+            getattr(args, "allow_selected_long_pair_supported_terminal_mate_gap_bridge", False)
+        ).lower(),
+        "max_selected_long_pair_supported_terminal_mate_gap_bases": str(
+            getattr(args, "max_selected_long_pair_supported_terminal_mate_gap_bases", 600)
+        ),
+        "min_selected_long_pair_supported_terminal_mate_source_exact_boundary_pair_support": str(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_source_exact_boundary_pair_support",
+                1,
+            )
+        ),
+        "min_selected_long_pair_supported_terminal_mate_chained_target_candidate_count": str(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_chained_target_candidate_count",
+                3,
+            )
+        ),
+        "min_selected_long_pair_supported_terminal_mate_chained_target_overlap_bases": str(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_chained_target_overlap_bases",
+                30,
+            )
+        ),
+        "min_selected_long_pair_supported_terminal_mate_component_novel_kmers": str(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_component_novel_kmers",
+                200,
+            )
+        ),
+        "max_selected_long_pair_supported_terminal_mate_component_novel_kmers": str(
+            getattr(
+                args,
+                "max_selected_long_pair_supported_terminal_mate_component_novel_kmers",
+                260,
+            )
+        ),
+        "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_kmers": str(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_kmers",
+                200,
+            )
+        ),
+        "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_fraction": format_float(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_fraction",
+                0.95,
+            )
+        ),
+        "min_selected_long_pair_supported_terminal_mate_read_support_fraction": format_float(
+            getattr(
+                args,
+                "min_selected_long_pair_supported_terminal_mate_read_support_fraction",
+                0.989,
+            )
+        ),
+        "max_selected_long_pair_supported_terminal_mate_read_unsupported_kmers": str(
+            getattr(
+                args,
+                "max_selected_long_pair_supported_terminal_mate_read_unsupported_kmers",
+                9,
+            )
+        ),
+        "max_selected_long_pair_supported_terminal_mate_read_internal_unsupported_base_spans": str(
+            getattr(
+                args,
+                "max_selected_long_pair_supported_terminal_mate_read_internal_unsupported_base_spans",
+                1,
+            )
+        ),
+        "max_selected_long_pair_supported_terminal_mate_read_longest_unsupported_base_span_bases": str(
+            getattr(
+                args,
+                "max_selected_long_pair_supported_terminal_mate_read_longest_unsupported_base_span_bases",
+                35,
+            )
+        ),
         "allow_selected_long_terminal_mate_extension_bridge": str(
             getattr(args, "allow_selected_long_terminal_mate_extension_bridge", False)
         ).lower(),
@@ -6768,6 +7139,7 @@ def terminal_source_selection_allowed(row: dict[str, str], args: argparse.Namesp
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -7316,6 +7688,141 @@ def zero_novel_terminal_mate_junction_bridge_selection_allowed(
         parse_int(row.get("source_mate_min_overlap_bases", "0"))
         >= args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases
     )
+
+
+def long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
+    row: dict[str, str],
+    args: argparse.Namespace,
+    read_trim_counts: Counter[str] | None = None,
+) -> bool:
+    if not getattr(
+        args,
+        "allow_selected_long_pair_supported_terminal_mate_gap_bridge",
+        False,
+    ):
+        return False
+    if row.get("source_kind", "") != "terminal" or row.get("target_kind", "") != "mate":
+        return False
+    if row.get("source_orientation", "+") != "+":
+        return False
+    if row.get("target_orientation", "+") != "+":
+        return False
+    if row.get("source_component_record", "") == row.get("target_component_record", ""):
+        return False
+    if parse_int(row.get("terminal_record_occurrences", "0")) != 1:
+        return False
+    if parse_int(row.get("selected_terminal_extension_bases", "0")) != 0:
+        return False
+    if row.get("selected_component_contained", "false") == "true":
+        return False
+    if (
+        parse_int(row.get("gap_equivalent_bases", "0"))
+        > getattr(args, "max_selected_long_pair_supported_terminal_mate_gap_bases", 600)
+    ):
+        return False
+    if (
+        parse_int(row.get("source_terminal_exact_boundary_pair_support", "0"))
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_source_exact_boundary_pair_support",
+            1,
+        )
+    ):
+        return False
+    if row.get("target_mate_status", "") != "chained":
+        return False
+    if (
+        parse_int(row.get("target_mate_source_candidate_count", "0"))
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_chained_target_candidate_count",
+            3,
+        )
+    ):
+        return False
+    if (
+        parse_int(row.get("target_mate_min_overlap_bases", "0"))
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_chained_target_overlap_bases",
+            30,
+        )
+    ):
+        return False
+    novel_kmers = parse_int(row.get("selected_component_novel_kmers", "0"))
+    if (
+        novel_kmers
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_component_novel_kmers",
+            200,
+        )
+    ):
+        return False
+    if (
+        novel_kmers
+        > getattr(
+            args,
+            "max_selected_long_pair_supported_terminal_mate_component_novel_kmers",
+            260,
+        )
+    ):
+        return False
+    if (
+        parse_int(row.get("selected_component_novel_pair_supported_kmers", "0"))
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_kmers",
+            200,
+        )
+    ):
+        return False
+    if (
+        parse_float(row.get("selected_component_novel_pair_supported_fraction", "0"))
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_fraction",
+            0.95,
+        )
+    ):
+        return False
+    if (
+        parse_float(row.get("selected_read_support_fraction", "0"))
+        < getattr(
+            args,
+            "min_selected_long_pair_supported_terminal_mate_read_support_fraction",
+            0.989,
+        )
+    ):
+        return False
+    if (
+        parse_int(row.get("selected_read_unsupported_kmers", "0"))
+        > getattr(
+            args,
+            "max_selected_long_pair_supported_terminal_mate_read_unsupported_kmers",
+            9,
+        )
+    ):
+        return False
+    if (
+        parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0"))
+        > getattr(
+            args,
+            "max_selected_long_pair_supported_terminal_mate_read_internal_unsupported_base_spans",
+            1,
+        )
+    ):
+        return False
+    if (
+        parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0"))
+        > getattr(
+            args,
+            "max_selected_long_pair_supported_terminal_mate_read_longest_unsupported_base_span_bases",
+            35,
+        )
+    ):
+        return False
+    return parse_int(row.get("selected_terminal_extension_read_unsupported_kmers", "0")) == 0
 
 
 def long_terminal_mate_extension_bridge_selection_allowed(
@@ -8007,6 +8514,7 @@ def source_exact_boundary_pair_support_selection_allowed(
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -8032,6 +8540,7 @@ def target_mate_source_candidate_count_selection_allowed(
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -8058,6 +8567,7 @@ def target_mate_min_overlap_selection_allowed(
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -8085,6 +8595,7 @@ def source_target_seed_pair_support_selection_allowed(
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -8159,6 +8670,11 @@ def terminal_boundary_selection_allowed(
             read_trim_counts,
         )
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -8247,6 +8763,11 @@ def terminal_extension_bases_selection_allowed(
             read_trim_counts,
         )
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -8401,6 +8922,8 @@ def read_kmer_support_fraction_selection_allowed(
         min_fraction is None
         or parse_float(row.get("selected_read_support_fraction", "0")) >= min_fraction
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
     )
 
 
@@ -8413,6 +8936,8 @@ def read_kmer_unsupported_selection_allowed(
         max_unsupported is None
         or parse_int(row.get("selected_read_unsupported_kmers", "0")) <= max_unsupported
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
     )
 
 
@@ -8430,6 +8955,8 @@ def read_kmer_internal_unsupported_selection_allowed(
         or parse_int(row.get("selected_read_internal_unsupported_base_span_count", "0"))
         <= max_internal
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
     )
 
 
@@ -8447,6 +8974,8 @@ def read_kmer_longest_unsupported_selection_allowed(
         or parse_int(row.get("selected_read_longest_unsupported_base_span_bases", "0"))
         <= max_longest
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
+        or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
     )
 
 
@@ -8469,6 +8998,7 @@ def terminal_extension_read_support_fraction_selection_allowed(
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -8500,6 +9030,7 @@ def terminal_extension_read_unsupported_selection_allowed(
         or mate_terminal_zero_novel_extension_bridge_selection_allowed(row, args)
         or low_novel_chained_mate_bridge_selection_allowed(row, args)
         or zero_novel_terminal_mate_junction_bridge_selection_allowed(row, args)
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args)
         or long_terminal_mate_extension_bridge_selection_allowed(row, args)
         or paired_mate_chain_bridge_selection_allowed(row, args)
         or high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args)
@@ -8612,6 +9143,8 @@ def component_novel_pair_support_selection_allowed(
         return True
     if long_terminal_mate_extension_bridge_selection_allowed(row, args):
         return True
+    if long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args):
+        return True
     if low_novel_chained_mate_bridge_selection_allowed(row, args):
         return True
     if high_sourcepair_paired_mate_chain_bridge_selection_allowed(row, args):
@@ -8661,6 +9194,8 @@ def component_novel_source_pair_support_selection_allowed(
     if low_novel_seed_pair_terminal_extension_selection_allowed(row, args):
         return True
     if long_terminal_mate_extension_bridge_selection_allowed(row, args):
+        return True
+    if long_pair_supported_terminal_mate_gap_bridge_selection_allowed(row, args):
         return True
     if low_novel_chained_mate_bridge_selection_allowed(row, args):
         return True
@@ -8714,6 +9249,11 @@ def component_novel_max_selection_allowed(
             read_trim_counts,
         )
         or terminal_target_pair_supported_mate_bridge_selection_allowed(
+            row,
+            args,
+            read_trim_counts,
+        )
+        or long_pair_supported_terminal_mate_gap_bridge_selection_allowed(
             row,
             args,
             read_trim_counts,
@@ -9065,6 +9605,38 @@ def selection_reason(args: argparse.Namespace) -> str:
             f"{args.min_selected_zero_novel_terminal_mate_junction_chained_source_candidate_count}"
             ";zero_novel_terminal_mate_junction_chained_overlap>="
             f"{args.min_selected_zero_novel_terminal_mate_junction_chained_overlap_bases}"
+        )
+    if getattr(
+        args,
+        "allow_selected_long_pair_supported_terminal_mate_gap_bridge",
+        False,
+    ):
+        component_filters += (
+            ";allow_long_pair_supported_terminal_mate_gap_bridge"
+            ";long_pair_supported_terminal_mate_gap<="
+            f"{args.max_selected_long_pair_supported_terminal_mate_gap_bases}"
+            ";long_pair_supported_terminal_mate_source_exact_boundary_pair_support>="
+            f"{args.min_selected_long_pair_supported_terminal_mate_source_exact_boundary_pair_support}"
+            ";long_pair_supported_terminal_mate_chained_target_candidate_count>="
+            f"{args.min_selected_long_pair_supported_terminal_mate_chained_target_candidate_count}"
+            ";long_pair_supported_terminal_mate_chained_target_overlap>="
+            f"{args.min_selected_long_pair_supported_terminal_mate_chained_target_overlap_bases}"
+            ";long_pair_supported_terminal_mate_component_novel_kmers>="
+            f"{args.min_selected_long_pair_supported_terminal_mate_component_novel_kmers}"
+            ";long_pair_supported_terminal_mate_component_novel_kmers<="
+            f"{args.max_selected_long_pair_supported_terminal_mate_component_novel_kmers}"
+            ";long_pair_supported_terminal_mate_component_novel_pair_supported_kmers>="
+            f"{args.min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_kmers}"
+            ";long_pair_supported_terminal_mate_component_novel_pair_supported_fraction>="
+            f"{format_float(args.min_selected_long_pair_supported_terminal_mate_component_novel_pair_supported_fraction)}"
+            ";long_pair_supported_terminal_mate_read_support_fraction>="
+            f"{format_float(args.min_selected_long_pair_supported_terminal_mate_read_support_fraction)}"
+            ";long_pair_supported_terminal_mate_read_unsupported_kmers<="
+            f"{args.max_selected_long_pair_supported_terminal_mate_read_unsupported_kmers}"
+            ";long_pair_supported_terminal_mate_read_internal_unsupported_spans<="
+            f"{args.max_selected_long_pair_supported_terminal_mate_read_internal_unsupported_base_spans}"
+            ";long_pair_supported_terminal_mate_read_longest_unsupported_span<="
+            f"{args.max_selected_long_pair_supported_terminal_mate_read_longest_unsupported_base_span_bases}"
         )
     if getattr(args, "allow_selected_long_terminal_mate_extension_bridge", False):
         component_filters += (
