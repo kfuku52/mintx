@@ -28,6 +28,51 @@ MODULE_SPEC.loader.exec_module(BRIDGES)
 
 
 class ProbePartialTerminalMateChainBridgesTest(unittest.TestCase):
+    def test_paired_mate_chain_bridge_can_require_pair_supported_near_gap(
+        self,
+    ) -> None:
+        args = SimpleNamespace(
+            allow_selected_paired_mate_chain_bridge=True,
+            min_selected_paired_mate_chain_total_source_candidate_count=3,
+            min_selected_paired_mate_chain_max_overlap_bases=50,
+            max_selected_paired_mate_chain_gap_bases=2,
+            min_selected_paired_mate_chain_component_novel_pair_supported_kmers=100,
+            min_selected_paired_mate_chain_component_novel_pair_supported_fraction=0.75,
+        )
+        row = {
+            "source_kind": "mate",
+            "target_kind": "mate",
+            "source_component_record": "mateA",
+            "target_component_record": "mateB",
+            "terminal_record_occurrences": "0",
+            "selected_terminal_extension_bases": "0",
+            "selected_component_novel_kmers": "150",
+            "selected_component_contained": "false",
+            "selected_read_unsupported_kmers": "0",
+            "selected_read_internal_unsupported_base_span_count": "0",
+            "selected_read_longest_unsupported_base_span_bases": "0",
+            "source_mate_source_candidate_count": "1",
+            "target_mate_source_candidate_count": "2",
+            "source_mate_min_overlap_bases": "0",
+            "target_mate_min_overlap_bases": "53",
+            "gap_equivalent_bases": "2",
+            "selected_component_novel_pair_supported_kmers": "118",
+            "selected_component_novel_pair_supported_fraction": "0.786",
+        }
+
+        self.assertTrue(
+            BRIDGES.paired_mate_chain_bridge_selection_allowed(row, args)
+        )
+
+        weak_pair = {**row, "selected_component_novel_pair_supported_kmers": "99"}
+        self.assertFalse(
+            BRIDGES.paired_mate_chain_bridge_selection_allowed(weak_pair, args)
+        )
+        wide_gap = {**row, "gap_equivalent_bases": "3"}
+        self.assertFalse(
+            BRIDGES.paired_mate_chain_bridge_selection_allowed(wide_gap, args)
+        )
+
     def test_fallback_no_local_walk_materializes_only_strong_terminal_mate_pair(
         self,
     ) -> None:

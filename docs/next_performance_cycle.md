@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 327 moves the fullification work from terminal-only extension into a
+  pair-supported mate-chain ordering bridge. The existing
+  `bench/probe_partial_terminal_mate_chain_bridges.py
+  --allow-selected-paired-mate-chain-bridge` path now accepts optional
+  `--max-selected-paired-mate-chain-gap-bases`,
+  `--min-selected-paired-mate-chain-component-novel-pair-supported-kmers`, and
+  `--min-selected-paired-mate-chain-component-novel-pair-supported-fraction`
+  guards. These keep the transcript-graph-style mate-chain stitch local: the
+  bridge must be mate-to-mate, near-gap, read-kmer clean, and backed by
+  read-pair support over the component-novel k-mers.
+
+  The official replay starts from the Cycle326 FASTA, regenerates terminal
+  targets, pair windows, mate sequences, and mate chains on the same seed3
+  Arabidopsis degraded reads, then enables only the tightened paired
+  mate-chain gate. The broad preset diagnostic selected `9` rows and did
+  produce another full transcript, but also introduced `3` uncontained records.
+  The tightened official gate selects exactly one AT1G66852.1 mate-chain
+  ordering bridge with `gap_equivalent_bases=2`, `150` component-novel k-mers,
+  and `118` pair-supported component-novel k-mers at fraction
+  `0.786666666667`.
+
+  This is the second strict fullification step in a row. Full recall moves from
+  `0.0033333333333333335` to `0.006666666666666667` (`2 / 300`), contained
+  recall remains `0.0`, and full-or-contained recall moves from
+  `0.0033333333333333335` to `0.006666666666666667`. Partial recall moves
+  `0.6633333333333333 -> 0.66` because AT1G66852.1 leaves the partial bucket
+  after becoming full. Mean coverage moves
+  `0.24138181614276444 -> 0.24311354787449616`, int50 recall moves
+  `0.17666666666666667 -> 0.18`, int75 recall moves
+  `0.06 -> 0.06333333333333334`, precision remains `1.0`, uncontained remains
+  `0`, and path-chimeric rate remains `0.0`.
+
+  | cycle | cycle_num | full | contained | full_or_contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle317 | 317 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.41333333333333333 | 0.17666666666666667 | 0.06 | 0.23725199062283997 | 0.1205306026188336 | 1.0 | 0 | 0.0 | 1.18 | 354 | 106306 | 1386.7066666666667 |
+  | Cycle326 | 326 | 0.0033333333333333335 | 0.0 | 0.0033333333333333335 | 0.6633333333333333 | 0.42 | 0.17666666666666667 | 0.06 | 0.24138181614276444 | 0.12366828107856842 | 1.0 | 0 | 0.0 | 1.32 | 396 | 118752 | 1382.0433333333333 |
+  | Cycle327 | 327 | 0.006666666666666667 | 0.0 | 0.006666666666666667 | 0.66 | 0.42 | 0.18 | 0.06333333333333334 | 0.24311354787449616 | 0.12416046593499742 | 1.0 | 0 | 0.0 | 1.3233333333333333 | 397 | 118926 | 1381.5633333333333 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle327/cycle327_performance_summary.tsv`.
+  The official replay/evaluation and selected sidecar are
+  `work/readterm-partial-to-full-cycle327/cycle327_pair_supported_mate_chain_order.replay.fa`,
+  `work/readterm-partial-to-full-cycle327/cycle327_pair_supported_mate_chain_order.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle327/cycle327_pair_supported_mate_chain_order.selected.tsv`.
+  The next pass should keep the pair-support guard and look for the remaining
+  safe rows in the broader mate-chain diagnostic, while the main backlog is
+  still source-side terminal extension: `44` high-coverage left-terminal
+  transcripts, including `13` near-full partials, plus `1` right-terminal and
+  `7` extend-then-stitch mixed transcripts.
 - Cycle 326 moves the partial-to-full work from broader terminal walks into a
   narrow raw-read terminal-threading gate for near-full left-terminal partials.
   The new `bench/materialize_partial_terminal_extensions.py

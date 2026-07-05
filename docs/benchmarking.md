@@ -51,6 +51,40 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle327 tightens paired mate-chain ordering bridges in
+`bench/probe_partial_terminal_mate_chain_bridges.py`. The existing
+`--allow-selected-paired-mate-chain-bridge` path now has optional
+`--max-selected-paired-mate-chain-gap-bases`,
+`--min-selected-paired-mate-chain-component-novel-pair-supported-kmers`, and
+`--min-selected-paired-mate-chain-component-novel-pair-supported-fraction`
+guards, so a transcript-graph-style mate-chain ordering bridge can be limited
+to near-gap sequence whose component-novel k-mers have direct read-pair support.
+The official Cycle327 Arabidopsis degraded replay starts from Cycle326,
+regenerates terminal targets, pair windows, mate sequences, and mate chains on
+the seed3 reads, then enables only the tightened paired mate-chain gate. It
+selects one AT1G66852.1 bridge with `gap_equivalent_bases=2`, `150`
+component-novel k-mers, and `118` pair-supported component-novel k-mers at
+fraction `0.786666666667`. The broader preset diagnostic also found unsafe
+rows, so the official replay requires component-novel pair support and keeps
+only this bridge.
+Cycle327 converts a second transcript to strict full interval recovery:
+full recall moves `0.0033333333333333335 -> 0.006666666666666667`, contained
+recall remains `0.0`, and full-or-contained recall moves
+`0.0033333333333333335 -> 0.006666666666666667`. Partial recall moves
+`0.6633333333333333 -> 0.66` because the AT1G66852.1 transcript leaves the
+partial bucket after becoming full. Mean transcript coverage moves
+`0.24138181614276444 -> 0.24311354787449616`, int50 recall moves
+`0.17666666666666667 -> 0.18`, int75 recall moves
+`0.06 -> 0.06333333333333334`, and mean largest gap moves
+`1382.0433333333333 -> 1381.5633333333333`. Precision stays `1.0`,
+uncontained contigs stay `0`, and path-chimeric rate stays `0.0`.
+The cycle-numbered table is
+`work/readterm-partial-to-full-cycle327/cycle327_performance_summary.tsv`, and
+the official replay/evaluation are
+`work/readterm-partial-to-full-cycle327/cycle327_pair_supported_mate_chain_order.replay.fa`
+and
+`work/readterm-partial-to-full-cycle327/cycle327_pair_supported_mate_chain_order.eval.tsv`.
+
 Cycle326 adds a left near-full singleton raw-read terminal extension family to
 `bench/materialize_partial_terminal_extensions.py`. The new
 `--allow-left-near-full-singleton-read-kmer-safe-terminal-extension` gate is
