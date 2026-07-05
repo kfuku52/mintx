@@ -6,6 +6,60 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 298 adds a terminal-context read-support audit to
+  `bench/materialize_terminal_read_overlap_extensions.py` and wires it to an
+  optional paired-end source anchor. Count-backed short-overlap candidates now
+  report terminal flank-plus-extension read support through
+  `terminal_context_*` fields. A disabled-by-default
+  `--allow-count-backed-terminal-context-read-support` can let that local
+  terminal context bypass the full-record read-support gate, and
+  `--min-count-backed-terminal-context-mate-source-kmers` can additionally
+  require the selected read's mate to anchor back into the source record. This
+  borrows the useful paired/scaffold-style constraint from transcript graph
+  assemblers without changing the default terminal ladder.
+
+  Starting from the Cycle297 assembly, the strict official replay kept the new
+  bypass disabled. It selected `0` rows, kept precision `1.0`, kept
+  uncontained/path-chimeric records at `0`, and left all recall metrics
+  unchanged. The diagnostic sweeps explain why the new bypass is not yet safe
+  to promote: `terminal_context>=0.80` selected `2` rows but produced `2`
+  uncontained/path-chimeric records and dropped mean coverage
+  `0.23495562531279846 -> 0.234211212195184`; adding a mate-source anchor with
+  `terminal_context>=0.70` and `mate_source_kmers>=25` still selected `1`
+  row and produced `1` uncontained/path-chimeric record. Relaxing to
+  `terminal_context>=0.75` selected `82` rows, but precision fell to
+  `0.9674002817859398` with `82` uncontained/path-chimeric records. The
+  conclusion is that local terminal-context support plus a selected-read mate
+  anchor is still not a sufficient fullification proof for 5 bp terminal
+  overlaps; the next cycle should require a boundary-spanning bridge/stitch
+  proof or same-component containment/absorption evidence before replacing a
+  partial record.
+
+  The partial-completion backlog remains unchanged from Cycle297: `44`
+  left-side high-coverage terminal-extend transcripts (`14` near-full), `1`
+  right-side terminal-extend transcript, `6` terminal-extend-then-stitch
+  transcripts, and `149` low-coverage expansion partials. This keeps the next
+  target clear: turn already recovered partial records into full records by
+  stitching/bridging the terminal gap, not by globally relaxing short-overlap
+  read support.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle288 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23099012915727746 | 0.11996149106066865 | 1.0 | 0 | 0.0 | 1.1233333333333333 | 337 | 96457 | 1387.1566666666668 |
+  | Cycle297 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100318 | 1386.89 |
+  | Cycle298 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.15 | 345 | 100318 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle298/cycle298_performance_summary.tsv`.
+  The official strict replay/evaluation is
+  `work/readterm-partial-to-full-cycle298/replay_cycle298_context_terminal_ladder.fa`
+  and
+  `work/readterm-partial-to-full-cycle298/cycle298_context_terminal_ladder.eval.tsv`.
+  The unsafe terminal-context calibration rows are recorded in
+  `work/readterm-partial-to-full-cycle298/cycle298_context_terminal_ladder_ctx08.eval.tsv`,
+  `work/readterm-partial-to-full-cycle298/cycle298_context_terminal_ladder_ctx07_mate25.eval.tsv`,
+  and
+  `work/readterm-partial-to-full-cycle298/cycle298_context_terminal_ladder_ctx075.eval.tsv`.
 - Cycle 297 returns the partial-to-full focus to terminal extension and adds an
   opt-in count-backed audit gate to
   `bench/materialize_terminal_read_overlap_extensions.py`. Short-overlap

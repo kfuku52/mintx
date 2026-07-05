@@ -54,6 +54,11 @@ OUTPUT_FIELDS = [
     "count_backed_min_component_novel_pair_supported_kmers",
     "count_backed_min_component_novel_pair_supported_fraction",
     "min_component_novel_pair_support",
+    "terminal_context_read_support_k",
+    "terminal_context_kmers",
+    "terminal_context_read_supported_kmers",
+    "terminal_context_read_support_fraction",
+    "terminal_context_read_support_bypass",
     "mate_source_kmer_k",
     "effective_min_mate_source_kmers",
     "mate_source_kmers",
@@ -89,6 +94,9 @@ SUMMARY_FIELDS = [
     "max_component_novel_pair_supported_kmers",
     "max_component_novel_pair_supported_fraction",
     "count_backed_component_novel_pair_supported_rows",
+    "count_backed_terminal_context_read_support_rows",
+    "selected_count_backed_terminal_context_read_support_rows",
+    "max_terminal_context_read_support_fraction",
     "max_mate_source_kmers",
     "max_chain_mate_source_kmers",
     "passes",
@@ -132,6 +140,9 @@ SUMMARY_FIELDS = [
     "min_zero_novel_extension_read_kmer_support_fraction",
     "read_kmer_support_k",
     "min_read_kmer_support_fraction",
+    "allow_count_backed_terminal_context_read_support",
+    "min_terminal_context_read_kmer_support_fraction",
+    "min_count_backed_terminal_context_mate_source_kmers",
     "max_selected_component_novel_kmers",
     "drop_source_records",
     "preserve_short_overlap_source_records_max_overlap_bases",
@@ -448,6 +459,34 @@ def main() -> int:
     )
     parser.add_argument("--read-kmer-support-k", type=int, default=25)
     parser.add_argument("--min-read-kmer-support-fraction", type=float, default=1.0)
+    parser.add_argument(
+        "--allow-count-backed-terminal-context-read-support",
+        action="store_true",
+        help=(
+            "allow count-backed component-novel terminal-overlap candidates to "
+            "bypass the full-record read-support fraction gate when the terminal "
+            "extension context k-mers pass --min-terminal-context-read-kmer-support-fraction"
+        ),
+    )
+    parser.add_argument(
+        "--min-terminal-context-read-kmer-support-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum read-kmer support fraction across extension plus terminal "
+            "flank k-mers for --allow-count-backed-terminal-context-read-support"
+        ),
+    )
+    parser.add_argument(
+        "--min-count-backed-terminal-context-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum selected-read mate/source k-mers required before a "
+            "count-backed terminal-context read-support bypass is allowed; "
+            "0 disables this paired-end anchor"
+        ),
+    )
     parser.add_argument("--max-selected-component-novel-kmers", type=int, default=80)
     parser.add_argument(
         "--drop-source-records",
@@ -622,6 +661,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--read-kmer-support-k must be positive")
     if not 0 <= args.min_read_kmer_support_fraction <= 1:
         parser.error("--min-read-kmer-support-fraction must be in [0, 1]")
+    if not 0 <= args.min_terminal_context_read_kmer_support_fraction <= 1:
+        parser.error(
+            "--min-terminal-context-read-kmer-support-fraction must be in [0, 1]"
+        )
+    if args.min_count_backed_terminal_context_mate_source_kmers < 0:
+        parser.error(
+            "--min-count-backed-terminal-context-mate-source-kmers must be non-negative"
+        )
     if args.max_selected_component_novel_kmers < 0:
         parser.error("--max-selected-component-novel-kmers must be non-negative")
     if args.preserve_short_overlap_source_records_max_overlap_bases < 0:
@@ -865,6 +912,11 @@ def extension_row(
             args.count_backed_min_selected_component_novel_pair_supported_fraction
         ),
         "min_component_novel_pair_support": "0",
+        "terminal_context_read_support_k": str(args.read_kmer_support_k),
+        "terminal_context_kmers": "0",
+        "terminal_context_read_supported_kmers": "0",
+        "terminal_context_read_support_fraction": "0",
+        "terminal_context_read_support_bypass": "false",
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": str(effective_min_mate_source_kmers(args)),
         "mate_source_kmers": "0",
@@ -930,6 +982,30 @@ def extension_row(
     read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
     supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
     support_fraction = supported / len(read_kmers) if read_kmers else 0.0
+    terminal_context = terminal_extension_context(
+        source_sequence,
+        side,
+        read_sequence,
+        overlap,
+        args.read_kmer_support_k,
+    )
+    terminal_context_kmers = sequence_kmers(terminal_context, args.read_kmer_support_k)
+    terminal_context_supported = sum(
+        1 for kmer in terminal_context_kmers if read_support.get(kmer, 0) > 0
+    )
+    terminal_context_support_fraction = (
+        terminal_context_supported / len(terminal_context_kmers)
+        if terminal_context_kmers
+        else 1.0
+    )
+    terminal_context_bypass = (
+        count_backed_support
+        and args.allow_count_backed_terminal_context_read_support
+        and terminal_context_support_fraction
+        >= args.min_terminal_context_read_kmer_support_fraction
+        and mate_source_kmers
+        >= args.min_count_backed_terminal_context_mate_source_kmers
+    )
     existing_extension_pair_bypass = (
         existing_extension_pair_supported_bypass_allowed(
             record.name,
@@ -966,6 +1042,15 @@ def extension_row(
                 args.count_backed_min_selected_component_novel_pair_supported_fraction
             ),
             "min_component_novel_pair_support": str(min_novel_pair_support),
+            "terminal_context_read_support_k": str(args.read_kmer_support_k),
+            "terminal_context_kmers": str(len(terminal_context_kmers)),
+            "terminal_context_read_supported_kmers": str(terminal_context_supported),
+            "terminal_context_read_support_fraction": format_float(
+                terminal_context_support_fraction
+            ),
+            "terminal_context_read_support_bypass": str(
+                terminal_context_bypass
+            ).lower(),
             "effective_min_mate_source_kmers": str(effective_min_mate_source),
             "mate_source_kmers": str(mate_source_kmers),
             "source_run_mate_source_kmers": str(source_run_mate_source),
@@ -1024,7 +1109,10 @@ def extension_row(
         reason = "component_novel_pair_support_fraction"
     elif effective_min_mate_source and mate_source_kmers < effective_min_mate_source:
         reason = "mate_source_anchor"
-    elif support_fraction < args.min_read_kmer_support_fraction:
+    elif (
+        support_fraction < args.min_read_kmer_support_fraction
+        and not terminal_context_bypass
+    ):
         reason = "read_support_fraction"
     elif (
         args.min_chained_extension_mate_source_kmers
@@ -1127,6 +1215,23 @@ def count_backed_pair_support_allowed(
         novel_pair_supported_fraction
         >= args.count_backed_min_selected_component_novel_pair_supported_fraction
     )
+
+
+def terminal_extension_context(
+    source_sequence: str,
+    side: str,
+    read_sequence: str,
+    overlap: int,
+    k: int,
+) -> str:
+    if k <= 0:
+        return ""
+    flank = max(0, k - 1)
+    if side == "left":
+        extension = read_sequence[: len(read_sequence) - overlap]
+        return extension + source_sequence[:flank]
+    extension = read_sequence[overlap:]
+    return source_sequence[-flank:] + extension
 
 
 def zero_novel_terminal_extension_allowed(
@@ -1372,6 +1477,27 @@ def summary_row(
                 for row in rows
             )
         ),
+        "count_backed_terminal_context_read_support_rows": str(
+            sum(
+                row.get("terminal_context_read_support_bypass") == "true"
+                for row in rows
+            )
+        ),
+        "selected_count_backed_terminal_context_read_support_rows": str(
+            sum(
+                row.get("terminal_context_read_support_bypass") == "true"
+                for row in selected
+            )
+        ),
+        "max_terminal_context_read_support_fraction": format_float(
+            max(
+                (
+                    parse_float(row.get("terminal_context_read_support_fraction", "0"))
+                    for row in rows
+                ),
+                default=0.0,
+            )
+        ),
         "max_mate_source_kmers": str(
             max((parse_int(row.get("mate_source_kmers", "0")) for row in rows), default=0)
         ),
@@ -1482,6 +1608,15 @@ def summary_row(
         ),
         "read_kmer_support_k": str(args.read_kmer_support_k),
         "min_read_kmer_support_fraction": format_float(args.min_read_kmer_support_fraction),
+        "allow_count_backed_terminal_context_read_support": str(
+            args.allow_count_backed_terminal_context_read_support
+        ).lower(),
+        "min_terminal_context_read_kmer_support_fraction": format_float(
+            args.min_terminal_context_read_kmer_support_fraction
+        ),
+        "min_count_backed_terminal_context_mate_source_kmers": str(
+            args.min_count_backed_terminal_context_mate_source_kmers
+        ),
         "max_selected_component_novel_kmers": str(args.max_selected_component_novel_kmers),
         "drop_source_records": str(args.drop_source_records).lower(),
         "preserve_short_overlap_source_records_max_overlap_bases": str(

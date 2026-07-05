@@ -616,6 +616,18 @@ Cycle297 showed that lowering full-record `--min-read-kmer-support-fraction`
 below `1.0` for those rows quickly introduces uncontained/path-chimeric terminal
 joins, so count-backed terminal overlap evidence should feed bridge/stitch or
 boundary-spanning proofs rather than global read-support relaxation.
+`--allow-count-backed-terminal-context-read-support` is a narrower calibration
+surface for the same rows: it checks read-kmer support across only the proposed
+extension plus the source terminal flank, recorded as the `terminal_context_*`
+TSV fields, before bypassing the full-record read-support gate. Keep it
+disabled in production-style replays unless a strict-delta evaluation proves no
+precision, uncontained, path-chimeric, or per-transcript regressions.
+`--min-count-backed-terminal-context-mate-source-kmers` adds a paired-end source
+anchor to that bypass, requiring the selected read's mate to share source k-mers
+before a count-backed terminal-context row can be selected. Cycle298 showed that
+terminal-context support plus a mate-source anchor still produced
+uncontained/path-chimeric rows on 5 bp overlaps, so this evidence should be used
+as a bridge/stitch worklist until a boundary-spanning proof is available.
 For `5/6` bp passes, also require the selected read's mate to anchor back into
 the source record before promotion. `--min-selected-mate-source-kmers`,
 `--low-overlap-min-selected-mate-source-kmers`, and

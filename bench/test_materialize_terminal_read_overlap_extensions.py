@@ -783,6 +783,152 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "2",
             )
 
+    def test_count_backed_terminal_context_support_can_bypass_full_record_read_support(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nCCCCGAGAGAGA\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nAAAACCCC\n+\n########\n"
+                "@read2/1\nAAAACCCC\n+\n########\n"
+            )
+            right.write_text(
+                "@read1/2\nTTTTTTTT\n+\n########\n"
+                "@read2/2\nTTTTTTTT\n+\n########\n"
+            )
+
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--component-fasta",
+                str(component),
+                "--left",
+                str(left),
+                "--right",
+                str(right),
+                "--side",
+                "left",
+                "--min-overlap-bases",
+                "4",
+                "--component-kmer-k",
+                "4",
+                "--component-novel-pair-support-threshold",
+                "2",
+                "--min-selected-component-novel-pair-supported-kmers",
+                "4",
+                "--min-selected-component-novel-pair-supported-fraction",
+                "1.0",
+                "--count-backed-pair-support-max-overlap-bases",
+                "4",
+                "--count-backed-min-selected-component-novel-pair-supported-kmers",
+                "4",
+                "--count-backed-min-selected-component-novel-pair-supported-fraction",
+                "1.0",
+                "--read-kmer-support-k",
+                "4",
+                "--min-read-kmer-support-fraction",
+                "1.0",
+            ]
+
+            rejected_out = root / "rejected.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(rejected_out),
+                    "--summary-out",
+                    str(root / "rejected.summary.tsv"),
+                ],
+                check=True,
+            )
+            rejected_row = read_tsv(rejected_out)[0]
+            self.assertEqual(rejected_row["materialize_reason"], "read_support_fraction")
+            self.assertEqual(
+                rejected_row["component_novel_pair_support_count_backed"],
+                "true",
+            )
+            self.assertEqual(rejected_row["terminal_context_kmers"], "4")
+            self.assertEqual(rejected_row["terminal_context_read_supported_kmers"], "4")
+            self.assertEqual(rejected_row["terminal_context_read_support_fraction"], "1")
+            self.assertEqual(rejected_row["terminal_context_read_support_bypass"], "false")
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--allow-count-backed-terminal-context-read-support",
+                    "--min-terminal-context-read-kmer-support-fraction",
+                    "1.0",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_row = read_tsv(accepted_out)[0]
+            self.assertEqual(accepted_row["materialization_ready"], "true")
+            self.assertEqual(accepted_row["selected"], "true")
+            self.assertEqual(
+                accepted_row["terminal_context_read_support_bypass"],
+                "true",
+            )
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(
+                summary_row["selected_count_backed_terminal_context_read_support_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["allow_count_backed_terminal_context_read_support"],
+                "true",
+            )
+            self.assertEqual(
+                summary_row["min_count_backed_terminal_context_mate_source_kmers"],
+                "0",
+            )
+
+            anchored_out = root / "anchored.tsv"
+            anchored_summary = root / "anchored.summary.tsv"
+            subprocess.run(
+                common_args
+                + [
+                    "--allow-count-backed-terminal-context-read-support",
+                    "--min-terminal-context-read-kmer-support-fraction",
+                    "1.0",
+                    "--min-count-backed-terminal-context-mate-source-kmers",
+                    "1",
+                    "--out",
+                    str(anchored_out),
+                    "--summary-out",
+                    str(anchored_summary),
+                ],
+                check=True,
+            )
+
+            anchored_row = read_tsv(anchored_out)[0]
+            self.assertEqual(anchored_row["materialize_reason"], "read_support_fraction")
+            self.assertEqual(
+                anchored_row["terminal_context_read_support_bypass"],
+                "false",
+            )
+            anchored_summary_row = read_tsv(anchored_summary)[0]
+            self.assertEqual(
+                anchored_summary_row[
+                    "min_count_backed_terminal_context_mate_source_kmers"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                anchored_summary_row[
+                    "selected_count_backed_terminal_context_read_support_rows"
+                ],
+                "0",
+            )
+
     def test_unanchored_fraction_guard_rejects_sparse_unanchored_support(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
