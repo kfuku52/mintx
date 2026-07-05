@@ -6,6 +6,50 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 278 moves the partial-to-full line from tiny residual exact-chain gaps
+  to a conservative paired-read/thread-support terminal extension. This follows
+  the same broad idea used by transcript assemblers and paired scaffolding
+  logic: only extend a partial when multiple reads agree on the terminal
+  extension, conflicts are low, mate containment confirms the extension, and
+  the added boundary k-mers are all observed in the reads. The new
+  `--allow-strong-pair-read-kmer-safe-terminal-extension` gate records the
+  promotion reason as
+  `strong_pair_read_kmer_safe_terminal_extension` and requires read-kmer safety,
+  support `>=5`, support and distant-support margins `>=5`, mate containment
+  support `>=5`, gap-closed fraction `>=0.5`, remaining gap `<=25`, and no
+  gap overrun.
+
+  Two broader Cycle278 probes were deliberately rejected. An exact
+  mate-confirmed chained singleton for `AT1G16360.2` introduced one uncontained
+  contig, path-chimeric rate `0.0030959752321981426`, and per-transcript
+  coverage regressions despite read-kmer safety. A looser paired-supported
+  near-closed gate improved aggregate interval-50 recall, but it also regressed
+  `AT2G16970.6`. The official Cycle278 replay therefore keeps only the strong
+  paired group for `AT3G48330.4;AT3G48330.3` anchored on
+  `partial_terminal_bridge_stitch_3`.
+
+  The accepted extension adds `27` bases, suppresses the old terminal source,
+  keeps truth-kmer precision `1.0`, uncontained contigs `0`, and path-chimeric
+  rate `0.0`, and improves three `AT3G48330` isoforms:
+  `AT3G48330.1` interval coverage `0.4931640625 -> 0.51953125`,
+  `AT3G48330.3` `0.4865125240847784 -> 0.51252408477842`, and
+  `AT3G48330.4` `0.5797933409873708 -> 0.6107921928817451`. Strict full,
+  contained, and full+contained recall remain `0.0`, but interval-50 recall
+  rises `0.15 -> 0.15666666666666668` and mean transcript coverage rises
+  `0.22869407814493575 -> 0.22897200347856242`.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle268 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.39 | 0.14333333333333334 | 0.06 | 0.22729585105580924 | 0.11838084931329139 | 1.0 | 0 | 0.0 | 1.07 | 321 | 89725 | 1388.3 |
+  | Cycle277 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15 | 0.06 | 0.22869407814493575 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91659 | 1387.7233333333334 |
+  | Cycle278 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.3933333333333333 | 0.15666666666666668 | 0.06 | 0.22897200347856242 | 0.11916604931738808 | 1.0 | 0 | 0.0 | 1.0766666666666667 | 323 | 91686 | 1387.7233333333334 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle278/cycle278_performance_summary.tsv`.
+  The official strong-pair replay/evaluation is
+  `work/readterm-partial-to-full-cycle278/replay_cycle278_strong_pair_near_closed_terminal_extension.fa`
+  and
+  `work/readterm-partial-to-full-cycle278/cycle278_strong_pair_near_closed_terminal_extension.eval.tsv`.
 - Cycle 277 adds a deliberately narrow near-exact chained terminal-extension
   gate for cases where exact closure has exposed a high-confidence source but
   the next read-supported extension stops within a tiny residual terminal gap.

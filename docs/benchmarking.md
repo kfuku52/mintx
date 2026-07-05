@@ -51,6 +51,22 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle278 adds
+`bench/materialize_partial_terminal_extensions.py --allow-strong-pair-read-kmer-safe-terminal-extension`
+for partial-to-full terminal extension when the extension resembles a
+paired-read-threaded assembler path rather than a singleton cleanup. Promotion
+requires read-kmer safety, support `>=5`, support and distant-support margins
+`>=5`, mate containment support `>=5`, gap-closed fraction `>=0.5`, remaining
+gap `<=25`, and no gap overrun. On the Cycle278 Arabidopsis degraded seed3
+replay this selects only the shared `AT3G48330.4;AT3G48330.3` extension, raises
+interval-50 recall `0.15 -> 0.15666666666666668`, and raises mean transcript
+coverage `0.22869407814493575 -> 0.22897200347856242` while keeping
+full/contained/full+contained recall `0.0`, precision `1.0`, uncontained
+contigs `0`, and path-chimeric rate `0.0`. A broader paired-supported gate was
+left rejected because it regressed `AT2G16970.6`, and an exact chained
+singleton was rejected because it introduced an uncontained/path-chimeric
+record.
+
 Cycle277 adds
 `bench/materialize_partial_terminal_extensions.py --allow-near-exact-chained-read-kmer-safe-terminal-extension`
 for tiny residual terminal gaps after exact-closure cycles. This path is
