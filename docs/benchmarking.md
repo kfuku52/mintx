@@ -506,6 +506,16 @@ primary `--walk-k`; it writes every k attempt to the main TSV and only writes
 materialization-ready rows to `--selected-out`. Use the selected sidecar for
 delta guards, because a no-walk multi-k audit should not be counted as selected
 activity.
+`bench/materialize_pair_gap_read_chain_segments.py` records exact or
+reverse-complement containment for each proposed read-chain segment with
+`existing_sequence_record`, `existing_sequence_orientation`, and
+`existing_sequence_offset`, and records suffix/prefix overlap to the terminal
+source with `terminal_record_overlap_bases`. Treat
+`existing_terminal_record_sequence` as already-consumed evidence: it can
+explain why a historical read-chain bridge no longer adds sequence, but it
+should not count as selected fullification activity. Cycle301 used this guard
+to reject an unsafe paired-end-only source+ladder concat while keeping the
+official replay precision-safe.
 Pair-thread support for these source-ladder joins must be reported separately
 for the exact terminal seeds and for bounded internal offsets. Internal-offset
 pair support can explain component proximity, but it is not sufficient evidence

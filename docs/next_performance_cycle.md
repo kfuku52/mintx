@@ -6,6 +6,56 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 301 returns to the pair-gap/read-chain bridge that earlier cycles found
+  for AT1G30814.2, and makes the materializer distinguish truly new read-chain
+  sequence from evidence that has already been absorbed into the current source
+  record. `bench/materialize_pair_gap_read_chain_segments.py` now reports
+  `terminal_record_overlap_bases`, `existing_sequence_record`,
+  `existing_sequence_orientation`, and `existing_sequence_offset` for every
+  candidate segment, with a separate
+  `existing_terminal_record_sequence` skip reason when the proposed segment is
+  already contained in the terminal source itself.
+
+  Replaying the old no-RC read-chain candidate against the current Cycle300
+  AT1G30814.2 source recovers the same positive read-chain evidence
+  (`pair_gap_unique_read_chain_undercovered_seed_bridge_candidate`, span
+  `49-164`, `115` bp, `2` read pairs), but the segment is already contained in
+  `terminal_source_overlap_stitch_1` at offset `413`. The guarded materializer
+  therefore selects `0` rows and records
+  `existing_terminal_record_sequence:1`. A current source-to-ladder multi-k
+  replay from `terminal_source_overlap_stitch_1` to
+  `terminal_pair_ladder_segment_1` still has no local walk at
+  `25;23;21;19;17;15`; the best pair-thread evidence is internal
+  (`source_offset=68`, `target_offset=47`, support `2`) and exact terminal
+  pair-thread support is `0`.
+
+  A diagnostic paired-end-only source+ladder concat was also tested and rejected:
+  it lowered precision from `1.0` to `0.9993835117412991`, introduced
+  `1` uncontained/path-chimeric record, lowered interval-50 recall
+  `0.17 -> 0.16666666666666666`, and lowered mean transcript coverage
+  `0.23495562531279846 -> 0.23444167523937698`. Cycle301 is therefore not a
+  metric gain; it prevents an unsafe paired-end-only bridge from being promoted
+  and leaves the remaining fullification problem as a true terminal-boundary
+  sequence discovery task rather than another internal pair scaffold.
+
+  | cycle | full | contained | full+contained | partial | int25 | int50 | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | mean_largest_gap |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Cycle291 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.15666666666666668 | 0.06 | 0.23202784026064188 | 0.12037798845414603 | 1.0 | 0 | 0.0 | 1.1533333333333333 | 346 | 99318 | 1386.9833333333333 |
+  | Cycle300 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+  | Cycle301 | 0.0 | 0.0 | 0.0 | 0.6666666666666666 | 0.4033333333333333 | 0.17 | 0.06 | 0.23495562531279846 | 0.1217503815047846 | 1.0 | 0 | 0.0 | 1.14 | 342 | 100381 | 1386.89 |
+
+  The cycle-numbered performance table is
+  `work/readterm-partial-to-full-cycle301/cycle301_performance_summary.tsv`.
+  The official read-chain replay/evaluation is
+  `work/readterm-partial-to-full-cycle301/replay_cycle301_at1g30814_2_read_chain_stitches.fa`
+  and
+  `work/readterm-partial-to-full-cycle301/cycle301_at1g30814_2_read_chain_stitches.eval.tsv`.
+  The no-change delta guard is
+  `work/readterm-partial-to-full-cycle301/cycle301_at1g30814_2_read_chain_stitches.deltas.summary.tsv`,
+  the current multi-k source-ladder audit is
+  `work/readterm-partial-to-full-cycle301/cycle301_at1g30814_source_overlap_to_ladder_multik.summary.tsv`,
+  and the rejected paired-end-only concat audit is
+  `work/readterm-partial-to-full-cycle301/diagnostic_cycle301_naive_source_ladder_concat.deltas.summary.tsv`.
 - Cycle 300 adds multi-k source-to-ladder local-walk probing to
   `bench/materialize_terminal_source_ladder_walk_stitches.py`. The materializer
   now accepts repeated `--fallback-walk-k` values and writes a `--selected-out`

@@ -147,10 +147,79 @@ class MaterializePairGapReadChainSegmentsTest(unittest.TestCase):
             row = read_tsv(root / "segments.tsv")[0]
             self.assertEqual(row["materialization_ready"], "false")
             self.assertEqual(row["materialize_reason"], "existing_sequence")
+            self.assertEqual(row["existing_sequence_record"], "existing")
+            self.assertEqual(row["existing_sequence_orientation"], "+")
+            self.assertEqual(row["existing_sequence_offset"], "0")
+            self.assertEqual(row["terminal_record_overlap_bases"], "0")
             self.assertEqual(read_tsv(root / "selected.tsv"), [])
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_segment_rows"], "0")
             self.assertEqual(summary_row["materialize_reason_counts"], "existing_sequence:1")
+
+    def test_reports_segment_already_present_in_terminal_record(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">terminalA\nAAAACCCCGGGGTT\n>other\nACAC\n")
+            bridges = root / "bridges.tsv"
+            bridges.write_text(
+                bridge_header()
+                + "\t".join(
+                    [
+                        "c1",
+                        READY_STATUS,
+                        "cycleX",
+                        "gene1",
+                        "tx1",
+                        "terminalA",
+                        "AAAACCCCGGGGTTTT",
+                        "4-14",
+                        "true",
+                        "true",
+                        "true",
+                        "1",
+                        "2",
+                        "10",
+                    ]
+                )
+                + "\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--bridges",
+                    str(bridges),
+                    "--min-segment-bases",
+                    "6",
+                    "--segments-out",
+                    str(root / "segments.tsv"),
+                    "--selected-out",
+                    str(root / "selected.tsv"),
+                    "--summary-out",
+                    str(root / "summary.tsv"),
+                    "--out",
+                    str(root / "replay.fa"),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(root / "segments.tsv")[0]
+            self.assertEqual(row["materialization_ready"], "false")
+            self.assertEqual(row["materialize_reason"], "existing_terminal_record_sequence")
+            self.assertEqual(row["existing_sequence_record"], "terminalA")
+            self.assertEqual(row["existing_sequence_orientation"], "+")
+            self.assertEqual(row["existing_sequence_offset"], "4")
+            self.assertEqual(row["terminal_record_overlap_bases"], "10")
+            self.assertEqual(read_tsv(root / "selected.tsv"), [])
+            summary_row = read_tsv(root / "summary.tsv")[0]
+            self.assertEqual(
+                summary_row["materialize_reason_counts"],
+                "existing_terminal_record_sequence:1",
+            )
 
 
 def bridge_header() -> str:

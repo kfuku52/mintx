@@ -33,6 +33,10 @@ SEGMENT_FIELDS = [
     "span_end",
     "segment_bases",
     "segment_sequence",
+    "terminal_record_overlap_bases",
+    "existing_sequence_record",
+    "existing_sequence_orientation",
+    "existing_sequence_offset",
     "read_chain_pair_count",
     "read_chain_covered_bases",
     "read_support_fraction",
@@ -163,6 +167,10 @@ def segment_row(
     span_start = ""
     span_end = ""
     read_support_fraction = parse_float(bridge.get("pair_gap_read_support_fraction", "0"))
+    terminal_overlap = 0
+    existing_record = ""
+    existing_orientation = ""
+    existing_offset = ""
 
     if status not in set(accepted_statuses):
         reason = "status_not_accepted"
@@ -186,10 +194,21 @@ def segment_row(
             reason = "invalid_read_chain_span"
         else:
             segment = sequence[start:end]
+            terminal = find_component_record(component_records, bridge.get("terminal_record", ""))
+            if terminal is not None:
+                terminal_overlap = suffix_prefix_overlap(terminal.seq.upper(), segment)
+            match = sequence_match(segment, component_records)
+            if match is not None:
+                existing_record, existing_orientation, existing_offset_int = match
+                existing_offset = str(existing_offset_int)
             if len(segment) < args.min_segment_bases:
                 reason = "short_segment"
-            elif sequence_present(segment, component_records):
-                reason = "existing_sequence"
+            elif existing_record:
+                reason = (
+                    "existing_terminal_record_sequence"
+                    if existing_record == bridge.get("terminal_record", "")
+                    else "existing_sequence"
+                )
             else:
                 ready = True
                 reason = "read_chain_subinterval"
@@ -210,6 +229,10 @@ def segment_row(
         "span_end": span_end,
         "segment_bases": str(len(segment)),
         "segment_sequence": segment,
+        "terminal_record_overlap_bases": str(terminal_overlap),
+        "existing_sequence_record": existing_record,
+        "existing_sequence_orientation": existing_orientation,
+        "existing_sequence_offset": existing_offset,
         "read_chain_pair_count": bridge.get("pair_gap_path_low_run_read_chain_pair_count", ""),
         "read_chain_covered_bases": bridge.get("pair_gap_path_low_run_read_chain_covered_bases", ""),
         "read_support_fraction": format_float(read_support_fraction),
@@ -309,9 +332,41 @@ def summary_row(
     }
 
 
-def sequence_present(sequence: str, records: list[FastaRecord]) -> bool:
+def sequence_match(sequence: str, records: list[FastaRecord]) -> tuple[str, str, int] | None:
+    if not sequence:
+        return None
     rc = reverse_complement(sequence)
-    return any(sequence in record.seq.upper() or rc in record.seq.upper() for record in records)
+    for record in records:
+        haystack = record.seq.upper()
+        offset = haystack.find(sequence)
+        if offset >= 0:
+            return record.name, "+", offset
+        offset = haystack.find(rc)
+        if offset >= 0:
+            return record.name, "-", offset
+    return None
+
+
+def find_component_record(records: list[FastaRecord], wanted: str) -> FastaRecord | None:
+    by_name = {record.name: record for record in records}
+    if wanted in by_name:
+        return by_name[wanted]
+    suffix = "|" + wanted
+    matches = [record for record in records if record.name.endswith(suffix)]
+    if len(matches) == 1:
+        return matches[0]
+    matches = [record for record in records if record.name.endswith(wanted)]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def suffix_prefix_overlap(left: str, right: str) -> int:
+    max_overlap = min(len(left), len(right))
+    for overlap in range(max_overlap, 0, -1):
+        if left[-overlap:] == right[:overlap]:
+            return overlap
+    return 0
 
 
 def canonical_sequence(sequence: str) -> str:
