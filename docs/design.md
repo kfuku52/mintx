@@ -87,8 +87,9 @@ truth-uncontained rejection rather than raw BLASTX score alone.
 Swiss-Prot candidate replay summaries also expose stitch-policy audit counters
 for contained-base flank stitching: effective `longest` versus `shortest`
 right-flank groups, plus consumed right-side outlier records and record bases.
-These counters make protein-guided partial-to-full experiments inspectable
-before promoting any selector into default de novo assembly.
+`bench/compare.py` lifts these fields into compare summaries, making
+protein-guided partial-to-full experiments inspectable before promoting any
+selector into default de novo assembly.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,50 @@ from bench import compare
 
 
 class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
+    def test_summary_fields_include_swissprot_replay_stitch_policy_counters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            compare.write_summary(
+                summary,
+                [
+                    {
+                        "tool": "mintx",
+                        "replicate": "1",
+                        "status": "ok",
+                        "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups": "9",
+                        "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups": "1",
+                        "swissprot_candidate_replay_stitched_selected_right_outlier_records": "1",
+                        "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases": "949",
+                    }
+                ],
+            )
+
+            with summary.open(newline="") as handle:
+                row = next(csv.DictReader(handle, delimiter="\t"))
+
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups"
+                ],
+                "9",
+            )
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                row["swissprot_candidate_replay_stitched_selected_right_outlier_records"],
+                "1",
+            )
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases"
+                ],
+                "949",
+            )
+
     def test_calibration_request_auto_enables_summary_and_annotate(self) -> None:
         args = argparse.Namespace(
             mintx_swissprot_guide="off",
@@ -316,6 +361,30 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertIn(
                 "--stitch-contained-base-flanks-right-window-max-bases 30",
                 replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_right_outlier_records"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases"
+                ],
+                "0",
             )
             self.assertEqual(
                 replay_result["_assembly_override"],
