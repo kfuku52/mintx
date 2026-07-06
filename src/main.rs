@@ -2,6 +2,7 @@ mod assembler;
 mod dna;
 mod fastx;
 mod simulate;
+mod swissprot;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -22,6 +23,8 @@ struct Cli {
 enum Command {
     /// Assemble transcript fragments from short reads.
     Assemble(Box<assembler::AssembleArgs>),
+    /// Manage optional reference databases.
+    Db(swissprot::DbArgs),
     /// Simulate a small transcriptome and paired-end reads for smoke tests.
     Simulate(simulate::SimulateArgs),
 }
@@ -30,6 +33,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Assemble(args) => assembler::run(*args),
+        Command::Db(args) => swissprot::run_db(args),
         Command::Simulate(args) => simulate::run(args),
     }
 }

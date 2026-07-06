@@ -31,6 +31,29 @@ target/release/mintx assemble -1 work/sim_1.fq -2 work/sim_2.fq --revcomp-right 
   --paths work/mintx.paths.fa --path-mode coverage
 ```
 
+## Swiss-Prot Evidence
+
+Swiss-Prot support is currently opt-in and diagnostic. `--swissprot-guide
+annotate` prepares a Swiss-Prot FASTA in the shared MinTx DB cache, builds a
+DIAMOND database, and writes BLASTX outfmt6 evidence for the primary `--output`
+FASTA without changing assembly selection.
+
+```bash
+target/release/mintx db ensure swissprot
+
+target/release/mintx assemble -1 reads_1.fq -2 reads_2.fq --revcomp-right \
+  -o work/mintx.fa --report work/mintx.report.tsv \
+  --swissprot-guide annotate \
+  --swissprot-evidence-out work/mintx.swissprot.tsv
+```
+
+The default DB location is `MINTX_DB_DIR` when set, otherwise the XDG cache or
+`~/.cache/mintx/db`. If `uniprot_sprot.fasta.gz` is missing and Swiss-Prot
+guidance is enabled, MinTx downloads it with a shared lock so concurrent
+processes do not corrupt the cache. Use `--no-auto-download-db` for offline
+runs, `--db-dir` for a project-local cache, or `--swissprot-fasta` to point at
+an existing FASTA.
+
 Isoform stress data with shared exons:
 
 ```bash

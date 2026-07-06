@@ -51,6 +51,37 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle349 adds the first Swiss-Prot evidence implementation. This is an
+infrastructure and annotation cycle, not a protein-guided rescue cycle:
+`--swissprot-guide annotate` prepares `uniprot_sprot.fasta.gz` in the shared
+MinTx DB cache, coordinates concurrent downloads with a lock file, builds a
+DIAMOND database, and writes BLASTX outfmt6 evidence for the primary output
+FASTA. The assembly selector is unchanged.
+
+The smoke comparison uses one simulated 4-transcript dataset and a tiny local
+Swiss-Prot-style protein FASTA supplied through `file://` so the DB path,
+locking, DIAMOND makedb, BLASTX, sidecar, and report metrics are exercised
+without relying on the external UniProt server. `cmp` confirms the annotate
+FASTA is byte-identical to the no-Swiss-Prot FASTA.
+
+| cycle | benchmark | swissprot_guide | records | bases | n50 | swissprot downloaded | diamond db created | blastx hits | phase_swissprot_ms |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- | ---: | ---: |
+| Cycle349 | tiny annotate smoke | off | 6 | 3646 | 834 | n/a | n/a | n/a | 0 |
+| Cycle349 | tiny annotate smoke | annotate | 6 | 3646 | 834 | true | true | 0 | 974 |
+
+Cycle349 verification commands:
+
+```bash
+cargo test
+target/debug/mintx db ensure swissprot --db-dir work/swissprot-smoke/db \
+  --swissprot-release smoke \
+  --swissprot-url file://$PWD/work/swissprot-smoke/source.fa.gz
+target/debug/mintx assemble ... --swissprot-guide annotate \
+  --swissprot-evidence-out work/swissprot-annotate-smoke/evidence.tsv
+cmp -s work/swissprot-annotate-smoke/mintx.fa \
+  work/swissprot-annotate-smoke/mintx.no_swissprot.fa
+```
+
 Cycle348 adds a gated local prefix cleanup after read-terminal extension. The
 cleanup is deliberately narrower than the rejected Cycle347 broad post-trim: it
 only runs when the read-terminal prefix cap is above the Cycle346/Cycle347 safe

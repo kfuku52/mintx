@@ -6,6 +6,30 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 349 adds the first Swiss-Prot-backed annotation path. This cycle does
+  not change assembly selection: `--swissprot-guide annotate` resolves or
+  downloads Swiss-Prot into the shared MinTx DB cache, protects concurrent
+  writers with a stale-aware lock, builds a DIAMOND database, and writes BLASTX
+  outfmt6 evidence for the primary `--output` FASTA. Report rows now include
+  `swissprot_guide`, DB provenance, lock wait time, DIAMOND DB path, sidecar
+  path, and hit counts.
+
+  The smoke comparison uses a tiny simulated dataset and a local
+  Swiss-Prot-style FASTA to avoid external network dependence. `cmp` confirms
+  annotate mode leaves the FASTA byte-identical to the no-Swiss-Prot run.
+
+  | cycle | benchmark | swissprot_guide | records | bases | n50 | swissprot_downloaded | diamond_db_created | blastx_hits | phase_swissprot_ms |
+  | --- | --- | --- | ---: | ---: | ---: | --- | --- | ---: | ---: |
+  | Cycle349 | tiny annotate smoke | off | 6 | 3646 | 834 | n/a | n/a | n/a | 0 |
+  | Cycle349 | tiny annotate smoke | annotate | 6 | 3646 | 834 | true | true | 0 | 974 |
+
+  The next pass should move from final-output annotation to candidate-level
+  calibration: run DIAMOND evidence on boundary-join, read-terminal, and
+  source-sink candidate FASTAs, then score candidates for same-accession
+  continuity, monotonic protein coordinates, coverage/bit-score improvement,
+  and top-hit ambiguity before any `rank` or `rescue` mode is allowed to change
+  component-path output.
+
 - Cycle 342 adds a target-length safety gate for the residual
   bridge-to-terminal stitch surface. `bench/materialize_partial_terminal_bridge_stitches.py`
   now emits `target_added_bases` for every stitch row and accepts

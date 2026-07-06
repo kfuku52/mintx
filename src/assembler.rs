@@ -11,6 +11,9 @@ use clap::{Args, ValueEnum};
 
 use crate::dna;
 use crate::fastx;
+use crate::swissprot::{
+    self, SwissProtAnnotationStats, SwissProtEnsureOptions, SwissProtGuideMode,
+};
 
 const READ_TERMINAL_LOCAL_PREFIX_TRIM_MIN_ADD_CAP: usize = 11;
 
@@ -103,6 +106,54 @@ pub struct AssembleArgs {
     /// Count k-mers and write the report, then exit before graph assembly.
     #[arg(long)]
     pub profile_only: bool,
+
+    /// Optional Swiss-Prot guidance mode. Annotate writes DIAMOND BLASTX evidence without changing assembly output.
+    #[arg(long, value_enum, default_value_t = SwissProtGuideMode::Off)]
+    pub swissprot_guide: SwissProtGuideMode,
+
+    /// Shared MinTx DB directory. Defaults to MINTX_DB_DIR, XDG cache, or ~/.cache/mintx/db.
+    #[arg(long)]
+    pub db_dir: Option<PathBuf>,
+
+    /// Explicit Swiss-Prot FASTA(.gz) path. When omitted and Swiss-Prot guidance is enabled, MinTx uses the shared DB cache.
+    #[arg(long)]
+    pub swissprot_fasta: Option<PathBuf>,
+
+    /// Swiss-Prot FASTA release label used for cache layout.
+    #[arg(long, default_value = swissprot::DEFAULT_SWISSPROT_RELEASE)]
+    pub swissprot_release: String,
+
+    /// Swiss-Prot FASTA URL. Primarily useful for mirrored deployments and tests.
+    #[arg(long, default_value = swissprot::DEFAULT_SWISSPROT_URL)]
+    pub swissprot_url: String,
+
+    /// Refuse to download a missing Swiss-Prot database file.
+    #[arg(long)]
+    pub no_auto_download_db: bool,
+
+    /// DIAMOND executable used by --swissprot-guide annotate.
+    #[arg(long, default_value = "diamond")]
+    pub diamond_bin: PathBuf,
+
+    /// DIAMOND threads used by --swissprot-guide annotate.
+    #[arg(long, default_value_t = 1)]
+    pub swissprot_diamond_threads: usize,
+
+    /// Optional DIAMOND outfmt6 TSV path for --swissprot-guide annotate.
+    #[arg(long)]
+    pub swissprot_evidence_out: Option<PathBuf>,
+
+    /// Maximum time to wait for another process holding a DB lock.
+    #[arg(long, default_value_t = 600)]
+    pub db_lock_timeout_secs: u64,
+
+    /// Poll interval while waiting for a DB lock.
+    #[arg(long, default_value_t = 500)]
+    pub db_lock_poll_ms: u64,
+
+    /// Treat an old DB lock as stale after this many seconds.
+    #[arg(long, default_value_t = 21_600)]
+    pub db_lock_stale_secs: u64,
 
     /// Optional TSV of unitig-to-unitig read-thread bridges.
     #[arg(long)]
@@ -2661,6 +2712,7 @@ struct PhaseTimings {
     component_junction_paths_ms: u128,
     write_component_paths_ms: u128,
     write_source_sink_ms: u128,
+    swissprot_ms: u128,
 }
 
 #[derive(Debug, Default)]
@@ -2685,6 +2737,7 @@ struct AssemblyStats {
     junction_contig_stats: Option<PathListSummary>,
     component_summary: Option<ComponentSummary>,
     component_path_stats: Option<ComponentPathStats>,
+    swissprot_stats: Option<SwissProtAnnotationStats>,
     graph_unitigs: usize,
     graph_bases: usize,
     unitigs: usize,
@@ -2808,6 +2861,11 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     apply_component_terminal_trim_preset(&mut args);
     apply_read_terminal_extend_preset(&mut args);
     dna::validate_k(args.k)?;
+    if args.profile_only && args.swissprot_guide != SwissProtGuideMode::Off {
+        bail!(
+            "--swissprot-guide annotate requires assembly output and cannot be used with --profile-only"
+        );
+    }
     let primary_output_component_paths =
         args.primary_output_mode == PrimaryOutputMode::ComponentPaths;
     let component_output_requested = primary_output_component_paths
@@ -3438,6 +3496,28 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         write_component_source_sink_candidate_records(path, component_inference, &unitigs, args.k)?;
     }
     phase_timings.write_source_sink_ms = elapsed_ms(phase_start);
+
+    let phase_start = Instant::now();
+    let swissprot_stats = swissprot::annotate_output_with_swissprot(
+        &args.output,
+        args.swissprot_guide,
+        swissprot::SwissProtAnnotationOptions {
+            ensure: SwissProtEnsureOptions::from_assemble_args(
+                args.db_dir.as_deref(),
+                args.swissprot_fasta.as_deref(),
+                &args.swissprot_release,
+                &args.swissprot_url,
+                args.no_auto_download_db,
+                args.db_lock_timeout_secs,
+                args.db_lock_poll_ms,
+                args.db_lock_stale_secs,
+            ),
+            diamond_bin: args.diamond_bin.clone(),
+            diamond_threads: args.swissprot_diamond_threads,
+            evidence_out: args.swissprot_evidence_out.clone(),
+        },
+    )?;
+    phase_timings.swissprot_ms = elapsed_ms(phase_start);
     phase_timings.total_ms = elapsed_ms(pipeline_start);
 
     let mut stats = summarize(&counts, &unitigs, &output_stats);
@@ -3454,6 +3534,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     stats.junction_contig_stats = junction_contig_stats;
     stats.component_summary = component_summary;
     stats.component_path_stats = component_path_stats;
+    stats.swissprot_stats = swissprot_stats;
     stats.auto_degraded = auto_degraded;
     if let Some(path) = &args.report {
         write_report(path, &args, &stats)?;
@@ -5772,6 +5853,7 @@ fn summarize(
         junction_contig_stats: None,
         component_summary: None,
         component_path_stats: None,
+        swissprot_stats: None,
         graph_unitigs: unitigs.len(),
         graph_bases,
         unitigs: output_stats.records,
@@ -5847,6 +5929,21 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         "component_read_terminal_extend_singleton_require_source_local\t{}",
         args.component_read_terminal_extend_singleton_require_source_local
     )?;
+    writeln!(writer, "swissprot_guide\t{}", args.swissprot_guide.as_str())?;
+    if args.swissprot_guide != SwissProtGuideMode::Off {
+        writeln!(writer, "swissprot_release\t{}", args.swissprot_release)?;
+        writeln!(writer, "swissprot_url\t{}", args.swissprot_url)?;
+        writeln!(
+            writer,
+            "swissprot_auto_download\t{}",
+            !args.no_auto_download_db
+        )?;
+        writeln!(
+            writer,
+            "swissprot_diamond_threads\t{}",
+            args.swissprot_diamond_threads
+        )?;
+    }
     if let Some(auto) = &stats.auto_degraded {
         writeln!(
             writer,
@@ -6006,6 +6103,76 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
         "phase_write_source_sink_ms\t{}",
         stats.phase_timings.write_source_sink_ms
     )?;
+    writeln!(
+        writer,
+        "phase_swissprot_ms\t{}",
+        stats.phase_timings.swissprot_ms
+    )?;
+    if let Some(swissprot) = &stats.swissprot_stats {
+        writeln!(writer, "swissprot_mode\t{}", swissprot.mode.as_str())?;
+        writeln!(
+            writer,
+            "swissprot_db_root\t{}",
+            swissprot.resource.db_root.display()
+        )?;
+        writeln!(
+            writer,
+            "swissprot_fasta\t{}",
+            swissprot.resource.fasta_path.display()
+        )?;
+        writeln!(
+            writer,
+            "swissprot_fasta_bytes\t{}",
+            swissprot.resource.bytes
+        )?;
+        writeln!(
+            writer,
+            "swissprot_explicit_fasta\t{}",
+            swissprot.resource.explicit_fasta
+        )?;
+        writeln!(
+            writer,
+            "swissprot_downloaded\t{}",
+            swissprot.resource.downloaded
+        )?;
+        writeln!(
+            writer,
+            "swissprot_lock_wait_ms\t{}",
+            swissprot.resource.lock_wait_ms
+        )?;
+        if let Some(path) = &swissprot.resource.manifest_path {
+            writeln!(writer, "swissprot_manifest\t{}", path.display())?;
+        }
+        if let Some(path) = &swissprot.resource.lock_path {
+            writeln!(writer, "swissprot_lock_path\t{}", path.display())?;
+        }
+        writeln!(
+            writer,
+            "swissprot_diamond_bin\t{}",
+            swissprot.diamond_bin.display()
+        )?;
+        writeln!(
+            writer,
+            "swissprot_diamond_db\t{}",
+            swissprot.diamond_db_path.display()
+        )?;
+        writeln!(
+            writer,
+            "swissprot_diamond_db_created\t{}",
+            swissprot.diamond_db_created
+        )?;
+        writeln!(
+            writer,
+            "swissprot_evidence_out\t{}",
+            swissprot.evidence_path.display()
+        )?;
+        writeln!(writer, "swissprot_blastx_hits\t{}", swissprot.hits)?;
+        writeln!(
+            writer,
+            "swissprot_blastx_queries_with_hits\t{}",
+            swissprot.queries_with_hits
+        )?;
+    }
     if let Some(bytes) = stats.bucket_temp_bytes {
         writeln!(writer, "bucket_temp_bytes\t{bytes}")?;
     }
@@ -44781,6 +44948,18 @@ mod tests {
             primary_output_mode: PrimaryOutputMode::Unitigs,
             report: None,
             profile_only: false,
+            swissprot_guide: SwissProtGuideMode::Off,
+            db_dir: None,
+            swissprot_fasta: None,
+            swissprot_release: swissprot::DEFAULT_SWISSPROT_RELEASE.to_string(),
+            swissprot_url: swissprot::DEFAULT_SWISSPROT_URL.to_string(),
+            no_auto_download_db: false,
+            diamond_bin: PathBuf::from("diamond"),
+            swissprot_diamond_threads: 1,
+            swissprot_evidence_out: None,
+            db_lock_timeout_secs: 600,
+            db_lock_poll_ms: 500,
+            db_lock_stale_secs: 21_600,
             bridges: None,
             pair_links: None,
             components: None,
@@ -45088,6 +45267,18 @@ mod tests {
             primary_output_mode: PrimaryOutputMode::Unitigs,
             report: None,
             profile_only: false,
+            swissprot_guide: SwissProtGuideMode::Off,
+            db_dir: None,
+            swissprot_fasta: None,
+            swissprot_release: swissprot::DEFAULT_SWISSPROT_RELEASE.to_string(),
+            swissprot_url: swissprot::DEFAULT_SWISSPROT_URL.to_string(),
+            no_auto_download_db: false,
+            diamond_bin: PathBuf::from("diamond"),
+            swissprot_diamond_threads: 1,
+            swissprot_evidence_out: None,
+            db_lock_timeout_secs: 600,
+            db_lock_poll_ms: 500,
+            db_lock_stale_secs: 21_600,
             bridges: None,
             pair_links: None,
             components: None,
@@ -45409,6 +45600,18 @@ mod tests {
             primary_output_mode: PrimaryOutputMode::Unitigs,
             report: None,
             profile_only: false,
+            swissprot_guide: SwissProtGuideMode::Off,
+            db_dir: None,
+            swissprot_fasta: None,
+            swissprot_release: swissprot::DEFAULT_SWISSPROT_RELEASE.to_string(),
+            swissprot_url: swissprot::DEFAULT_SWISSPROT_URL.to_string(),
+            no_auto_download_db: false,
+            diamond_bin: PathBuf::from("diamond"),
+            swissprot_diamond_threads: 1,
+            swissprot_evidence_out: None,
+            db_lock_timeout_secs: 600,
+            db_lock_poll_ms: 500,
+            db_lock_stale_secs: 21_600,
             bridges: None,
             pair_links: None,
             components: None,
