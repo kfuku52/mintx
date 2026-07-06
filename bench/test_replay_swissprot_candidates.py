@@ -631,6 +631,125 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
                 "right_proxy_long",
             )
 
+    def test_shortest_if_terminal_window_can_shorten_prefix_flanks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\t"
+                "truth_class\tread_terminal_side\t"
+                "read_terminal_prefix_trimmed_extension_bases\t"
+                "read_terminal_trimmed_extension_bases\t"
+                "read_terminal_source_mean_cov\n"
+                "mintx\tsummary.tsv\tmanual\tleft_proxy_short\t6\t1.000000\t"
+                "strong_unique\tP1\tsp|P1|LS1\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\tprefix\t2\t2\t10.0\n"
+                "mintx\tsummary.tsv\tmanual\tleft_proxy_long\t7\t1.000000\t"
+                "strong_unique\tP2\tsp|P2|LL1\t80.0\t60.0\tuncontained\t"
+                "truth_uncontained\tprefix\t3\t3\t10.0\n"
+                "mintx\tsummary.tsv\tmanual\tright_proxy\t6\t1.000000\t"
+                "strong_unique\tP3\tsp|P3|R1\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\t\t\t\t\n"
+                "mintx\tsummary.tsv\tmanual\tleft_no_proxy_short\t6\t1.000000\t"
+                "strong_unique\tP4\tsp|P4|LS2\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\t\t\t\t\n"
+                "mintx\tsummary.tsv\tmanual\tleft_no_proxy_long\t7\t1.000000\t"
+                "strong_unique\tP5\tsp|P5|LL2\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\t\t\t\t\n"
+                "mintx\tsummary.tsv\tmanual\tright_no_proxy\t6\t1.000000\t"
+                "strong_unique\tP6\tsp|P6|R2\t80.0\t60.0\ttruth_contained\t"
+                "truth_supported\t\t\t\t\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t5\t5\t1.000000\t1\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(
+                ">left_proxy_short\nAACCCC\n"
+                ">left_proxy_long\nAAACCCC\n"
+                ">right_proxy\nCCCCGG\n"
+                ">left_no_proxy_short\nGGTTTT\n"
+                ">left_no_proxy_long\nGGGTTTT\n"
+                ">right_no_proxy\nTTTTAA\n"
+            )
+            base = root / "base.fa"
+            base.write_text(">base_proxy\nCCCC\n>base_no_proxy\nTTTT\n")
+            replay = root / "replay.fa"
+            summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--recommendation",
+                    str(recommendation),
+                    "--candidate-fasta",
+                    f"manual={candidates}",
+                    "--base-assembly",
+                    str(base),
+                    "--out",
+                    str(replay),
+                    "--summary-out",
+                    str(summary),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit),
+                    "--stitch-contained-base-flanks",
+                    "--stitch-contained-base-flanks-left-policy",
+                    "shortest-if-terminal-window",
+                    "--stitch-contained-base-flanks-left-window-min-bases",
+                    "2",
+                    "--stitch-contained-base-flanks-left-window-max-bases",
+                    "3",
+                    "--drop-base-contained-by-selected",
+                ],
+                check=True,
+            )
+
+            replay_text = replay.read_text()
+            self.assertIn("AACCCCGG", replay_text)
+            self.assertNotIn("AAACCCCGG", replay_text)
+            self.assertIn("GGGTTTTAA", replay_text)
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row["stitched_selected_left_policy_shortest_groups"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["stitched_selected_left_policy_longest_groups"],
+                "1",
+            )
+            self.assertEqual(summary_row["stitched_selected_left_outlier_records"], "1")
+            self.assertEqual(
+                summary_row["stitched_selected_right_policy_longest_groups"],
+                "2",
+            )
+            audit_rows = read_tsv(audit)
+            self.assertEqual(
+                [row["effective_left_policy"] for row in audit_rows],
+                ["shortest", "longest"],
+            )
+            self.assertEqual(
+                [row["chosen_left_bases"] for row in audit_rows],
+                ["2", "3"],
+            )
+            self.assertEqual(
+                audit_rows[0]["left_outlier_record_ids"],
+                "left_proxy_long",
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

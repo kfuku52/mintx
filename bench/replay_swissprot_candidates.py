@@ -33,6 +33,10 @@ SUMMARY_FIELDS = [
     "stitched_selected_records",
     "stitched_selected_bases",
     "stitched_selected_added_bases",
+    "stitched_selected_left_policy_longest_groups",
+    "stitched_selected_left_policy_shortest_groups",
+    "stitched_selected_left_outlier_records",
+    "stitched_selected_left_outlier_record_bases",
     "stitched_selected_right_policy_longest_groups",
     "stitched_selected_right_policy_shortest_groups",
     "stitched_selected_right_outlier_records",
@@ -84,12 +88,18 @@ AUDIT_FIELDS = [
     "right_record_ids",
     "left_bases",
     "right_bases",
+    "left_min_bases",
+    "left_max_bases",
     "chosen_left_bases",
     "chosen_right_bases",
     "right_min_bases",
     "right_max_bases",
+    "requested_left_policy",
+    "effective_left_policy",
     "requested_right_policy",
     "effective_right_policy",
+    "left_window_min_bases",
+    "left_window_max_bases",
     "right_window_min_bases",
     "right_window_max_bases",
     "stitched_record_id",
@@ -97,6 +107,9 @@ AUDIT_FIELDS = [
     "stitched_added_bases",
     "replaced_records",
     "replaced_record_ids",
+    "left_outlier_records",
+    "left_outlier_record_ids",
+    "left_outlier_record_bases",
     "right_outlier_records",
     "right_outlier_record_ids",
     "right_outlier_record_bases",
@@ -166,6 +179,41 @@ def main() -> int:
             "when right-flank lengths fit the configured window. "
             "shortest-if-terminal-window also requires read-terminal suffix "
             "proxy fields to match the observed right flanks"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-left-policy",
+        choices=[
+            "longest",
+            "shortest",
+            "shortest-if-window",
+            "shortest-if-terminal-window",
+        ],
+        default="longest",
+        help=(
+            "left-flank choice for contained-base stitching; shortest consumes "
+            "longer left-flank outliers, and shortest-if-window does so only "
+            "when left-flank lengths fit the configured window. "
+            "shortest-if-terminal-window also requires read-terminal prefix "
+            "proxy fields to match the observed left flanks"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-left-window-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum shortest left-flank length for shortest-if-window; "
+            "0 disables the lower bound"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-left-window-max-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum longest left-flank length for shortest-if-window; "
+            "0 disables the upper bound"
         ),
     )
     parser.add_argument(
@@ -327,7 +375,22 @@ def write_outputs(
             materialized,
             base_records,
             stitch=stitch_enabled,
+            left_policy=getattr(
+                args,
+                "stitch_contained_base_flanks_left_policy",
+                "longest",
+            ),
             right_policy=stitch_right_policy,
+            left_window_min_bases=getattr(
+                args,
+                "stitch_contained_base_flanks_left_window_min_bases",
+                0,
+            ),
+            left_window_max_bases=getattr(
+                args,
+                "stitch_contained_base_flanks_left_window_max_bases",
+                0,
+            ),
             right_window_min_bases=getattr(
                 args,
                 "stitch_contained_base_flanks_right_window_min_bases",
@@ -437,7 +500,10 @@ def stitch_selected_contained_base_flanks(
     base_records: list[tuple[str, str]],
     *,
     stitch: bool,
+    left_policy: str = "longest",
     right_policy: str = "longest",
+    left_window_min_bases: int = 0,
+    left_window_max_bases: int = 0,
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
 ) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
@@ -445,6 +511,10 @@ def stitch_selected_contained_base_flanks(
         "stitched_selected_records": "0",
         "stitched_selected_bases": "0",
         "stitched_selected_added_bases": "0",
+        "stitched_selected_left_policy_longest_groups": "0",
+        "stitched_selected_left_policy_shortest_groups": "0",
+        "stitched_selected_left_outlier_records": "0",
+        "stitched_selected_left_outlier_record_bases": "0",
         "stitched_selected_right_policy_longest_groups": "0",
         "stitched_selected_right_policy_shortest_groups": "0",
         "stitched_selected_right_outlier_records": "0",
@@ -461,6 +531,10 @@ def stitch_selected_contained_base_flanks(
     dropped_bases = 0
     stitched_bases = 0
     stitched_added_bases = 0
+    left_policy_longest_groups = 0
+    left_policy_shortest_groups = 0
+    left_outlier_records = 0
+    left_outlier_record_bases = 0
     right_policy_longest_groups = 0
     right_policy_shortest_groups = 0
     right_outlier_records = 0
@@ -484,7 +558,10 @@ def stitch_selected_contained_base_flanks(
             base_header,
             base_sequence,
             group,
+            left_policy=left_policy,
             right_policy=right_policy,
+            left_window_min_bases=left_window_min_bases,
+            left_window_max_bases=left_window_max_bases,
             right_window_min_bases=right_window_min_bases,
             right_window_max_bases=right_window_max_bases,
         )
@@ -494,17 +571,27 @@ def stitch_selected_contained_base_flanks(
             first_index,
             stitched_row,
             replaced,
+            effective_left_policy,
             effective_right_policy,
+            left_outliers,
             right_outliers,
         ) = stitched
         replaced_indexes = {index for index, _row, _sequence in replaced}
         consumed_indexes.update(replaced_indexes)
         stitch_by_first_index[first_index] = stitched_row
         dropped_bases += sum(len(sequence) for _index, _row, sequence in replaced)
+        if effective_left_policy == "longest":
+            left_policy_longest_groups += 1
+        elif effective_left_policy == "shortest":
+            left_policy_shortest_groups += 1
         if effective_right_policy == "longest":
             right_policy_longest_groups += 1
         elif effective_right_policy == "shortest":
             right_policy_shortest_groups += 1
+        left_outlier_records += len(left_outliers)
+        left_outlier_record_bases += sum(
+            len(sequence) for _index, _row, sequence in left_outliers
+        )
         right_outlier_records += len(right_outliers)
         right_outlier_record_bases += sum(
             len(sequence) for _index, _row, sequence in right_outliers
@@ -522,9 +609,14 @@ def stitch_selected_contained_base_flanks(
                 group,
                 stitched_row,
                 replaced,
+                left_outliers,
                 right_outliers,
+                requested_left_policy=left_policy,
                 requested_right_policy=right_policy,
+                effective_left_policy=effective_left_policy,
                 effective_right_policy=effective_right_policy,
+                left_window_min_bases=left_window_min_bases,
+                left_window_max_bases=left_window_max_bases,
                 right_window_min_bases=right_window_min_bases,
                 right_window_max_bases=right_window_max_bases,
                 stitched_added_bases=stitched_added,
@@ -548,6 +640,16 @@ def stitch_selected_contained_base_flanks(
             "stitched_selected_records": str(len(stitch_by_first_index)),
             "stitched_selected_bases": str(stitched_bases),
             "stitched_selected_added_bases": str(stitched_added_bases),
+            "stitched_selected_left_policy_longest_groups": str(
+                left_policy_longest_groups
+            ),
+            "stitched_selected_left_policy_shortest_groups": str(
+                left_policy_shortest_groups
+            ),
+            "stitched_selected_left_outlier_records": str(left_outlier_records),
+            "stitched_selected_left_outlier_record_bases": str(
+                left_outlier_record_bases
+            ),
             "stitched_selected_right_policy_longest_groups": str(
                 right_policy_longest_groups
             ),
@@ -571,10 +673,15 @@ def stitch_audit_row(
     group: list[tuple[int, dict[str, str], str, str, str]],
     stitched_row: dict[str, str],
     replaced: list[tuple[int, dict[str, str], str]],
+    left_outliers: list[tuple[int, dict[str, str], str]],
     right_outliers: list[tuple[int, dict[str, str], str]],
     *,
+    requested_left_policy: str,
     requested_right_policy: str,
+    effective_left_policy: str,
     effective_right_policy: str,
+    left_window_min_bases: int,
+    left_window_max_bases: int,
     right_window_min_bases: int,
     right_window_max_bases: int,
     stitched_added_bases: int,
@@ -589,6 +696,7 @@ def stitch_audit_row(
         for _index, row, _sequence, _left, right in group
         if right
     ]
+    left_lengths = [length for _record_id, length in left_entries]
     right_lengths = [length for _record_id, length in right_entries]
     stitched_sequence = stitched_row.get("sequence", "")
     base_position = stitched_sequence.find(base_sequence)
@@ -608,12 +716,18 @@ def stitch_audit_row(
         "right_record_ids": ",".join(record_id for record_id, _length in right_entries),
         "left_bases": ",".join(str(length) for _record_id, length in left_entries),
         "right_bases": ",".join(str(length) for _record_id, length in right_entries),
+        "left_min_bases": str(min(left_lengths)) if left_lengths else "0",
+        "left_max_bases": str(max(left_lengths)) if left_lengths else "0",
         "chosen_left_bases": str(chosen_left_bases),
         "chosen_right_bases": str(chosen_right_bases),
         "right_min_bases": str(min(right_lengths)) if right_lengths else "0",
         "right_max_bases": str(max(right_lengths)) if right_lengths else "0",
+        "requested_left_policy": requested_left_policy,
+        "effective_left_policy": effective_left_policy,
         "requested_right_policy": requested_right_policy,
         "effective_right_policy": effective_right_policy,
+        "left_window_min_bases": str(left_window_min_bases),
+        "left_window_max_bases": str(left_window_max_bases),
         "right_window_min_bases": str(right_window_min_bases),
         "right_window_max_bases": str(right_window_max_bases),
         "stitched_record_id": stitched_row.get("record_id", ""),
@@ -622,6 +736,13 @@ def stitch_audit_row(
         "replaced_records": str(len(replaced)),
         "replaced_record_ids": ",".join(
             row.get("record_id", "") for _i, row, _s in replaced
+        ),
+        "left_outlier_records": str(len(left_outliers)),
+        "left_outlier_record_ids": ",".join(
+            row.get("record_id", "") for _i, row, _s in left_outliers
+        ),
+        "left_outlier_record_bases": str(
+            sum(len(sequence) for _i, _row, sequence in left_outliers)
         ),
         "right_outlier_records": str(len(right_outliers)),
         "right_outlier_record_ids": ",".join(
@@ -638,7 +759,10 @@ def stitch_group_for_base(
     base_sequence: str,
     group: list[tuple[int, dict[str, str], str, str, str]],
     *,
+    left_policy: str = "longest",
     right_policy: str = "longest",
+    left_window_min_bases: int = 0,
+    left_window_max_bases: int = 0,
     right_window_min_bases: int = 0,
     right_window_max_bases: int = 0,
 ) -> tuple[
@@ -646,6 +770,8 @@ def stitch_group_for_base(
     dict[str, str],
     list[tuple[int, dict[str, str], str]],
     str,
+    str,
+    list[tuple[int, dict[str, str], str]],
     list[tuple[int, dict[str, str], str]],
 ] | None:
     if len(group) < 2:
@@ -662,12 +788,25 @@ def stitch_group_for_base(
     ]
     if not left_group or not right_group:
         return None
-    left = max((left for _index, _row, _sequence, left in left_group), key=len)
-    effective_right_policy = effective_stitch_right_policy(
+    effective_left_policy = effective_stitch_flank_policy(
+        left_policy,
+        [(row, left) for _index, row, _sequence, left in left_group],
+        side="left",
+        window_min_bases=left_window_min_bases,
+        window_max_bases=left_window_max_bases,
+    )
+    if effective_left_policy == "longest":
+        left = max((left for _index, _row, _sequence, left in left_group), key=len)
+    elif effective_left_policy == "shortest":
+        left = min((left for _index, _row, _sequence, left in left_group), key=len)
+    else:
+        raise SystemExit(f"unsupported stitch left-flank policy: {effective_left_policy}")
+    effective_right_policy = effective_stitch_flank_policy(
         right_policy,
         [(row, right) for _index, row, _sequence, right in right_group],
-        right_window_min_bases=right_window_min_bases,
-        right_window_max_bases=right_window_max_bases,
+        side="right",
+        window_min_bases=right_window_min_bases,
+        window_max_bases=right_window_max_bases,
     )
     if effective_right_policy == "longest":
         right = max((right for _index, _row, _sequence, right in right_group), key=len)
@@ -678,17 +817,12 @@ def stitch_group_for_base(
     if not left or not right:
         return None
     stitched_sequence = left + base_sequence + right
-    if effective_right_policy == "longest":
-        required_sequences = [
-            sequence for _index, _row, sequence, _left, _right in group
-        ]
-    else:
-        required_sequences = [sequence for _index, _row, sequence, _left in left_group]
-        required_sequences.extend(
-            sequence
-            for _index, _row, sequence, candidate_right in right_group
-            if candidate_right == right
-        )
+    required_sequences = [
+        sequence
+        for _index, _row, sequence, candidate_left, candidate_right in group
+        if flank_is_required(candidate_left, left, effective_left_policy)
+        and flank_is_required(candidate_right, right, effective_right_policy)
+    ]
     if len(stitched_sequence) <= max(len(sequence) for sequence in required_sequences):
         return None
     if any(sequence not in stitched_sequence for sequence in required_sequences):
@@ -703,15 +837,28 @@ def stitch_group_for_base(
         out.get("filter_expression", ""),
         "stitch_contained_base_flanks",
     )
-    if effective_right_policy == "shortest":
+    if effective_left_policy == "shortest" or effective_right_policy == "shortest":
         replaced = [
             (index, row, sequence)
             for index, row, sequence, _left, _right in group
         ]
+        left_outliers = [
+            (index, row, sequence)
+            for index, row, sequence, candidate_left, _right in group
+            if (
+                effective_left_policy == "shortest"
+                and candidate_left
+                and sequence not in stitched_sequence
+            )
+        ]
         right_outliers = [
             (index, row, sequence)
             for index, row, sequence, _left, candidate_right in group
-            if candidate_right and sequence not in stitched_sequence
+            if (
+                effective_right_policy == "shortest"
+                and candidate_right
+                and sequence not in stitched_sequence
+            )
         ]
     else:
         replaced = [
@@ -719,47 +866,72 @@ def stitch_group_for_base(
             for index, row, sequence, _left, _right in group
             if sequence in stitched_sequence
         ]
+        left_outliers = []
         right_outliers = []
-    return first_index, out, replaced, effective_right_policy, right_outliers
+    return (
+        first_index,
+        out,
+        replaced,
+        effective_left_policy,
+        effective_right_policy,
+        left_outliers,
+        right_outliers,
+    )
 
 
-def effective_stitch_right_policy(
-    right_policy: str,
-    right_entries: list[tuple[dict[str, str], str]],
+def flank_is_required(candidate_flank: str, chosen_flank: str, policy: str) -> bool:
+    return not (
+        policy == "shortest"
+        and candidate_flank
+        and candidate_flank != chosen_flank
+    )
+
+
+def effective_stitch_flank_policy(
+    flank_policy: str,
+    flank_entries: list[tuple[dict[str, str], str]],
     *,
-    right_window_min_bases: int = 0,
-    right_window_max_bases: int = 0,
+    side: str,
+    window_min_bases: int = 0,
+    window_max_bases: int = 0,
 ) -> str:
-    if right_policy in {"longest", "shortest"}:
-        return right_policy
-    if right_policy not in {"shortest-if-window", "shortest-if-terminal-window"}:
-        raise SystemExit(f"unsupported stitch right-flank policy: {right_policy}")
-    if not right_entries:
+    if flank_policy in {"longest", "shortest"}:
+        return flank_policy
+    if flank_policy not in {"shortest-if-window", "shortest-if-terminal-window"}:
+        raise SystemExit(f"unsupported stitch {side}-flank policy: {flank_policy}")
+    if not flank_entries:
         return "longest"
     if (
-        right_policy == "shortest-if-terminal-window"
-        and not right_entries_have_matching_suffix_terminal_proxy(right_entries)
+        flank_policy == "shortest-if-terminal-window"
+        and not flank_entries_have_matching_terminal_proxy(flank_entries, side)
     ):
         return "longest"
-    min_right = min(len(right) for _row, right in right_entries)
-    max_right = max(len(right) for _row, right in right_entries)
-    if right_window_min_bases > 0 and min_right < right_window_min_bases:
+    min_flank = min(len(flank) for _row, flank in flank_entries)
+    max_flank = max(len(flank) for _row, flank in flank_entries)
+    if window_min_bases > 0 and min_flank < window_min_bases:
         return "longest"
-    if right_window_max_bases > 0 and max_right > right_window_max_bases:
+    if window_max_bases > 0 and max_flank > window_max_bases:
         return "longest"
     return "shortest"
 
 
-def right_entries_have_matching_suffix_terminal_proxy(
-    right_entries: list[tuple[dict[str, str], str]],
+def flank_entries_have_matching_terminal_proxy(
+    flank_entries: list[tuple[dict[str, str], str]],
+    side: str,
 ) -> bool:
-    for row, right in right_entries:
-        if row.get("read_terminal_side", "") != "suffix":
+    if side == "left":
+        expected_side = "prefix"
+        proxy_field = "read_terminal_prefix_trimmed_extension_bases"
+    elif side == "right":
+        expected_side = "suffix"
+        proxy_field = "read_terminal_suffix_trimmed_extension_bases"
+    else:
+        raise SystemExit(f"unsupported stitch flank side: {side}")
+    for row, flank in flank_entries:
+        if row.get("read_terminal_side", "") != expected_side:
             return False
-        suffix_extension = parse_int_optional(
-            row.get("read_terminal_suffix_trimmed_extension_bases", "")
-        )
-        if suffix_extension is None or suffix_extension != len(right):
+        terminal_extension = parse_int_optional(row.get(proxy_field, ""))
+        if terminal_extension is None or terminal_extension != len(flank):
             return False
     return True
 

@@ -51,6 +51,73 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle425 extends the Swiss-Prot contained-base replay stitcher to the left
+side. `bench/replay_swissprot_candidates.py` now accepts
+`--stitch-contained-base-flanks-left-policy` with the same
+`longest`/`shortest`/`shortest-if-window`/`shortest-if-terminal-window` choices
+already available for right flanks. The terminal-window mode requires
+read-terminal prefix proxy fields to match the observed left flank before
+consuming longer left-flank outliers. `bench/compare.py` forwards the new
+policy/window options and records left-policy/outlier counters in per-run and
+aggregate summaries.
+
+On the tiny Swiss-Prot smoke, Cycle425 intentionally keeps the Cycle424
+assembly replay byte-identical while testing the new left-policy materializer
+on a synthetic contained-base replay. The synthetic replay has two stitch
+groups: one prefix-proxy group chooses the shorter left flank and drops one
+7 bp left outlier, while one no-proxy group falls back to longest. Headline
+strict path full/truth-contained recall remain `0.1250`, full+contained recall
+remains `1.0000`, mean coverage remains `0.992319`, precision remains
+`1.0000`, and uncontained/chimeric records remain `0`.
+
+The cycle-numbered performance table is
+`work/cycle425-left-terminal-stitch-policy-smoke/cycle425_performance_summary.tsv`.
+Cycle415 is the traceable 10-cycle baseline for this report; Cycle424 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | left_terminal_policy_enabled | left_policy_shortest_groups | left_policy_longest_groups | left_policy_outlier_records | left_policy_outlier_bases | left_policy_stitched_records | left_policy_output_records | right_policy_longest_groups | right_policy_shortest_groups | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | replay_identical_to_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle415 | 415 | 10-cycle baseline | tiny Swiss-Prot existing-extension branch-stopped tail smoke | allow existing terminal-extension sources to take short branch-stopped read-derived target tails | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9807 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 |  |  |  | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle424 | 424 | previous cycle | tiny Swiss-Prot protein linear-tail relaxed-selector smoke | enable an opt-in source-matched protein linear-tail relaxed selector while keeping the tx6 low-pair-support blocker rejected | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 | 5 | 0.9909 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle425 | 425 | current cycle | tiny Swiss-Prot left-terminal stitch-policy smoke | add conservative left-flank terminal-window policy for Swiss-Prot contained-base replay stitching; headline assembly unchanged | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | true | 1 | 1 | 1 | 7 | 2 | 2 | 2 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+
+Cycle425 verification commands:
+
+```bash
+python -m py_compile bench/replay_swissprot_candidates.py \
+  bench/test_replay_swissprot_candidates.py bench/compare.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest bench.test_replay_swissprot_candidates \
+  bench.test_compare_swissprot_candidate_calibration \
+  bench.test_summarize_swissprot_candidate_summary
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle425-left-terminal-stitch-policy-smoke/mintx.left_terminal_stitch_policy.replay.fa \
+  --out work/cycle425-left-terminal-stitch-policy-smoke/mintx.left_terminal_stitch_policy.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle425-left-terminal-stitch-policy-smoke/mintx.left_terminal_stitch_policy.per_transcript.tsv \
+  --per-record-out work/cycle425-left-terminal-stitch-policy-smoke/mintx.left_terminal_stitch_policy.per_record.tsv
+python bench/replay_swissprot_candidates.py \
+  --records work/cycle425-left-terminal-stitch-policy-smoke/left_policy.records.tsv \
+  --recommendation work/cycle425-left-terminal-stitch-policy-smoke/left_policy.recommendation.tsv \
+  --candidate-fasta manual=work/cycle425-left-terminal-stitch-policy-smoke/left_policy.manual.fa \
+  --base-assembly work/cycle425-left-terminal-stitch-policy-smoke/left_policy.base.fa \
+  --out work/cycle425-left-terminal-stitch-policy-smoke/left_policy.replay.fa \
+  --selected-out work/cycle425-left-terminal-stitch-policy-smoke/left_policy.selected.tsv \
+  --summary-out work/cycle425-left-terminal-stitch-policy-smoke/left_policy.summary.tsv \
+  --stitch-contained-base-flanks-audit-out work/cycle425-left-terminal-stitch-policy-smoke/left_policy.stitch_audit.tsv \
+  --stitch-contained-base-flanks \
+  --stitch-contained-base-flanks-left-policy shortest-if-terminal-window \
+  --stitch-contained-base-flanks-left-window-min-bases 2 \
+  --stitch-contained-base-flanks-left-window-max-bases 3 \
+  --drop-base-contained-by-selected
+cmp -s work/cycle424-protein-linear-tail-relaxed-selector-smoke/mintx.protein_linear_tail_relaxed_selector.replay.fa \
+  work/cycle425-left-terminal-stitch-policy-smoke/mintx.left_terminal_stitch_policy.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle424 connects the Cycle423 protein linear-tail review queue to an actual
 opt-in selector. `bench/materialize_terminal_read_overlap_extensions.py` now
 accepts `--allow-protein-source-matched-linear-tail-relaxed-floor`; when enabled,

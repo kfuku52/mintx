@@ -24,6 +24,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                         "replicate": "1",
                         "status": "ok",
                         "swissprot_candidate_replay_stitch_audit": "audit.tsv",
+                        "swissprot_candidate_replay_stitched_selected_left_policy_longest_groups": "8",
+                        "swissprot_candidate_replay_stitched_selected_left_policy_shortest_groups": "2",
+                        "swissprot_candidate_replay_stitched_selected_left_outlier_records": "3",
+                        "swissprot_candidate_replay_stitched_selected_left_outlier_record_bases": "717",
                         "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups": "9",
                         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups": "1",
                         "swissprot_candidate_replay_stitched_selected_right_outlier_records": "1",
@@ -35,6 +39,28 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             with summary.open(newline="") as handle:
                 row = next(csv.DictReader(handle, delimiter="\t"))
 
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitched_selected_left_policy_longest_groups"
+                ],
+                "8",
+            )
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitched_selected_left_policy_shortest_groups"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                row["swissprot_candidate_replay_stitched_selected_left_outlier_records"],
+                "3",
+            )
+            self.assertEqual(
+                row[
+                    "swissprot_candidate_replay_stitched_selected_left_outlier_record_bases"
+                ],
+                "717",
+            )
             self.assertEqual(
                 row[
                     "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups"
@@ -327,6 +353,15 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             args.mintx_swissprot_candidate_replay_as_assembly = True
             args.mintx_swissprot_candidate_replay_require_recommendation = True
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks = True
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy = (
+                "shortest-if-window"
+            )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_min_bases = (
+                10
+            )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_max_bases = (
+                20
+            )
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy = (
                 "shortest-if-window"
             )
@@ -356,6 +391,18 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 "top_query_cover_fraction>=1.000000",
             )
             self.assertIn(
+                "--stitch-contained-base-flanks-left-policy shortest-if-window",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-left-window-min-bases 10",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-left-window-max-bases 20",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
                 "--stitch-contained-base-flanks-right-policy shortest-if-window",
                 replay_result["swissprot_candidate_replay_command"],
             )
@@ -373,6 +420,30 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             )
             self.assertTrue(
                 Path(replay_result["swissprot_candidate_replay_stitch_audit"]).exists()
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_left_policy_longest_groups"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_left_policy_shortest_groups"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_left_outlier_records"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_left_outlier_record_bases"
+                ],
+                "0",
             )
             self.assertEqual(
                 replay_result[

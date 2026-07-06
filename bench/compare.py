@@ -794,6 +794,41 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-left-policy",
+        choices=[
+            "longest",
+            "shortest",
+            "shortest-if-window",
+            "shortest-if-terminal-window",
+        ],
+        default="longest",
+        help=(
+            "left-flank choice for Swiss-Prot contained-base replay stitching; "
+            "shortest is conservative and shortest-if-window only becomes "
+            "conservative within a configured left-flank length window. "
+            "shortest-if-terminal-window also requires read-terminal prefix "
+            "proxy fields to match the observed left flanks"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-left-window-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum shortest left-flank length for shortest-if-window "
+            "Swiss-Prot replay stitching"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-left-window-max-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum longest left-flank length for shortest-if-window "
+            "Swiss-Prot replay stitching"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy",
         choices=[
             "longest",
@@ -5955,6 +5990,42 @@ def run_swissprot_candidate_replay(
                 str(stitch_audit_path),
             ]
         )
+        left_policy = getattr(
+            args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy",
+            "longest",
+        )
+        if left_policy != "longest":
+            cmd.extend(
+                [
+                    "--stitch-contained-base-flanks-left-policy",
+                    left_policy,
+                ]
+            )
+            min_bases = getattr(
+                args,
+                "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_min_bases",
+                0,
+            )
+            max_bases = getattr(
+                args,
+                "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_window_max_bases",
+                0,
+            )
+            if min_bases:
+                cmd.extend(
+                    [
+                        "--stitch-contained-base-flanks-left-window-min-bases",
+                        str(min_bases),
+                    ]
+                )
+            if max_bases:
+                cmd.extend(
+                    [
+                        "--stitch-contained-base-flanks-left-window-max-bases",
+                        str(max_bases),
+                    ]
+                )
         right_policy = getattr(
             args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy",
@@ -8771,6 +8842,10 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitched_selected_records",
             "swissprot_candidate_replay_stitched_selected_bases",
             "swissprot_candidate_replay_stitched_selected_added_bases",
+            "swissprot_candidate_replay_stitched_selected_left_policy_longest_groups",
+            "swissprot_candidate_replay_stitched_selected_left_policy_shortest_groups",
+            "swissprot_candidate_replay_stitched_selected_left_outlier_records",
+            "swissprot_candidate_replay_stitched_selected_left_outlier_record_bases",
             "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups",
             "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
             "swissprot_candidate_replay_stitched_selected_right_outlier_records",
@@ -9859,6 +9934,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_records",
         "swissprot_candidate_replay_stitched_selected_bases",
         "swissprot_candidate_replay_stitched_selected_added_bases",
+        "swissprot_candidate_replay_stitched_selected_left_policy_longest_groups",
+        "swissprot_candidate_replay_stitched_selected_left_policy_shortest_groups",
+        "swissprot_candidate_replay_stitched_selected_left_outlier_records",
+        "swissprot_candidate_replay_stitched_selected_left_outlier_record_bases",
         "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups",
         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
         "swissprot_candidate_replay_stitched_selected_right_outlier_records",
@@ -10150,6 +10229,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_materialized_selected_records",
         "swissprot_candidate_replay_dropped_selected_contained_records",
         "swissprot_candidate_replay_stitched_selected_records",
+        "swissprot_candidate_replay_stitched_selected_left_policy_longest_groups",
+        "swissprot_candidate_replay_stitched_selected_left_policy_shortest_groups",
+        "swissprot_candidate_replay_stitched_selected_left_outlier_records",
+        "swissprot_candidate_replay_stitched_selected_left_outlier_record_bases",
         "swissprot_candidate_replay_stitched_selected_right_policy_longest_groups",
         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
         "swissprot_candidate_replay_stitched_selected_right_outlier_records",
