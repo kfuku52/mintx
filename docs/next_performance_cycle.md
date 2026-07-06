@@ -6,6 +6,41 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 397 turns the Cycle396 rejected-source probe into an opt-in guarded
+  source-filter relaxation. `bench/materialize_terminal_read_overlap_extensions.py`
+  now accepts
+  `--source-records-from-rejected-protein-supported-metadata-probes`; it first
+  runs the rejected protein-supported metadata-source probe audit, then promotes
+  only sources with at least one emitted read-derived target row and zero
+  rejected probe rows into `--source-record`. The raw derived-target audit keeps
+  the seed-probe annotations, so promoted sources remain distinguishable from
+  normal gap/side-passing seeds.
+
+  The Cycle397 smoke keeps the Cycle396 strict gates and enables the guarded
+  promotion. The rejected tx8 source
+  `cycle373_margin_partial_terminal_extension_1` has two emitted probe rows and
+  zero rejected probe rows, so it is promoted into the source filter alongside
+  `cycle372_margin_partial_terminal_extension_3`. Selection remains unchanged:
+  the selector still chooses the same three output-changing rows, precision
+  stays `1.0000`, full+contained recall stays `1.0000`, and tx8 remains
+  gap-free. This is the desired safety behavior for the first replay-facing
+  relaxation: widen the candidate source set only when the probe evidence is
+  clean, then let the existing selector reject redundant/less useful paths.
+
+  The cycle-numbered performance table is
+  `work/cycle397-rejected-probe-promoted-source-smoke/cycle397_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | source_filters | promoted_probe_sources | probe_rows | selected_rows | selected_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
+  | 387 | Cycle387 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | n/a | n/a | n/a | 3 | 90 | 0 | yes |
+  | 396 | Cycle396 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | cycle372_margin_partial_terminal_extension_3 | n/a | 3 | 3 | 90 | 0 | yes |
+  | 397 | Cycle397 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | cycle372_margin_partial_terminal_extension_3;cycle373_margin_partial_terminal_extension_1 | cycle373_margin_partial_terminal_extension_1 | 5 | 3 | 90 | 0 | yes |
+
+  Next, apply this guarded source-promotion path to a broader residual surface
+  and add a selector-level report that explains why promoted sources are not
+  selected, starting with duplicate source/read/sequence and contained-path
+  rejection classes.
+
 - Cycle 396 adds an audit-only probe for protein-supported metadata sources
   rejected by the source-seed gap/side filters. The materializer now accepts
   `--audit-rejected-protein-supported-metadata-sources`; when read-derived
@@ -35,10 +70,9 @@ The local smoke dataset still shows the intended engineering profile:
   | 395 | Cycle395 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 3 | 0 | n/a | 3 | 90 | 0 | yes |
   | 396 | Cycle396 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 6 | 3 | cycle373_margin_partial_terminal_extension_1 | 3 | 90 | 0 | yes |
 
-  Next, use the probe source summary to decide whether a narrowly guarded
-  selection relaxation should be allowed for rejected protein-supported sources:
-  require emitted target-tail audit rows, zero audit rejection rows, and no
-  selected-row overlap before permitting any replay-changing candidate.
+  Cycle397 then promoted clean rejected-source probes into the source filter
+  under an explicit opt-in guard while leaving output selection unchanged.
+
 
 - Cycle 395 adds a source-seed audit for protein-supported metadata seeding.
   `bench/materialize_terminal_read_overlap_extensions.py` now accepts

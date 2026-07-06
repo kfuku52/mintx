@@ -267,6 +267,12 @@ SUMMARY_FIELDS = [
     "protein_supported_metadata_source_audit_side_filter_failed_rows",
     "protein_supported_metadata_source_audit_no_protein_rows",
     "audit_rejected_protein_supported_metadata_sources",
+    "source_records_from_rejected_protein_supported_metadata_probes",
+    "rejected_protein_supported_metadata_probe_source_records",
+    "rejected_protein_supported_metadata_probe_audit_rows",
+    "rejected_protein_supported_metadata_probe_emitted_rows",
+    "rejected_protein_supported_metadata_probe_rejected_rows",
+    "rejected_protein_supported_metadata_probe_promoted_source_records",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -368,6 +374,15 @@ def main() -> int:
         help=(
             "add protein-supported metadata sources rejected by the source seed "
             "gap/side filters to the read-derived target audit only"
+        ),
+    )
+    parser.add_argument(
+        "--source-records-from-rejected-protein-supported-metadata-probes",
+        action="store_true",
+        help=(
+            "promote rejected protein-supported metadata sources into "
+            "--source-record filters only when their read-derived target probe "
+            "has at least one emitted row and no rejected rows"
         ),
     )
     parser.add_argument(
@@ -916,6 +931,35 @@ def main() -> int:
         if args.derive_terminal_targets_from_read_kmers
         else Counter()
     )
+    rejected_probe_audit_rows: list[dict[str, str]] = []
+    rejected_probe_source_records: list[str] = []
+    rejected_probe_promoted_source_records: list[str] = []
+    if args.source_records_from_rejected_protein_supported_metadata_probes:
+        rejected_probe_audit_rows = derived_terminal_target_audit_rows(
+            components,
+            terminal_target_protein_support,
+            oriented_target_read_support,
+            args,
+        )
+        rejected_probe_source_records = rejected_probe_source_records_from_audit(
+            rejected_probe_audit_rows
+        )
+        rejected_probe_promoted_source_records = (
+            promotable_rejected_probe_source_records(rejected_probe_audit_rows)
+        )
+        args.source_record = sorted(
+            set(args.source_record or [])
+            | set(rejected_probe_promoted_source_records)
+        )
+    args.rejected_protein_supported_metadata_probe_source_records = (
+        rejected_probe_source_records
+    )
+    args.rejected_protein_supported_metadata_probe_promoted_source_records = (
+        rejected_probe_promoted_source_records
+    )
+    args.rejected_protein_supported_metadata_probe_audit_rows = (
+        rejected_probe_audit_rows
+    )
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
     component_novel_pair_support = read_kmer_pair_counts(pairs, args.component_kmer_k)
     pass_bases = overlap_pass_bases(args)
@@ -1210,6 +1254,12 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error(
                 "--audit-rejected-protein-supported-metadata-sources requires "
                 "--source-records-from-protein-supported-metadata"
+            )
+    if args.source_records_from_rejected_protein_supported_metadata_probes:
+        if not args.audit_rejected_protein_supported_metadata_sources:
+            parser.error(
+                "--source-records-from-rejected-protein-supported-metadata-probes "
+                "requires --audit-rejected-protein-supported-metadata-sources"
             )
 
 
@@ -1621,12 +1671,15 @@ def derived_terminal_target_audit_rows(
             args,
         )
     }
-    probe_source_records = protein_supported_metadata_source_probe_records(
+    probe_source_records = rejected_protein_supported_metadata_probe_source_records(
         seed_audit_by_source,
-        source_records,
         args,
     )
-    audit_source_records = source_records | probe_source_records
+    audit_source_records = source_records | (
+        probe_source_records - source_records
+        if args.audit_rejected_protein_supported_metadata_sources
+        else set()
+    )
     for record in records:
         if audit_source_records and record.name not in audit_source_records:
             continue
@@ -1677,20 +1730,52 @@ def derived_terminal_target_audit_rows(
     return rows
 
 
-def protein_supported_metadata_source_probe_records(
+def rejected_protein_supported_metadata_probe_source_records(
     seed_audit_by_source: dict[str, dict[str, str]],
-    source_records: set[str],
     args: argparse.Namespace,
 ) -> set[str]:
-    if not args.audit_rejected_protein_supported_metadata_sources:
+    if not (
+        args.audit_rejected_protein_supported_metadata_sources
+        or args.source_records_from_rejected_protein_supported_metadata_probes
+    ):
         return set()
     return {
         source
         for source, row in seed_audit_by_source.items()
-        if source not in source_records
-        and row.get("protein_supported") == "true"
+        if row.get("protein_supported") == "true"
         and row.get("seed_selected") != "true"
     }
+
+
+def rejected_probe_source_records_from_audit(
+    audit_rows: list[dict[str, str]],
+) -> list[str]:
+    return sorted(
+        {
+            row.get("source_record", "")
+            for row in audit_rows
+            if row.get("source_metadata_seed_probe") == "true"
+            and row.get("source_record", "")
+        }
+    )
+
+
+def promotable_rejected_probe_source_records(
+    audit_rows: list[dict[str, str]],
+) -> list[str]:
+    grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in audit_rows:
+        if row.get("source_metadata_seed_probe") == "true":
+            grouped[row.get("source_record", "")].append(row)
+    promoted: list[str] = []
+    for source, rows in grouped.items():
+        if not source:
+            continue
+        emitted_rows = sum(row.get("target_emitted") == "true" for row in rows)
+        rejected_rows = sum(row.get("target_emitted") != "true" for row in rows)
+        if emitted_rows > 0 and rejected_rows == 0:
+            promoted.append(source)
+    return sorted(promoted)
 
 
 def derived_terminal_target_audit_row(
@@ -3475,6 +3560,52 @@ def summary_row(
         "audit_rejected_protein_supported_metadata_sources": str(
             args.audit_rejected_protein_supported_metadata_sources
         ).lower(),
+        "source_records_from_rejected_protein_supported_metadata_probes": str(
+            args.source_records_from_rejected_protein_supported_metadata_probes
+        ).lower(),
+        "rejected_protein_supported_metadata_probe_source_records": ";".join(
+            getattr(
+                args,
+                "rejected_protein_supported_metadata_probe_source_records",
+                [],
+            )
+        ),
+        "rejected_protein_supported_metadata_probe_audit_rows": str(
+            len(
+                getattr(
+                    args,
+                    "rejected_protein_supported_metadata_probe_audit_rows",
+                    [],
+                )
+            )
+        ),
+        "rejected_protein_supported_metadata_probe_emitted_rows": str(
+            sum(
+                row.get("target_emitted") == "true"
+                for row in getattr(
+                    args,
+                    "rejected_protein_supported_metadata_probe_audit_rows",
+                    [],
+                )
+            )
+        ),
+        "rejected_protein_supported_metadata_probe_rejected_rows": str(
+            sum(
+                row.get("target_emitted") != "true"
+                for row in getattr(
+                    args,
+                    "rejected_protein_supported_metadata_probe_audit_rows",
+                    [],
+                )
+            )
+        ),
+        "rejected_protein_supported_metadata_probe_promoted_source_records": ";".join(
+            getattr(
+                args,
+                "rejected_protein_supported_metadata_probe_promoted_source_records",
+                [],
+            )
+        ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
         "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
         "allow_terminal_target_tail_completion": str(
