@@ -18,6 +18,7 @@ CANDIDATE_FIELDS = [
     "gene_id",
     "transcript",
     "guard_roles",
+    "target_status",
     "status",
     "terminal_action",
     "terminal_side",
@@ -62,6 +63,10 @@ SUMMARY_FIELDS = [
     "selected_safe_rows",
     "selected_regression_review_rows",
     "selected_calibration_rows",
+    "full_status_candidate_rows",
+    "full_status_positive_margin_rows",
+    "full_status_positive_margin_min_anchor_overlap_rows",
+    "full_status_positive_margin_non_min_anchor_overlap_rows",
     "positive_support_margin_rows",
     "positive_distant_support_margin_rows",
     "positive_margin_rows",
@@ -576,6 +581,7 @@ def candidate_row(
         "gene_id": row.get("gene_id", ""),
         "transcript": row.get("transcript", ""),
         "guard_roles": row.get("guard_roles", ""),
+        "target_status": row.get("status", ""),
         "status": status,
         "terminal_action": row.get("terminal_action", ""),
         "terminal_side": row.get("terminal_side", ""),
@@ -681,6 +687,29 @@ def summary_row(
         "selected_safe_rows": str(count_role(selected, "safe")),
         "selected_regression_review_rows": str(count_role(selected, "regression_review")),
         "selected_calibration_rows": str(count_role(selected, "calibration")),
+        "full_status_candidate_rows": str(count_target_status(selected, "full")),
+        "full_status_positive_margin_rows": str(
+            sum(
+                row.get("target_status") == "full" and positive_margin(row)
+                for row in selected
+            )
+        ),
+        "full_status_positive_margin_min_anchor_overlap_rows": str(
+            sum(
+                row.get("target_status") == "full"
+                and positive_margin(row)
+                and min_anchor_overlap(row, args.min_anchor)
+                for row in selected
+            )
+        ),
+        "full_status_positive_margin_non_min_anchor_overlap_rows": str(
+            sum(
+                row.get("target_status") == "full"
+                and positive_margin(row)
+                and non_min_anchor_overlap(row, args.min_anchor)
+                for row in selected
+            )
+        ),
         "positive_support_margin_rows": str(
             sum(parse_int(row.get("support_margin", "0")) > 0 for row in selected)
         ),
@@ -860,6 +889,10 @@ def empty_support() -> ExtensionSupport:
 
 def count_role(rows: list[dict[str, str]], role: str) -> int:
     return sum(role in row.get("guard_roles", "").split(";") for row in rows)
+
+
+def count_target_status(rows: list[dict[str, str]], status: str) -> int:
+    return sum(row.get("target_status") == status for row in rows)
 
 
 def positive_margin(row: dict[str, str]) -> bool:

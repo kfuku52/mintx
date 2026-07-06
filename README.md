@@ -553,8 +553,15 @@ calibration candidates plus left/right activity, so a short terminal gain can
 be checked before stitching the extension back onto a longer partial bridge.
 The summary also splits positive-margin candidates whose overlap is only at the
 configured min-anchor from non-min-anchor overlaps, including recursive and
-left/right counts. Use those columns to promote stronger terminal extensions
-before considering min-anchor-only rows.
+left/right counts. Candidate rows preserve the source per-transcript status in
+`target_status`, and the summary reports full-status candidate counts so
+full-residual polishing can be audited separately from ordinary partial rescue.
+Use those columns to promote stronger terminal extensions before considering
+min-anchor-only rows.
+Use `bench/materialize_partial_terminal_extensions.py --reject-full-status-min-overlap-candidates`
+when replaying full-status terminal-polishing rows; this keeps a read-kmer-safe
+candidate whose overlap is only at the configured minimum from silently adding
+uncontained sequence.
 Use `bench/probe_partial_terminal_walk_extensions.py` when exact read-overlap
 terminal extension is exhausted but a boundary k-mer still has a unique read
 graph continuation. It builds a compact read de Bruijn graph, walks a left or

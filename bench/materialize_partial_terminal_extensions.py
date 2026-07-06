@@ -88,6 +88,7 @@ SUMMARY_FIELDS = [
     "filtered_materialized_partial_terminal_source_rows",
     "filtered_branch_rows",
     "filtered_overlap_rows",
+    "filtered_full_status_min_overlap_rows",
     "filtered_extension_bases_rows",
     "filtered_gap_closed_rows",
     "filtered_gap_closed_bases_rows",
@@ -190,6 +191,7 @@ SUMMARY_FIELDS = [
     "transcript_filters",
     "terminal_record_filters",
     "terminal_record_prefix_filters",
+    "reject_full_status_min_overlap_candidates",
     "allow_read_kmer_safe",
     "allow_near_closed_read_kmer_safe",
     "allow_exact_closed_read_kmer_safe_terminal_extension",
@@ -1464,6 +1466,14 @@ def main() -> int:
         help="require each candidate row to have at least this terminal overlap before grouping",
     )
     parser.add_argument(
+        "--reject-full-status-min-overlap-candidates",
+        action="store_true",
+        help=(
+            "reject full-status terminal-polishing rows whose overlap is only at "
+            "the configured --min-candidate-overlap-bases floor"
+        ),
+    )
+    parser.add_argument(
         "--max-candidate-extension-bases",
         type=int,
         default=-1,
@@ -2145,6 +2155,18 @@ def materialize(
                 )
             )
             continue
+        if full_status_min_overlap_candidate(row, args):
+            applied_rows.append(
+                report_row(
+                    row,
+                    "",
+                    "filtered_full_status_min_overlap",
+                    "reject_full_status_min_overlap_candidates",
+                    safety,
+                    component_novel_evidence,
+                )
+            )
+            continue
         if (
             args.max_candidate_extension_bases >= 0
             and candidate_extension_bases(row) > args.max_candidate_extension_bases
@@ -2765,6 +2787,19 @@ def left_near_full_singleton_read_kmer_safe_terminal_extension(
         and remaining
         <= args.max_left_near_full_singleton_read_kmer_safe_gap_remaining_bases
         and candidate_gap_overrun_bases(row) == 0
+    )
+
+
+def full_status_min_overlap_candidate(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    return (
+        args.reject_full_status_min_overlap_candidates
+        and row.get("target_status", "") == "full"
+        and args.min_candidate_overlap_bases > 0
+        and parse_int(row.get("overlap_bases", "0"))
+        <= args.min_candidate_overlap_bases
     )
 
 
@@ -3916,6 +3951,9 @@ def summary_row(
         ),
         "filtered_branch_rows": str(counts.get("filtered_branch", 0)),
         "filtered_overlap_rows": str(counts.get("filtered_overlap", 0)),
+        "filtered_full_status_min_overlap_rows": str(
+            counts.get("filtered_full_status_min_overlap", 0)
+        ),
         "filtered_extension_bases_rows": str(counts.get("filtered_extension_bases", 0)),
         "filtered_gap_closed_rows": str(counts.get("filtered_gap_closed", 0)),
         "filtered_gap_closed_bases_rows": str(
@@ -4233,6 +4271,9 @@ def summary_row(
         "transcript_filters": ";".join(args.transcript),
         "terminal_record_filters": ";".join(args.terminal_record),
         "terminal_record_prefix_filters": ";".join(args.terminal_record_prefix),
+        "reject_full_status_min_overlap_candidates": (
+            "true" if args.reject_full_status_min_overlap_candidates else "false"
+        ),
         "allow_read_kmer_safe": "true" if args.allow_read_kmer_safe else "false",
         "allow_near_closed_read_kmer_safe": (
             "true" if args.allow_near_closed_read_kmer_safe else "false"

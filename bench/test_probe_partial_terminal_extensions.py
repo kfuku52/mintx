@@ -81,6 +81,8 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "1")
             self.assertEqual(summary_row["selected_safe_rows"], "1")
             self.assertEqual(summary_row["positive_support_margin_rows"], "1")
+            self.assertEqual(summary_row["full_status_candidate_rows"], "0")
+            self.assertEqual(summary_row["full_status_positive_margin_rows"], "0")
             self.assertEqual(summary_row["positive_distant_support_margin_rows"], "1")
             self.assertEqual(summary_row["positive_margin_rows"], "1")
             self.assertEqual(summary_row["gap_closed_rows"], "1")
@@ -125,10 +127,10 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             component.write_text(">rec1 len=8\nAAAACCCC\n")
             targets = root / "targets.tsv"
             targets.write_text(
-                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "label\tgene_id\ttranscript\tguard_roles\tstatus\tterminal_side\tgap_bases\t"
                 "terminal_record\trecord_orientation\tterminal_action\t"
                 "interval_coverage\tkmer_coverage\n"
-                "seedA\tgene1\ttx1\tsafe\tright\t4\t"
+                "seedA\tgene1\ttx1\tsafe\tfull\tright\t4\t"
                 "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
             )
             reads = root / "reads.fq"
@@ -161,10 +163,23 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             )
 
             row = read_tsv(out)[0]
+            self.assertEqual(row["target_status"], "full")
+            self.assertEqual(row["status"], "candidate")
             self.assertEqual(row["overlap_bases"], "4")
 
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["full_status_candidate_rows"], "1")
+            self.assertEqual(summary_row["full_status_positive_margin_rows"], "1")
+            self.assertEqual(
+                summary_row["full_status_positive_margin_min_anchor_overlap_rows"], "0"
+            )
+            self.assertEqual(
+                summary_row[
+                    "full_status_positive_margin_non_min_anchor_overlap_rows"
+                ],
+                "1",
+            )
             self.assertEqual(summary_row["min_anchor_overlap_rows"], "0")
             self.assertEqual(summary_row["positive_margin_min_anchor_overlap_rows"], "0")
             self.assertEqual(

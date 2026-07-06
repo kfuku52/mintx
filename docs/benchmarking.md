@@ -51,6 +51,102 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle379 extends the full-residual terminal polishing audit. First,
+`bench/probe_partial_terminal_extensions.py` now carries the source
+per-transcript status forward as `target_status` and reports full-status
+candidate counts, including positive-margin min-anchor and non-min-anchor
+subsets. Second, `bench/materialize_partial_terminal_extensions.py` adds
+`--reject-full-status-min-overlap-candidates`, a disabled-by-default guard that
+rejects `target_status=full` rows whose terminal overlap is only at the
+configured `--min-candidate-overlap-bases` floor.
+
+Starting from Cycle378, two full-status terminal targets remain above the 25 bp
+reporting floor: tx3 left `142` bp and tx8 right `90` bp. The Cycle379 probe
+finds two full-status candidates. The tx3 left row has strong read support
+(`read_support=4`, support and distant-support margins `4`, no conflicts, exact
+25-mer read-kmer safety) but only a min-anchor overlap (`25` bp at
+`--min-candidate-overlap-bases 25`). An unguarded diagnostic materialization of
+that row adds `50` bases but produces one uncontained/chimeric record:
+k-mer precision falls to `0.9986`, uncontained records rise to `1`, and
+`path_chimeric_rate` rises to `0.0769`. The guarded Cycle379 replay rejects
+the same row as `filtered_full_status_min_overlap` and leaves the Cycle378
+assembly unchanged.
+
+The official Cycle379 replay keeps full+contained recall at `1.0000`, partial
+recall at `0.0000`, interval_75 recall and precision at `1.0000`, and
+uncontained/chimeric records at `0`. Mean transcript coverage and k-mer recall
+remain at Cycle378 levels (`0.9717` and `0.9638`) because the only strong
+remaining full-status candidate is unsafe under the new guard. This cycle is a
+safety improvement rather than a recall/coverage gain.
+
+The cycle-numbered performance table is
+`work/cycle379-full-residual-left-smoke/cycle379_performance_summary.tsv`.
+Cycle369 is the traceable 10-cycle historical baseline for this report.
+Cycle378 and Cycle379 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | uncontained | chimeric | full-status gap bases | full-status candidates | filtered min-overlap rows | unguarded uncontained | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 369 | Cycle369 | 10-cycle historical baseline | join replay partial targets to selected Swiss-Prot stitch records | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | n/a | n/a | n/a | n/a | yes |
+| 378 | Cycle378 | direct previous cycle | target full-status residual terminal gaps and materialize tx3 near-exact right extension | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 232 | n/a | 0 | n/a | yes |
+| 379 | Cycle379 | current cycle | guard full-status min-overlap terminal polishing candidates after unsafe tx3-left diagnostic | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 232 | 2 | 1 | 1 | yes |
+
+Cycle379 verification commands:
+
+```bash
+python3 -m py_compile bench/probe_partial_terminal_extensions.py \
+  bench/materialize_partial_terminal_extensions.py \
+  bench/test_probe_partial_terminal_extensions.py \
+  bench/test_materialize_partial_terminal_extensions.py
+python3 -m unittest bench/test_probe_partial_terminal_extensions.py \
+  bench/test_materialize_partial_terminal_extensions.py
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle378-full-residual-smoke/mintx.post_cycle378_full_residual_terminal_targets.tsv \
+  --component-fasta work/cycle378-full-residual-smoke/mintx.full_residual_right_extension_replay.fa \
+  --label cycle378 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 80 --max-extension-bases 120 \
+  --out work/cycle379-full-residual-left-smoke/mintx.post_cycle378_full_residual_terminal_extensions.tsv \
+  --summary-out work/cycle379-full-residual-left-smoke/mintx.post_cycle378_full_residual_terminal_extensions.summary.tsv
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle378-full-residual-smoke/mintx.full_residual_right_extension_replay.fa \
+  --terminal-extensions work/cycle379-full-residual-left-smoke/mintx.post_cycle378_full_residual_terminal_extensions.tsv \
+  --label cycle378 --candidate-id partial_terminal_extension_1 \
+  --side left --transcript tx3 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --no-require-safe --allow-read-kmer-safe --read-kmer-safety-k 25 \
+  --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 4 \
+  --min-candidate-support-margin 4 \
+  --min-candidate-distant-support-margin 4 \
+  --min-candidate-overlap-bases 25 \
+  --reject-full-status-min-overlap-candidates \
+  --max-candidate-extension-bases 60 \
+  --min-candidate-gap-closed-fraction 0.35 \
+  --max-candidate-gap-overrun-bases 0 \
+  --max-candidate-gap-remaining-bases 100 \
+  --suppress-extended-terminal-records \
+  --record-prefix cycle379_guarded_full_residual_left_extension \
+  --out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.fa \
+  --applied-out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.applied.tsv \
+  --selected-out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.selected.tsv \
+  --summary-out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.fa \
+  --out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.per_transcript.tsv \
+  --per-record-out work/cycle379-full-residual-left-smoke/mintx.guarded_full_residual_left_extension_replay.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle378 extends `bench/summarize_partial_terminal_targets.py` so terminal-gap
 target summaries are status-aware. The tool now accepts `--status full` or
 `--status partial` filters and reports target/terminal-target counts split by
