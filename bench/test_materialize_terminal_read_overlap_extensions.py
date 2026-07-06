@@ -1801,6 +1801,118 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ["gapped", "closed"],
             )
 
+            stitched_out = root / "stitched.tsv"
+            stitched_summary = root / "stitched.summary.tsv"
+            stitched_replay = root / "stitched.replay.fa"
+            stitched_stitch_summary = root / "stitched.stitch_summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--source-records-from-protein-supported-metadata",
+                    "--min-protein-supported-metadata-source-gap-bases",
+                    "1",
+                    "--audit-rejected-protein-supported-metadata-sources",
+                    "--source-records-from-rejected-protein-supported-metadata-probes",
+                    "--allow-promoted-probe-kmer-redundant-read-overlap-extensions",
+                    "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions",
+                    "--stitch-promoted-probe-confirmed-sources",
+                    "--min-promoted-probe-confirmed-source-stitch-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-mate-source-kmers",
+                    "3",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--min-derived-terminal-target-tail-bases",
+                    "1",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "4",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(stitched_out),
+                    "--summary-out",
+                    str(stitched_summary),
+                    "--promoted-probe-source-stitch-summary-out",
+                    str(stitched_stitch_summary),
+                    "--replay-out",
+                    str(stitched_replay),
+                ],
+                check=True,
+            )
+            stitched_summary_row = read_tsv(stitched_summary)[0]
+            self.assertEqual(
+                stitched_summary_row["stitch_promoted_probe_confirmed_sources"],
+                "true",
+            )
+            self.assertEqual(
+                stitched_summary_row["promoted_probe_source_stitch_selected_rows"],
+                "1",
+            )
+            self.assertEqual(
+                stitched_summary_row["promoted_probe_source_stitch_bases"],
+                "12",
+            )
+            self.assertEqual(
+                stitched_summary_row["promoted_probe_source_stitch_added_bases"],
+                "4",
+            )
+            stitched_rows = read_tsv(stitched_stitch_summary)
+            selected_stitches = [
+                row for row in stitched_rows if row["selected"] == "true"
+            ]
+            self.assertEqual(len(selected_stitches), 1)
+            self.assertEqual(selected_stitches[0]["source_record"], "closed")
+            self.assertEqual(selected_stitches[0]["partner_record"], "gapped")
+            self.assertEqual(
+                selected_stitches[0]["materialized_record"],
+                "promoted_probe_confirmed_source_stitch_1",
+            )
+            self.assertEqual(selected_stitches[0]["overlap_bases"], "4")
+            self.assertEqual(selected_stitches[0]["stitched_bases"], "12")
+            self.assertEqual(selected_stitches[0]["added_bases"], "4")
+            self.assertEqual(
+                selected_stitches[0]["shared_target_records"],
+                "target1",
+            )
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(stitched_replay)],
+                ["gapped", "closed", "promoted_probe_confirmed_source_stitch_1"],
+            )
+
     def test_zero_novel_terminal_extension_can_reject_existing_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

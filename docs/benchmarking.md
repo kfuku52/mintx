@@ -51,6 +51,59 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle403 turns the Cycle402 promoted-confirmation bookkeeping into an opt-in
+materialization step. `bench/materialize_terminal_read_overlap_extensions.py`
+now accepts `--stitch-promoted-probe-confirmed-sources`, which looks at
+non-materializing promoted probe confirmations, finds replay records with the
+same confirmed target metadata, and appends a new replay record only when the
+confirmed source and partner have an exact suffix/prefix overlap of at least
+`--min-promoted-probe-confirmed-source-stitch-overlap-bases`. The stitch rows
+are written with `--promoted-probe-source-stitch-summary-out`, including the
+source, partner, shared targets, overlap, added bases, and selected materialized
+record name.
+
+On the tiny Swiss-Prot tx8 smoke, this selects one stitch:
+`cycle373_margin_partial_terminal_extension_1 + terminal_read_overlap_extension_3`
+with a `786` bp exact overlap, producing
+`promoted_probe_confirmed_source_stitch_1` of length `1122`. This converts tx8
+from interval-covered-by-two-records into a single exact full record. The
+headline interval full+contained metric was already saturated at `1.0000`, but
+the stricter single-record metrics move from `0.0000` to `0.1250` for
+`path_exact_recall`, `path_full_recall`, and
+`truth_contained_in_assembly_recall`, with k-mer precision still `1.0000`,
+uncontained contigs `0`, and chimeric rate `0.0000`.
+
+The cycle-numbered performance table is
+`work/cycle403-promoted-confirmed-source-stitch-smoke/cycle403_performance_summary.tsv`.
+Cycle393 is the traceable 10-cycle historical baseline for this report.
+Cycle402 and Cycle403 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | path exact | path full | truth contained | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | uncontained | records | bases | selected confirmation rows | stitch rows | stitch bases | stitch added bases | tx8 gap |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 393 | Cycle393 | 10-cycle historical baseline | collapse per-pass read-derived target audits into per-source summaries with selected-row links | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 13 | 10440 | n/a | n/a | n/a | n/a | 0 |
+| 402 | Cycle402 | direct previous cycle | write source/target confirmation summary rows for promoted zero-novel read-overlap evidence without changing replay FASTA | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 13 | 10440 | 1 | n/a | n/a | n/a | 0 |
+| 403 | Cycle403 | current cycle | append same-target exact-overlap stitches from promoted confirmation evidence to convert tx8 into a single full record | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 14 | 11562 | 1 | 1 | 1122 | 172 | 0 |
+
+Cycle403 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle403-promoted-confirmed-source-stitch-smoke/mintx.promoted_confirmed_source_stitch.replay.fa \
+  --out work/cycle403-promoted-confirmed-source-stitch-smoke/mintx.promoted_confirmed_source_stitch.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle403-promoted-confirmed-source-stitch-smoke/mintx.promoted_confirmed_source_stitch.per_transcript.tsv \
+  --per-record-out work/cycle403-promoted-confirmed-source-stitch-smoke/mintx.promoted_confirmed_source_stitch.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle402 adds a source-level bookkeeping sidecar for promoted
 k-mer-redundant read-overlap confirmations. Cycle401 could select the
 strongly anchored zero-novel promoted read-overlap as non-materializing

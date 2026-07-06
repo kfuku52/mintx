@@ -260,6 +260,34 @@ PROMOTED_PROBE_CONFIRMATION_SUMMARY_FIELDS = [
     "confirmed_without_replay_mutation",
 ]
 
+PROMOTED_PROBE_CONFIRMATION_STITCH_FIELDS = [
+    "label",
+    "stitch_id",
+    "status",
+    "materialization_ready",
+    "selected",
+    "reject_reason",
+    "materialized_record",
+    "source_record",
+    "partner_record",
+    "terminal_side",
+    "stitch_order",
+    "source_metadata_terminal_target_records",
+    "partner_metadata_terminal_target_records",
+    "confirmed_target_records",
+    "shared_target_records",
+    "overlap_bases",
+    "source_bases",
+    "partner_bases",
+    "stitched_bases",
+    "added_bases",
+    "confirmation_bases",
+    "confirmation_reads",
+    "max_chain_mate_source_kmers",
+    "min_read_support_fraction",
+    "stitch_sequence",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -370,6 +398,15 @@ SUMMARY_FIELDS = [
     "promoted_probe_source_confirmation_summary_rows",
     "promoted_probe_source_confirmation_summary_bases",
     "promoted_probe_source_confirmation_summary_confirmed_targets",
+    "stitch_promoted_probe_confirmed_sources",
+    "min_promoted_probe_confirmed_source_stitch_overlap_bases",
+    "promoted_probe_source_stitch_summary_out",
+    "promoted_probe_source_stitch_candidate_rows",
+    "promoted_probe_source_stitch_ready_rows",
+    "promoted_probe_source_stitch_selected_rows",
+    "promoted_probe_source_stitch_bases",
+    "promoted_probe_source_stitch_added_bases",
+    "promoted_probe_source_stitch_confirmed_targets",
     "allow_promoted_probe_kmer_redundant_read_overlap_extensions",
     "confirm_promoted_probe_kmer_redundant_read_overlap_extensions",
     "selected_promoted_probe_kmer_redundant_read_overlap_rows",
@@ -1024,6 +1061,24 @@ def main() -> int:
     parser.add_argument("--promoted-probe-source-selection-summary-out", type=Path)
     parser.add_argument("--promoted-probe-source-gate-diagnostic-out", type=Path)
     parser.add_argument("--promoted-probe-source-confirmation-summary-out", type=Path)
+    parser.add_argument("--promoted-probe-source-stitch-summary-out", type=Path)
+    parser.add_argument(
+        "--stitch-promoted-probe-confirmed-sources",
+        action="store_true",
+        help=(
+            "append exact suffix/prefix stitches from non-materializing promoted "
+            "probe confirmations to same-target replay records"
+        ),
+    )
+    parser.add_argument(
+        "--min-promoted-probe-confirmed-source-stitch-overlap-bases",
+        type=int,
+        default=80,
+        help=(
+            "minimum exact source/partner overlap required by "
+            "--stitch-promoted-probe-confirmed-sources"
+        ),
+    )
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
@@ -1103,13 +1158,22 @@ def main() -> int:
     promoted_probe_selection_summary_rows = (
         promoted_probe_source_selection_summary_rows(rows, selected, args)
     )
+    promoted_probe_confirmation_summary_rows = (
+        promoted_probe_source_confirmation_summary_rows(selected, args)
+    )
+    promoted_probe_stitch_rows = promoted_probe_source_confirmation_stitch_rows(
+        selected,
+        replay_records,
+        args,
+    )
+    promoted_probe_stitch_records = promoted_probe_confirmation_stitch_records(
+        promoted_probe_stitch_rows
+    )
+    replay_records = replay_records + promoted_probe_stitch_records
     promoted_probe_gate_diagnostic_rows = promoted_probe_source_gate_diagnostic_rows(
         rows,
         replay_records,
         args,
-    )
-    promoted_probe_confirmation_summary_rows = (
-        promoted_probe_source_confirmation_summary_rows(selected, args)
     )
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
@@ -1155,8 +1219,17 @@ def main() -> int:
             promoted_probe_confirmation_summary_rows,
             PROMOTED_PROBE_CONFIRMATION_SUMMARY_FIELDS,
         )
+    if args.promoted_probe_source_stitch_summary_out:
+        write_tsv(
+            args.promoted_probe_source_stitch_summary_out,
+            promoted_probe_stitch_rows,
+            PROMOTED_PROBE_CONFIRMATION_STITCH_FIELDS,
+        )
     if args.fasta_out:
-        write_fasta_records(args.fasta_out, materialized_records(selected))
+        write_fasta_records(
+            args.fasta_out,
+            materialized_records(selected) + promoted_probe_stitch_records,
+        )
     if args.replay_out:
         write_fasta_records(args.replay_out, replay_records)
     write_tsv(
@@ -1173,6 +1246,7 @@ def main() -> int:
                 promoted_probe_selection_summary_rows,
                 promoted_probe_gate_diagnostic_rows,
                 promoted_probe_confirmation_summary_rows,
+                promoted_probe_stitch_rows,
                 derived_target_audit_rows,
                 derived_target_audit_summary_rows,
                 args,
@@ -1434,6 +1508,19 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions "
             "requires --allow-promoted-probe-kmer-redundant-read-overlap-extensions"
+        )
+    if args.min_promoted_probe_confirmed_source_stitch_overlap_bases <= 0:
+        parser.error(
+            "--min-promoted-probe-confirmed-source-stitch-overlap-bases "
+            "must be positive"
+        )
+    if (
+        args.stitch_promoted_probe_confirmed_sources
+        and not args.confirm_promoted_probe_kmer_redundant_read_overlap_extensions
+    ):
+        parser.error(
+            "--stitch-promoted-probe-confirmed-sources requires "
+            "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions"
         )
 
 
@@ -2471,6 +2558,279 @@ def promoted_probe_source_confirmation_summary_rows(
             }
         )
     return summaries
+
+
+def promoted_probe_source_confirmation_stitch_rows(
+    selected_rows: list[dict[str, str]],
+    replay_records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    if not args.stitch_promoted_probe_confirmed_sources:
+        return []
+
+    confirmation_rows = [
+        row
+        for row in selected_rows
+        if promoted_probe_kmer_redundant_read_overlap_confirmation(row)
+    ]
+    if not confirmation_rows:
+        return []
+
+    replay_by_name = {record.name: record for record in replay_records}
+    existing_sequences = {record.seq.upper() for record in replay_records}
+    selected_sequences: set[str] = set()
+    used_names = {record.name for record in replay_records}
+    stitch_rows: list[dict[str, str]] = []
+    next_stitch_index = 1
+    min_overlap = args.min_promoted_probe_confirmed_source_stitch_overlap_bases
+
+    for confirmation in sorted(
+        confirmation_rows,
+        key=lambda row: (
+            row.get("source_record", ""),
+            row.get("terminal_side", ""),
+            row.get("read_name", ""),
+        ),
+    ):
+        source_name = confirmation.get("source_record", "")
+        source_record = replay_by_name.get(source_name)
+        if source_record is None:
+            stitch_rows.append(
+                promoted_probe_confirmation_stitch_report_row(
+                    confirmation,
+                    None,
+                    "",
+                    "",
+                    "",
+                    "",
+                    0,
+                    "",
+                    "false",
+                    "missing_source_record",
+                    args,
+                )
+            )
+            continue
+
+        confirmed_targets = confirmed_target_records_for_confirmation(
+            confirmation,
+            source_record,
+        )
+        candidates: list[dict[str, str]] = []
+        for partner_record in replay_records:
+            if partner_record.name == source_record.name:
+                continue
+            partner_targets = set(source_metadata_terminal_target_records(partner_record))
+            shared_targets = sorted(confirmed_targets & partner_targets)
+            if not shared_targets:
+                continue
+            candidate = promoted_probe_confirmation_stitch_candidate_row(
+                confirmation,
+                source_record,
+                partner_record,
+                confirmed_targets,
+                shared_targets,
+                min_overlap,
+                existing_sequences,
+                args,
+            )
+            candidates.append(candidate)
+
+        ready_candidates = [
+            row for row in candidates if row.get("materialization_ready") == "true"
+        ]
+        selected_row: dict[str, str] | None = None
+        if ready_candidates:
+            selected_row = sorted(
+                ready_candidates,
+                key=lambda row: (
+                    -parse_int(row.get("stitched_bases", "0")),
+                    -parse_int(row.get("overlap_bases", "0")),
+                    row.get("partner_record", ""),
+                ),
+            )[0]
+            if selected_row.get("stitch_sequence", "") in selected_sequences:
+                selected_row["materialization_ready"] = "false"
+                selected_row["reject_reason"] = "duplicate_selected_stitch_sequence"
+                selected_row = None
+
+        for row in candidates:
+            if row is selected_row:
+                row["selected"] = "true"
+                row["materialized_record"] = next_promoted_probe_stitch_name(
+                    used_names,
+                    next_stitch_index,
+                )
+                used_names.add(row["materialized_record"])
+                selected_sequences.add(row.get("stitch_sequence", ""))
+                next_stitch_index += 1
+            elif row.get("materialization_ready") == "true":
+                row["materialization_ready"] = "false"
+                row["reject_reason"] = "lower_rank_same_source_confirmation"
+            stitch_rows.append(row)
+
+    for index, row in enumerate(stitch_rows, start=1):
+        row["stitch_id"] = f"promoted_probe_confirmed_source_stitch_candidate_{index}"
+    return stitch_rows
+
+
+def confirmed_target_records_for_confirmation(
+    confirmation: dict[str, str],
+    source_record: FastaRecord,
+) -> set[str]:
+    targets = (
+        split_multi_value(confirmation.get("source_metadata_terminal_target_records", ""))
+        | split_multi_value(confirmation.get("terminal_target_record", ""))
+        | set(source_metadata_terminal_target_records(source_record))
+    )
+    return {target for target in targets if target}
+
+
+def promoted_probe_confirmation_stitch_candidate_row(
+    confirmation: dict[str, str],
+    source_record: FastaRecord,
+    partner_record: FastaRecord,
+    confirmed_targets: set[str],
+    shared_targets: list[str],
+    min_overlap: int,
+    existing_sequences: set[str],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    side = confirmation.get("terminal_side", "")
+    source_sequence = source_record.seq.upper()
+    partner_sequence = partner_record.seq.upper()
+    if side == "left":
+        overlap = suffix_prefix_overlap(partner_sequence, source_sequence, 1)
+        stitch_order = "partner_then_source"
+        stitch_sequence = partner_sequence + source_sequence[overlap:]
+        added_bases = len(partner_sequence) - overlap
+    else:
+        overlap = suffix_prefix_overlap(source_sequence, partner_sequence, 1)
+        stitch_order = "source_then_partner"
+        stitch_sequence = source_sequence + partner_sequence[overlap:]
+        added_bases = len(partner_sequence) - overlap
+
+    ready = True
+    reject_reason = ""
+    if overlap < min_overlap:
+        ready = False
+        reject_reason = "short_overlap"
+    elif len(stitch_sequence) <= max(len(source_sequence), len(partner_sequence)):
+        ready = False
+        reject_reason = "not_longer_than_parts"
+    elif stitch_sequence in existing_sequences:
+        ready = False
+        reject_reason = "duplicate_replay_sequence"
+
+    return promoted_probe_confirmation_stitch_report_row(
+        confirmation,
+        source_record,
+        partner_record.name,
+        ";".join(source_metadata_terminal_target_records(partner_record)),
+        ";".join(sorted(confirmed_targets)),
+        ";".join(shared_targets),
+        overlap,
+        stitch_order,
+        str(ready).lower(),
+        reject_reason,
+        args,
+        stitched_sequence=stitch_sequence,
+        added_bases=added_bases,
+        partner_bases=len(partner_sequence),
+    )
+
+
+def promoted_probe_confirmation_stitch_report_row(
+    confirmation: dict[str, str],
+    source_record: FastaRecord | None,
+    partner_record: str,
+    partner_targets: str,
+    confirmed_targets: str,
+    shared_targets: str,
+    overlap_bases: int,
+    stitch_order: str,
+    ready: str,
+    reject_reason: str,
+    args: argparse.Namespace,
+    *,
+    stitched_sequence: str = "",
+    added_bases: int = 0,
+    partner_bases: int = 0,
+) -> dict[str, str]:
+    source_targets = (
+        ";".join(source_metadata_terminal_target_records(source_record))
+        if source_record is not None
+        else confirmation.get("source_metadata_terminal_target_records", "")
+    )
+    return {
+        "label": args.label or "",
+        "stitch_id": "",
+        "status": "promoted_probe_confirmed_source_stitch_candidate",
+        "materialization_ready": ready,
+        "selected": "false",
+        "reject_reason": reject_reason,
+        "materialized_record": "",
+        "source_record": confirmation.get("source_record", ""),
+        "partner_record": partner_record,
+        "terminal_side": confirmation.get("terminal_side", ""),
+        "stitch_order": stitch_order,
+        "source_metadata_terminal_target_records": source_targets,
+        "partner_metadata_terminal_target_records": partner_targets,
+        "confirmed_target_records": confirmed_targets,
+        "shared_target_records": shared_targets,
+        "overlap_bases": str(overlap_bases),
+        "source_bases": str(len(source_record.seq)) if source_record is not None else "0",
+        "partner_bases": str(partner_bases),
+        "stitched_bases": str(len(stitched_sequence)),
+        "added_bases": str(added_bases),
+        "confirmation_bases": confirmation.get("extension_bases", ""),
+        "confirmation_reads": confirmation.get("read_name", ""),
+        "max_chain_mate_source_kmers": confirmation.get("chain_mate_source_kmers", ""),
+        "min_read_support_fraction": confirmation.get("read_support_fraction", ""),
+        "stitch_sequence": stitched_sequence,
+    }
+
+
+def next_promoted_probe_stitch_name(used: set[str], start_index: int) -> str:
+    index = start_index
+    while True:
+        name = f"promoted_probe_confirmed_source_stitch_{index}"
+        if name not in used:
+            return name
+        index += 1
+
+
+def promoted_probe_confirmation_stitch_records(
+    rows: list[dict[str, str]],
+) -> list[FastaRecord]:
+    return [
+        FastaRecord(
+            header=promoted_probe_confirmation_stitch_header(row),
+            seq=row.get("stitch_sequence", ""),
+        )
+        for row in rows
+        if row.get("selected") == "true" and row.get("stitch_sequence", "")
+    ]
+
+
+def promoted_probe_confirmation_stitch_header(row: dict[str, str]) -> str:
+    targets = row.get("shared_target_records", "") or row.get(
+        "confirmed_target_records",
+        "",
+    )
+    target_part = f" transcripts={targets}" if targets else ""
+    return (
+        f"{row['materialized_record']}"
+        f" source={row['source_record']}"
+        f" partner={row['partner_record']}"
+        f"{target_part}"
+        f" side={row['terminal_side']}"
+        f" stitch_order={row['stitch_order']}"
+        f" overlap_bases={row['overlap_bases']}"
+        f" added_bases={row['added_bases']}"
+        f" len={row['stitched_bases']}"
+        f" materialized_promoted_probe_confirmed_source_stitch=true"
+    )
 
 
 def promoted_probe_source_gate_diagnostic_rows(
@@ -3987,6 +4347,7 @@ def summary_row(
     promoted_probe_selection_summary_rows: list[dict[str, str]],
     promoted_probe_gate_diagnostic_rows: list[dict[str, str]],
     promoted_probe_confirmation_summary_rows: list[dict[str, str]],
+    promoted_probe_stitch_rows: list[dict[str, str]],
     derived_target_audit_rows: list[dict[str, str]],
     derived_target_audit_summary_rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -4034,6 +4395,14 @@ def summary_row(
         target
         for row in promoted_probe_confirmation_summary_rows
         for target in split_multi_value(row.get("confirmed_target_records", ""))
+    }
+    selected_promoted_probe_stitch_rows = [
+        row for row in promoted_probe_stitch_rows if row.get("selected") == "true"
+    ]
+    promoted_probe_stitch_targets = {
+        target
+        for row in selected_promoted_probe_stitch_rows
+        for target in split_multi_value(row.get("shared_target_records", ""))
     }
     return {
         "label": args.label or "",
@@ -4423,6 +4792,42 @@ def summary_row(
         ),
         "promoted_probe_source_confirmation_summary_confirmed_targets": str(
             len(promoted_probe_confirmation_targets)
+        ),
+        "stitch_promoted_probe_confirmed_sources": str(
+            args.stitch_promoted_probe_confirmed_sources
+        ).lower(),
+        "min_promoted_probe_confirmed_source_stitch_overlap_bases": str(
+            args.min_promoted_probe_confirmed_source_stitch_overlap_bases
+        ),
+        "promoted_probe_source_stitch_summary_out": str(
+            args.promoted_probe_source_stitch_summary_out or ""
+        ),
+        "promoted_probe_source_stitch_candidate_rows": str(
+            len(promoted_probe_stitch_rows)
+        ),
+        "promoted_probe_source_stitch_ready_rows": str(
+            sum(
+                row.get("materialization_ready") == "true"
+                for row in promoted_probe_stitch_rows
+            )
+        ),
+        "promoted_probe_source_stitch_selected_rows": str(
+            len(selected_promoted_probe_stitch_rows)
+        ),
+        "promoted_probe_source_stitch_bases": str(
+            sum(
+                parse_int(row.get("stitched_bases", "0"))
+                for row in selected_promoted_probe_stitch_rows
+            )
+        ),
+        "promoted_probe_source_stitch_added_bases": str(
+            sum(
+                parse_int(row.get("added_bases", "0"))
+                for row in selected_promoted_probe_stitch_rows
+            )
+        ),
+        "promoted_probe_source_stitch_confirmed_targets": str(
+            len(promoted_probe_stitch_targets)
         ),
         "allow_promoted_probe_kmer_redundant_read_overlap_extensions": str(
             args.allow_promoted_probe_kmer_redundant_read_overlap_extensions
