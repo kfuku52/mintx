@@ -647,6 +647,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "1",
                     "--swissprot-replay-recommendations-min-truth-uncontained-drop-rate",
                     "0.5",
+                    "--swissprot-replay-recommendations-next-replay-baseline-variant",
+                    "baseline",
+                    "--swissprot-replay-recommendations-next-replay-strict-delta-out",
+                    str(outdir / "swissprot_replay.strict_delta.tsv"),
                     "--swissprot-replay-recommendations-require-recommendation",
                     "--dry-run",
                 ],
@@ -694,6 +698,11 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn("--min-truth-supported-recall 0.95", command)
             self.assertIn("--min-truth-uncontained-dropped 1", command)
             self.assertIn("--min-truth-uncontained-drop-rate 0.5", command)
+            self.assertIn("--next-replay-baseline-variant baseline", command)
+            self.assertIn(
+                f"--next-replay-strict-delta-out {outdir / 'swissprot_replay.strict_delta.tsv'}",
+                command,
+            )
             self.assertIn("--require-recommendation", command)
 
     def test_compare_variants_dry_run_write_labeled_compare_commands(self) -> None:

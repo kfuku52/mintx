@@ -1217,6 +1217,22 @@ def main() -> int:
         default=0.0,
     )
     parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-baseline-variant",
+        default="default",
+        help=(
+            "baseline compare_variant label forwarded to emitted Swiss-Prot "
+            "next_replay_panel_args"
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-strict-delta-out",
+        type=Path,
+        help=(
+            "strict-delta output path forwarded to emitted Swiss-Prot "
+            "next_replay_panel_args"
+        ),
+    )
+    parser.add_argument(
         "--swissprot-replay-recommendations-require-recommendation",
         action="store_true",
     )
@@ -4780,7 +4796,16 @@ def build_swissprot_replay_recommendations_cmd(
         f"{args.swissprot_replay_recommendations_min_truth_uncontained_dropped:.12g}",
         "--min-truth-uncontained-drop-rate",
         f"{args.swissprot_replay_recommendations_min_truth_uncontained_drop_rate:.12g}",
+        "--next-replay-baseline-variant",
+        args.swissprot_replay_recommendations_next_replay_baseline_variant,
     ]
+    if args.swissprot_replay_recommendations_next_replay_strict_delta_out:
+        cmd.extend(
+            [
+                "--next-replay-strict-delta-out",
+                str(args.swissprot_replay_recommendations_next_replay_strict_delta_out),
+            ]
+        )
     if args.swissprot_replay_recommendations_recommendation_out:
         cmd.extend(
             [

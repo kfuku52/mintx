@@ -20,6 +20,12 @@ COUNT_FIELDS = [
     "truth_uncontained_truth_kmer_supported_dropped",
 ]
 
+HANDOFF_FIELDS = [
+    "next_strict_delta_filter_args",
+    "next_replay_strict_delta_out",
+    "next_replay_panel_args",
+]
+
 OUTPUT_FIELDS = [
     "group",
     "recommended",
@@ -41,6 +47,7 @@ OUTPUT_FIELDS = [
     *COUNT_FIELDS,
     "truth_supported_recall",
     "truth_uncontained_drop_rate",
+    *HANDOFF_FIELDS,
 ]
 
 
@@ -79,13 +86,28 @@ def main() -> int:
     parser.add_argument("--min-truth-supported-recall", type=float, default=0.0)
     parser.add_argument("--min-truth-uncontained-dropped", type=float, default=0.0)
     parser.add_argument("--min-truth-uncontained-drop-rate", type=float, default=0.0)
+    parser.add_argument(
+        "--next-replay-baseline-variant",
+        default="default",
+        help="baseline compare_variant label used in emitted next_replay_panel_args",
+    )
+    parser.add_argument(
+        "--next-replay-strict-delta-out",
+        type=Path,
+        help=(
+            "strict-delta output path used in emitted next_replay_panel_args; "
+            "defaults beside --variant-plan-out or --recommendation-out"
+        ),
+    )
     parser.add_argument("--require-recommendation", action="store_true")
     args = parser.parse_args()
 
     rows, skipped = collect_rows(args)
     aggregate_rows = aggregate_recommendations(rows, args)
+    add_handoff_fields(aggregate_rows, args)
     write_tsv(args.out, aggregate_rows, OUTPUT_FIELDS)
     recommendation_rows = rank_one_recommendations(aggregate_rows, rows, args)
+    add_handoff_fields(recommendation_rows, args)
     if args.recommendation_out:
         write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
     if args.variant_plan_out:
@@ -364,6 +386,64 @@ def variant_plan_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             empty["panel_arg"] = ""
             out.append(empty)
     return out
+
+
+def add_handoff_fields(rows: list[dict[str, str]], args: argparse.Namespace) -> None:
+    for row in rows:
+        row.update(empty_handoff_fields())
+        if row.get("recommended") != "true":
+            continue
+        row["next_strict_delta_filter_args"] = strict_delta_filter_args(args)
+        row["next_replay_strict_delta_out"] = replay_strict_delta_output(args)
+        row["next_replay_panel_args"] = replay_panel_args(row, args)
+
+
+def empty_handoff_fields() -> dict[str, str]:
+    return {field: "" for field in HANDOFF_FIELDS}
+
+
+def strict_delta_filter_args(args: argparse.Namespace) -> str:
+    if not args.recommendation_out:
+        return ""
+    return shlex.join(["--summary-filter-groups", str(args.recommendation_out)])
+
+
+def replay_strict_delta_output(args: argparse.Namespace) -> str:
+    if args.next_replay_strict_delta_out:
+        return str(args.next_replay_strict_delta_out)
+    if args.variant_plan_out:
+        return f"{args.variant_plan_out.with_suffix('')}.strict_delta.tsv"
+    if args.recommendation_out:
+        return f"{args.recommendation_out.with_suffix('')}.strict_delta.tsv"
+    return ""
+
+
+def replay_panel_args(row: dict[str, str], args: argparse.Namespace) -> str:
+    if not args.recommendation_out or not args.variant_plan_out:
+        return ""
+    compare_variant = row.get("compare_variant", "")
+    strict_delta_out = replay_strict_delta_output(args)
+    if not compare_variant or not strict_delta_out:
+        return ""
+    return shlex.join(
+        [
+            "--compare-variant",
+            args.next_replay_baseline_variant,
+            "",
+            "--compare-variant-plan",
+            str(args.variant_plan_out),
+            "--variant-delta-new",
+            compare_variant,
+            "--variant-delta-tool",
+            args.tool,
+            "--variant-delta-summary-filter-groups",
+            str(args.recommendation_out),
+            "--variant-delta-summary-filter-group-compare-variant",
+            compare_variant,
+            "--variant-delta-out",
+            strict_delta_out,
+        ]
+    )
 
 
 def recommendation_status(

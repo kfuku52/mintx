@@ -51,6 +51,106 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle434 turns Swiss-Prot replay recommendations into a complete next-panel
+handoff. `bench/summarize_swissprot_replay_recommendations.py` now appends
+`next_strict_delta_filter_args`, `next_replay_strict_delta_out`, and
+`next_replay_panel_args` to aggregate, rank-1, and variant-plan rows. For each
+recommended group with both `--recommendation-out` and `--variant-plan-out`, the
+handoff string includes a baseline `--compare-variant`, the generated
+`--compare-variant-plan`, `--variant-delta-new`, the recommendation TSV as a
+summary-filter group, the selected compare variant filter, and a strict-delta
+output path. `bench/run_real_panel.py` forwards the matching
+`--swissprot-replay-recommendations-next-replay-baseline-variant` and
+`--swissprot-replay-recommendations-next-replay-strict-delta-out` options.
+
+On the Cycle434 smoke, the synthetic Arabidopsis panel recommendation emits
+`next_replay_panel_args` pointing to
+`work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.variant_plan.tsv`
+and strict-delta output
+`work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.strict_delta.tsv`.
+The headline assembly snapshot is byte-identical to Cycle433, so strict full
+recall remains `0.1250`, full+contained recall remains `1.0000`, mean transcript
+coverage remains `0.9923`, and precision remains `1.0000`. This is another
+handoff cycle, but it removes the last manual step between discovering a
+Swiss-Prot replay recipe and launching its guarded validation replay.
+
+The cycle-numbered performance table is
+`work/cycle434-swissprot-replay-handoff-smoke/cycle434_performance_summary.tsv`.
+Cycle424 is the traceable 10-cycle baseline for this report; Cycle433 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | runner_stage_recorded | runner_stage_status | runner_next_strict_delta_forwarded | aggregate_recommended_groups | recommendation_rows | variant_plan_rows | variant_plan_recommended_rows | recommended_compare_arg_present | recommended_compare_variant_arg_present | auto_stitch_compare_arg | next_strict_delta_filter_args_present | next_replay_strict_delta_out_present | next_replay_panel_args_present | next_replay_panel_args_compare_variant_plan | headline_replay_identical_to_prev | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle424 | 424 | 10-cycle baseline | tiny Swiss-Prot protein linear-tail relaxed-selector smoke | enable an opt-in source-matched protein linear-tail relaxed selector while keeping the tx6 low-pair-support blocker rejected | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle433 | 433 | previous cycle | tiny Swiss-Prot replay runner-plan smoke | wire run_real_panel post-panel Swiss-Prot replay recommendations into rank-1 variant-plan generation | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | true | dry_run | n/a | species=arabidopsis | 1 | 1 | 1 | true | true | true | n/a | n/a | n/a | n/a | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle434 | 434 | current cycle | tiny Swiss-Prot replay handoff smoke | emit next_replay_panel_args and strict-delta handoff fields from Swiss-Prot replay recommendations | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | true | dry_run | true | species=arabidopsis | 1 | 1 | 1 | true | true | true | true | true | true | true | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle434 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_replay_recommendations.py \
+  bench/test_summarize_swissprot_replay_recommendations.py \
+  bench/run_real_panel.py \
+  bench/test_run_real_panel.py
+python -m unittest \
+  bench.test_summarize_swissprot_replay_recommendations \
+  bench.test_run_real_panel.RunRealPanelTest.test_swissprot_replay_recommendations_dry_run_records_panel_stage
+python bench/run_real_panel.py \
+  --panel none \
+  --reference-tsv work/cycle434-swissprot-replay-handoff-smoke/refs.tsv \
+  --outdir work/cycle434-swissprot-replay-handoff-smoke/panel \
+  --scenario fresh:uniform:0 \
+  --seeds 7 \
+  --fragments 12 \
+  --tools mintx \
+  --compare-extra "--mintx-swissprot-candidate-summary-calibration auto" \
+  --swissprot-replay-recommendations-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.aggregate.tsv \
+  --swissprot-replay-recommendations-recommendation-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.rank1.tsv \
+  --swissprot-replay-recommendations-variant-plan-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.variant_plan.tsv \
+  --swissprot-replay-recommendations-group-by columns \
+  --swissprot-replay-recommendations-group-column species \
+  --swissprot-replay-recommendations-min-runs 2 \
+  --swissprot-replay-recommendations-min-input-rows 3 \
+  --swissprot-replay-recommendations-min-truth-supported-total 2 \
+  --swissprot-replay-recommendations-min-truth-supported-recall 0.95 \
+  --swissprot-replay-recommendations-min-truth-uncontained-dropped 1 \
+  --swissprot-replay-recommendations-min-truth-uncontained-drop-rate 0.5 \
+  --swissprot-replay-recommendations-next-replay-baseline-variant default \
+  --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.strict_delta.tsv \
+  --swissprot-replay-recommendations-require-recommendation \
+  --dry-run
+python bench/summarize_swissprot_replay_recommendations.py \
+  --summary panel=work/cycle434-swissprot-replay-handoff-smoke/panel/panel_summary.tsv \
+  --out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.aggregate.tsv \
+  --tool mintx \
+  --require-calibration-status ok \
+  --group-by columns \
+  --min-runs 2 \
+  --min-input-rows 3 \
+  --min-truth-supported-total 2 \
+  --min-truth-supported-recall 0.95 \
+  --min-truth-uncontained-dropped 1 \
+  --min-truth-uncontained-drop-rate 0.5 \
+  --recommendation-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.rank1.tsv \
+  --variant-plan-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.variant_plan.tsv \
+  --group-column species \
+  --next-replay-baseline-variant default \
+  --next-replay-strict-delta-out work/cycle434-swissprot-replay-handoff-smoke/swissprot_replay.strict_delta.tsv \
+  --require-recommendation
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle434-swissprot-replay-handoff-smoke/mintx.swissprot_replay_handoff.replay.fa \
+  --out work/cycle434-swissprot-replay-handoff-smoke/mintx.swissprot_replay_handoff.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle434-swissprot-replay-handoff-smoke/mintx.swissprot_replay_handoff.per_transcript.tsv \
+  --per-record-out work/cycle434-swissprot-replay-handoff-smoke/mintx.swissprot_replay_handoff.per_record.tsv
+cmp -s work/cycle433-swissprot-replay-runner-plan-smoke/mintx.swissprot_replay_runner_plan.replay.fa \
+  work/cycle434-swissprot-replay-handoff-smoke/mintx.swissprot_replay_handoff.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle433 wires the Cycle432 Swiss-Prot replay recommendation aggregator into
 `bench/run_real_panel.py`. The runner now accepts
 `--swissprot-replay-recommendations-out` plus optional rank-1 recommendation and

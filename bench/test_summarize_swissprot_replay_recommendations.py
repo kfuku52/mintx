@@ -102,10 +102,31 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             recommendation_rows = {row["group"]: row for row in read_tsv(recommendations)}
             self.assertEqual(recommendation_rows["species=arabidopsis"]["recommended"], "true")
             self.assertEqual(recommendation_rows["species=yeast"]["recommended"], "false")
+            self.assertIn(
+                f"--compare-variant-plan {variant_plan}",
+                recommendation_rows["species=arabidopsis"]["next_replay_panel_args"],
+            )
+            self.assertIn(
+                "--variant-delta-new swissprot_replay_arabidopsis",
+                recommendation_rows["species=arabidopsis"]["next_replay_panel_args"],
+            )
+            self.assertIn(
+                f"--variant-delta-summary-filter-groups {recommendations}",
+                recommendation_rows["species=arabidopsis"]["next_replay_panel_args"],
+            )
+            self.assertEqual(
+                recommendation_rows["species=yeast"]["next_replay_panel_args"],
+                "",
+            )
 
             plan_rows = {row["group"]: row for row in read_tsv(variant_plan)}
             self.assertIn("--compare-variant", plan_rows["species=arabidopsis"]["compare_variant_arg"])
             self.assertEqual(plan_rows["species=yeast"]["compare_arg"], "")
+            self.assertIn(
+                f"--variant-delta-out {variant_plan.with_suffix('')}.strict_delta.tsv",
+                plan_rows["species=arabidopsis"]["next_replay_panel_args"],
+            )
+            self.assertEqual(plan_rows["species=yeast"]["next_replay_panel_args"], "")
 
     def test_direct_recommendation_input_can_make_plan(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -135,6 +156,7 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
                 ],
             )
             out = root / "out.tsv"
+            recommendations = root / "rank1.tsv"
             variant_plan = root / "variant_plan.tsv"
             subprocess.run(
                 [
@@ -142,6 +164,8 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
                     str(SCRIPT),
                     "--recommendation",
                     f"direct={recommendation}",
+                    "--recommendation-out",
+                    str(recommendations),
                     "--variant-plan-out",
                     str(variant_plan),
                     "--out",
@@ -153,6 +177,10 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             self.assertEqual(plan["recommended"], "true")
             self.assertEqual(plan["compare_variant"], "swissprot_replay_manual")
             self.assertIn("--compare-variant", plan["compare_variant_arg"])
+            self.assertIn(
+                "--variant-delta-new swissprot_replay_manual",
+                plan["next_replay_panel_args"],
+            )
 
 
 def summary_row(
