@@ -83,6 +83,18 @@ struct DbEnsureArgs {
     /// Treat an old lock as stale after this many seconds.
     #[arg(long, default_value_t = DEFAULT_LOCK_STALE_SECS)]
     db_lock_stale_secs: u64,
+
+    /// Also build or reuse the DIAMOND database used by Swiss-Prot BLASTX annotation.
+    #[arg(long)]
+    diamond_db: bool,
+
+    /// DIAMOND executable used when --diamond-db is enabled.
+    #[arg(long, default_value = "diamond")]
+    diamond_bin: PathBuf,
+
+    /// DIAMOND threads used when --diamond-db is enabled.
+    #[arg(long, default_value_t = 1)]
+    diamond_threads: usize,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -292,6 +304,21 @@ pub fn run_db(args: DbArgs) -> Result<()> {
                     resource.downloaded,
                     resource.lock_wait_ms
                 );
+                if args.diamond_db {
+                    let db_build = ensure_diamond_db(
+                        &resource,
+                        &args.diamond_bin,
+                        args.diamond_threads,
+                        Duration::from_secs(args.db_lock_timeout_secs),
+                        Duration::from_millis(args.db_lock_poll_ms),
+                        Duration::from_secs(args.db_lock_stale_secs),
+                    )?;
+                    eprintln!(
+                        "mintx: swissprot diamond_db={} created={}",
+                        db_build.db_path.display(),
+                        db_build.created
+                    );
+                }
                 Ok(())
             }
         },
@@ -1597,6 +1624,45 @@ mod tests {
         .unwrap();
         assert!(resource.explicit_fasta);
         assert_eq!(resource.fasta_path, source);
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn ensure_diamond_db_reuses_existing_index_without_diamond() {
+        let temp = unique_temp_dir("swissprot_diamond_reuse");
+        let source = temp.join("source.fa.gz");
+        write_gzip(&source, b">sp|P1|TEST\nMADEUP\n");
+        let db_dir = temp.join("db");
+        let resource = ensure_swissprot(SwissProtEnsureOptions {
+            db_dir: Some(db_dir),
+            fasta: None,
+            release: "test".to_string(),
+            url: format!("file://{}", source.display()),
+            auto_download: true,
+            lock_timeout: Duration::from_secs(2),
+            lock_poll: Duration::from_millis(10),
+            lock_stale: Duration::from_secs(60),
+        })
+        .unwrap();
+        let release_dir = resource.fasta_path.parent().unwrap();
+        let dmnd_path = release_dir.join(format!("{SWISSPROT_DB_PREFIX_NAME}.dmnd"));
+        File::create(&dmnd_path)
+            .unwrap()
+            .write_all(b"existing index")
+            .unwrap();
+
+        let build = ensure_diamond_db(
+            &resource,
+            Path::new("/definitely/missing/diamond"),
+            1,
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+
+        assert_eq!(build.db_path, dmnd_path);
+        assert!(!build.created);
         std::fs::remove_dir_all(temp).ok();
     }
 

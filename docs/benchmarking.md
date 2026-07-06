@@ -51,6 +51,84 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle414 adds a deployable Swiss-Prot DB prebuild path. `mintx db ensure
+swissprot --diamond-db` now prepares both the cached Swiss-Prot FASTA and the
+DIAMOND `.dmnd` index under the existing lock-file coordination. The sequential
+smoke shows the first run downloading the local Swiss-Prot-style FASTA and
+creating the DIAMOND DB, while the second run uses a deliberately missing
+`--diamond-bin` and still succeeds because the `.dmnd` index is reused. The
+concurrent smoke starts two `db ensure --diamond-db` processes on a clean cache:
+one creates the FASTA/index, and the other waits on the lock (`525` ms in this
+run) before reusing both files. An annotate assembly smoke using that prebuilt
+DB keeps the FASTA byte-identical to the off run, reports
+`swissprot_diamond_db_created=false`, and writes one candidate-summary record.
+
+Cycle414 does not improve the de novo selector or the replay output. Rerunning
+the chained replay from Cycle413 selects no additional rows after the existing
+Cycle413 extensions, so path full recall remains `0.1250`, full+contained
+recall remains `1.0000`, mean transcript coverage remains `0.9916`, k-mer
+recall remains `0.9891`, precision remains `1.0000`, and tx3's left gap remains
+`52` bp.
+
+The cycle-numbered performance table is
+`work/cycle414-swissprot-db-ensure/cycle414_performance_summary.tsv`.
+Cycle404 is the traceable 10-cycle baseline for this report; Cycle413 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | chain_source_record_filters | passes | selected_rows | selected_extension_bases | selected_existing_terminal_extension_source_rows | selected_existing_terminal_extension_source_bases | tx3_left_gap | db_ensure_downloaded_first | db_ensure_diamond_created_first | db_ensure_downloaded_second | db_ensure_diamond_created_second | concurrent_wait_ms | annotate_output_changed | annotate_diamond_db_created | annotate_candidate_summary_records | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle404 | 404 | 10-cycle baseline | tiny Swiss-Prot promoted confirmed-source stitch drop smoke | drop exact-contained stitch parts after promoted confirmed-source stitch | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9654 | n/a | n/a | n/a | n/a | n/a | n/a | 142 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle413 | 413 | previous cycle | tiny Swiss-Prot chained existing-extension smoke | select two existing-terminal-extension source rows, shrinking tx3 left gap to 52 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9916 | 0.9914 | 0.9891 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9796 | true | 3 | 2 | 66 | 2 | 66 | 52 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle414 | 414 | current cycle | tiny Swiss-Prot chained replay plus DB-prebuild smoke | prebuild/reuse Swiss-Prot DIAMOND DB via db ensure; no new replay rows selected after Cycle413 | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9916 | 0.9914 | 0.9891 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9796 | true | 3 | 0 | 0 | 0 | 0 | 52 | true | true | false | false | 525 | no | false | 1 | yes |
+
+Cycle414 verification commands:
+
+```bash
+cargo test --quiet swissprot
+target/debug/mintx db ensure swissprot \
+  --db-dir work/cycle414-swissprot-db-ensure/db \
+  --swissprot-release smoke \
+  --swissprot-url file://$PWD/work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --diamond-db --diamond-threads 1
+target/debug/mintx db ensure swissprot \
+  --db-dir work/cycle414-swissprot-db-ensure/db \
+  --swissprot-release smoke \
+  --swissprot-url file://$PWD/work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --diamond-db --diamond-bin /definitely/missing/diamond --diamond-threads 1
+target/debug/mintx assemble \
+  -1 work/swissprot-summary-cycle351-hit/sim_1.fq \
+  -2 work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --revcomp-right -k 25 -m 2 -l 120 \
+  -o work/cycle414-swissprot-db-ensure/off.fa \
+  --report work/cycle414-swissprot-db-ensure/off.report.tsv
+target/debug/mintx assemble \
+  -1 work/swissprot-summary-cycle351-hit/sim_1.fq \
+  -2 work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --revcomp-right -k 25 -m 2 -l 120 \
+  -o work/cycle414-swissprot-db-ensure/annotated.fa \
+  --report work/cycle414-swissprot-db-ensure/annotated.report.tsv \
+  --swissprot-guide annotate \
+  --db-dir work/cycle414-swissprot-db-ensure/db \
+  --swissprot-release smoke \
+  --swissprot-url file://$PWD/work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --swissprot-candidate-fasta manual=work/swissprot-summary-cycle351-hit/manual_candidates.fa \
+  --swissprot-candidate-summary work/cycle414-swissprot-db-ensure/candidate_summary.tsv \
+  --swissprot-evidence-out work/cycle414-swissprot-db-ensure/primary.swissprot.tsv \
+  --swissprot-diamond-threads 1
+cmp -s work/cycle414-swissprot-db-ensure/off.fa \
+  work/cycle414-swissprot-db-ensure/annotated.fa
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle414-explore-chain/explore.replay.fa \
+  --out work/cycle414-explore-chain/explore.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle414-explore-chain/explore.per_transcript.tsv \
+  --per-record-out work/cycle414-explore-chain/explore.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle413 makes chained terminal-extension runs auditable before using them as a
 larger partial-to-full recovery profile.
 `bench/materialize_terminal_read_overlap_extensions.py` now reports selected
