@@ -51,6 +51,93 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle436 adds an activity gate to Swiss-Prot replay handoffs. The
+`bench/summarize_swissprot_replay_recommendations.py` aggregate, rank-1, and
+variant-plan rows now include `required_report_sum`: replay-as-assembly plans
+require `swissprot_candidate_replay_materialized_selected_records>=1`, while
+non-assembly replay plans require
+`swissprot_candidate_replay_selected_records>=1`. Because
+`bench/run_real_panel.py` already consumes `required_report_sum` columns from
+`--compare-variant-plan`, the generated `next_replay_panel_args` now makes the
+strict-delta stage fail when a Swiss-Prot replay is a no-op. This keeps the
+protein-guided fullization loop honest before scaling it to larger
+Arabidopsis/yeast panels.
+
+On the Cycle436 smoke, the regenerated
+`work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.variant_plan.tsv`
+contains
+`required_report_sum=swissprot_candidate_replay_materialized_selected_records>=1`.
+Reading the generated rank-1 TSV through
+`--swissprot-replay-recommendations-next-replay-args-in` records a dry-run
+`variant_delta` command with
+`--require-new-report-sum 'swissprot_candidate_replay_materialized_selected_records>=1'`.
+The replay FASTA and simulated evaluation are byte-identical to Cycle435, so
+this is a strict validation improvement rather than a recall-gain cycle.
+
+The cycle-numbered performance table is
+`work/cycle436-swissprot-replay-activity-gate-smoke/cycle436_performance_summary.tsv`.
+Cycle426 is the traceable 10-cycle baseline for this report; Cycle435 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | required_report_sum_present | variant_delta_required_report_sum_forwarded | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle426 | 426 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | 0 | 0.000000 | 0.000000 |
+| Cycle435 | 435 | previous cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | 0 | 0.000000 | 0.000000 |
+| Cycle436 | 436 | current cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | true | true | 0 | 0.000000 | 0.000000 |
+
+Cycle436 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_replay_recommendations.py \
+  bench/test_summarize_swissprot_replay_recommendations.py \
+  bench/run_real_panel.py \
+  bench/test_run_real_panel.py
+python -m unittest \
+  bench.test_summarize_swissprot_replay_recommendations \
+  bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_args_in_registers_compare_and_delta
+python bench/summarize_swissprot_replay_recommendations.py \
+  --summary panel=work/cycle434-swissprot-replay-handoff-smoke/panel/panel_summary.tsv \
+  --out work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.aggregate.tsv \
+  --tool mintx \
+  --require-calibration-status ok \
+  --group-by columns \
+  --group-column species \
+  --min-runs 2 \
+  --min-input-rows 3 \
+  --min-truth-supported-total 2 \
+  --min-truth-supported-recall 0.95 \
+  --min-truth-uncontained-dropped 1 \
+  --min-truth-uncontained-drop-rate 0.5 \
+  --recommendation-out work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.rank1.tsv \
+  --variant-plan-out work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.variant_plan.tsv \
+  --next-replay-baseline-variant default \
+  --next-replay-strict-delta-out work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.strict_delta.tsv \
+  --require-recommendation
+python bench/run_real_panel.py \
+  --panel none \
+  --reference-tsv work/cycle434-swissprot-replay-handoff-smoke/refs.tsv \
+  --outdir work/cycle436-swissprot-replay-activity-gate-smoke/panel \
+  --scenario fresh:uniform:0 \
+  --seeds 7 \
+  --fragments 12 \
+  --tools mintx \
+  --swissprot-replay-recommendations-next-replay-args-in work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.rank1.tsv \
+  --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle436-swissprot-replay-activity-gate-smoke/swissprot_replay.strict_delta.tsv \
+  --dry-run
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle436-swissprot-replay-activity-gate-smoke/mintx.swissprot_replay_activity_gate.replay.fa \
+  --out work/cycle436-swissprot-replay-activity-gate-smoke/mintx.swissprot_replay_activity_gate.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle436-swissprot-replay-activity-gate-smoke/mintx.swissprot_replay_activity_gate.per_transcript.tsv \
+  --per-record-out work/cycle436-swissprot-replay-activity-gate-smoke/mintx.swissprot_replay_activity_gate.per_record.tsv
+cmp -s work/cycle435-swissprot-next-replay-ingest-smoke/mintx.swissprot_next_replay_ingest.replay.fa \
+  work/cycle436-swissprot-replay-activity-gate-smoke/mintx.swissprot_replay_activity_gate.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle435 consumes the Cycle434 Swiss-Prot replay handoff inside
 `bench/run_real_panel.py`. The runner now accepts
 `--swissprot-replay-recommendations-next-replay-args-in`, selects exactly one

@@ -98,6 +98,10 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             self.assertEqual(row["truth_uncontained_dropped"], "3")
             self.assertEqual(row["truth_uncontained_drop_rate"], "0.600000")
             self.assertIn("--mintx-swissprot-candidate-replay-as-assembly", row["compare_arg"])
+            self.assertEqual(
+                row["required_report_sum"],
+                "swissprot_candidate_replay_materialized_selected_records>=1",
+            )
 
             recommendation_rows = {row["group"]: row for row in read_tsv(recommendations)}
             self.assertEqual(recommendation_rows["species=arabidopsis"]["recommended"], "true")
@@ -121,6 +125,10 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
 
             plan_rows = {row["group"]: row for row in read_tsv(variant_plan)}
             self.assertIn("--compare-variant", plan_rows["species=arabidopsis"]["compare_variant_arg"])
+            self.assertEqual(
+                plan_rows["species=arabidopsis"]["required_report_sum"],
+                "swissprot_candidate_replay_materialized_selected_records>=1",
+            )
             self.assertEqual(plan_rows["species=yeast"]["compare_arg"], "")
             self.assertIn(
                 f"--variant-delta-out {variant_plan.with_suffix('')}.strict_delta.tsv",
@@ -176,6 +184,10 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             plan = read_tsv(variant_plan)[0]
             self.assertEqual(plan["recommended"], "true")
             self.assertEqual(plan["compare_variant"], "swissprot_replay_manual")
+            self.assertEqual(
+                plan["required_report_sum"],
+                "swissprot_candidate_replay_selected_records>=1",
+            )
             self.assertIn("--compare-variant", plan["compare_variant_arg"])
             self.assertIn(
                 "--variant-delta-new swissprot_replay_manual",

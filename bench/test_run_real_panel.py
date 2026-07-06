@@ -745,9 +745,10 @@ class RunRealPanelTest(unittest.TestCase):
             )
             variant_plan = root / "swissprot_replay.variant_plan.tsv"
             variant_plan.write_text(
-                "group\trecommended\tcompare_variant\tcompare_arg\n"
+                "group\trecommended\tcompare_variant\tcompare_arg\trequired_report_sum\n"
                 "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
-                "--mintx-swissprot-candidate-replay auto\n"
+                "--mintx-swissprot-candidate-replay auto\t"
+                "swissprot_candidate_replay_materialized_selected_records>=1\n"
             )
             rank1 = root / "swissprot_replay.rank1.tsv"
             strict_delta = root / "swissprot_replay.strict_delta.tsv"
@@ -821,6 +822,11 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn(f"--summary-filter-groups {rank1}", variant_delta["command"])
             self.assertIn(
                 "--summary-filter-group-compare-variant swissprot_replay_arabidopsis",
+                variant_delta["command"],
+            )
+            self.assertIn(
+                "--require-new-report-sum "
+                "'swissprot_candidate_replay_materialized_selected_records>=1'",
                 variant_delta["command"],
             )
             self.assertIn(f"--out {strict_delta_override}", variant_delta["command"])

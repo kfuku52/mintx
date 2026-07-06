@@ -37,6 +37,7 @@ OUTPUT_FIELDS = [
     "compare_variant_arg",
     "compare_arg",
     "panel_arg",
+    "required_report_sum",
     "filter_expression",
     "field",
     "direction",
@@ -280,6 +281,7 @@ def summarize_group(
         "compare_variant_arg": compare_variant_arg(compare_variant, compare_arg),
         "compare_arg": compare_arg,
         "panel_arg": compare_arg,
+        "required_report_sum": replay_required_report_sum(compare_arg),
         "filter_expression": first_nonempty(rows, "filter_expression"),
         "field": first_nonempty(rows, "field"),
         "direction": first_nonempty(rows, "direction"),
@@ -314,6 +316,22 @@ def summarize_group(
         result["recommendation_status"] = "rejected"
         result["recommendation_reason"] = ";".join(reasons) or "no_passing_candidate_gate"
     return result
+
+
+def replay_required_report_sum(compare_arg: str) -> str:
+    if not compare_arg:
+        return ""
+    if compare_arg_has_flag(compare_arg, "--mintx-swissprot-candidate-replay-as-assembly"):
+        return "swissprot_candidate_replay_materialized_selected_records>=1"
+    return "swissprot_candidate_replay_selected_records>=1"
+
+
+def compare_arg_has_flag(compare_arg: str, flag: str) -> bool:
+    try:
+        tokens = shlex.split(compare_arg)
+    except ValueError:
+        tokens = compare_arg.split()
+    return flag in tokens
 
 
 def annotate_ranks(rows: list[dict[str, str]]) -> None:
