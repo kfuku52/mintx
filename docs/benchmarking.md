@@ -51,6 +51,28 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle346 extends final component weak-terminal trimming from suffix-only cleanup
+to both terminal ends. The new prefix pass uses the same solid-kmer evidence as
+the existing suffix pass and trims only a weak run starting at the first k-mer,
+bounded by the existing `--component-terminal-trim-max-bases` cap. This targets
+full-kmer-but-not-full records whose only blocker is a short unsupported 5'
+overhang. On the quick degraded seed1 panel it converts yeast `YOL144W_mRNA`
+from missing to full, turns three Arabidopsis full-kmer missing isoforms into
+partial hits, and reduces novel-kmer uncontained records in both species.
+
+| cycle | benchmark | dataset/preset | full+contained | partial interval | full-kmer/kmer recall | mean transcript coverage | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle336 | focused partial-to-full artifact, not same panel | Arabidopsis seed3 official | 0.0067 | 0.6600 | 0.1306 | 0.2484 | 1.0000 | 0 | n/a | n/a | n/a |
+| Cycle345 | quick degraded seed1 panel | full-chase mean | 0.6100 | 0.2300 | 0.7600 | 0.7263 | 0.9958 | 19.0 | 11.5 | 1.9275 | 53.1 |
+| Cycle346 | quick degraded seed1 panel | full-chase mean | 0.6200 | 0.2600 | 0.7600 | 0.7373 | 0.9959 | 18.0 | 10.5 | 1.8715 | 58.0 |
+
+Per-dataset Cycle346 values are:
+
+| cycle | dataset | preset | full+contained | full | contained | partial interval | mean transcript coverage | full-kmer recall | kmer precision | uncontained | novel uncontained | seconds | peak RSS MB |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cycle346 | Arabidopsis | degraded-recall-full-chase | 0.48 | 0.48 | 0.00 | 0.32 | 0.6225 | 0.84 | 0.9958 | 21 | 11 | 3.226 | 62.0 |
+| Cycle346 | yeast | degraded-recall-full-chase | 0.76 | 0.76 | 0.02 | 0.20 | 0.8521 | 0.68 | 0.9960 | 15 | 10 | 0.517 | 54.0 |
+
 Cycle345 adds `--component-preset degraded-recall-full-chase` as an explicit
 alias for the current opt-in aggressive degraded-RNA recall mode. The alias is
 intended for runs where we deliberately accept somewhat noisier or suspicious

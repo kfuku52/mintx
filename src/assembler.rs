@@ -17651,6 +17651,8 @@ fn trim_weak_terminal_path_sequence_records(
     let records = records
         .into_iter()
         .map(|mut record| {
+            let original_len = record.seq.len();
+            let mut trimmed = false;
             if let Some(cut) = weak_terminal_trim_cut(
                 &record.seq,
                 solid,
@@ -17661,9 +17663,25 @@ fn trim_weak_terminal_path_sequence_records(
                 max_count,
                 max_trim_bases,
             ) {
-                stats.trimmed_paths += 1;
-                stats.trimmed_bases += record.seq.len().saturating_sub(cut);
+                trimmed = true;
                 record.seq.truncate(cut);
+            }
+            if let Some(start) = weak_terminal_prefix_trim_start(
+                &record.seq,
+                solid,
+                k,
+                min_len,
+                scan_kmers,
+                min_run,
+                max_count,
+                max_trim_bases,
+            ) {
+                trimmed = true;
+                record.seq.drain(..start);
+            }
+            if trimmed {
+                stats.trimmed_paths += 1;
+                stats.trimmed_bases += original_len.saturating_sub(record.seq.len());
             }
             record
         })
@@ -17715,6 +17733,41 @@ fn weak_terminal_trim_cut(
         }
     }
     None
+}
+
+fn weak_terminal_prefix_trim_start(
+    seq: &[u8],
+    solid: &SolidKmers,
+    k: usize,
+    min_len: usize,
+    scan_kmers: usize,
+    min_run: usize,
+    max_count: u32,
+    max_trim_bases: usize,
+) -> Option<usize> {
+    if seq.len() < k || min_run == 0 {
+        return None;
+    }
+    let total_kmers = seq.len() - k + 1;
+    let scan_limit = scan_kmers.min(total_kmers);
+    let mut run_end = 0_usize;
+    while run_end < scan_limit
+        && terminal_kmer_count(seq, run_end, k, solid).is_some_and(|count| count <= max_count)
+    {
+        run_end += 1;
+    }
+    if run_end < min_run {
+        return None;
+    }
+    let trim_bases = run_end;
+    if seq.len().saturating_sub(trim_bases) >= min_len
+        && trim_bases > 0
+        && (max_trim_bases == 0 || trim_bases <= max_trim_bases)
+    {
+        Some(trim_bases)
+    } else {
+        None
+    }
 }
 
 fn terminal_kmer_count(seq: &[u8], start: usize, k: usize, solid: &SolidKmers) -> Option<u32> {
@@ -32527,6 +32580,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn weak_terminal_prefix_trim_start_detects_low_count_prefix_run() {
+        let k = 7;
+        let seq = b"TCGGTTATCTTCGGATACTGTATAGTCCCACCTGGTGATCCTAT";
+        let weak_prefix_kmers = 3;
+        let entries = seq
+            .windows(k)
+            .enumerate()
+            .map(|(idx, kmer)| {
+                (
+                    canonical_kmer_code(kmer).unwrap(),
+                    if idx < weak_prefix_kmers { 1 } else { 7 },
+                )
+            })
+            .collect::<Vec<_>>();
+        let solid = SolidKmers::from_unsorted(entries);
+
+        assert_eq!(
+            weak_terminal_prefix_trim_start(seq, &solid, k, 20, 10, 2, 2, 32),
+            Some(weak_prefix_kmers)
+        );
+        assert_eq!(
+            weak_terminal_prefix_trim_start(seq, &solid, k, seq.len() - 2, 10, 2, 2, 32),
+            None
+        );
+        assert_eq!(
+            weak_terminal_prefix_trim_start(seq, &solid, k, 20, 10, 2, 2, 2),
+            None
+        );
+    }
+
     fn test_raw_read_kmer_counts(reads: &[&[u8]], k: usize) -> Vec<(u64, u32)> {
         let mut raw_kmers = Vec::new();
         for read in reads {
@@ -34564,6 +34648,44 @@ mod tests {
             PathSequenceTerminalTrimStats {
                 trimmed_paths: 1,
                 trimmed_bases: seq.len() - expected_cut,
+            }
+        );
+    }
+
+    #[test]
+    fn trim_weak_terminal_path_sequence_records_trims_prefix_and_suffix_once() {
+        let k = 7;
+        let seq = b"TCGGTTATCTTCGGATACTGTATAGTCCCACCTGGTGATCCTAT";
+        let weak_prefix_kmers = 3;
+        let weak_suffix_start = seq.len() - k + 1 - 4;
+        let expected_suffix_cut = weak_suffix_start + k - 1;
+        let entries = seq
+            .windows(k)
+            .enumerate()
+            .map(|(idx, kmer)| {
+                (
+                    canonical_kmer_code(kmer).unwrap(),
+                    if idx < weak_prefix_kmers || idx >= weak_suffix_start {
+                        1
+                    } else {
+                        7
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        let solid = SolidKmers::from_unsorted(entries);
+        let record = test_path_sequence_record(0, seq, "weak_both_ends");
+
+        let (records, stats) =
+            trim_weak_terminal_path_sequence_records(vec![record], &solid, k, 20, 10, 2, 2, 32);
+
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].seq, seq[weak_prefix_kmers..expected_suffix_cut]);
+        assert_eq!(
+            stats,
+            PathSequenceTerminalTrimStats {
+                trimmed_paths: 1,
+                trimmed_bases: seq.len() - (expected_suffix_cut - weak_prefix_kmers),
             }
         );
     }
