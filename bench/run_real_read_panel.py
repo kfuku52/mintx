@@ -63,6 +63,17 @@ PARTIAL_COMPLETION_NEXT_STAGES = [
     "read_terminal_mate_union_recommendations",
     "read_terminal_support_rejected_replay_recommendations",
 ]
+PARTIAL_COMPLETION_NEXT_BRANCH_WORKLIST_STAGES = [
+    "boundary_join_candidate_sweeps",
+    "read_terminal_candidate_recommendations",
+    "read_terminal_mate_union_recommendations",
+]
+NEXT_BRANCH_WORKLIST_STATUSES = [
+    "ready",
+    "calibration_ready",
+    "recommendation_ready",
+    "blocked_missing_branch_args",
+]
 DEFAULT_POST_PREFIX_GRAFT_BASE_COMPARE_ARG = (
     "--mintx-component-read-terminal-extend-preset "
     "degraded-prefix1-longest-terminal-contained-source"
@@ -1142,6 +1153,25 @@ def main() -> int:
             "Optional compact TSV of recommended partial-completion follow-up "
             "branch calibration/replay handoffs."
         ),
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-worklist-stage",
+        action="append",
+        choices=PARTIAL_COMPLETION_NEXT_BRANCH_WORKLIST_STAGES,
+        default=[],
+        help="Forwarded to summarize_partial_completion_plans.py.",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-worklist-status",
+        action="append",
+        choices=NEXT_BRANCH_WORKLIST_STATUSES,
+        default=[],
+        help="Forwarded to summarize_partial_completion_plans.py.",
+    )
+    parser.add_argument(
+        "--partial-completion-plan-summary-next-branch-worklist-max-replay-order",
+        type=float,
+        help="Forwarded to summarize_partial_completion_plans.py.",
     )
     parser.add_argument(
         "--partial-completion-plan-summary-recommendation-in",
@@ -2872,6 +2902,16 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
                 "--partial-completion-plan-summary-next-branch-worklist-out "
                 "requires --partial-completion-plan-summary-recommendation-out"
             )
+    if (
+        args.partial_completion_plan_summary_next_branch_worklist_stage
+        or args.partial_completion_plan_summary_next_branch_worklist_status
+        or args.partial_completion_plan_summary_next_branch_worklist_max_replay_order
+        is not None
+    ) and not args.partial_completion_plan_summary_next_branch_worklist_out:
+        parser.error(
+            "--partial-completion-plan-summary-next-branch-worklist filters "
+            "require --partial-completion-plan-summary-next-branch-worklist-out"
+        )
     if (
         args.partial_completion_plan_summary_recommendation_in
         and not args.partial_completion_plan_summary_recommendation_in.exists()
@@ -4721,6 +4761,13 @@ def build_partial_completion_plan_summary_cmd(
                 str(args.partial_completion_plan_summary_next_branch_worklist_out),
             ]
         )
+    for stage in args.partial_completion_plan_summary_next_branch_worklist_stage:
+        cmd.extend(["--next-branch-worklist-stage", stage])
+    for status in args.partial_completion_plan_summary_next_branch_worklist_status:
+        cmd.extend(["--next-branch-worklist-status", status])
+    max_order = args.partial_completion_plan_summary_next_branch_worklist_max_replay_order
+    if max_order is not None:
+        cmd.extend(["--next-branch-worklist-max-replay-order", f"{max_order:.12g}"])
     if args.partial_completion_plan_summary_recommendation_required_report_sum != "none":
         cmd.extend(
             [

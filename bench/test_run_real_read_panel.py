@@ -724,6 +724,12 @@ class RunRealReadPanelTest(unittest.TestCase):
                     str(outdir / "partial_completion_plan_summary.recommendations.tsv"),
                     "--partial-completion-plan-summary-next-branch-worklist-out",
                     str(outdir / "partial_completion_plan_summary.next_branch.worklist.tsv"),
+                    "--partial-completion-plan-summary-next-branch-worklist-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--partial-completion-plan-summary-next-branch-worklist-status",
+                    "ready",
+                    "--partial-completion-plan-summary-next-branch-worklist-max-replay-order",
+                    "1",
                     "--partial-completion-plan-summary-recommendation-required-report-sum",
                     "next",
                     "--partial-completion-plan-summary-recommendation-required-eval-sum-delta",
@@ -1383,6 +1389,18 @@ class RunRealReadPanelTest(unittest.TestCase):
             self.assertIn(
                 f"--next-branch-worklist-out "
                 f"{outdir / 'partial_completion_plan_summary.next_branch.worklist.tsv'}",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--next-branch-worklist-stage read_terminal_candidate_recommendations",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--next-branch-worklist-status ready",
+                plan_summary_commands[0]["command"],
+            )
+            self.assertIn(
+                "--next-branch-worklist-max-replay-order 1",
                 plan_summary_commands[0]["command"],
             )
             self.assertIn(

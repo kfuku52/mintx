@@ -170,6 +170,9 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
             per_run = root / "per_run.tsv"
             recommendations = root / "recommendations.tsv"
             next_branch_worklist = root / "next_branch.worklist.tsv"
+            filtered_worklist = root / "next_branch.filtered.worklist.tsv"
+            filtered_aggregate = root / "aggregate.filtered.tsv"
+            filtered_recommendations = root / "recommendations.filtered.tsv"
             post_prefix_base = (
                 "--mintx-component-read-terminal-extend "
                 "--mintx-component-read-terminal-extend-direction both"
@@ -230,6 +233,34 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                     post_prefix_candidate_gate,
                     "--post-prefix-graft-required-summary-sum-delta",
                     post_prefix_required_summary,
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--out",
+                    str(filtered_aggregate),
+                    "--recommendation-out",
+                    str(filtered_recommendations),
+                    "--next-branch-worklist-out",
+                    str(filtered_worklist),
+                    "--recommendation-split-by-next-stage",
+                    "--next-branch-worklist-stage",
+                    "read_terminal_candidate_recommendations",
+                    "--next-branch-worklist-status",
+                    "ready",
+                    "--next-branch-worklist-max-replay-order",
+                    "1",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--group-column",
+                    "scenario",
                 ],
                 check=True,
             )
@@ -379,6 +410,14 @@ class SummarizePartialCompletionPlansTest(unittest.TestCase):
                 arabidopsis_worklist["summary_filter_group_paths"],
                 arabidopsis_worklist["source_paths"],
             )
+            filtered_rows = read_tsv(filtered_worklist)
+            self.assertEqual(len(filtered_rows), 1)
+            self.assertEqual(
+                filtered_rows[0]["next_recommendation_stage"],
+                "read_terminal_candidate_recommendations",
+            )
+            self.assertEqual(filtered_rows[0]["next_branch_worklist_status"], "ready")
+            self.assertEqual(filtered_rows[0]["next_replay_order"], "1")
             self.assertEqual(arabidopsis_recommendation["recommended"], "true")
             self.assertEqual(
                 arabidopsis_recommendation["recommendation_status"], "recommended"

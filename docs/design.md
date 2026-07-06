@@ -229,9 +229,10 @@ Each row carries the branch calibration args, replay args, replay phase/order,
 stage, gates, and source-plan provenance needed to run guarded terminal-extend
 or mate-union follow-ups without rereading the full recommendation TSV. Both
 panel runners forward the output path as
-`--partial-completion-plan-summary-next-branch-worklist-out`, so simulated and
-real-read panels can leave the next partial-to-full branch queue beside their
-ordinary partial summary and recommendation artifacts.
+`--partial-completion-plan-summary-next-branch-worklist-out`, and they also
+forward matching stage, status, and max-replay-order filters. This lets
+simulated and real-read panels leave a branch-specific partial-to-full queue
+beside their ordinary partial summary and recommendation artifacts.
 
 Known MVP limitations:
 

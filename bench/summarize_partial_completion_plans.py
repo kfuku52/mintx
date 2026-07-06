@@ -249,6 +249,12 @@ FOLLOWUP_HINTS = {
     ),
 }
 FOLLOWUP_STAGES = sorted({hint[0] for hint in FOLLOWUP_HINTS.values()})
+NEXT_BRANCH_WORKLIST_STATUSES = [
+    "ready",
+    "calibration_ready",
+    "recommendation_ready",
+    "blocked_missing_branch_args",
+]
 
 REPLAY_PHASES = {
     "extend": ("guarded_terminal_extend", "1"),
@@ -367,6 +373,25 @@ def main() -> int:
             "optional compact TSV of recommended partial-completion follow-up "
             "branch calibration/replay handoffs"
         ),
+    )
+    parser.add_argument(
+        "--next-branch-worklist-stage",
+        action="append",
+        choices=FOLLOWUP_STAGES,
+        default=[],
+        help="keep only next-branch worklist rows for this follow-up stage",
+    )
+    parser.add_argument(
+        "--next-branch-worklist-status",
+        action="append",
+        choices=NEXT_BRANCH_WORKLIST_STATUSES,
+        default=[],
+        help="keep only next-branch worklist rows with this readiness status",
+    )
+    parser.add_argument(
+        "--next-branch-worklist-max-replay-order",
+        type=float,
+        help="keep only next-branch worklist rows whose replay order is <= this value",
     )
     parser.add_argument(
         "--recommendation-required-report-sum",
@@ -622,7 +647,7 @@ def main() -> int:
             return 1
         write_tsv(
             args.next_branch_worklist_out,
-            next_branch_worklist_rows(recommendations),
+            next_branch_worklist_rows(recommendations, args),
             NEXT_BRANCH_WORKLIST_FIELDS,
         )
 
@@ -1007,15 +1032,36 @@ def recommendation_row(
     return output
 
 
-def next_branch_worklist_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+def next_branch_worklist_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
     out = []
+    allowed_stages = set(args.next_branch_worklist_stage)
+    allowed_statuses = set(args.next_branch_worklist_status)
     for row in rows:
         if row.get("recommended", "").lower() != "true":
             continue
-        if not row.get("next_recommendation_stage", ""):
+        stage = row.get("next_recommendation_stage", "")
+        if not stage:
+            continue
+        if allowed_stages and stage not in allowed_stages:
+            continue
+        replay_order = row.get("next_replay_order", "")
+        if (
+            args.next_branch_worklist_max_replay_order is not None
+            and (
+                not replay_order
+                or parse_float(replay_order)
+                > args.next_branch_worklist_max_replay_order
+            )
+        ):
+            continue
+        status = next_branch_worklist_status(row)
+        if allowed_statuses and status not in allowed_statuses:
             continue
         item = {field: row.get(field, "") for field in NEXT_BRANCH_WORKLIST_FIELDS}
-        item["next_branch_worklist_status"] = next_branch_worklist_status(row)
+        item["next_branch_worklist_status"] = status
         out.append(item)
     out.sort(
         key=lambda row: (
