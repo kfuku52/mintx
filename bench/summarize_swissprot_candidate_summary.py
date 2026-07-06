@@ -214,6 +214,7 @@ GATE_SUMMARY_FIELDS = [
     "threshold",
     "numeric_records",
     "kept_records",
+    "kept_hit_records",
     "truth_evaluated_records",
     "truth_supported_total",
     "truth_supported_kept",
@@ -244,6 +245,7 @@ RECOMMENDATION_FIELDS = [
     "truth_supported_total",
     "truth_supported_kept",
     "truth_supported_recall",
+    "kept_hit_records",
     "truth_uncontained_total",
     "truth_uncontained_dropped",
     "truth_uncontained_drop_rate",
@@ -334,6 +336,14 @@ def main() -> int:
             "named MinTx replay preset included in emitted compare_arg rows; "
             "full-chase variants add aggressive terminal rescue knobs while "
             "leaving the gate ranking unchanged"
+        ),
+    )
+    parser.add_argument(
+        "--min-kept-hit-records",
+        type=int,
+        help=(
+            "minimum records with Swiss-Prot hits retained by a replay gate; "
+            "defaults to 1 for full-chase presets and 0 for default replay"
         ),
     )
     args = parser.parse_args()
@@ -779,6 +789,7 @@ def gate_summary_row(
         "threshold": format_float(threshold),
         "numeric_records": str(len(numeric_rows)),
         "kept_records": str(len(kept)),
+        "kept_hit_records": str(sum(1 for row in kept if int_value(row, "hits") > 0)),
         "truth_evaluated_records": str(sum(1 for row in numeric_rows if row["truth_status"])),
         "truth_supported_total": str(len(supported)),
         "truth_supported_kept": str(supported_kept),
@@ -811,6 +822,7 @@ def recommend_gate_rows(
             for row in rows
             if int(row["truth_supported_total"]) >= args.min_truth_supported_total
             and int(row["truth_uncontained_total"]) >= args.min_truth_uncontained_total
+            and int(row["kept_hit_records"]) >= effective_min_kept_hit_records(args)
             and float(row["truth_supported_recall"]) >= args.min_truth_supported_recall
             and float(row["truth_uncontained_drop_rate"])
             >= args.min_truth_uncontained_drop_rate
@@ -858,6 +870,7 @@ def recommend_gate_rows(
                 "truth_supported_total": best["truth_supported_total"],
                 "truth_supported_kept": best["truth_supported_kept"],
                 "truth_supported_recall": best["truth_supported_recall"],
+                "kept_hit_records": best["kept_hit_records"],
                 "truth_uncontained_total": best["truth_uncontained_total"],
                 "truth_uncontained_dropped": best["truth_uncontained_dropped"],
                 "truth_uncontained_drop_rate": best["truth_uncontained_drop_rate"],
@@ -867,6 +880,14 @@ def recommend_gate_rows(
             }
         )
     return out
+
+
+def effective_min_kept_hit_records(args: argparse.Namespace) -> int:
+    if args.min_kept_hit_records is not None:
+        return args.min_kept_hit_records
+    if args.replay_compare_preset != "default":
+        return 1
+    return 0
 
 
 def empty_recommendation(label: str, source: str, reason: str) -> dict[str, str]:

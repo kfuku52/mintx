@@ -378,6 +378,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 "--mintx-swissprot-candidate-replay-dedupe-selected-contained",
                 result["swissprot_candidate_calibration_recommended_compare_arg"],
             )
+            self.assertEqual(
+                result["swissprot_candidate_calibration_recommended_kept_hit_records"],
+                "1",
+            )
             self.assertIn(
                 "--replay-compare-preset full-chase",
                 result["swissprot_candidate_calibration_command"],

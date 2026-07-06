@@ -183,9 +183,70 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 "--mintx-swissprot-candidate-replay-dedupe-selected-contained",
                 full_chase["compare_arg"],
             )
+            self.assertEqual(full_chase["kept_hit_records"], "1")
             self.assertIn(
                 "--mintx-component-preset degraded-recall-full-chase",
                 full_chase["panel_arg"],
+            )
+
+    def test_full_chase_recommendations_require_a_retained_protein_hit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            swissprot_summary = root / "candidate_summary.tsv"
+            swissprot_summary.write_text(
+                "label\tquery_id\tquery_len\tevidence_path\thits\taccessions\t"
+                "top_accession\ttop_subject\ttop_bitscore\tsecond_bitscore\t"
+                "top_bitscore_margin\ttop_hit_ambiguous\ttop_hsps\t"
+                "top_query_span_nt\ttop_query_cover_fraction\t"
+                "top_subject_span_aa\ttop_subject_start\ttop_subject_end\t"
+                "top_subject_monotonic\ttop_frame\ttop_frame_consistent\t"
+                "protein_guidance_class\n"
+                "read_terminal\trt_good\t100\tev.tsv\t0\t\t\t\t"
+                "0.0\t0.0\t0.0\tfalse\t0\t0\t0.000000\t0\t0\t0\t"
+                "false\t0\tfalse\tno_hit\n"
+                "read_terminal\trt_bad\t100\tev.tsv\t0\t\t\t\t"
+                "0.0\t0.0\t0.0\tfalse\t0\t0\t0.000000\t0\t0\t0\t"
+                "false\t0\tfalse\tno_hit\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "rt_good\t100\ttruth_contained\t1.0\t0\t0\ttx1\t1.0\t1.0\n"
+                "rt_bad\t100\tuncontained\t0.5\t12\t0\ttx2\t0.5\t0.7\n"
+            )
+            summary = root / "summary.tsv"
+            gates = root / "gates.tsv"
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"sample={swissprot_summary}",
+                    "--out",
+                    str(summary),
+                    "--gate-summary-out",
+                    str(gates),
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--per-record",
+                    f"sample={per_record}",
+                    "--min-truth-uncontained-total",
+                    "1",
+                    "--replay-compare-preset",
+                    "full-chase",
+                ],
+                check=True,
+            )
+
+            self.assertEqual(read_tsv(gates)[0]["kept_hit_records"], "0")
+            recommendation = read_tsv(recommendations)[0]
+            self.assertEqual(recommendation["recommended"], "false")
+            self.assertEqual(
+                recommendation["reason"],
+                "no gate passed recommendation floors",
             )
 
     def test_joins_read_terminal_records_and_recommends_less_equal_gate(self) -> None:

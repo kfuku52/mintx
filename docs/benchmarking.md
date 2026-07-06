@@ -51,6 +51,70 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle442 adds a protein-hit safety floor to aggressive Swiss-Prot replay
+recommendations. `bench/summarize_swissprot_candidate_summary.py` now records
+`kept_hit_records` for each numeric gate and requires at least one retained
+hit by default when `--replay-compare-preset full-chase` or
+`full-chase-noisy` is used. The default replay preset still allows zero-hit
+diagnostics unless `--min-kept-hit-records` is set explicitly. `bench/compare.py`
+lifts the new `swissprot_candidate_calibration_recommended_kept_hit_records`
+field into `summary.tsv`, so panel summaries can distinguish true
+protein-guided replay from no-hit read-terminal replay.
+
+On the Cycle442 tiny Swiss-Prot smoke, all `72` read-terminal candidates are
+`no_hit`, so the full-chase replay recommendation is suppressed with
+`swissprot_candidate_replay_status=no_recommendation`. This restores precision
+and reduces output size versus Cycle441 (`49` to `32` records and `20827` to
+`12659` bases), but it also loses the no-hit replay's partial-inclusive lift:
+`full_plus_contained` falls from `1.0000` to `0.8750` and k-mer recall from
+`0.9942` to `0.9674`. Treat this as a necessary protein-guided safety gate,
+not as a recall win; the next full-conversion work should target non-protein
+read-terminal stitch/chain evidence separately.
+
+The cycle-numbered performance table is
+`work/cycle442-full-chase-hit-gate-smoke/cycle442_performance_summary.tsv`.
+Cycle432 is the traceable 10-cycle baseline for this report; Cycle441 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | replay_status | calibration_recommended | records_with_hits | no_hit_records | delta_records_vs_prev | delta_bases_vs_prev | delta_full_plus_contained_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle432 | 432 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle441 | 441 | previous cycle | 0.0000 | 0.0000 | 1.0000 | 0.9871 | 0.9942 | 0.9907 | 49 | 20827 | n/a | n/a | n/a | n/a | 0 | 0 | 0.000000 | 0.000000 | 0.000000 |
+| Cycle442 | 442 | current cycle | 0.0000 | 0.0000 | 0.8750 | 0.9543 | 0.9674 | 0.9987 | 32 | 12659 | no_recommendation | false | 0 | 72 | -17 | -8168 | -0.125000 | -0.026800 | 0.008000 |
+
+Cycle442 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_candidate_summary.py \
+  bench/compare.py \
+  bench/test_summarize_swissprot_candidate_summary.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_compare_swissprot_candidate_calibration
+python bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle442-full-chase-hit-gate-smoke/compare_full_chase_hit_gate \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase
+python -m unittest bench.test_run_real_panel
+git diff --check
+cargo fmt --check
+cargo test --quiet
+```
+
 Cycle441 tightens the aggressive Swiss-Prot full-chase replay preset by adding
 `--mintx-swissprot-candidate-replay-dedupe-selected-contained` to the
 `full-chase` and `full-chase-noisy` emitted `compare_arg` rows. The default
