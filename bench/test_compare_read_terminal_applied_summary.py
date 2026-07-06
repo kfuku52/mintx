@@ -323,6 +323,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                     "one-ended-branch-risk-rescue"
                 ),
                 mintx_component_read_terminal_mate_union_rescue_replay_base_assembly="primary-output",
+                mintx_component_read_terminal_mate_union_rescue_replay_as_assembly=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records=2,
@@ -357,6 +358,10 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 str(primary_assembly),
             )
             self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_as_assembly"],
+                "true",
+            )
+            self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_selected_record_rows"],
                 "2",
             )
@@ -381,6 +386,10 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             self.assertIn(
                 f"--assembly {primary_assembly}",
                 result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertEqual(
+                result["_assembly_override"],
+                str(root / "mintx.component_read_terminal_mate_union_rescue_replay.fa"),
             )
             replay_fasta = (
                 root / "mintx.component_read_terminal_mate_union_rescue_replay.fa"

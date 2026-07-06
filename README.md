@@ -837,6 +837,11 @@ is useful when auditing whether the final component-path surface has dropped a
 full interval that is still present in `mintx.fa`. When `--truth` is present,
 compare also evaluates the replay FASTA and lifts the
 `read_terminal_mate_union_rescue_replay_eval_*` metrics into `summary.tsv`.
+Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly` when a
+guarded replay that appended at least one record should become the official
+compare assembly; compare then refreshes `assembly_*`, reruns `eval_*`, and
+reruns read remapping when requested.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

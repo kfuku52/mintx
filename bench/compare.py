@@ -2121,6 +2121,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly",
+        action="store_true",
+        help=(
+            "use the mate-union rescue replay FASTA as the evaluated assembly "
+            "when guarded materialization appends at least one record"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-require-recommendation",
         action="store_true",
         help="fail rescue materialization when the mate-union recommendation has no recommended row",
@@ -2678,60 +2686,15 @@ def main() -> int:
                             )
                         )
                 if args.truth:
-                    if assembly is None:
-                        row["eval_status"] = "missing_assembly"
-                    else:
-                        eval_path = run_dir / f"{name}.eval.tsv"
-                        details_path = (
-                            run_dir / f"{name}.per_transcript.tsv"
-                            if args.per_transcript_details
-                            or recall_failure_summary_output_value(args)
-                            else None
-                        )
-                        record_details_path = (
-                            run_dir / f"{name}.per_record.tsv"
-                            if args.per_record_details
-                            else None
-                        )
-                        eval_cmd = [
-                            "python3",
-                            str(Path(__file__).with_name("evaluate_sim.py")),
-                            "--truth",
-                            args.truth,
-                            "--assembly",
-                            str(assembly),
-                            "--out",
-                            str(eval_path),
-                            "-k",
-                            str(args.eval_k or args.k),
-                        ]
-                        if details_path is not None:
-                            eval_cmd.extend(["--per-transcript-out", str(details_path)])
-                        if record_details_path is not None:
-                            eval_cmd.extend(["--per-record-out", str(record_details_path)])
-                        eval_proc = subprocess.run(
-                            eval_cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-                        )
-                        row["eval_status"] = "ok" if eval_proc.returncode == 0 else "failed"
-                        if eval_proc.returncode != 0:
-                            (run_dir / f"{name}.evaluate_sim.log").write_text(
-                                eval_proc.stdout + eval_proc.stderr
-                            )
-                        row.update(prefix_keys(read_metric_tsv(eval_path), "eval_"))
-                        if details_path is not None and details_path.exists():
-                            row["eval_per_transcript"] = str(details_path)
-                        if record_details_path is not None and record_details_path.exists():
-                            row["eval_per_record"] = str(record_details_path)
-                            component_per_record_path = record_details_path
-                        row.update(
-                            run_recall_failure_summary(
-                                args,
-                                name,
-                                run_dir,
-                                details_path,
-                                record_details_path,
-                            )
-                        )
+                    eval_result, _, record_details_path = run_tool_truth_eval(
+                        args,
+                        name,
+                        run_dir,
+                        assembly,
+                    )
+                    row.update(eval_result)
+                    if record_details_path is not None and record_details_path.exists():
+                        component_per_record_path = record_details_path
                 if name == "mintx":
                     applied_summary = run_read_terminal_applied_summary(
                         args,
@@ -2745,14 +2708,36 @@ def main() -> int:
                         applied_summary,
                     )
                     row.update(mate_union_summary)
-                    row.update(
-                        run_read_terminal_mate_union_rescue_replay(
-                            args,
-                            run_dir,
-                            assembly,
-                            mate_union_summary,
-                        )
+                    mate_union_replay = run_read_terminal_mate_union_rescue_replay(
+                        args,
+                        run_dir,
+                        assembly,
+                        mate_union_summary,
                     )
+                    assembly_override = mate_union_replay.pop("_assembly_override", "")
+                    row.update(mate_union_replay)
+                    if assembly_override:
+                        assembly = Path(assembly_override)
+                        row["assembly"] = str(assembly)
+                        row.update(assembly_stats(assembly))
+                        if args.read_remap:
+                            row.update(
+                                run_read_remap(
+                                    name,
+                                    assembly,
+                                    args,
+                                    run_dir,
+                                    threads,
+                                )
+                            )
+                        if args.truth:
+                            eval_result, _, _ = run_tool_truth_eval(
+                                args,
+                                name,
+                                run_dir,
+                                assembly,
+                            )
+                            row.update(eval_result)
             row.update(assembly_efficiency_stats(row))
             rows.append(row)
 
@@ -5585,6 +5570,7 @@ def run_read_terminal_mate_union_rescue_replay(
     result = {
         "read_terminal_mate_union_rescue_replay_status": "",
         "read_terminal_mate_union_rescue_replay": str(replay_path),
+        "read_terminal_mate_union_rescue_replay_as_assembly": "false",
         "read_terminal_mate_union_rescue_replay_base_assembly_mode": (
             base_assembly_mode
         ),
@@ -5771,6 +5757,21 @@ def run_read_terminal_mate_union_rescue_replay(
                 "read_terminal_mate_union_rescue_replay_eval_",
             )
         )
+    if (
+        getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_as_assembly",
+            False,
+        )
+        and result["read_terminal_mate_union_rescue_replay_status"] == "ok"
+        and parse_int_value(
+            result.get("read_terminal_mate_union_rescue_replay_appended_records", "0")
+        )
+        > 0
+        and replay_path.exists()
+    ):
+        result["read_terminal_mate_union_rescue_replay_as_assembly"] = "true"
+        result["_assembly_override"] = str(replay_path)
     return result
 
 
@@ -7949,6 +7950,75 @@ def run_recall_failure_summary(
     return result
 
 
+def run_tool_truth_eval(
+    args: argparse.Namespace,
+    name: str,
+    run_dir: Path,
+    assembly: Path | None,
+) -> tuple[dict[str, str], Path | None, Path | None]:
+    if assembly is None:
+        return {"eval_status": "missing_assembly"}, None, None
+
+    eval_path = run_dir / f"{name}.eval.tsv"
+    details_path = (
+        run_dir / f"{name}.per_transcript.tsv"
+        if args.per_transcript_details or recall_failure_summary_output_value(args)
+        else None
+    )
+    record_details_path = (
+        run_dir / f"{name}.per_record.tsv" if args.per_record_details else None
+    )
+    eval_cmd = [
+        "python3",
+        str(Path(__file__).with_name("evaluate_sim.py")),
+        "--truth",
+        args.truth,
+        "--assembly",
+        str(assembly),
+        "--out",
+        str(eval_path),
+        "-k",
+        str(args.eval_k or args.k),
+    ]
+    if details_path is not None:
+        eval_cmd.extend(["--per-transcript-out", str(details_path)])
+    if record_details_path is not None:
+        eval_cmd.extend(["--per-record-out", str(record_details_path)])
+
+    result: dict[str, str] = {
+        "eval_status": "",
+        "eval_command": " ".join(eval_cmd),
+    }
+    eval_proc = subprocess.run(
+        eval_cmd,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    result["eval_status"] = "ok" if eval_proc.returncode == 0 else "failed"
+    if eval_proc.returncode != 0:
+        (run_dir / f"{name}.evaluate_sim.log").write_text(
+            eval_proc.stdout + eval_proc.stderr
+        )
+        return result, details_path, record_details_path
+
+    result.update(prefix_keys(read_metric_tsv(eval_path), "eval_"))
+    if details_path is not None and details_path.exists():
+        result["eval_per_transcript"] = str(details_path)
+    if record_details_path is not None and record_details_path.exists():
+        result["eval_per_record"] = str(record_details_path)
+    result.update(
+        run_recall_failure_summary(
+            args,
+            name,
+            run_dir,
+            details_path,
+            record_details_path,
+        )
+    )
+    return result, details_path, record_details_path
+
+
 def read_terminal_candidate_summary_command(
     args: argparse.Namespace,
     candidates_path: Path,
@@ -9641,6 +9711,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_summary_recommended_candidate_contains_extra_component_records_max",
             "read_terminal_mate_union_rescue_replay_status",
             "read_terminal_mate_union_rescue_replay",
+            "read_terminal_mate_union_rescue_replay_as_assembly",
             "read_terminal_mate_union_rescue_replay_base_assembly_mode",
             "read_terminal_mate_union_rescue_replay_base_assembly",
             "read_terminal_mate_union_rescue_replay_records",
