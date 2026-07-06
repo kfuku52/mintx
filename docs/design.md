@@ -89,9 +89,12 @@ for contained-base flank stitching: effective `longest` versus `shortest`
 right-flank groups, plus consumed right-side outlier records and record bases.
 `bench/compare.py` lifts these fields into compare summaries and writes a
 per-base stitch audit TSV that records candidate flank lengths, chosen policy,
-replaced IDs, and right-outlier IDs. This makes protein-guided partial-to-full
-experiments inspectable before promoting any selector into default de novo
-assembly.
+replaced IDs, and right-outlier IDs. `bench/summarize_swissprot_stitch_audit.py`
+then joins the audit back to calibrated candidate records so shortest-policy
+groups can be labeled as truth-safe or truth-unsafe in simulation and inspected
+with deployable proxy fields such as terminal extension length and source
+coverage. This makes protein-guided partial-to-full experiments inspectable
+before promoting any selector into default de novo assembly.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an

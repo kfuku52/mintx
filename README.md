@@ -138,8 +138,11 @@ also write `--stitch-contained-base-flanks-audit-out`, a per-base TSV with the
 chosen right policy, candidate flank lengths, replaced record IDs, and consumed
 right-outlier IDs; compare writes this as
 `mintx.swissprot_candidate_replay.stitch_audit.tsv` when replay stitching is
-enabled. For benchmark
-calibration runs,
+enabled. `bench/summarize_swissprot_stitch_audit.py` joins that audit TSV back
+to Swiss-Prot candidate calibration records, writes a single-row stitch summary,
+and annotates each stitch group with chosen/right-outlier truth status plus
+read-terminal proxy fields. This makes shortest-right policy cases auditable
+before any non-truth rule is promoted. For benchmark calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty
 floor so the stitcher can see complementary terminal flanks; it does not loosen
