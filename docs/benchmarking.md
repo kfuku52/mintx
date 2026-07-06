@@ -51,6 +51,52 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle456 adds an opt-in post-extension exact-overlap stitch pass for the
+mate-union replay materializer. After optional terminal read-k-mer extension,
+`bench/materialize_read_terminal_mate_union_rescue.py` can now run
+`--terminal-kmer-restitch-records` and append exact suffix/prefix stitches across
+all replay output records, considering the second record in both orientations.
+`bench/compare.py` exposes this as
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records`
+with
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-min-overlap`
+(default `50`). The summary records restitch counts, bases, overlap range, and
+duplicate skips so the extra output can be audited.
+
+On the Cycle456 tiny Swiss-Prot smoke, post-extension restitch emitted 28 exact
+overlap records totaling 18,102 bases after the Cycle455 terminal-kmer extended
+assembly. The eval-safe gate still promoted the replay assembly with
+`precision=1.0000`, `uncontained=0`, and `path_chimeric_rate=0.0000`.
+`mean_single_record_coverage` rose from `0.8927` to `0.9118`, while
+`kmer_recall` remained `0.9834` and strict `path_full`/`truth_contained`
+remained `0.1250`. This is a partial/near-full consolidation improvement with
+record/bases inflation, not yet a strict full-length recall breakthrough.
+
+The cycle-numbered performance table is
+`work/cycle456-terminal-kmer-restitch-smoke/cycle456_performance_summary.tsv`.
+Cycle446 is the traceable 10-cycle baseline for this report and Cycle455 is the
+direct previous cycle. Cycle446 predates the official saved single-record
+columns, so those cells remain `n/a`.
+
+| cycle | cycle_num | role | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_75 | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | terminal_kmer_restitch_records | terminal_kmer_restitch_bases | delta_mean_single_record_coverage_vs_cycle455 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle446 | 446 | 10-cycle baseline | 1.0000 | 0.0000 | 0.0000 | 0.9845 | n/a | n/a | n/a | 0.9710 | 1.0000 | 0 | 0.0000 | 36 | 13770 | n/a | n/a | n/a |
+| Cycle455 | 455 | previous cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.8927 | 0.8750 | 0.8750 | 0.9834 | 1.0000 | 0 | 0.0000 | 59 | 34574 | 0 | 0 | 0.000000 |
+| Cycle456 | 456 | current cycle | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9118 | 0.8750 | 0.8750 | 0.9834 | 1.0000 | 0 | 0.0000 | 87 | 52676 | 28 | 18102 | 0.019077 |
+
+Cycle456 verification included:
+
+```bash
+python3 -m py_compile bench/materialize_read_terminal_mate_union_rescue.py bench/compare.py
+python3 -m unittest discover -s bench -p 'test_*.py'
+python3 bench/compare.py  # full Cycle455 smoke command plus:
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records \
+  --mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-min-overlap 50
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle455 widens the opt-in unique read-k-mer terminal extension cap from `10`
 to `40` bases per record side in both
 `bench/materialize_read_terminal_mate_union_rescue.py` and the compare harness

@@ -875,6 +875,12 @@ stricter short-padding audits or raise it only when extra terminal sequence is
 acceptable.
 It is intended for short terminal padding after bridge/stitch materialization,
 not for ambiguous branch resolution. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records`
+to append a second exact-overlap stitch pass across all replay output records
+after terminal k-mer extension; the matching
+`--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-min-overlap`
+defaults to `50`.
+Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
 to let those replay-derived candidates exact-overlap onto existing assembly
 records, checking both assembly orientations, and use the matching

@@ -2340,6 +2340,19 @@ def main() -> int:
         default=DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE,
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-records",
+        action="store_true",
+        help=(
+            "after terminal k-mer extension, append exact-overlap stitches "
+            "between replay output records"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-terminal-kmer-restitch-min-overlap",
+        type=int,
+        default=50,
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-summary-min-candidate-truth-evaluated",
         type=float,
         default=1.0,
@@ -6034,6 +6047,24 @@ def run_read_terminal_mate_union_rescue_replay(
                         args,
                         "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
                         DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE,
+                    )
+                ),
+            ]
+        )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
+        False,
+    ):
+        cmd.append("--terminal-kmer-restitch-records")
+        cmd.extend(
+            [
+                "--terminal-kmer-restitch-min-overlap",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap",
+                        50,
                     )
                 ),
             ]
@@ -10281,11 +10312,17 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_min_count",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side",
             "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_read_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_records",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_bases",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_overlap_min",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_overlap_max",
+            "read_terminal_mate_union_rescue_replay_terminal_kmer_restitch_min_overlap",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_input_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_read_terminal_input_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_assembly_stitched_exact_duplicate_candidates",
+            "read_terminal_mate_union_rescue_replay_skipped_terminal_kmer_restitched_exact_duplicate_records",
             "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates",
             "read_terminal_mate_union_rescue_replay_replay_records",
             "read_terminal_mate_union_rescue_replay_replay_bases",

@@ -55,11 +55,17 @@ SUMMARY_FIELDS = [
     "terminal_kmer_extend_min_count",
     "terminal_kmer_extend_max_add_per_side",
     "terminal_kmer_extend_read_records",
+    "terminal_kmer_restitch_records",
+    "terminal_kmer_restitch_bases",
+    "terminal_kmer_restitch_overlap_min",
+    "terminal_kmer_restitch_overlap_max",
+    "terminal_kmer_restitch_min_overlap",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
     "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
     "skipped_stitched_exact_duplicate_candidates",
     "skipped_assembly_stitched_exact_duplicate_candidates",
+    "skipped_terminal_kmer_restitched_exact_duplicate_records",
     "skipped_missing_candidate_rows",
     "skipped_empty_sequence_candidates",
     "skipped_materialize_gate_candidates",
@@ -321,6 +327,20 @@ def main() -> int:
         help="maximum bases added per record side by terminal k-mer extension",
     )
     parser.add_argument(
+        "--terminal-kmer-restitch-records",
+        action="store_true",
+        help=(
+            "after optional terminal k-mer extension, append exact-overlap "
+            "stitches between all replay output records"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-kmer-restitch-min-overlap",
+        type=int,
+        default=50,
+        help="minimum exact overlap for --terminal-kmer-restitch-records",
+    )
+    parser.add_argument(
         "--record-prefix",
         default="mateunion_rescue",
         help="prefix for appended FASTA record names",
@@ -347,6 +367,8 @@ def main() -> int:
             raise SystemExit(
                 "--terminal-kmer-extend-max-add-per-side must be positive"
             )
+    if args.terminal_kmer_restitch_min_overlap < 1:
+        raise SystemExit("--terminal-kmer-restitch-min-overlap must be positive")
 
     records = read_tsv(Path(args.records))
     candidates = read_tsv(Path(args.candidates))
@@ -400,6 +422,8 @@ def main() -> int:
     assembly_stitched_records: list[tuple[str, str]] = []
     assembly_stitched_overlaps: list[int] = []
     terminal_kmer_extend_summary = TerminalKmerExtensionSummary()
+    terminal_kmer_restitched_records: list[tuple[str, str]] = []
+    terminal_kmer_restitched_overlaps: list[int] = []
     missing_candidate_rows = 0
     empty_sequence_rows = 0
     duplicate_rows = 0
@@ -407,6 +431,7 @@ def main() -> int:
     read_terminal_input_stitched_duplicate_rows = 0
     stitched_duplicate_rows = 0
     assembly_stitched_duplicate_rows = 0
+    terminal_kmer_restitched_duplicate_rows = 0
     materialize_gate_rows = 0
     selected_sequence_keys: set[str] = set()
 
@@ -550,6 +575,20 @@ def main() -> int:
             max_add_per_side=args.terminal_kmer_extend_max_add_per_side,
         )
 
+    if args.terminal_kmer_restitch_records:
+        seen_sequences.update(sequence for _, sequence in output_records)
+        (
+            terminal_kmer_restitched_records,
+            terminal_kmer_restitched_overlaps,
+            terminal_kmer_restitched_duplicate_rows,
+        ) = stitch_terminal_kmer_replay_records(
+            output_records,
+            seen_sequences,
+            record_prefix=args.record_prefix,
+            min_overlap=args.terminal_kmer_restitch_min_overlap,
+        )
+        output_records.extend(terminal_kmer_restitched_records)
+
     write_fasta(Path(args.out), output_records)
     write_summary(
         Path(args.summary_out),
@@ -565,6 +604,11 @@ def main() -> int:
         assembly_stitched_records,
         assembly_stitched_overlaps,
         terminal_kmer_extend_summary,
+        terminal_kmer_restitched_records,
+        terminal_kmer_restitched_overlaps,
+        args.terminal_kmer_restitch_min_overlap
+        if args.terminal_kmer_restitch_records
+        else None,
         selected_candidates,
         assembly_records,
         extra_assembly_records,
@@ -576,6 +620,7 @@ def main() -> int:
         read_terminal_input_stitched_duplicate_rows,
         stitched_duplicate_rows,
         assembly_stitched_duplicate_rows,
+        terminal_kmer_restitched_duplicate_rows,
         missing_candidate_rows,
         empty_sequence_rows,
         materialize_gate_rows,
@@ -854,6 +899,46 @@ def stitch_appended_candidates_with_assembly_records(
     return stitched_records, stitched_overlaps, duplicate_rows
 
 
+def stitch_terminal_kmer_replay_records(
+    records: list[tuple[str, str]],
+    seen_sequences: set[str],
+    *,
+    record_prefix: str,
+    min_overlap: int,
+) -> tuple[list[tuple[str, str]], list[int], int]:
+    stitched_records: list[tuple[str, str]] = []
+    stitched_overlaps: list[int] = []
+    duplicate_rows = 0
+    for left_idx, (left_name, left_sequence) in enumerate(records):
+        for right_name, right_sequence in records[left_idx + 1 :]:
+            overlap, merged, direction, right_orientation = best_exact_stitch_oriented(
+                left_sequence,
+                right_sequence,
+                min_overlap,
+            )
+            if not overlap:
+                continue
+            if merged in seen_sequences:
+                duplicate_rows += 1
+                continue
+            seen_sequences.add(merged)
+            stitched_overlaps.append(overlap)
+            stitched_records.append(
+                (
+                    terminal_kmer_restitched_record_name(
+                        record_prefix,
+                        left_name,
+                        right_name,
+                        overlap=overlap,
+                        direction=direction,
+                        right_orientation=right_orientation,
+                    ),
+                    merged,
+                )
+            )
+    return stitched_records, stitched_overlaps, duplicate_rows
+
+
 def terminal_kmer_extend_records(
     records: list[tuple[str, str]],
     left_fastqs: list[Path],
@@ -1119,6 +1204,27 @@ def terminal_kmer_extended_record_name(
     )
 
 
+def terminal_kmer_restitched_record_name(
+    prefix: str,
+    left_name: str,
+    right_name: str,
+    *,
+    overlap: int,
+    direction: str,
+    right_orientation: str,
+) -> str:
+    return "|".join(
+        [
+            f"{prefix}_terminal_kmer_restitch",
+            safe_name(left_name),
+            safe_name(right_name),
+            f"overlap={overlap}",
+            f"direction={direction}",
+            f"right_orientation={right_orientation}",
+        ]
+    )
+
+
 def write_summary(
     path: Path,
     selected_rows: list[dict[str, str]],
@@ -1133,6 +1239,9 @@ def write_summary(
     assembly_stitched_records: list[tuple[str, str]],
     assembly_stitched_overlaps: list[int],
     terminal_kmer_extend_summary: TerminalKmerExtensionSummary,
+    terminal_kmer_restitched_records: list[tuple[str, str]],
+    terminal_kmer_restitched_overlaps: list[int],
+    terminal_kmer_restitch_min_overlap: int | None,
     selected_candidates: list[dict[str, str]],
     assembly_records: list[tuple[str, str]],
     extra_assembly_records: list[tuple[str, str]],
@@ -1144,6 +1253,7 @@ def write_summary(
     read_terminal_input_stitched_duplicate_rows: int,
     stitched_duplicate_rows: int,
     assembly_stitched_duplicate_rows: int,
+    terminal_kmer_restitched_duplicate_rows: int,
     missing_candidate_rows: int,
     empty_sequence_rows: int,
     materialize_gate_rows: int,
@@ -1257,6 +1367,25 @@ def write_summary(
             if terminal_kmer_extend_summary.read_records
             else ""
         ),
+        "terminal_kmer_restitch_records": str(len(terminal_kmer_restitched_records)),
+        "terminal_kmer_restitch_bases": str(
+            sum(len(sequence) for _, sequence in terminal_kmer_restitched_records)
+        ),
+        "terminal_kmer_restitch_overlap_min": (
+            str(min(terminal_kmer_restitched_overlaps))
+            if terminal_kmer_restitched_overlaps
+            else ""
+        ),
+        "terminal_kmer_restitch_overlap_max": (
+            str(max(terminal_kmer_restitched_overlaps))
+            if terminal_kmer_restitched_overlaps
+            else ""
+        ),
+        "terminal_kmer_restitch_min_overlap": (
+            str(terminal_kmer_restitch_min_overlap)
+            if terminal_kmer_restitch_min_overlap is not None
+            else ""
+        ),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_input_assembly_stitched_exact_duplicate_candidates": str(
             input_assembly_stitched_duplicate_rows
@@ -1267,6 +1396,9 @@ def write_summary(
         "skipped_stitched_exact_duplicate_candidates": str(stitched_duplicate_rows),
         "skipped_assembly_stitched_exact_duplicate_candidates": str(
             assembly_stitched_duplicate_rows
+        ),
+        "skipped_terminal_kmer_restitched_exact_duplicate_records": str(
+            terminal_kmer_restitched_duplicate_rows
         ),
         "skipped_missing_candidate_rows": str(missing_candidate_rows),
         "skipped_empty_sequence_candidates": str(empty_sequence_rows),

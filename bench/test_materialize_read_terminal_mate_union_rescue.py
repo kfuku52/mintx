@@ -617,6 +617,72 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertEqual(summary_row["terminal_kmer_extend_max_add_per_side"], "40")
             self.assertEqual(summary_row["terminal_kmer_extend_total_bases"], "2")
 
+    def test_can_restitch_after_terminal_kmer_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            reads = root / "reads.fq"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            assembly.write_text(">left\nAAAACCC\n>right\nCCCGGG\n")
+            reads.write_text(
+                "@r1\nAAAACCCG\n+\nIIIIIIII\n"
+                "@r2\nAAAACCCG\n+\nIIIIIIII\n"
+            )
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--terminal-kmer-extend-left",
+                    str(reads),
+                    "--terminal-kmer-extend-k",
+                    "4",
+                    "--terminal-kmer-extend-min-count",
+                    "2",
+                    "--terminal-kmer-extend-max-add-per-side",
+                    "1",
+                    "--terminal-kmer-restitch-records",
+                    "--terminal-kmer-restitch-min-overlap",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["terminal_kmer_restitch_records"], "1")
+            self.assertEqual(summary_row["terminal_kmer_restitch_bases"], "12")
+            self.assertEqual(summary_row["terminal_kmer_restitch_overlap_min"], "5")
+            self.assertEqual(summary_row["terminal_kmer_restitch_overlap_max"], "5")
+            self.assertEqual(summary_row["terminal_kmer_restitch_min_overlap"], "4")
+            fasta = out.read_text()
+            self.assertIn(">mateunion_rescue_terminal_kmer_restitch|", fasta)
+            self.assertIn("AAAAACCCGGGT", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
