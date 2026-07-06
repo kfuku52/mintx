@@ -794,6 +794,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
+        help=(
+            "side-level stitch recommendation TSV from "
+            "summarize_swissprot_stitch_audit.py; recommended sides are applied "
+            "to the Swiss-Prot candidate replay"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-left-policy",
         choices=[
             "longest",
@@ -6002,7 +6010,17 @@ def run_swissprot_candidate_replay(
         cmd.append("--dedupe-selected-contained")
     if getattr(args, "mintx_swissprot_candidate_replay_drop_base_contained_by_selected", False):
         cmd.append("--drop-base-contained-by-selected")
-    if getattr(args, "mintx_swissprot_candidate_replay_stitch_contained_base_flanks", False):
+    stitch_recommendations = getattr(
+        args,
+        "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_recommendations",
+        "",
+    )
+    stitch_requested = bool(stitch_recommendations) or getattr(
+        args,
+        "mintx_swissprot_candidate_replay_stitch_contained_base_flanks",
+        False,
+    )
+    if stitch_requested:
         cmd.append("--stitch-contained-base-flanks")
         cmd.extend(
             [
@@ -6010,6 +6028,13 @@ def run_swissprot_candidate_replay(
                 str(stitch_audit_path),
             ]
         )
+        if stitch_recommendations:
+            cmd.extend(
+                [
+                    "--stitch-contained-base-flanks-recommendations",
+                    str(stitch_recommendations),
+                ]
+            )
         left_policy = getattr(
             args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy",
@@ -6097,7 +6122,7 @@ def run_swissprot_candidate_replay(
         return result
     result["swissprot_candidate_replay_status"] = summary_row.get("status", "")
     result.update(prefix_keys(summary_row, "swissprot_candidate_replay_"))
-    if getattr(args, "mintx_swissprot_candidate_replay_stitch_contained_base_flanks", False):
+    if stitch_requested:
         result.update(
             run_swissprot_candidate_replay_stitch_audit_summary(
                 run_dir,
@@ -8998,6 +9023,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
             "swissprot_candidate_replay_stitched_selected_right_outlier_records",
             "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_status",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_applied_sides",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_policy",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_window_min_bases",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_window_max_bases",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_policy",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_window_min_bases",
+            "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_window_max_bases",
             "swissprot_candidate_replay_dropped_selected_stitched_records",
             "swissprot_candidate_replay_dropped_selected_stitched_bases",
             "swissprot_candidate_replay_retained_base_records",
@@ -10108,6 +10141,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
         "swissprot_candidate_replay_stitched_selected_right_outlier_records",
         "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_window_min_bases",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_window_max_bases",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_window_min_bases",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_window_max_bases",
         "swissprot_candidate_replay_dropped_selected_stitched_records",
         "swissprot_candidate_replay_dropped_selected_stitched_bases",
         "swissprot_candidate_replay_retained_base_records",
@@ -10427,6 +10464,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
         "swissprot_candidate_replay_stitched_selected_right_outlier_records",
         "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_status",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_applied_sides",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_left_policy",
+        "swissprot_candidate_replay_stitch_contained_base_flanks_recommendation_right_policy",
         "swissprot_candidate_replay_dropped_selected_stitched_records",
         "swissprot_candidate_replay_dropped_base_contained_records",
         "swissprot_candidate_replay_output_records",

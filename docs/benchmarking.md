@@ -51,6 +51,67 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle429 wires the Cycle428 side-level stitch recommendation TSV back into the
+Swiss-Prot replay path. `bench/replay_swissprot_candidates.py` now accepts
+`--stitch-contained-base-flanks-recommendations`; each `recommended=true`
+left/right row is applied as `shortest-if-terminal-window` with the recommended
+window bounds, and the replay summary records the applied side, status, policy,
+and window. `bench/compare.py` exposes the matching
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations`
+option and passes it through to replay, so a compare panel can consume the
+audit-derived recommendation directly instead of hand-expanding the policy
+arguments. The replay dedupe order now treats left-side shortest-like policies
+the same way as right-side policies, so left recommendations are stitched before
+candidate-contained dedupe can hide their outlier evidence.
+
+On the tiny Swiss-Prot smoke, Cycle429 applies the Cycle428 left recommendation
+from TSV (`left`, terminal-window `2-3`) and reproduces the Cycle428 compare
+replay byte-for-byte. The headline assembly snapshot is also byte-identical to
+Cycle428, so strict full recall remains `0.1250`, full+contained recall remains
+`1.0000`, mean transcript coverage remains `0.9923`, and precision remains
+`1.0000`. This cycle is therefore a control-path improvement, not a recall
+increase yet.
+
+The cycle-numbered performance table is
+`work/cycle429-stitch-recommendation-apply-smoke/cycle429_performance_summary.tsv`.
+Cycle419 is the traceable 10-cycle baseline for this report; Cycle428 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | compare_replay_status | compare_stitch_recommendation_status | compare_stitch_recommendation_applied_sides | compare_stitch_audit_recommended_sides | compare_left_recommended | compare_left_window_min | compare_left_window_max | compare_left_safe_shortest_groups | compare_left_unsafe_shortest_groups | compare_replay_identical_to_prev | headline_replay_identical_to_prev | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle419 | 419 | 10-cycle baseline | tiny Swiss-Prot source-matched protein tail smoke | require source-matched Swiss-Prot evidence for terminal-target protein support while retaining low-count tail rejection | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle428 | 428 | previous cycle | tiny Swiss-Prot stitch-audit recommendation smoke | emit side-level safe stitch-policy recommendations and lift recommended compare args into compare output | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | ok | n/a | n/a | left | true | 2 | 3 | 1 | 0 | yes | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+| Cycle429 | 429 | current cycle | tiny Swiss-Prot stitch-recommendation apply smoke | apply side-level stitch recommendation TSVs directly in Swiss-Prot replay and compare | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | ok | applied | left | left | true | 2 | 3 | 1 | 0 | yes | yes | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes |
+
+Cycle429 verification commands:
+
+```bash
+python -m py_compile bench/replay_swissprot_candidates.py \
+  bench/test_replay_swissprot_candidates.py \
+  bench/compare.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest bench.test_replay_swissprot_candidates \
+  bench.test_compare_swissprot_candidate_calibration
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle429-stitch-recommendation-apply-smoke/mintx.stitch_recommendation_apply.replay.fa \
+  --out work/cycle429-stitch-recommendation-apply-smoke/mintx.stitch_recommendation_apply.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle429-stitch-recommendation-apply-smoke/mintx.stitch_recommendation_apply.per_transcript.tsv \
+  --per-record-out work/cycle429-stitch-recommendation-apply-smoke/mintx.stitch_recommendation_apply.per_record.tsv
+cmp -s work/cycle428-stitch-audit-recommendation-smoke/mintx.swissprot_candidate_replay.fa \
+  work/cycle429-stitch-recommendation-apply-smoke/mintx.swissprot_candidate_replay.fa
+cmp -s work/cycle428-stitch-audit-recommendation-smoke/mintx.stitch_audit_recommendation.replay.fa \
+  work/cycle429-stitch-recommendation-apply-smoke/mintx.stitch_recommendation_apply.replay.fa
+python -m unittest bench.test_replay_swissprot_candidates \
+  bench.test_compare_swissprot_candidate_calibration \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_summarize_swissprot_stitch_audit
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle428 turns the Cycle427 compare-lifted stitch audit into an actionable
 policy recommendation. `bench/summarize_swissprot_stitch_audit.py` can now emit
 a side-level `--recommendation-out` TSV for left/right terminal-window stitch

@@ -41,6 +41,15 @@ SUMMARY_FIELDS = [
     "stitched_selected_right_policy_shortest_groups",
     "stitched_selected_right_outlier_records",
     "stitched_selected_right_outlier_record_bases",
+    "stitch_contained_base_flanks_recommendations",
+    "stitch_contained_base_flanks_recommendation_status",
+    "stitch_contained_base_flanks_recommendation_applied_sides",
+    "stitch_contained_base_flanks_recommendation_left_policy",
+    "stitch_contained_base_flanks_recommendation_left_window_min_bases",
+    "stitch_contained_base_flanks_recommendation_left_window_max_bases",
+    "stitch_contained_base_flanks_recommendation_right_policy",
+    "stitch_contained_base_flanks_recommendation_right_window_min_bases",
+    "stitch_contained_base_flanks_recommendation_right_window_max_bases",
     "dropped_selected_stitched_records",
     "dropped_selected_stitched_bases",
     "missing_candidate_fasta_records",
@@ -165,6 +174,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--stitch-contained-base-flanks-recommendations",
+        help=(
+            "side-level stitch recommendation TSV from "
+            "summarize_swissprot_stitch_audit.py; recommended sides are applied "
+            "as shortest-if-terminal-window with the recommended bounds"
+        ),
+    )
+    parser.add_argument(
         "--stitch-contained-base-flanks-right-policy",
         choices=[
             "longest",
@@ -246,6 +263,7 @@ def main() -> int:
     summary["base_bases"] = str(sum(len(seq) for _header, seq in base_records))
     summary["calibration_records"] = str(len(records))
     summary["candidate_records"] = str(sum(len(records_by_id) for records_by_id in candidate_fastas.values()))
+    apply_stitch_contained_base_flanks_recommendations(args, summary)
 
     if recommendation is None:
         summary["status"] = "missing_recommendation"
@@ -353,16 +371,25 @@ def write_outputs(
     summary: dict[str, str],
 ) -> None:
     stitch_enabled = getattr(args, "stitch_contained_base_flanks", False)
+    stitch_left_policy = getattr(
+        args,
+        "stitch_contained_base_flanks_left_policy",
+        "longest",
+    )
     stitch_right_policy = getattr(
         args,
         "stitch_contained_base_flanks_right_policy",
         "longest",
     )
-    stitch_before_dedupe = stitch_enabled and stitch_right_policy in {
+    shortest_like_policies = {
         "shortest",
         "shortest-if-window",
         "shortest-if-terminal-window",
     }
+    stitch_before_dedupe = stitch_enabled and (
+        stitch_left_policy in shortest_like_policies
+        or stitch_right_policy in shortest_like_policies
+    )
     materialized, selected_drop_summary = materialize_selected_records(
         selected,
         dedupe_contained=(
@@ -375,11 +402,7 @@ def write_outputs(
             materialized,
             base_records,
             stitch=stitch_enabled,
-            left_policy=getattr(
-                args,
-                "stitch_contained_base_flanks_left_policy",
-                "longest",
-            ),
+            left_policy=stitch_left_policy,
             right_policy=stitch_right_policy,
             left_window_min_bases=getattr(
                 args,
@@ -449,6 +472,65 @@ def write_outputs(
             Path(args.stitch_contained_base_flanks_audit_out),
             stitch_audit_rows,
             AUDIT_FIELDS,
+        )
+
+
+def apply_stitch_contained_base_flanks_recommendations(
+    args: argparse.Namespace,
+    summary: dict[str, str],
+) -> None:
+    raw_path = getattr(args, "stitch_contained_base_flanks_recommendations", "")
+    if not raw_path:
+        return
+    path = Path(raw_path)
+    summary["stitch_contained_base_flanks_recommendations"] = str(path)
+    rows = read_tsv(path)
+    if not rows:
+        summary["stitch_contained_base_flanks_recommendation_status"] = "missing"
+        return
+
+    applied_sides: list[str] = []
+    for row in rows:
+        side = row.get("side", "")
+        if side not in {"left", "right"} or not parse_bool(row.get("recommended", "")):
+            continue
+        window_min = parse_int_optional(row.get("window_min_bases", "")) or 0
+        window_max = parse_int_optional(row.get("window_max_bases", "")) or 0
+        setattr(
+            args,
+            f"stitch_contained_base_flanks_{side}_policy",
+            "shortest-if-terminal-window",
+        )
+        setattr(
+            args,
+            f"stitch_contained_base_flanks_{side}_window_min_bases",
+            window_min,
+        )
+        setattr(
+            args,
+            f"stitch_contained_base_flanks_{side}_window_max_bases",
+            window_max,
+        )
+        summary[f"stitch_contained_base_flanks_recommendation_{side}_policy"] = (
+            "shortest-if-terminal-window"
+        )
+        summary[
+            f"stitch_contained_base_flanks_recommendation_{side}_window_min_bases"
+        ] = str(window_min)
+        summary[
+            f"stitch_contained_base_flanks_recommendation_{side}_window_max_bases"
+        ] = str(window_max)
+        applied_sides.append(side)
+
+    if applied_sides:
+        args.stitch_contained_base_flanks = True
+        summary["stitch_contained_base_flanks_recommendation_status"] = "applied"
+        summary["stitch_contained_base_flanks_recommendation_applied_sides"] = (
+            ";".join(applied_sides)
+        )
+    else:
+        summary["stitch_contained_base_flanks_recommendation_status"] = (
+            "no_recommended_sides"
         )
 
 
