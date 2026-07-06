@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 401 narrows the promoted k-mer-redundant read-overlap branch into an
+  evidence-only confirmation mode. The materializer now accepts
+  `--confirm-promoted-probe-kmer-redundant-read-overlap-extensions` together
+  with `--allow-promoted-probe-kmer-redundant-read-overlap-extensions`. When a
+  promoted-source zero-novel read-overlap passes the same overlap, mate/source,
+  and read-support gates, it can now be selected as
+  `promoted_probe_kmer_redundant_read_overlap_confirmation` without dropping
+  the source record or appending a materialized replay record. Nonmaterializing
+  confirmation rows also no longer consume `terminal_read_overlap_extension_N`
+  names, and confirmed sources are removed from later source-filter passes so
+  the same evidence is not selected repeatedly.
+
+  The Cycle401 smoke reruns the Cycle400 Swiss-Prot promoted-source setup with
+  confirmation mode enabled. The same 52-base promoted read-overlap evidence is
+  selected once, but replay bases return from `10492` to `10440`, and the replay
+  FASTA is byte-identical to Cycle399. Metrics remain unchanged and clean:
+  full+contained recall `1.0000`, mean coverage `0.9817`, k-mer recall
+  `0.9747`, precision `1.0000`, uncontained contigs `0`, and tx8 right gap `0`.
+  This is the safer representation for this class: preserve the evidence and
+  keep the low-pair-support novel row blocked, without inflating output bases.
+
+  The cycle-numbered performance table is
+  `work/cycle401-promoted-kmer-redundant-confirmation-smoke/cycle401_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | promoted_candidates | promoted_ready | promoted_selected | materialized_promoted | confirmed_promoted | confirmed_bases | gate_classes | selected_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+  | 391 | Cycle391 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 90 | 0 | yes |
+  | 400 | Cycle400 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10492 | 5 | 1 | 1 | 1 | 0 | 0 | exact_contained:3;low_pair_support_novel:1;promoted_probe_kmer_redundant_read_overlap_extension:1 | 142 | 0 | yes |
+  | 401 | Cycle401 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 5 | 1 | 1 | 0 | 1 | 52 | kmer_redundant_not_exact_contained:2;low_pair_support_novel:1;promoted_probe_kmer_redundant_read_overlap_confirmation:1;short_extension:1 | 142 | 0 | yes |
+
+  Next, use this confirmation signal as a precondition for a narrower
+  source-absorption or terminal-gap bookkeeping path: the selected evidence
+  should mark a partial source as terminally confirmed without changing replay
+  sequence content, while any lower-threshold or low-pair-support novel branch
+  stays diagnostic-only until it has independent support.
+
 - Cycle 400 promotes the first guarded k-mer-redundant read-overlap branch for
   protein-probe-promoted sources. The materializer now accepts
   `--allow-promoted-probe-kmer-redundant-read-overlap-extensions`; unlike the

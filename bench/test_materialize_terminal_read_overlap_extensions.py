@@ -1627,6 +1627,119 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ["gapped", "terminal_read_overlap_extension_1"],
             )
 
+            confirmed_out = root / "confirmed.tsv"
+            confirmed_selected = root / "confirmed.selected.tsv"
+            confirmed_summary = root / "confirmed.summary.tsv"
+            confirmed_replay = root / "confirmed.replay.fa"
+            confirmed_gate_diagnostic = root / "confirmed.gate_diagnostic.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--source-records-from-protein-supported-metadata",
+                    "--min-protein-supported-metadata-source-gap-bases",
+                    "1",
+                    "--audit-rejected-protein-supported-metadata-sources",
+                    "--source-records-from-rejected-protein-supported-metadata-probes",
+                    "--allow-promoted-probe-kmer-redundant-read-overlap-extensions",
+                    "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-mate-source-kmers",
+                    "3",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--min-derived-terminal-target-tail-bases",
+                    "1",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "4",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(confirmed_out),
+                    "--selected-out",
+                    str(confirmed_selected),
+                    "--summary-out",
+                    str(confirmed_summary),
+                    "--promoted-probe-source-gate-diagnostic-out",
+                    str(confirmed_gate_diagnostic),
+                    "--replay-out",
+                    str(confirmed_replay),
+                ],
+                check=True,
+            )
+
+            confirmed_selected_rows = read_tsv(confirmed_selected)
+            self.assertEqual(len(confirmed_selected_rows), 1)
+            self.assertEqual(
+                confirmed_selected_rows[0]["materialize_reason"],
+                "promoted_probe_kmer_redundant_read_overlap_confirmation",
+            )
+            self.assertEqual(confirmed_selected_rows[0]["materialized_record"], "")
+            confirmed_summary_row = read_tsv(confirmed_summary)[0]
+            self.assertEqual(
+                confirmed_summary_row[
+                    "confirm_promoted_probe_kmer_redundant_read_overlap_extensions"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                confirmed_summary_row[
+                    "selected_promoted_probe_kmer_redundant_read_overlap_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                confirmed_summary_row[
+                    "selected_promoted_probe_kmer_redundant_read_overlap_confirmation_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(confirmed_summary_row["output_records"], "2")
+            self.assertEqual(
+                [
+                    row["candidate_gate_class"]
+                    for row in read_tsv(confirmed_gate_diagnostic)
+                    if row["selected"] == "true"
+                ],
+                ["promoted_probe_kmer_redundant_read_overlap_confirmation"],
+            )
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(confirmed_replay)],
+                ["gapped", "closed"],
+            )
+
     def test_zero_novel_terminal_extension_can_reject_existing_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

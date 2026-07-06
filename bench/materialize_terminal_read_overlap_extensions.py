@@ -345,8 +345,11 @@ SUMMARY_FIELDS = [
     "promoted_probe_source_gate_diagnostic_low_pair_support_rows",
     "promoted_probe_source_gate_diagnostic_gate_classes",
     "allow_promoted_probe_kmer_redundant_read_overlap_extensions",
+    "confirm_promoted_probe_kmer_redundant_read_overlap_extensions",
     "selected_promoted_probe_kmer_redundant_read_overlap_rows",
     "selected_promoted_probe_kmer_redundant_read_overlap_bases",
+    "selected_promoted_probe_kmer_redundant_read_overlap_confirmation_rows",
+    "selected_promoted_probe_kmer_redundant_read_overlap_confirmation_bases",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -895,6 +898,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions",
+        action="store_true",
+        help=(
+            "with --allow-promoted-probe-kmer-redundant-read-overlap-extensions, "
+            "select the source-scoped zero-novel read-overlap as confirmation "
+            "evidence only, without dropping the source record or appending a "
+            "materialized replay record"
+        ),
+    )
+    parser.add_argument(
         "--min-zero-novel-extension-overlap-bases",
         type=int,
         default=0,
@@ -1376,6 +1389,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--allow-promoted-probe-kmer-redundant-read-overlap-extensions "
             "requires --source-records-from-rejected-protein-supported-metadata-probes"
+        )
+    if (
+        args.confirm_promoted_probe_kmer_redundant_read_overlap_extensions
+        and not args.allow_promoted_probe_kmer_redundant_read_overlap_extensions
+    ):
+        parser.error(
+            "--confirm-promoted-probe-kmer-redundant-read-overlap-extensions "
+            "requires --allow-promoted-probe-kmer-redundant-read-overlap-extensions"
         )
 
 
@@ -2310,8 +2331,11 @@ def promoted_probe_source_gate_diagnostic_rows(
             materialize_reason == "component_novel_pair_support_fraction"
             or (component_novel_kmers > 0 and component_pair_supported == 0)
         )
-        if materialize_reason == "promoted_probe_kmer_redundant_read_overlap_extension":
-            gate_class = "promoted_probe_kmer_redundant_read_overlap_extension"
+        if materialize_reason in {
+            "promoted_probe_kmer_redundant_read_overlap_extension",
+            "promoted_probe_kmer_redundant_read_overlap_confirmation",
+        }:
+            gate_class = materialize_reason
         elif exact_contained:
             gate_class = "exact_contained"
         elif materialize_reason == "short_extension":
@@ -2466,6 +2490,7 @@ def materialize_passes(
     used_names = {record.name for record in active_components}
     source_run_mate_source_kmers: dict[str, int] = {}
     chained_source_records = set(args.source_record or [])
+    confirmed_source_records: set[str] = set()
     next_candidate_index = 1
     pair_by_id = {pair.pair_id: pair for pair in pairs}
 
@@ -2473,7 +2498,15 @@ def materialize_passes(
         pass_args = argparse.Namespace(**vars(args))
         pass_args.min_overlap_bases = min_overlap
         if args.chain_source_record_filters and chained_source_records:
-            pass_args.source_record = sorted(chained_source_records)
+            pass_args.source_record = sorted(
+                chained_source_records - confirmed_source_records
+            )
+        elif args.source_record:
+            pass_args.source_record = [
+                source
+                for source in args.source_record
+                if source not in confirmed_source_records
+            ]
         component_kmers = all_component_kmers(active_components, pass_args.component_kmer_k)
         pass_audit_rows = derived_terminal_target_audit_rows(
             active_components,
@@ -2510,10 +2543,12 @@ def materialize_passes(
             next_candidate_index += 1
 
         pass_selected = selected_rows(pass_rows, active_components)
-        next_materialized_index = len(selected) + 1
+        next_materialized_index = (
+            sum(not nonmaterializing_selection(row) for row in selected) + 1
+        )
         for row in pass_selected:
             name = ""
-            if not existing_sequence_source_absorption(row):
+            if not nonmaterializing_selection(row):
                 name = next_materialized_name(used_names, next_materialized_index)
             row["selected"] = "true"
             row["materialized_record"] = name
@@ -2535,6 +2570,10 @@ def materialize_passes(
                 f"existing_sequence_record={row['existing_sequence_record']};"
                 f"read_support_fraction={row['read_support_fraction']}"
             )
+            if promoted_probe_kmer_redundant_read_overlap_confirmation(row):
+                confirmed_source_records.add(row.get("source_record", ""))
+                if args.chain_source_record_filters:
+                    chained_source_records.discard(row.get("source_record", ""))
             if name:
                 used_names.add(name)
                 source_run_mate_source_kmers[name] = parse_int(
@@ -3322,7 +3361,10 @@ def extension_row(
         )
         if promoted_probe_kmer_redundant_allowed:
             ready = True
-            reason = "promoted_probe_kmer_redundant_read_overlap_extension"
+            if args.confirm_promoted_probe_kmer_redundant_read_overlap_extensions:
+                reason = "promoted_probe_kmer_redundant_read_overlap_confirmation"
+            else:
+                reason = "promoted_probe_kmer_redundant_read_overlap_extension"
         elif args.zero_novel_reject_existing_sequence and existing_record:
             if args.allow_existing_sequence_source_absorption and zero_novel_allowed:
                 ready = True
@@ -3663,7 +3705,8 @@ def source_records_to_drop(
     return {
         row["source_record"]
         for row in selected
-        if not preserve_selected_source_record(row, args)
+        if not promoted_probe_kmer_redundant_read_overlap_confirmation(row)
+        and not preserve_selected_source_record(row, args)
     }
 
 
@@ -3694,7 +3737,7 @@ def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
             seq=row["extended_sequence"],
         )
         for row in rows
-        if not existing_sequence_source_absorption(row)
+        if not nonmaterializing_selection(row)
     ]
 
 
@@ -3717,6 +3760,21 @@ def materialized_record_header(row: dict[str, str]) -> str:
 
 def existing_sequence_source_absorption(row: dict[str, str]) -> bool:
     return row.get("materialize_reason") == "existing_sequence_source_absorption"
+
+
+def promoted_probe_kmer_redundant_read_overlap_confirmation(
+    row: dict[str, str],
+) -> bool:
+    return (
+        row.get("materialize_reason")
+        == "promoted_probe_kmer_redundant_read_overlap_confirmation"
+    )
+
+
+def nonmaterializing_selection(row: dict[str, str]) -> bool:
+    return existing_sequence_source_absorption(
+        row
+    ) or promoted_probe_kmer_redundant_read_overlap_confirmation(row)
 
 
 def next_materialized_name(used: set[str], start_index: int) -> str:
@@ -3769,6 +3827,12 @@ def summary_row(
         for row in selected
         if row.get("materialize_reason")
         == "promoted_probe_kmer_redundant_read_overlap_extension"
+    ]
+    selected_promoted_probe_kmer_redundant_confirmation_rows = [
+        row
+        for row in selected
+        if row.get("materialize_reason")
+        == "promoted_probe_kmer_redundant_read_overlap_confirmation"
     ]
     promoted_probe_gate_class_counts = Counter(
         row.get("candidate_gate_class", "")
@@ -4146,6 +4210,9 @@ def summary_row(
         "allow_promoted_probe_kmer_redundant_read_overlap_extensions": str(
             args.allow_promoted_probe_kmer_redundant_read_overlap_extensions
         ).lower(),
+        "confirm_promoted_probe_kmer_redundant_read_overlap_extensions": str(
+            args.confirm_promoted_probe_kmer_redundant_read_overlap_extensions
+        ).lower(),
         "selected_promoted_probe_kmer_redundant_read_overlap_rows": str(
             len(selected_promoted_probe_kmer_redundant_rows)
         ),
@@ -4153,6 +4220,15 @@ def summary_row(
             sum(
                 parse_int(row.get("extension_bases", "0"))
                 for row in selected_promoted_probe_kmer_redundant_rows
+            )
+        ),
+        "selected_promoted_probe_kmer_redundant_read_overlap_confirmation_rows": str(
+            len(selected_promoted_probe_kmer_redundant_confirmation_rows)
+        ),
+        "selected_promoted_probe_kmer_redundant_read_overlap_confirmation_bases": str(
+            sum(
+                parse_int(row.get("extension_bases", "0"))
+                for row in selected_promoted_probe_kmer_redundant_confirmation_rows
             )
         ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
