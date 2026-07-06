@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 400 promotes the first guarded k-mer-redundant read-overlap branch for
+  protein-probe-promoted sources. The materializer now accepts
+  `--allow-promoted-probe-kmer-redundant-read-overlap-extensions`; unlike the
+  older global `--allow-zero-novel-terminal-extensions`, this option only
+  applies to source records promoted by
+  `--source-records-from-rejected-protein-supported-metadata-probes`, only for
+  read-overlap candidates, and only when the existing
+  `--min-zero-novel-extension-*` overlap, mate/source, and read-support
+  thresholds pass. It refuses candidates already exact-contained in another
+  current component record and keeps low-pair-support novel candidates blocked.
+
+  The Cycle400 smoke reruns the Cycle399 Swiss-Prot promoted-source setup with
+  the new source-scoped mutating gate and `--min-zero-novel-extension-mate-source-kmers 40`.
+  One promoted source candidate is now selected as
+  `promoted_probe_kmer_redundant_read_overlap_extension`, adding 52 terminal
+  bases from the strongly mate/source-anchored read-overlap path. This is a
+  structural replay change rather than a truth-k-mer gain: full+contained recall
+  remains `1.0000`, mean coverage remains `0.9817`, k-mer recall remains
+  `0.9747`, precision remains `1.0000`, uncontained contigs remain `0`, and tx8
+  remains gap-free. Assembly bases increase from `10440` to `10492`, selected
+  extension bases increase from `90` to `142`, and the promoted-source summary
+  now reports 5 candidate rows, 1 ready row, and 1 selected row because the
+  original promoted source is replaced after the first pass.
+
+  The cycle-numbered performance table is
+  `work/cycle400-promoted-kmer-redundant-read-overlap-smoke/cycle400_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | promoted_candidates | promoted_ready | promoted_selected | selected_promoted_kmer_redundant | selected_promoted_bases | gate_classes | selected_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+  | 390 | Cycle390 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | 90 | 0 | yes |
+  | 399 | Cycle399 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 15 | 0 | 0 | 0 | 0 | kmer_redundant_not_exact_contained:9;low_pair_support_novel:3;short_extension:3 | 90 | 0 | yes |
+  | 400 | Cycle400 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10492 | 5 | 1 | 1 | 1 | 52 | exact_contained:3;low_pair_support_novel:1;promoted_probe_kmer_redundant_read_overlap_extension:1 | 142 | 0 | yes |
+
+  Next, decide whether the selected promoted k-mer-redundant extension should
+  be used as a terminal full-gap confirmation/absorption signal instead of
+  adding extra bases, and test that narrower representation on the same smoke
+  before trying lower mate/source thresholds or any low-pair-support novel
+  branch.
+
 - Cycle 399 adds a promoted-probe source gate diagnostic for the Swiss-Prot
   guided partial-to-full path. The materializer now accepts
   `--promoted-probe-source-gate-diagnostic-out`, which emits one row per

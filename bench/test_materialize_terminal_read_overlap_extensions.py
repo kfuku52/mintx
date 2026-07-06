@@ -1487,6 +1487,146 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(row["materialize_reason"], "no_component_novel_kmers")
             self.assertEqual(read_tsv(summary)[0]["selected_rows"], "0")
 
+    def test_promoted_probe_kmer_redundant_read_overlap_is_source_scoped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">gapped transcript=target1 terminal_side=right gap_remaining_bases=2\n"
+                "AAAACCCC\n"
+                ">closed transcript=target1 terminal_side=left gap_remaining_bases=0\n"
+                "TTTTAAAA\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nTTTTAAAA\n+\n########\n")
+            protein_records = root / "protein.tsv"
+            protein_records.write_text(
+                "hits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+
+            out = root / "extensions.tsv"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+            replay = root / "replay.fa"
+            gate_diagnostic = root / "gate_diagnostic.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--source-records-from-protein-supported-metadata",
+                    "--min-protein-supported-metadata-source-gap-bases",
+                    "1",
+                    "--audit-rejected-protein-supported-metadata-sources",
+                    "--source-records-from-rejected-protein-supported-metadata-probes",
+                    "--allow-promoted-probe-kmer-redundant-read-overlap-extensions",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "4",
+                    "--min-zero-novel-extension-mate-source-kmers",
+                    "3",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--min-derived-terminal-target-tail-bases",
+                    "1",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "4",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                    "--promoted-probe-source-gate-diagnostic-out",
+                    str(gate_diagnostic),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected_rows = read_tsv(selected)
+            self.assertEqual(len(selected_rows), 1)
+            self.assertEqual(selected_rows[0]["source_record"], "closed")
+            self.assertEqual(
+                selected_rows[0]["materialize_reason"],
+                "promoted_probe_kmer_redundant_read_overlap_extension",
+            )
+            self.assertEqual(selected_rows[0]["component_novel_kmers"], "0")
+            self.assertEqual(selected_rows[0]["mate_source_kmers"], "3")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "allow_promoted_probe_kmer_redundant_read_overlap_extensions"
+                ],
+                "true",
+            )
+            self.assertEqual(
+                summary_row[
+                    "selected_promoted_probe_kmer_redundant_read_overlap_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "selected_promoted_probe_kmer_redundant_read_overlap_bases"
+                ],
+                "4",
+            )
+
+            gate_rows = read_tsv(gate_diagnostic)
+            special_gate_rows = [
+                row
+                for row in gate_rows
+                if row["candidate_gate_class"]
+                == "promoted_probe_kmer_redundant_read_overlap_extension"
+            ]
+            self.assertEqual(len(special_gate_rows), 1)
+            self.assertEqual(
+                special_gate_rows[0]["candidate_gate_class"],
+                "promoted_probe_kmer_redundant_read_overlap_extension",
+            )
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["gapped", "terminal_read_overlap_extension_1"],
+            )
+
     def test_zero_novel_terminal_extension_can_reject_existing_sequence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
