@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from materialize_terminal_pair_ladder_segments import (
@@ -72,6 +72,10 @@ OUTPUT_FIELDS = [
     "terminal_target_protein_full_status_records",
     "terminal_target_protein_strong_unique_records",
     "terminal_target_protein_max_query_cover_fraction",
+    "terminal_target_derived_from_reads",
+    "terminal_target_derived_tail_bases",
+    "terminal_target_derived_stop_reason",
+    "terminal_target_derived_min_kmer_count",
     "mate_source_kmer_k",
     "effective_min_mate_source_kmers",
     "mate_source_kmers",
@@ -183,6 +187,12 @@ SUMMARY_FIELDS = [
     "require_terminal_target_protein_strong_unique",
     "min_terminal_target_protein_top_query_cover_fraction",
     "terminal_target_protein_supported_targets",
+    "derive_terminal_targets_from_read_kmers",
+    "derived_terminal_target_record",
+    "min_derived_terminal_target_tail_bases",
+    "min_derived_terminal_target_tail_kmer_count",
+    "derived_terminal_target_tail_rows",
+    "selected_derived_terminal_target_tail_rows",
     "terminal_target_tail_candidate_rows",
     "terminal_target_tail_ready_rows",
     "terminal_target_tail_protein_supported_rows",
@@ -247,6 +257,34 @@ def main() -> int:
             "FASTA of trusted terminal targets used only with "
             "--allow-terminal-target-tail-completion"
         ),
+    )
+    parser.add_argument(
+        "--derive-terminal-targets-from-read-kmers",
+        action="store_true",
+        help=(
+            "with --allow-terminal-target-tail-completion, derive short "
+            "terminal target sequences from unique oriented read k-mer walks "
+            "of the current source record instead of requiring a target FASTA"
+        ),
+    )
+    parser.add_argument(
+        "--derived-terminal-target-record",
+        help=(
+            "target record ID to assign to read-derived terminal target "
+            "sequences, so protein target gates can be applied"
+        ),
+    )
+    parser.add_argument(
+        "--min-derived-terminal-target-tail-bases",
+        type=int,
+        default=1,
+        help="minimum read-derived terminal tail bases required to emit a target",
+    )
+    parser.add_argument(
+        "--min-derived-terminal-target-tail-kmer-count",
+        type=int,
+        default=1,
+        help="minimum oriented read-kmer count for each derived tail step",
     )
     parser.add_argument(
         "--max-terminal-target-tail-bases",
@@ -705,6 +743,11 @@ def main() -> int:
     terminal_targets = read_fasta(args.terminal_target_fasta) if args.terminal_target_fasta else []
     terminal_target_protein_support = build_terminal_target_protein_support(args)
     pairs = read_pairs(args.left, args.right)
+    oriented_target_read_support = (
+        oriented_read_kmer_counts(pairs, args.read_kmer_support_k)
+        if args.derive_terminal_targets_from_read_kmers
+        else Counter()
+    )
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
     component_novel_pair_support = read_kmer_pair_counts(pairs, args.component_kmer_k)
     pass_bases = overlap_pass_bases(args)
@@ -712,6 +755,7 @@ def main() -> int:
         components,
         terminal_targets,
         terminal_target_protein_support,
+        oriented_target_read_support,
         pairs,
         read_support,
         component_novel_pair_support,
@@ -881,10 +925,34 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--preserve-short-overlap-source-records-max-overlap-bases must be non-negative"
         )
-    if args.allow_terminal_target_tail_completion and not args.terminal_target_fasta:
+    if (
+        args.allow_terminal_target_tail_completion
+        and not args.terminal_target_fasta
+        and not args.derive_terminal_targets_from_read_kmers
+    ):
         parser.error(
-            "--allow-terminal-target-tail-completion requires --terminal-target-fasta"
+            "--allow-terminal-target-tail-completion requires --terminal-target-fasta "
+            "or --derive-terminal-targets-from-read-kmers"
         )
+    if args.derive_terminal_targets_from_read_kmers:
+        if not args.allow_terminal_target_tail_completion:
+            parser.error(
+                "--derive-terminal-targets-from-read-kmers requires "
+                "--allow-terminal-target-tail-completion"
+            )
+        if not args.derived_terminal_target_record:
+            parser.error(
+                "--derive-terminal-targets-from-read-kmers requires "
+                "--derived-terminal-target-record"
+            )
+        if args.side == "both":
+            parser.error(
+                "--derive-terminal-targets-from-read-kmers requires --side left or right"
+            )
+    if args.min_derived_terminal_target_tail_bases < 0:
+        parser.error("--min-derived-terminal-target-tail-bases must be non-negative")
+    if args.min_derived_terminal_target_tail_kmer_count <= 0:
+        parser.error("--min-derived-terminal-target-tail-kmer-count must be positive")
     if args.max_terminal_target_tail_bases < 0:
         parser.error("--max-terminal-target-tail-bases must be non-negative")
     if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
@@ -1055,10 +1123,114 @@ def split_multi_value(raw: str) -> set[str]:
     return values
 
 
+def oriented_read_kmer_counts(pairs, k: int) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    for pair in pairs:
+        for read in (pair.left, pair.right):
+            for sequence in (read.seq.upper(), reverse_complement(read.seq.upper())):
+                for offset in range(0, len(sequence) - k + 1):
+                    counts[sequence[offset : offset + k]] += 1
+    return counts
+
+
+def read_derived_terminal_target(
+    record: FastaRecord,
+    source_sequence: str,
+    counts: Counter[str],
+    args: argparse.Namespace,
+) -> FastaRecord | None:
+    tail, stop_reason, _steps = read_derived_terminal_tail(
+        source_sequence,
+        counts,
+        args,
+    )
+    if len(tail) < args.min_derived_terminal_target_tail_bases:
+        return None
+    if stop_reason == "branch":
+        return None
+    context_kmers = read_derived_tail_context_kmers(source_sequence, tail, args)
+    if not context_kmers:
+        return None
+    if any(counts.get(kmer, 0) <= 0 for kmer in context_kmers):
+        return None
+    min_count = min(counts.get(kmer, 0) for kmer in context_kmers)
+    target_sequence = source_sequence + tail if args.side == "right" else tail + source_sequence
+    header = (
+        f"{args.derived_terminal_target_record}"
+        f" source_record={record.name}"
+        f" terminal_side={args.side}"
+        f" tail_bases={len(tail)}"
+        f" terminal_target_tail_from_reads=true"
+        f" read_derived_stop_reason={stop_reason}"
+        f" read_derived_min_kmer_count={min_count}"
+    )
+    return FastaRecord(header=header, seq=target_sequence)
+
+
+def read_derived_terminal_tail(
+    source_sequence: str,
+    counts: Counter[str],
+    args: argparse.Namespace,
+) -> tuple[str, str, int]:
+    k = args.read_kmer_support_k
+    source_kmers = {
+        source_sequence[offset : offset + k]
+        for offset in range(0, len(source_sequence) - k + 1)
+    }
+    context = (
+        source_sequence[-(k - 1) :]
+        if args.side == "right"
+        else source_sequence[: k - 1]
+    )
+    tail = ""
+    for step in range(args.max_terminal_target_tail_bases):
+        options: list[tuple[str, int]] = []
+        for base in "ACGT":
+            if args.side == "right":
+                kmer = context[-(k - 1) :] + base
+            else:
+                kmer = base + context[: k - 1]
+            if kmer in source_kmers:
+                continue
+            count = counts.get(kmer, 0)
+            if count >= args.min_derived_terminal_target_tail_kmer_count:
+                options.append((base, count))
+        if not options:
+            return tail, "no_next_kmer", step
+        if len(options) > 1:
+            return tail, "branch", step
+        base = options[0][0]
+        if args.side == "right":
+            tail += base
+            context += base
+        else:
+            tail = base + tail
+            context = base + context
+    return tail, "max_tail_bases", args.max_terminal_target_tail_bases
+
+
+def read_derived_tail_context_kmers(
+    source_sequence: str,
+    tail: str,
+    args: argparse.Namespace,
+) -> list[str]:
+    if not tail:
+        return []
+    k = args.read_kmer_support_k
+    flank = k - 1
+    context = (
+        source_sequence[-flank:] + tail
+        if args.side == "right"
+        else tail + source_sequence[:flank]
+    )
+    return [context[offset : offset + k] for offset in range(len(context) - k + 1)]
+
+
 def materialize_passes(
     components: list[FastaRecord],
     terminal_targets: list[FastaRecord],
     terminal_target_protein_support: dict[str, dict[str, str]],
+    oriented_target_read_support: Counter[str],
     pairs,
     read_support,
     component_novel_pair_support,
@@ -1085,6 +1257,7 @@ def materialize_passes(
             active_components,
             terminal_targets,
             terminal_target_protein_support,
+            oriented_target_read_support,
             prefix_index,
             suffix_index,
             component_kmers,
@@ -1181,6 +1354,7 @@ def extension_rows(
     components: list[FastaRecord],
     terminal_targets: list[FastaRecord],
     terminal_target_protein_support: dict[str, dict[str, str]],
+    oriented_target_read_support: Counter[str],
     prefix_index,
     suffix_index,
     component_kmers: set[str],
@@ -1248,13 +1422,18 @@ def extension_rows(
                         args,
                     )
                 )
-        if args.allow_terminal_target_tail_completion and terminal_targets:
+        active_terminal_targets = list(terminal_targets)
+        if args.derive_terminal_targets_from_read_kmers:
+            derived = read_derived_terminal_target(record, sequence, oriented_target_read_support, args)
+            if derived is not None:
+                active_terminal_targets.append(derived)
+        if args.allow_terminal_target_tail_completion and active_terminal_targets:
             rows.extend(
                 terminal_target_tail_rows(
                     record,
                     sequence,
                     components,
-                    terminal_targets,
+                    active_terminal_targets,
                     terminal_target_protein_support,
                     component_kmers,
                     read_support,
@@ -1403,6 +1582,7 @@ def terminal_target_tail_row(
     source_run_mate_source_kmers: dict[str, int],
     args: argparse.Namespace,
 ) -> dict[str, str]:
+    target_metadata = fasta_header_metadata(target.header)
     extended = source_sequence + tail if side == "right" else tail + source_sequence
     kmers = sequence_kmers(extended, args.component_kmer_k)
     existing = len(kmers & component_kmers)
@@ -1436,6 +1616,9 @@ def terminal_target_tail_row(
     chain_mate_source = source_run_mate_source
     protein_supported = parse_bool(target_protein_support.get("supported", "false"))
     protein_gate = "pass" if protein_supported else "missing"
+    target_derived_from_reads = parse_bool(
+        target_metadata.get("terminal_target_tail_from_reads", "false")
+    )
     existing_sequence_match = sequence_match(extended, components, exclude=record.name)
     existing_record = ""
     existing_orientation = ""
@@ -1557,6 +1740,14 @@ def terminal_target_tail_row(
         ),
         "terminal_target_protein_max_query_cover_fraction": target_protein_support.get(
             "max_query_cover_fraction", "0"
+        ),
+        "terminal_target_derived_from_reads": str(target_derived_from_reads).lower(),
+        "terminal_target_derived_tail_bases": target_metadata.get("tail_bases", "0"),
+        "terminal_target_derived_stop_reason": target_metadata.get(
+            "read_derived_stop_reason", ""
+        ),
+        "terminal_target_derived_min_kmer_count": target_metadata.get(
+            "read_derived_min_kmer_count", "0"
         ),
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": "0",
@@ -1687,6 +1878,10 @@ def extension_row(
         "terminal_target_protein_full_status_records": "0",
         "terminal_target_protein_strong_unique_records": "0",
         "terminal_target_protein_max_query_cover_fraction": "0",
+        "terminal_target_derived_from_reads": "false",
+        "terminal_target_derived_tail_bases": "0",
+        "terminal_target_derived_stop_reason": "",
+        "terminal_target_derived_min_kmer_count": "0",
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": str(effective_min_mate_source_kmers(args)),
         "mate_source_kmers": "0",
@@ -2241,6 +2436,16 @@ def summary_row(
         for row in selected
         if row.get("materialize_reason") == "terminal_target_tail_completion"
     ]
+    derived_terminal_target_rows = [
+        row
+        for row in rows
+        if row.get("terminal_target_derived_from_reads") == "true"
+    ]
+    selected_derived_terminal_target_rows = [
+        row
+        for row in selected_terminal_target_rows
+        if row.get("terminal_target_derived_from_reads") == "true"
+    ]
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -2482,6 +2687,20 @@ def summary_row(
         "terminal_target_protein_supported_targets": str(
             len(terminal_target_protein_support)
         ),
+        "derive_terminal_targets_from_read_kmers": str(
+            args.derive_terminal_targets_from_read_kmers
+        ).lower(),
+        "derived_terminal_target_record": args.derived_terminal_target_record or "",
+        "min_derived_terminal_target_tail_bases": str(
+            args.min_derived_terminal_target_tail_bases
+        ),
+        "min_derived_terminal_target_tail_kmer_count": str(
+            args.min_derived_terminal_target_tail_kmer_count
+        ),
+        "derived_terminal_target_tail_rows": str(len(derived_terminal_target_rows)),
+        "selected_derived_terminal_target_tail_rows": str(
+            len(selected_derived_terminal_target_rows)
+        ),
         "terminal_target_tail_candidate_rows": str(len(terminal_target_rows)),
         "terminal_target_tail_ready_rows": str(
             sum(
@@ -2562,6 +2781,16 @@ def sequence_match(
         if offset >= 0:
             return record.name, "-", offset
     return None
+
+
+def fasta_header_metadata(header: str) -> dict[str, str]:
+    metadata: dict[str, str] = {}
+    for token in header.split()[1:]:
+        if "=" not in token:
+            continue
+        key, value = token.split("=", 1)
+        metadata[key] = value
+    return metadata
 
 
 def parse_int(raw: str) -> int:
