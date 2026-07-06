@@ -81,6 +81,8 @@ SUMMARY_FIELDS = [
     "appended_divergence_units_max",
 ]
 
+DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE = 40
+
 
 @dataclass
 class TerminalKmerExtensionSummary:
@@ -315,7 +317,7 @@ def main() -> int:
     parser.add_argument(
         "--terminal-kmer-extend-max-add-per-side",
         type=int,
-        default=10,
+        default=DEFAULT_TERMINAL_KMER_EXTEND_MAX_ADD_PER_SIDE,
         help="maximum bases added per record side by terminal k-mer extension",
     )
     parser.add_argument(

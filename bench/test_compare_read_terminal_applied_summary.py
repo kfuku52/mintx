@@ -325,6 +325,8 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             truth = root / "truth.fa"
             truth.write_text(">truthA\nAAAACCCCGGGGTTTTAA\n")
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nAAAACCCC\n+\nIIIIIIII\n")
             args = argparse.Namespace(
                 mintx_component_read_terminal_mate_union_rescue_replay="auto",
                 mintx_component_read_terminal_mate_union_rescue_replay_select=(
@@ -350,6 +352,9 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records=2,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records=0,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score=None,
+                mintx_component_read_terminal_mate_union_rescue_replay_terminal_kmer_extend_output_records=True,
+                left=str(reads),
+                right=None,
                 truth=str(truth),
                 eval_k=3,
                 k=3,
@@ -453,6 +458,12 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "1",
             )
             self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_terminal_kmer_extend_max_add_per_side"
+                ],
+                "40",
+            )
+            self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_eval_status"],
                 "ok",
             )
@@ -474,6 +485,10 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--stitch-appended-candidates-extra-assembly {assembly}",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertIn(
+                "--terminal-kmer-extend-max-add-per-side 40",
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertEqual(
