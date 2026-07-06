@@ -2178,6 +2178,108 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "1",
             )
 
+    def test_existing_extension_branch_stopped_tail_overrides_unanchored_cap(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">terminal_read_overlap_extension_1 transcript=target1\nAAAACCCC\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCGAAC\n+\n#######\n"
+                "@read2/1\nCCCGATC\n+\n#######\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nAAAACCCC\n+\n########\n"
+            )
+
+            out = root / "existing_branch.tsv"
+            summary = root / "existing_branch.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-branch-stopped-derived-terminal-target-tail-bases",
+                    "2",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "1",
+                    "--max-existing-extension-branch-stopped-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--min-existing-extension-branch-stopped-unanchored-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-existing-extension-branch-stopped-unanchored-terminal-target-context-kmers",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "1",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["selected"], "true")
+            self.assertEqual(row["terminal_target_derived_stop_reason"], "branch")
+            self.assertEqual(row["source_existing_terminal_read_overlap_extension"], "true")
+            self.assertEqual(row["terminal_target_tail_bases"], "2")
+            self.assertEqual(row["extended_sequence"], "AAAACCCCGA")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(
+                summary_row[
+                    "max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                summary_row[
+                    "selected_existing_extension_branch_stopped_unanchored_terminal_target_tail_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                summary_row[
+                    "selected_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases"
+                ],
+                "2",
+            )
+
     def test_zero_novel_terminal_target_tail_completion_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

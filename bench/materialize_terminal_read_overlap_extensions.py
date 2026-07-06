@@ -443,6 +443,9 @@ SUMMARY_FIELDS = [
     "max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases",
     "min_cap_stopped_unanchored_terminal_target_tail_kmer_count",
     "min_cap_stopped_unanchored_terminal_target_context_kmers",
+    "max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases",
+    "min_existing_extension_branch_stopped_unanchored_terminal_target_tail_kmer_count",
+    "min_existing_extension_branch_stopped_unanchored_terminal_target_context_kmers",
     "terminal_target_tail_component_novel_pair_support_threshold",
     "min_terminal_target_tail_read_support_fraction",
     "min_terminal_target_tail_component_novel_pair_supported_kmers",
@@ -487,6 +490,8 @@ SUMMARY_FIELDS = [
     "selected_cap_stopped_unanchored_terminal_target_tail_bases",
     "selected_existing_extension_cap_stopped_unanchored_terminal_target_tail_rows",
     "selected_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases",
+    "selected_existing_extension_branch_stopped_unanchored_terminal_target_tail_rows",
+    "selected_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -708,6 +713,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--max-existing-extension-branch-stopped-unanchored-terminal-target-tail-bases",
+        type=int,
+        default=0,
+        help=(
+            "larger cap for branch-stopped unanchored read-derived terminal "
+            "target tails only when the source record is already a materialized "
+            "terminal_read_overlap_extension; 0 disables this recursive override"
+        ),
+    )
+    parser.add_argument(
         "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count",
         type=int,
         default=0,
@@ -725,6 +740,27 @@ def main() -> int:
             "minimum number of read-supported tail-context k-mers required "
             "before the cap-stopped unanchored terminal target tail cap can "
             "override the ordinary unanchored cap; 0 disables this extra floor"
+        ),
+    )
+    parser.add_argument(
+        "--min-existing-extension-branch-stopped-unanchored-terminal-target-tail-kmer-count",
+        type=int,
+        default=1,
+        help=(
+            "minimum per-step read-kmer count required before the "
+            "existing-extension branch-stopped unanchored terminal target tail "
+            "cap can override the ordinary unanchored cap"
+        ),
+    )
+    parser.add_argument(
+        "--min-existing-extension-branch-stopped-unanchored-terminal-target-context-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum number of read-supported tail-context k-mers required "
+            "before the existing-extension branch-stopped unanchored terminal "
+            "target tail cap can override the ordinary unanchored cap; 0 "
+            "disables this extra floor"
         ),
     )
     parser.add_argument(
@@ -1621,6 +1657,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--max-existing-extension-cap-stopped-unanchored-terminal-target-tail-bases "
             "must be non-negative"
         )
+    if (
+        args.max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases
+        < 0
+    ):
+        parser.error(
+            "--max-existing-extension-branch-stopped-unanchored-terminal-target-tail-bases "
+            "must be non-negative"
+        )
     if args.min_cap_stopped_unanchored_terminal_target_tail_kmer_count < 0:
         parser.error(
             "--min-cap-stopped-unanchored-terminal-target-tail-kmer-count must be "
@@ -1630,6 +1674,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--min-cap-stopped-unanchored-terminal-target-context-kmers must be "
             "non-negative"
+        )
+    if (
+        args.min_existing_extension_branch_stopped_unanchored_terminal_target_tail_kmer_count
+        < 0
+    ):
+        parser.error(
+            "--min-existing-extension-branch-stopped-unanchored-terminal-target-tail-kmer-count "
+            "must be non-negative"
+        )
+    if (
+        args.min_existing_extension_branch_stopped_unanchored_terminal_target_context_kmers
+        < 0
+    ):
+        parser.error(
+            "--min-existing-extension-branch-stopped-unanchored-terminal-target-context-kmers "
+            "must be non-negative"
         )
     if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
         parser.error(
@@ -3941,6 +4001,20 @@ def terminal_target_tail_row(
                 unanchored_tail_cap,
                 args.max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases,
             )
+        if (
+            args.max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases
+            > 0
+            and source_existing_terminal_extension
+            and read_derived_stop_reason == "branch"
+            and read_derived_min_kmer_count
+            >= args.min_existing_extension_branch_stopped_unanchored_terminal_target_tail_kmer_count
+            and len(context_kmers)
+            >= args.min_existing_extension_branch_stopped_unanchored_terminal_target_context_kmers
+        ):
+            unanchored_tail_cap = max(
+                unanchored_tail_cap,
+                args.max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases,
+            )
 
     ready = False
     reason = "unsupported_gate"
@@ -4883,6 +4957,32 @@ def existing_extension_cap_stopped_unanchored_tail_override_applies(
     )
 
 
+def existing_extension_branch_stopped_unanchored_tail_override_applies(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> bool:
+    ordinary_cap = args.max_unanchored_terminal_target_tail_bases
+    return (
+        args.max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases
+        > 0
+        and row.get("source_existing_terminal_read_overlap_extension") == "true"
+        and row.get("terminal_target_derived_stop_reason") == "branch"
+        and parse_int(row.get("chain_mate_source_kmers", "0")) <= 0
+        and parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        >= args.min_existing_extension_branch_stopped_unanchored_terminal_target_tail_kmer_count
+        and parse_int(row.get("terminal_target_context_kmers", "0"))
+        >= args.min_existing_extension_branch_stopped_unanchored_terminal_target_context_kmers
+        and parse_int(row.get("terminal_target_tail_bases", "0"))
+        <= (
+            args.max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases
+        )
+        and (
+            ordinary_cap <= 0
+            or parse_int(row.get("terminal_target_tail_bases", "0")) > ordinary_cap
+        )
+    )
+
+
 def next_materialized_name(used: set[str], start_index: int) -> str:
     index = start_index
     while True:
@@ -4939,6 +5039,11 @@ def summary_row(
         row
         for row in selected_derived_terminal_target_rows
         if existing_extension_cap_stopped_unanchored_tail_override_applies(row, args)
+    ]
+    selected_existing_extension_branch_stopped_unanchored_terminal_target_rows = [
+        row
+        for row in selected_derived_terminal_target_rows
+        if existing_extension_branch_stopped_unanchored_tail_override_applies(row, args)
     ]
     selected_existing_terminal_extension_source_rows = [
         row
@@ -5518,6 +5623,15 @@ def summary_row(
         "min_cap_stopped_unanchored_terminal_target_context_kmers": str(
             args.min_cap_stopped_unanchored_terminal_target_context_kmers
         ),
+        "max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases": str(
+            args.max_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases
+        ),
+        "min_existing_extension_branch_stopped_unanchored_terminal_target_tail_kmer_count": str(
+            args.min_existing_extension_branch_stopped_unanchored_terminal_target_tail_kmer_count
+        ),
+        "min_existing_extension_branch_stopped_unanchored_terminal_target_context_kmers": str(
+            args.min_existing_extension_branch_stopped_unanchored_terminal_target_context_kmers
+        ),
         "terminal_target_tail_component_novel_pair_support_threshold": str(
             args.terminal_target_tail_component_novel_pair_support_threshold
         ),
@@ -5708,6 +5822,19 @@ def summary_row(
             sum(
                 parse_int(row.get("extension_bases", "0"))
                 for row in selected_existing_extension_cap_stopped_unanchored_terminal_target_rows
+            )
+        ),
+        "selected_existing_extension_branch_stopped_unanchored_terminal_target_tail_rows": (
+            str(
+                len(
+                    selected_existing_extension_branch_stopped_unanchored_terminal_target_rows
+                )
+            )
+        ),
+        "selected_existing_extension_branch_stopped_unanchored_terminal_target_tail_bases": str(
+            sum(
+                parse_int(row.get("extension_bases", "0"))
+                for row in selected_existing_extension_branch_stopped_unanchored_terminal_target_rows
             )
         ),
         "component_fasta": str(args.component_fasta),

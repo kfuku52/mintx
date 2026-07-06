@@ -51,6 +51,56 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle415 adds an existing-extension-only recovery cap for branch-stopped
+read-derived terminal targets. `bench/materialize_terminal_read_overlap_extensions.py`
+now accepts
+`--max-existing-extension-branch-stopped-unanchored-terminal-target-tail-bases`
+plus branch-specific k-mer count and context floors. This does not widen the
+ordinary unanchored cap: it only lets a source already named
+`terminal_read_overlap_extension_*` take a short read-derived target tail that
+stopped at a branch, after `--max-branch-stopped-derived-terminal-target-tail-bases`
+has allowed that branch-stopped target to be emitted.
+
+On the tiny Swiss-Prot chained replay smoke, Cycle415 starts from the Cycle413
+replay and keeps the ordinary unanchored target-tail cap at `2` bp. It opts into
+branch-stopped target emission up to `11` bp and the new existing-extension-only
+branch cap up to `11` bp with an `11` context-k-mer floor. This selects one tx3
+row, `terminal_read_overlap_extension_7 -> terminal_read_overlap_extension_4`,
+adding an `11` bp branch-stopped left tail. The tx3 left gap drops from `52` bp
+to `41` bp, tx3 interval coverage rises from `0.970799` to `0.976860`, mean
+transcript coverage rises from `0.991562` to `0.992319`, and k-mer recall rises
+from `0.989067` to `0.990403`. Precision remains `1.0000`, uncontained contigs
+remain `0`, and path exact/full/truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle415-existing-extension-branch-tail-smoke/cycle415_performance_summary.tsv`.
+Cycle405 is the traceable 10-cycle baseline for this report; Cycle414 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | chain_source_record_filters | passes | selected_rows | selected_extension_bases | selected_terminal_target_tail_rows | selected_terminal_target_tail_bases | branch_emitted_rows | max_existing_extension_branch_tail_bases | min_existing_extension_branch_tail_context_kmers | selected_existing_extension_branch_tail_rows | selected_existing_extension_branch_tail_bases | tx3_left_gap | tx3_interval_cov | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle405 | 405 | 10-cycle baseline | tiny Swiss-Prot source-metadata overlay smoke | safe overlay baseline before unanchored target-tail recovery | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9654 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 142 | 0.9212 | n/a | n/a | n/a | yes |
+| Cycle414 | 414 | previous cycle | tiny Swiss-Prot chained replay plus DB-prebuild smoke | DB prebuild cycle; chained replay selected no additional rows after Cycle413 | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9916 | 0.9914 | 0.9891 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9796 | true | 3 | 0 | 0 | 0 | 0 | 0 | n/a | n/a | n/a | n/a | 52 | 0.9708 | n/a | n/a | n/a | yes |
+| Cycle415 | 415 | current cycle | tiny Swiss-Prot existing-extension branch-stopped tail smoke | allow existing terminal-extension sources to take short branch-stopped read-derived target tails | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9807 | true | 3 | 1 | 11 | 1 | 11 | 1 | 11 | 11 | 1 | 11 | 41 | 0.9769 | 0.000758 | 0.001336 | 0.000000 | yes |
+
+Cycle415 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle415-existing-extension-branch-tail-smoke/mintx.existing_extension_branch_tail_left.replay.fa \
+  --out work/cycle415-existing-extension-branch-tail-smoke/mintx.existing_extension_branch_tail_left.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle415-existing-extension-branch-tail-smoke/mintx.existing_extension_branch_tail_left.per_transcript.tsv \
+  --per-record-out work/cycle415-existing-extension-branch-tail-smoke/mintx.existing_extension_branch_tail_left.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle414 adds a deployable Swiss-Prot DB prebuild path. `mintx db ensure
 swissprot --diamond-db` now prepares both the cached Swiss-Prot FASTA and the
 DIAMOND `.dmnd` index under the existing lock-file coordination. The sequential
