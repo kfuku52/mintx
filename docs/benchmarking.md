@@ -51,6 +51,35 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle462 hardens the Swiss-Prot shared DB cache path used by
+`--swissprot-guide annotate` and `mintx db ensure swissprot`. When multiple
+processes discover the same stale lock, the loser of the stale-lock removal race
+now retries instead of failing with `NotFound`. The cycle also adds unit tests
+for stale-lock double removal, dead same-host PID recovery, and symlink lock
+rejection, then smoke-tests `mintx db ensure swissprot` with a local gzip FASTA
+to confirm first-run publish and second-run cache reuse. This is infrastructure
+for protein-guided fullization; it intentionally does not change assembly FASTA
+selection.
+
+The Cycle462 smoke output is
+`work/cycle462-swissprot-lock-hardening-smoke/cycle462_performance_summary.tsv`.
+Cycle452 is the traceable 10-cycle baseline, Cycle461 is the direct previous
+cycle, and Cycle462 inherits Cycle461 assembly metrics because only Swiss-Prot
+DB coordination changed.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | swissprot_db_ensure_smoke_status | swissprot_lock_race_safe_tested | swissprot_dead_pid_recovery_tested | swissprot_symlink_lock_rejection_tested | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle452 | 452 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9849 | 0.8699 | 0.7500 | 0.9713 | 1.0000 | 0 | 0.0000 | 49 | 23877 | n/a | n/a | n/a | n/a | n/a |
+| Cycle461 | 461 | previous cycle | variant-plan plumbing smoke + fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a |
+| Cycle462 | 462 | current cycle | Swiss-Prot DB ensure smoke + inherited fixed-upstream assembly metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | ok | true | true | true | no |
+
+Cycle462 verification included:
+
+```bash
+cargo test swissprot --quiet
+cargo run --quiet -- db ensure swissprot --db-dir work/cycle462-swissprot-lock-hardening-smoke/db --swissprot-release cycle462 --swissprot-url file://$PWD/work/cycle462-swissprot-lock-hardening-smoke/source.fa.gz
+```
+
 Cycle461 connects the Cycle460 contained-output prune to the mate-union
 recommendation replay-plan handoff. `bench/summarize_read_terminal_mate_union_recommendations.py`
 now accepts `--variant-plan-rescue-replay-drop-contained-output-records`; when

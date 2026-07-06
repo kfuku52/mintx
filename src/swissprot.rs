@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::fs::{copy, create_dir_all, remove_file, rename, symlink_metadata, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1396,9 +1396,7 @@ impl ExclusiveLock {
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                     if lock_is_stale(path, stale_after)? {
-                        remove_file(path).with_context(|| {
-                            format!("failed to remove stale lock {}", path.display())
-                        })?;
+                        remove_stale_lock(path)?;
                         continue;
                     }
                     if start.elapsed() >= timeout {
@@ -1411,6 +1409,16 @@ impl ExclusiveLock {
                         .with_context(|| format!("failed to create lock {}", path.display()));
                 }
             }
+        }
+    }
+}
+
+fn remove_stale_lock(path: &Path) -> Result<()> {
+    match remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            Err(error).with_context(|| format!("failed to remove stale lock {}", path.display()))
         }
     }
 }
@@ -1500,6 +1508,8 @@ fn process_alive(pid: u32) -> bool {
     Command::new("kill")
         .arg("-0")
         .arg(pid.to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .status()
         .map(|status| status.success())
         .unwrap_or(true)
@@ -1663,6 +1673,78 @@ mod tests {
 
         assert_eq!(build.db_path, dmnd_path);
         assert!(!build.created);
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn stale_lock_removal_is_safe_when_another_process_wins_race() {
+        let temp = unique_temp_dir("swissprot_stale_lock_remove");
+        let lock_path = temp.join("locks").join("swissprot_test.lock");
+        create_dir_all(lock_path.parent().unwrap()).unwrap();
+        File::create(&lock_path).unwrap();
+
+        remove_stale_lock(&lock_path).unwrap();
+        remove_stale_lock(&lock_path).unwrap();
+
+        assert!(!lock_path.exists());
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn exclusive_lock_recovers_dead_same_host_pid_lock() {
+        let temp = unique_temp_dir("swissprot_dead_pid_lock");
+        let lock_path = temp.join("locks").join("swissprot_test.lock");
+        create_dir_all(lock_path.parent().unwrap()).unwrap();
+        {
+            let mut file = File::create(&lock_path).unwrap();
+            writeln!(file, "label\told Swiss-Prot download").unwrap();
+            writeln!(file, "pid\t{}", u32::MAX).unwrap();
+            writeln!(file, "host\t{}", current_host()).unwrap();
+            writeln!(file, "started_unix\t{}", unix_seconds()).unwrap();
+            writeln!(file, "target\t{}", temp.join("target.fa.gz").display()).unwrap();
+            writeln!(file, "url\tfile:///old").unwrap();
+        }
+
+        let lock = ExclusiveLock::acquire(
+            &lock_path,
+            "Swiss-Prot FASTA download",
+            &temp.join("target.fa.gz"),
+            "file:///new",
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+
+        let metadata = read_lock_metadata(&lock_path).unwrap();
+        assert_eq!(metadata.pid, Some(std::process::id()));
+        drop(lock);
+        assert!(!lock_path.exists());
+        std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exclusive_lock_rejects_symlink_lock_path() {
+        let temp = unique_temp_dir("swissprot_symlink_lock");
+        let lock_path = temp.join("locks").join("swissprot_test.lock");
+        let target_path = temp.join("locks").join("real.lock");
+        create_dir_all(lock_path.parent().unwrap()).unwrap();
+        File::create(&target_path).unwrap();
+        std::os::unix::fs::symlink(&target_path, &lock_path).unwrap();
+
+        let error = ExclusiveLock::acquire(
+            &lock_path,
+            "Swiss-Prot FASTA download",
+            &temp.join("target.fa.gz"),
+            "file:///new",
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+            Duration::from_secs(60),
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("symlink lock path"));
         std::fs::remove_dir_all(temp).ok();
     }
 

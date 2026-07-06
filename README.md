@@ -57,9 +57,12 @@ target/release/mintx swissprot annotate \
 The default DB location is `MINTX_DB_DIR` when set, otherwise the XDG cache or
 `~/.cache/mintx/db`. If `uniprot_sprot.fasta.gz` is missing and Swiss-Prot
 guidance is enabled, MinTx downloads it with a shared lock so concurrent
-processes do not corrupt the cache. Use `--no-auto-download-db` for offline
-runs, `--db-dir` for a project-local cache, or `--swissprot-fasta` to point at
-an existing FASTA. When `--component-boundary-join-candidates` or
+processes do not corrupt the cache. Stale locks from dead same-host processes
+are recovered, lock symlinks are rejected, and simultaneous stale-lock cleanup
+is treated as a benign race so multiple jobs can converge on the same cached
+file. Use `--no-auto-download-db` for offline runs, `--db-dir` for a
+project-local cache, or `--swissprot-fasta` to point at an existing FASTA. When
+`--component-boundary-join-candidates` or
 `--component-source-sink-candidates` writes a non-empty FASTA, annotate mode
 also writes a `.swissprot.tsv` sidecar for that candidate FASTA. Repeated
 `--swissprot-candidate-fasta LABEL=PATH` arguments can annotate additional

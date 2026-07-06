@@ -128,7 +128,9 @@ amalgkit shared BUSCO download path: check cache before locking, acquire an
 exclusive lock in a shared `locks/` directory, recheck after the lock, download
 to a process-unique temp file, validate gzip content, then atomically publish
 the final FASTA and manifest. Stale locks are recovered by lock age and same-host
-PID liveness, and symlink lock paths are rejected.
+PID liveness, symlink lock paths are rejected, and concurrent stale-lock
+cleanup treats an already-removed lock as a harmless race before retrying
+acquisition.
 
 Implementation detail: when `--path-graph-fill-reciprocal-best` is enabled, graph-fill candidates are ranked and filtered in a local buffer before being appended to the bridge-supported candidate list. This preserves the same tie-breaking and emitted FASTA as the earlier retain-after-append implementation while avoiding temporary pollution of the retained candidate list.
 
