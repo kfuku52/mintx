@@ -872,6 +872,9 @@ class RunRealReadPanelTest(unittest.TestCase):
                     "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-as-assembly",
                     "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-as-assembly-gate",
                     "eval-safe",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-appended-candidates",
+                    "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-appended-candidates-min-overlap",
+                    "31",
                     "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-component-records",
                     "2",
                     "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
@@ -1744,6 +1747,14 @@ class RunRealReadPanelTest(unittest.TestCase):
             )
             self.assertIn(
                 "--variant-plan-rescue-replay-as-assembly-gate eval-safe",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-stitch-appended-candidates",
+                mate_union_recommendation_commands[0]["command"],
+            )
+            self.assertIn(
+                "--variant-plan-rescue-replay-stitch-appended-candidates-min-overlap 31",
                 mate_union_recommendation_commands[0]["command"],
             )
             self.assertIn(

@@ -55,6 +55,8 @@ class EvaluateSimTest(unittest.TestCase):
             self.assertEqual(float(metrics["interval_covered_50_recall"]), 1.0)
             self.assertEqual(int(float(metrics["interval_covered_75_transcripts"])), 1)
             self.assertEqual(float(metrics["interval_covered_75_recall"]), 0.5)
+            self.assertEqual(float(metrics["single_record_full_recall"]), 0.5)
+            self.assertEqual(float(metrics["mean_single_record_coverage"]), 0.75)
 
     def test_fragment_supported_metrics_ignore_unobserved_truth(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -98,6 +100,8 @@ class EvaluateSimTest(unittest.TestCase):
             self.assertEqual(float(metrics["full_interval_or_truth_contained_recall"]), 0.5)
             self.assertEqual(float(metrics["path_exact_recall"]), 0.0)
             self.assertEqual(float(metrics["path_full_recall"]), 0.5)
+            self.assertEqual(float(metrics["single_record_full_recall"]), 0.5)
+            self.assertEqual(float(metrics["mean_single_record_coverage"]), 0.5)
             self.assertEqual(float(metrics["path_isoform_inflation"]), 0.5)
             self.assertEqual(int(float(metrics["path_chimeric_records"])), 0)
             self.assertEqual(float(metrics["path_chimeric_rate"]), 0.0)
@@ -117,9 +121,11 @@ class EvaluateSimTest(unittest.TestCase):
             )
             detail_rows = read_tsv(details)
             self.assertIn("fragment_count", detail_rows[0])
+            self.assertIn("single_record_coverage", detail_rows[0])
             self.assertIn("truth_exact_path", detail_rows[0])
             self.assertIn("truth_contained_in_assembly", detail_rows[0])
             self.assertEqual(detail_rows[0]["fragment_count"], "10")
+            self.assertEqual(detail_rows[0]["single_record_coverage"], "1.0")
             self.assertEqual(detail_rows[0]["truth_exact_path"], "0")
             self.assertEqual(detail_rows[0]["truth_contained_in_assembly"], "1")
             record_rows = read_tsv(record_details)
@@ -168,6 +174,7 @@ class EvaluateSimTest(unittest.TestCase):
             metrics = read_metric_tsv(out)
             self.assertEqual(float(metrics["path_exact_recall"]), 0.5)
             self.assertEqual(float(metrics["path_full_recall"]), 0.5)
+            self.assertEqual(float(metrics["single_record_full_recall"]), 0.5)
             self.assertEqual(int(float(metrics["path_full_records"])), 1)
             self.assertEqual(float(metrics["path_full_record_fraction"]), 0.5)
             self.assertEqual(float(metrics["path_isoform_inflation"]), 1.0)

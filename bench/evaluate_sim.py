@@ -137,7 +137,29 @@ def main() -> int:
     interval_coverage_threshold_metrics = interval_threshold_metrics(
         coverage_fracs, len(truth), (0.25, 0.50, 0.75)
     )
+    single_record_coverage_fracs = {
+        name: single_record_coverage_fraction(
+            transcript_hits[name],
+            len(seq),
+            truth_contained_in_assembly[name],
+        )
+        for name, seq in truth.items()
+    }
+    single_record_coverage_threshold_metrics = coverage_threshold_metrics(
+        single_record_coverage_fracs,
+        len(truth),
+        (0.25, 0.50, 0.75, args.full_threshold),
+        "single_record_covered",
+    )
+    single_record_full = sum(
+        frac >= args.full_threshold for frac in single_record_coverage_fracs.values()
+    )
     mean_tx_coverage = sum(coverage_fracs.values()) / len(coverage_fracs) if coverage_fracs else 0.0
+    mean_single_record_coverage = (
+        sum(single_record_coverage_fracs.values()) / len(single_record_coverage_fracs)
+        if single_record_coverage_fracs
+        else 0.0
+    )
     kmer_coverage_fracs = {
         name: kmer_coverage(seq, asm_kmers, args.k) for name, seq in truth.items()
     }
@@ -256,6 +278,10 @@ def main() -> int:
         "partial_interval_recall": ratio(partial_interval, len(truth)),
         **interval_coverage_threshold_metrics,
         "mean_transcript_coverage": mean_tx_coverage,
+        **single_record_coverage_threshold_metrics,
+        "single_record_full_transcripts": single_record_full,
+        "single_record_full_recall": ratio(single_record_full, len(truth)),
+        "mean_single_record_coverage": mean_single_record_coverage,
         "full_transcript_kmer_recall": ratio(full_kmer_recovered, len(truth)),
         "mean_transcript_kmer_coverage": mean_tx_kmer_coverage,
         "truth_contained_in_assembly_transcripts": sum(truth_contained_in_assembly.values()),
@@ -298,6 +324,7 @@ def main() -> int:
             covered,
             transcript_hits,
             coverage_fracs,
+            single_record_coverage_fracs,
             kmer_coverage_fracs,
             truth_exact_path,
             truth_contained_in_assembly,
@@ -839,6 +866,7 @@ def write_per_transcript_tsv(
     covered: dict[str, list[tuple[int, int]]],
     transcript_hits: dict[str, list[AssemblyHit]],
     coverage_fracs: dict[str, float],
+    single_record_coverage_fracs: dict[str, float],
     kmer_coverage_fracs: dict[str, float],
     truth_exact_path: dict[str, bool],
     truth_contained_in_assembly: dict[str, bool],
@@ -859,6 +887,7 @@ def write_per_transcript_tsv(
                 "length",
                 "status",
                 "interval_coverage",
+                "single_record_coverage",
                 "kmer_coverage",
                 "full_interval",
                 "full_kmer",
@@ -881,6 +910,7 @@ def write_per_transcript_tsv(
             intervals = covered[name]
             hits = transcript_hits[name]
             interval_frac = coverage_fracs[name]
+            single_record_frac = single_record_coverage_fracs[name]
             kmer_frac = kmer_coverage_fracs[name]
             containment_hits = truth_containment_hits[name]
             covered_bases, uncovered_bases, left_gap, right_gap, largest_gap = gap_stats(
@@ -898,6 +928,7 @@ def write_per_transcript_tsv(
                     len(seq),
                     transcript_status(interval_frac, full_threshold),
                     interval_frac,
+                    single_record_frac,
                     kmer_frac,
                     int(interval_frac >= full_threshold),
                     int(kmer_frac >= full_threshold),
@@ -1082,15 +1113,34 @@ def format_record_kmer_hits(hits: list[tuple[str, float, int]]) -> str:
     return ";".join(f"{name}:{fraction:.6g}:{shared}" for name, fraction, shared in hits)
 
 
+def single_record_coverage_fraction(
+    hits: list[AssemblyHit], truth_len: int, truth_contained: bool
+) -> float:
+    if truth_contained:
+        return 1.0
+    return max((ratio(hit.end - hit.start, truth_len) for hit in hits), default=0.0)
+
+
 def interval_threshold_metrics(
     coverage_fracs: dict[str, float], transcript_count: int, thresholds: tuple[float, ...]
+) -> dict[str, float | int]:
+    return coverage_threshold_metrics(
+        coverage_fracs, transcript_count, thresholds, "interval_covered"
+    )
+
+
+def coverage_threshold_metrics(
+    coverage_fracs: dict[str, float],
+    transcript_count: int,
+    thresholds: tuple[float, ...],
+    prefix: str,
 ) -> dict[str, float | int]:
     metrics: dict[str, float | int] = {}
     for threshold in thresholds:
         label = f"{int(round(threshold * 100)):02d}"
         count = sum(1 for frac in coverage_fracs.values() if frac >= threshold)
-        metrics[f"interval_covered_{label}_transcripts"] = count
-        metrics[f"interval_covered_{label}_recall"] = ratio(count, transcript_count)
+        metrics[f"{prefix}_{label}_transcripts"] = count
+        metrics[f"{prefix}_{label}_recall"] = ratio(count, transcript_count)
     return metrics
 
 

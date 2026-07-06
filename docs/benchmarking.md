@@ -51,6 +51,119 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle449 adds a deployable intermediate metric and replay stitch step for the
+current partial-to-full bottleneck. `bench/evaluate_sim.py` now reports
+`single_record_covered_*`, `single_record_full_recall`, and
+`mean_single_record_coverage`, measuring the best single assembly record per
+truth transcript. This separates "the transcript is covered by many fragments"
+from "one contig/path is approaching full length", which is the exact failure
+mode behind high mean transcript coverage but low strict full/path recall.
+
+`bench/materialize_read_terminal_mate_union_rescue.py` now accepts
+`--stitch-appended-candidates` and
+`--stitch-appended-candidates-min-overlap N`. When enabled, it exact-overlap
+stitches normally appended mate-union rescue candidates and appends the stitched
+sequence as an additional replay record. `bench/compare.py` forwards this as
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates`,
+and the mate-union recommendation variant-plan/panel handoff can carry the same
+flag with `--variant-plan-rescue-replay-stitch-appended-candidates`.
+
+On the Cycle449 tiny Swiss-Prot smoke, the stitch step merged the two appended
+tx8 mate-union candidates with a 174 bp exact overlap into one 882 bp
+truth-contained record. Strict `path_full` and `truth_contained_in_assembly`
+remain `0.0000`, so this is not yet the full conversion. It does improve the
+new single-record progress metric versus Cycle448:
+`mean_single_record_coverage` rises from `0.6414` to `0.6805`, and
+`single_record_covered_75_recall` rises from `0.5000` to `0.6250`, while
+precision, uncontained count, and path-chimeric rate remain clean.
+
+The cycle-numbered performance table is
+`work/cycle449-mate-union-stitch-appended-smoke/cycle449_performance_summary.tsv`.
+Cycle439 is the traceable 10-cycle baseline for this report; Cycle448 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_75 | single_record_full | kmer_recall | precision | uncontained | records | bases | stitched_records | delta_mean_single_vs_cycle448 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle439 | 439 | 10-cycle baseline | 1.0000 | 0.1250 | 0.1250 | 0.9923 | 0.9923 | 1.0000 | 1.0000 | 0.9904 | 1.0000 | 0 | 8 | 8345 | n/a | n/a |
+| Cycle448 | 448 | previous cycle | 1.0000 | 0.0000 | 0.0000 | 0.9845 | 0.6414 | 0.5000 | 0.0000 | 0.9710 | 1.0000 | 0 | 36 | 13770 | 0 | 0.000000 |
+| Cycle449 | 449 | current cycle | 1.0000 | 0.0000 | 0.0000 | 0.9845 | 0.6805 | 0.6250 | 0.0000 | 0.9710 | 1.0000 | 0 | 37 | 14652 | 1 | 0.039104 |
+
+Cycle449 verification commands:
+
+```bash
+python3 -m py_compile \
+  bench/evaluate_sim.py \
+  bench/materialize_read_terminal_mate_union_rescue.py \
+  bench/compare.py \
+  bench/summarize_read_terminal_mate_union_recommendations.py \
+  bench/run_real_panel.py \
+  bench/run_real_read_panel.py
+python3 -m unittest \
+  bench.test_evaluate_sim \
+  bench.test_materialize_read_terminal_mate_union_rescue \
+  bench.test_summarize_read_terminal_mate_union_recommendations \
+  bench.test_compare_read_terminal_applied_summary \
+  bench.test_run_real_panel \
+  bench.test_run_real_read_panel
+python3 bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --outdir work/cycle449-mate-union-stitch-appended-smoke/compare_eval_safe_stitch_appended \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase \
+  --mintx-component-read-terminal-mate-union-rescue-replay auto \
+  --mintx-component-read-terminal-mate-union-rescue-replay-select all-union-candidates \
+  --mintx-component-read-terminal-mate-union-rescue-replay-base-assembly primary-output \
+  --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly \
+  --mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate eval-safe \
+  --mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates \
+  --mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-min-overlap 25 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records 2 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records 0 \
+  --mintx-component-read-terminal-mate-union-min-overlap 4 \
+  --mintx-component-read-terminal-mate-union-alignment-mode anchor \
+  --mintx-component-read-terminal-mate-union-component-mate-scan all \
+  --mintx-component-read-terminal-mate-union-require-path-relation any \
+  --mintx-component-read-terminal-mate-union-fasta-include-contained \
+  --per-record-details
+python3 bench/summarize_read_terminal_mate_union_recommendations.py \
+  --summary work/cycle449-mate-union-stitch-appended-smoke/compare_eval_safe_stitch_appended/summary.tsv \
+  --out work/cycle449-mate-union-stitch-appended-smoke/mate_union.aggregate.tsv \
+  --per-run-out work/cycle449-mate-union-stitch-appended-smoke/mate_union.per_run.tsv \
+  --recommendation-out work/cycle449-mate-union-stitch-appended-smoke/mate_union.rank1.tsv \
+  --variant-plan-out work/cycle449-mate-union-stitch-appended-smoke/mate_union.variant_plan.tsv \
+  --min-recommended-runs 0 \
+  --max-rejected-runs 1 \
+  --min-candidate-truth-evaluated 1 \
+  --min-terminal-gap-improved 1 \
+  --min-candidate-contains-component-records 2 \
+  --max-truth-class-worsened 999 \
+  --max-candidate-uncontained-novel 999 \
+  --variant-plan-rescue-replay \
+  --variant-plan-rescue-replay-select all-union-candidates \
+  --variant-plan-rescue-replay-base-assembly primary-output \
+  --variant-plan-rescue-replay-as-assembly \
+  --variant-plan-rescue-replay-as-assembly-gate eval-safe \
+  --variant-plan-rescue-replay-stitch-appended-candidates \
+  --variant-plan-rescue-replay-stitch-appended-candidates-min-overlap 25 \
+  --variant-plan-rescue-replay-min-candidate-contains-component-records 2 \
+  --variant-plan-rescue-replay-min-candidate-contains-extra-component-records 0
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle448 fixes the summary-driven handoff for mate-union replay plans. Compare
 summaries store `read_terminal_mate_union_recommendations` as run-cwd-relative
 paths such as `work/.../mintx.component_read_terminal_mate_union.recommendations.tsv`.

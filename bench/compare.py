@@ -2185,6 +2185,20 @@ def main() -> int:
         help="append candidates even when their sequence is already present in the assembly",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates",
+        action="store_true",
+        help=(
+            "after mate-union rescue materialization, append exact-overlap "
+            "stitches between appended rescue candidates"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-min-overlap",
+        type=int,
+        default=25,
+        help="minimum exact overlap for stitched appended mate-union rescue candidates",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records",
         type=float,
         default=1.0,
@@ -5720,6 +5734,24 @@ def run_read_terminal_mate_union_rescue_replay(
         False,
     ):
         cmd.append("--allow-exact-duplicates")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates",
+        False,
+    ):
+        cmd.append("--stitch-appended-candidates")
+        cmd.extend(
+            [
+                "--stitch-appended-candidates-min-overlap",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap",
+                        25,
+                    )
+                ),
+            ]
+        )
     min_component_records = getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records",
@@ -9969,7 +10001,12 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_input_assembly_bases",
             "read_terminal_mate_union_rescue_replay_appended_records",
             "read_terminal_mate_union_rescue_replay_appended_bases",
+            "read_terminal_mate_union_rescue_replay_stitched_candidate_records",
+            "read_terminal_mate_union_rescue_replay_stitched_candidate_bases",
+            "read_terminal_mate_union_rescue_replay_stitched_candidate_overlap_min",
+            "read_terminal_mate_union_rescue_replay_stitched_candidate_overlap_max",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
+            "read_terminal_mate_union_rescue_replay_skipped_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates",
             "read_terminal_mate_union_rescue_replay_replay_records",
             "read_terminal_mate_union_rescue_replay_replay_bases",
@@ -9982,6 +10019,9 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_eval_truth_contained_in_assembly_recall",
             "read_terminal_mate_union_rescue_replay_eval_full_interval_or_truth_contained_recall",
             "read_terminal_mate_union_rescue_replay_eval_mean_transcript_coverage",
+            "read_terminal_mate_union_rescue_replay_eval_single_record_covered_75_recall",
+            "read_terminal_mate_union_rescue_replay_eval_single_record_full_recall",
+            "read_terminal_mate_union_rescue_replay_eval_mean_single_record_coverage",
             "read_terminal_mate_union_rescue_replay_eval_kmer_recall",
             "read_terminal_mate_union_rescue_replay_eval_kmer_precision",
             "read_terminal_mate_union_rescue_replay_eval_uncontained_contigs",
@@ -10478,6 +10518,12 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "eval_partial_interval_transcripts",
             "eval_partial_interval_recall",
             "eval_mean_transcript_coverage",
+            "eval_single_record_covered_25_recall",
+            "eval_single_record_covered_50_recall",
+            "eval_single_record_covered_75_recall",
+            "eval_single_record_covered_95_recall",
+            "eval_single_record_full_recall",
+            "eval_mean_single_record_coverage",
             "eval_full_transcript_kmer_recall",
             "eval_mean_transcript_kmer_coverage",
             "eval_full_kmer_not_full_interval_transcripts",
@@ -11131,6 +11177,12 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "eval_partial_interval_transcripts",
         "eval_partial_interval_recall",
         "eval_mean_transcript_coverage",
+        "eval_single_record_covered_25_recall",
+        "eval_single_record_covered_50_recall",
+        "eval_single_record_covered_75_recall",
+        "eval_single_record_covered_95_recall",
+        "eval_single_record_full_recall",
+        "eval_mean_single_record_coverage",
         "eval_full_transcript_kmer_recall",
         "eval_mean_transcript_kmer_coverage",
         "eval_full_kmer_not_full_interval_transcripts",

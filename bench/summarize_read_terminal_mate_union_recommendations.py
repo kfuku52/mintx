@@ -297,6 +297,16 @@ def main() -> int:
         default="materialized",
     )
     parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-appended-candidates",
+        action="store_true",
+        help="include mate-union replay appended-candidate exact-stitch flags",
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-appended-candidates-min-overlap",
+        type=int,
+        default=25,
+    )
+    parser.add_argument(
         "--variant-plan-rescue-replay-min-candidate-contains-component-records",
         type=float,
     )
@@ -1445,6 +1455,16 @@ def mate_union_compare_arg(
                     "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly",
                     "--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly-gate",
                     args.variant_plan_rescue_replay_as_assembly_gate,
+                ]
+            )
+        if args.variant_plan_rescue_replay_stitch_appended_candidates:
+            tokens.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates",
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-min-overlap",
+                    str(
+                        args.variant_plan_rescue_replay_stitch_appended_candidates_min_overlap
+                    ),
                 ]
             )
         if (

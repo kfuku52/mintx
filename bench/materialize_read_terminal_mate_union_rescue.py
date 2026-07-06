@@ -24,7 +24,12 @@ SUMMARY_FIELDS = [
     "input_assembly_bases",
     "appended_records",
     "appended_bases",
+    "stitched_candidate_records",
+    "stitched_candidate_bases",
+    "stitched_candidate_overlap_min",
+    "stitched_candidate_overlap_max",
     "skipped_exact_duplicate_candidates",
+    "skipped_stitched_exact_duplicate_candidates",
     "skipped_missing_candidate_rows",
     "skipped_empty_sequence_candidates",
     "skipped_materialize_gate_candidates",
@@ -112,6 +117,20 @@ def main() -> int:
         help="append candidates even when their sequence already exists in assembly",
     )
     parser.add_argument(
+        "--stitch-appended-candidates",
+        action="store_true",
+        help=(
+            "after normal materialization, append exact suffix/prefix stitches "
+            "between appended rescue candidates"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-appended-candidates-min-overlap",
+        type=int,
+        default=25,
+        help="minimum exact overlap for --stitch-appended-candidates",
+    )
+    parser.add_argument(
         "--min-materialize-candidate-contains-component-records",
         type=float,
         help=(
@@ -142,6 +161,8 @@ def main() -> int:
         help="prefix for appended FASTA record names",
     )
     args = parser.parse_args()
+    if args.stitch_appended_candidates_min_overlap < 1:
+        raise SystemExit("--stitch-appended-candidates-min-overlap must be positive")
 
     records = read_tsv(Path(args.records))
     candidates = read_tsv(Path(args.candidates))
@@ -180,9 +201,12 @@ def main() -> int:
     annotated_records: list[dict[str, str]] = []
     selected_candidates: list[dict[str, str]] = []
     appended_rows: list[dict[str, str]] = []
+    stitched_records: list[tuple[str, str]] = []
+    stitched_overlaps: list[int] = []
     missing_candidate_rows = 0
     empty_sequence_rows = 0
     duplicate_rows = 0
+    stitched_duplicate_rows = 0
     materialize_gate_rows = 0
     selected_sequence_keys: set[str] = set()
 
@@ -240,16 +264,33 @@ def main() -> int:
         appended_rows.append(row)
         annotated_records.append(materialized)
 
+    if args.stitch_appended_candidates:
+        (
+            stitched_records,
+            stitched_overlaps,
+            stitched_duplicate_rows,
+        ) = stitch_appended_candidate_records(
+            appended_rows,
+            candidate_by_id,
+            seen_sequences,
+            record_prefix=args.record_prefix,
+            min_overlap=args.stitch_appended_candidates_min_overlap,
+        )
+        output_records.extend(stitched_records)
+
     write_fasta(Path(args.out), output_records)
     write_summary(
         Path(args.summary_out),
         selected,
         appended_rows,
+        stitched_records,
+        stitched_overlaps,
         selected_candidates,
         assembly_records,
         output_records,
         annotated_records,
         duplicate_rows,
+        stitched_duplicate_rows,
         missing_candidate_rows,
         empty_sequence_rows,
         materialize_gate_rows,
@@ -315,15 +356,95 @@ def recommendation_filters(path: Path | None, *, require: bool) -> dict[str, lis
     return filters
 
 
+def stitch_appended_candidate_records(
+    appended_rows: list[dict[str, str]],
+    candidate_by_id: dict[str, dict[str, str]],
+    seen_sequences: set[str],
+    *,
+    record_prefix: str,
+    min_overlap: int,
+) -> tuple[list[tuple[str, str]], list[int], int]:
+    entries = []
+    for row in appended_rows:
+        candidate_id = row.get("candidate_id", "")
+        sequence = candidate_by_id.get(candidate_id, {}).get("candidate_sequence", "")
+        if sequence:
+            entries.append((candidate_id, sequence.upper()))
+    stitched_records: list[tuple[str, str]] = []
+    stitched_overlaps: list[int] = []
+    duplicate_rows = 0
+    for left_idx, (left_id, left_sequence) in enumerate(entries):
+        for right_id, right_sequence in entries[left_idx + 1 :]:
+            overlap, merged, direction = best_exact_stitch(
+                left_sequence,
+                right_sequence,
+                min_overlap,
+            )
+            if not overlap:
+                continue
+            if merged in seen_sequences:
+                duplicate_rows += 1
+                continue
+            seen_sequences.add(merged)
+            stitched_overlaps.append(overlap)
+            stitched_records.append(
+                (
+                    stitched_record_name(
+                        record_prefix,
+                        left_id,
+                        right_id,
+                        overlap=overlap,
+                        direction=direction,
+                    ),
+                    merged,
+                )
+            )
+    return stitched_records, stitched_overlaps, duplicate_rows
+
+
+def best_exact_stitch(
+    left: str, right: str, min_overlap: int
+) -> tuple[int, str, str]:
+    max_overlap = min(len(left), len(right))
+    for overlap in range(max_overlap, min_overlap - 1, -1):
+        if left[-overlap:] == right[:overlap]:
+            return overlap, left + right[overlap:], "left_then_right"
+        if right[-overlap:] == left[:overlap]:
+            return overlap, right + left[overlap:], "right_then_left"
+    return 0, "", ""
+
+
+def stitched_record_name(
+    prefix: str,
+    left_id: str,
+    right_id: str,
+    *,
+    overlap: int,
+    direction: str,
+) -> str:
+    return "|".join(
+        [
+            f"{prefix}_stitch",
+            left_id,
+            right_id,
+            f"overlap={overlap}",
+            f"direction={direction}",
+        ]
+    )
+
+
 def write_summary(
     path: Path,
     selected_rows: list[dict[str, str]],
     appended_rows: list[dict[str, str]],
+    stitched_records: list[tuple[str, str]],
+    stitched_overlaps: list[int],
     selected_candidates: list[dict[str, str]],
     assembly_records: list[tuple[str, str]],
     output_records: list[tuple[str, str]],
     annotated_records: list[dict[str, str]],
     duplicate_rows: int,
+    stitched_duplicate_rows: int,
     missing_candidate_rows: int,
     empty_sequence_rows: int,
     materialize_gate_rows: int,
@@ -343,7 +464,18 @@ def write_summary(
         "input_assembly_bases": str(sum(len(sequence) for _, sequence in assembly_records)),
         "appended_records": str(len(appended_rows)),
         "appended_bases": str(sum_number(appended_rows, "candidate_bases")),
+        "stitched_candidate_records": str(len(stitched_records)),
+        "stitched_candidate_bases": str(
+            sum(len(sequence) for _, sequence in stitched_records)
+        ),
+        "stitched_candidate_overlap_min": (
+            str(min(stitched_overlaps)) if stitched_overlaps else ""
+        ),
+        "stitched_candidate_overlap_max": (
+            str(max(stitched_overlaps)) if stitched_overlaps else ""
+        ),
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
+        "skipped_stitched_exact_duplicate_candidates": str(stitched_duplicate_rows),
         "skipped_missing_candidate_rows": str(missing_candidate_rows),
         "skipped_empty_sequence_candidates": str(empty_sequence_rows),
         "skipped_materialize_gate_candidates": str(materialize_gate_rows),
