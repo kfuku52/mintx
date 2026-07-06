@@ -146,7 +146,12 @@ enabled. `bench/summarize_swissprot_stitch_audit.py` joins that audit TSV back
 to Swiss-Prot candidate calibration records, writes a single-row stitch summary,
 and annotates each stitch group with chosen/right-outlier truth status plus
 read-terminal proxy fields. This makes shortest-right policy cases auditable
-before any non-truth rule is promoted. For benchmark calibration runs,
+before any non-truth rule is promoted.
+`bench/summarize_swissprot_replay_partial_targets.py` then joins replay
+`selected.tsv` records back to `summarize_recall_failures.py --opportunity-out`
+partial targets, showing which stitched replay records still need terminal
+extension, terminal-then-stitch, or internal bridge work. For benchmark
+calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty
 floor so the stitcher can see complementary terminal flanks; it does not loosen

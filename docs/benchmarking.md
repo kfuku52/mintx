@@ -51,6 +51,72 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle369 adds `bench/summarize_swissprot_replay_partial_targets.py`, which
+joins replay-selected Swiss-Prot records back to
+`summarize_recall_failures.py --opportunity-out` rows. This does not alter the
+assembly; it makes the remaining partial-to-full backlog record-addressable
+after the Cycle368 terminal-window replay. On the current tiny Swiss-Prot smoke,
+the two unresolved transcripts are both high-coverage partials: `tx8` is a
+single-record `terminal_extend` target carried by `stitch_MinTx_cp6`, while
+`tx3` is a `terminal_extend_then_stitch` target carried by
+`stitch_MinTx_cp8`, `stitch_MinTx_cp9`, and `stitch_MinTx_cp10`. A wider
+`shortest-if-terminal-window max=40` replay did not improve full recall and
+lowered mean transcript coverage from `0.8943` to `0.8885`, so the next
+implementation should target `tx8`/`tx3` extension/stitching rather than
+loosening shortest-right selection globally.
+
+The Cycle369 replay/eval row reuses the Cycle368 standard
+`shortest-if-terminal-window min=15,max=30` output, then adds per-transcript,
+per-record, recall-failure, and partial-target sidecars under
+`work/cycle369-partial-targets-smoke/standard/`. Performance is flat versus
+Cycle368: full+contained recall `0.7500`, partial recall `0.2500`, mean
+transcript coverage `0.8943`, k-mer recall `0.8428`, precision `1.0`,
+uncontained contigs `0`, and path-chimeric rate `0.0`.
+
+The cycle-numbered performance table is
+`work/cycle369-partial-targets-smoke/cycle369_performance_summary.tsv`.
+Cycle359 is the traceable 10-cycle historical baseline from saved artifacts.
+Cycle368 and Cycle369 are directly comparable; Cycle369 wall time and peak RSS
+are `n/a` because this diagnostic reused precomputed candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | mean transcript coverage | kmer recall | precision | records | bases | partial targets | terminal extend | terminal then stitch | partial uncovered bases | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 359 | Cycle359 | 10-cycle historical baseline | open both read-terminal flanks for calibrated contained-base stitch replay | 0.7500 | 0.2500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 |  |  |  |  | yes |
+| 368 | Cycle368 | direct previous cycle | use read-terminal suffix proxy for bounded shortest-right replay policy | 0.7500 | 0.2500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | 2 | 1 | 1 | 1205 | yes |
+| 369 | Cycle369 | current cycle | join replay partial targets to selected Swiss-Prot stitch records | 0.7500 | 0.2500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | 2 | 1 | 1 | 1205 | yes |
+
+Cycle369 verification commands:
+
+```bash
+python3 -m py_compile bench/summarize_swissprot_replay_partial_targets.py \
+  bench/test_summarize_swissprot_replay_partial_targets.py \
+  bench/replay_swissprot_candidates.py bench/compare.py
+python3 -m unittest bench/test_summarize_swissprot_replay_partial_targets.py \
+  bench/test_replay_swissprot_candidates.py \
+  bench/test_summarize_swissprot_stitch_audit.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_summarize_swissprot_candidate_summary.py
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle369-partial-targets-smoke/standard/mintx.swissprot_candidate_replay.fa \
+  --out work/cycle369-partial-targets-smoke/standard/mintx.eval.details.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle369-partial-targets-smoke/standard/mintx.per_transcript.tsv \
+  --per-record-out work/cycle369-partial-targets-smoke/standard/mintx.per_record.tsv
+python3 bench/summarize_recall_failures.py \
+  --case cycle369:work/cycle369-partial-targets-smoke/standard/mintx.per_transcript.tsv:work/cycle369-partial-targets-smoke/standard/mintx.per_record.tsv \
+  --out work/cycle369-partial-targets-smoke/standard/mintx.recall_failures.tsv \
+  --opportunity-out work/cycle369-partial-targets-smoke/standard/mintx.partial_completion_opportunities.tsv \
+  --opportunity-plan-out work/cycle369-partial-targets-smoke/standard/mintx.partial_completion_plan.tsv
+python3 bench/summarize_swissprot_replay_partial_targets.py \
+  --opportunity work/cycle369-partial-targets-smoke/standard/mintx.partial_completion_opportunities.tsv \
+  --selected work/cycle369-partial-targets-smoke/standard/mintx.swissprot_candidate_replay.selected.tsv \
+  --out work/cycle369-partial-targets-smoke/standard/mintx.swissprot_replay.partial_targets.tsv \
+  --summary-out work/cycle369-partial-targets-smoke/standard/mintx.swissprot_replay.partial_targets.summary.tsv
+cargo fmt --check
+cargo test
+```
+
 Cycle368 adds the `shortest-if-terminal-window` Swiss-Prot replay stitch policy.
 It preserves read-terminal proxy columns in replay-selected candidate rows and
 uses them before choosing a shorter right flank: every right candidate must be a
