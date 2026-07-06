@@ -51,6 +51,66 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle408 extends terminal-target tail completion in two opt-in directions.
+First, zero-novel terminal-target tails now share the existing
+`--allow-zero-novel-terminal-extensions` evidence gate. This lets the replay
+materializer emit a longer ordered path when the new target tail adds no new
+component k-mers but the source/target context is fully read-supported. These
+rows are reported as `zero_novel_terminal_target_tail_completion` and are
+counted with the selected terminal-target tail completion totals. Second,
+`--max-linear-unanchored-terminal-target-tail-bases` adds a separate cap for
+unanchored read-derived terminal targets whose tail stops with
+`read_derived_stop_reason=no_next_kmer`, so linear stops can be diagnosed
+separately from branch-stopped tails while the Cycle406 short unanchored cap
+remains the default.
+
+On the tiny Swiss-Prot replay smoke, the safe Cycle408 profile uses the
+Cycle407 replay, enables zero-novel terminal-target completion on the left
+side, and keeps the linear unanchored cap at its default `0`. It selects one
+zero-novel tx3 target-tail row, adding `24` bases to
+`cycle378_full_residual_right_extension_1`; because all added k-mers were
+already present in the component set, headline recall/coverage metrics remain
+unchanged from Cycle407. Precision remains `1.0000`, uncontained contigs remain
+`0`, and path exact/full/truth-contained recall remains `0.1250`.
+
+The linear unanchored-tail diagnostic is intentionally not the current safe
+profile. With `--max-linear-unanchored-terminal-target-tail-bases 8`, the
+right-side smoke selects the tx6 `7` bp `no_next_kmer` tail, but the resulting
+record is not truth-contained: precision falls to `0.999751`, uncontained
+contigs rise to `1`, chimeric rate rises to `0.083333`, and
+full+contained recall falls to `0.8750`. This confirms that the separate cap is
+useful as an explicit aggressive/noisy experiment, but it needs stronger
+evidence before it should be part of the safe profile.
+
+The cycle-numbered performance table is
+`work/cycle408-zero-novel-target-tail-smoke/cycle408_performance_summary.tsv`.
+Cycle398 is the traceable 10-cycle baseline for this report; Cycle407 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | selected_zero_novel_target_tail_rows | selected_zero_novel_target_tail_bases | max_linear_unanchored_tail_diag | selected_linear_unanchored_tail_diag_rows | linear_diag_precision | linear_diag_uncontained | linear_diag_full_plus_contained | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle398 | 398 | 10-cycle baseline | tiny Swiss-Prot promoted probe selection-summary smoke | summarize candidate/ready/selected and gate rejection reasons for promoted protein-supported probe sources | n/a | n/a | n/a | 1.0000 | 0.0000 | 1.0000 | 0.9817 | n/a | 0.9747 | 1.0000 | 0 | 0.0000 | n/a | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle407 | 407 | previous cycle | tiny Swiss-Prot branch-stopped tail smoke | emit short branch-stopped read-derived target tails and select tx4 3 bp tail | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9825 | 0.9821 | 0.9753 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9659 | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle408 | 408 | current cycle | tiny Swiss-Prot zero-novel target-tail smoke | opt in zero-novel terminal-target tail completion; diagnose but reject unsafe linear unanchored tail cap | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9825 | 0.9821 | 0.9753 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9683 | 1 | 24 | 8 | 1 | 0.9998 | 1 | 0.8750 | 0.000000 | 0.000000 | 0.0000 | yes |
+
+Cycle408 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle408-zero-novel-target-tail-smoke/mintx.zero_novel_target_tail_left.replay.fa \
+  --out work/cycle408-zero-novel-target-tail-smoke/mintx.zero_novel_target_tail_left.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle408-zero-novel-target-tail-smoke/mintx.zero_novel_target_tail_left.per_transcript.tsv \
+  --per-record-out work/cycle408-zero-novel-target-tail-smoke/mintx.zero_novel_target_tail_left.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle407 makes the read-derived terminal-target tail path slightly more
 permissive for the partial-to-full conversion work while keeping the guard
 explicit. `bench/materialize_terminal_read_overlap_extensions.py` now accepts

@@ -432,6 +432,7 @@ SUMMARY_FIELDS = [
     "terminal_target_fasta",
     "max_terminal_target_tail_bases",
     "max_unanchored_terminal_target_tail_bases",
+    "max_linear_unanchored_terminal_target_tail_bases",
     "terminal_target_tail_component_novel_pair_support_threshold",
     "min_terminal_target_tail_read_support_fraction",
     "min_terminal_target_tail_component_novel_pair_supported_kmers",
@@ -650,6 +651,16 @@ def main() -> int:
             "for read-derived terminal targets with no inherited mate/source "
             "anchor, reject tails longer than this many bases; 0 disables this "
             "extra short-tail guard"
+        ),
+    )
+    parser.add_argument(
+        "--max-linear-unanchored-terminal-target-tail-bases",
+        type=int,
+        default=0,
+        help=(
+            "larger cap for unanchored read-derived terminal target tails that "
+            "stop linearly with no next read k-mer; 0 uses "
+            "--max-unanchored-terminal-target-tail-bases"
         ),
     )
     parser.add_argument(
@@ -1523,6 +1534,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if args.max_unanchored_terminal_target_tail_bases < 0:
         parser.error(
             "--max-unanchored-terminal-target-tail-bases must be non-negative"
+        )
+    if args.max_linear_unanchored_terminal_target_tail_bases < 0:
+        parser.error(
+            "--max-linear-unanchored-terminal-target-tail-bases must be non-negative"
         )
     if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
         parser.error(
@@ -2455,7 +2470,7 @@ def derived_terminal_target_audit_summary_rows(
         selected_target_tail_rows = [
             row
             for row in selected
-            if row.get("materialize_reason") == "terminal_target_tail_completion"
+            if terminal_target_tail_completion_selection(row)
         ]
         selected_read_overlap_rows = [
             row
@@ -2616,7 +2631,7 @@ def promoted_probe_source_selection_summary_rows(
         selected_target_tail_rows = [
             row
             for row in selected
-            if row.get("materialize_reason") == "terminal_target_tail_completion"
+            if terminal_target_tail_completion_selection(row)
         ]
         summaries.append(
             {
@@ -3789,6 +3804,17 @@ def terminal_target_tail_row(
     if existing_sequence_match is not None:
         existing_record, existing_orientation, existing_offset_int = existing_sequence_match
         existing_offset = str(existing_offset_int)
+    unanchored_tail_cap = args.max_unanchored_terminal_target_tail_bases
+    if (
+        target_derived_from_reads
+        and chain_mate_source <= 0
+        and args.max_linear_unanchored_terminal_target_tail_bases > 0
+        and target_metadata.get("read_derived_stop_reason", "") == "no_next_kmer"
+    ):
+        unanchored_tail_cap = max(
+            unanchored_tail_cap,
+            args.max_linear_unanchored_terminal_target_tail_bases,
+        )
 
     ready = False
     reason = "unsupported_gate"
@@ -3799,7 +3825,19 @@ def terminal_target_tail_row(
     elif len(tail) < args.min_extension_bases:
         reason = "short_extension"
     elif novel <= 0:
-        reason = "no_component_novel_kmers"
+        zero_novel_allowed = zero_novel_terminal_extension_allowed(
+            len(source_sequence),
+            chain_mate_source,
+            read_support_fraction,
+            args,
+        )
+        if args.zero_novel_reject_existing_sequence and existing_record:
+            reason = "zero_novel_existing_sequence"
+        elif zero_novel_allowed:
+            ready = True
+            reason = "zero_novel_terminal_target_tail_completion"
+        else:
+            reason = "no_component_novel_kmers"
     elif novel > args.max_selected_component_novel_kmers:
         reason = "component_novel_kmers_too_high"
     elif (
@@ -3819,9 +3857,9 @@ def terminal_target_tail_row(
         reason = "terminal_target_tail_read_support"
     elif (
         target_derived_from_reads
-        and args.max_unanchored_terminal_target_tail_bases > 0
+        and unanchored_tail_cap > 0
         and chain_mate_source <= 0
-        and len(tail) > args.max_unanchored_terminal_target_tail_bases
+        and len(tail) > unanchored_tail_cap
     ):
         reason = "unanchored_terminal_target_tail_too_long"
     elif (
@@ -4664,6 +4702,13 @@ def nonmaterializing_selection(row: dict[str, str]) -> bool:
     ) or promoted_probe_kmer_redundant_read_overlap_confirmation(row)
 
 
+def terminal_target_tail_completion_selection(row: dict[str, str]) -> bool:
+    return row.get("materialize_reason") in {
+        "terminal_target_tail_completion",
+        "zero_novel_terminal_target_tail_completion",
+    }
+
+
 def next_materialized_name(used: set[str], start_index: int) -> str:
     index = start_index
     while True:
@@ -4699,7 +4744,7 @@ def summary_row(
     selected_terminal_target_rows = [
         row
         for row in selected
-        if row.get("materialize_reason") == "terminal_target_tail_completion"
+        if terminal_target_tail_completion_selection(row)
     ]
     derived_terminal_target_rows = [
         row
@@ -5235,6 +5280,9 @@ def summary_row(
         "max_terminal_target_tail_bases": str(args.max_terminal_target_tail_bases),
         "max_unanchored_terminal_target_tail_bases": str(
             args.max_unanchored_terminal_target_tail_bases
+        ),
+        "max_linear_unanchored_terminal_target_tail_bases": str(
+            args.max_linear_unanchored_terminal_target_tail_bases
         ),
         "terminal_target_tail_component_novel_pair_support_threshold": str(
             args.terminal_target_tail_component_novel_pair_support_threshold

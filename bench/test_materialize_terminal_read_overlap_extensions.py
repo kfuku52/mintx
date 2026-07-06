@@ -742,7 +742,11 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 check=True,
             )
 
-            accepted_row = read_tsv(accepted_out)[0]
+            accepted_row = [
+                row
+                for row in read_tsv(accepted_out)
+                if row["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
             self.assertEqual(accepted_row["selected"], "true")
             self.assertEqual(
                 accepted_row["materialize_reason"],
@@ -866,7 +870,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             component.write_text(">source transcript=target1\nAAAACCCC\n")
             left = root / "left.fq"
             right = root / "right.fq"
-            left.write_text("@read1/1\nCCCGGG\n+\n######\n")
+            left.write_text("@read1/1\nCCCGTA\n+\n######\n")
             right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
 
             out = root / "capped.tsv"
@@ -889,7 +893,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--derived-terminal-target-record",
                     "target1",
                     "--max-terminal-target-tail-bases",
-                    "3",
+                    "4",
                     "--max-unanchored-terminal-target-tail-bases",
                     "2",
                     "--min-derived-terminal-target-tail-bases",
@@ -920,7 +924,11 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 check=True,
             )
 
-            row = read_tsv(out)[0]
+            row = [
+                candidate
+                for candidate in read_tsv(out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
             self.assertEqual(row["terminal_target_record"], "target1")
             self.assertEqual(row["terminal_target_tail_bases"], "3")
             self.assertEqual(row["terminal_target_derived_from_reads"], "true")
@@ -942,6 +950,76 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["selected_rows"], "0")
             audit_row = read_tsv(audit)[0]
             self.assertEqual(audit_row["target_emitted"], "true")
+            self.assertEqual(audit_row["tail_stop_reason"], "no_next_kmer")
+
+            accepted_out = root / "linear_cap.tsv"
+            accepted_summary = root / "linear_cap.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--max-linear-unanchored-terminal-target-tail-bases",
+                    "3",
+                    "--min-derived-terminal-target-tail-bases",
+                    "3",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                ],
+                check=True,
+            )
+
+            accepted_row = [
+                candidate
+                for candidate in read_tsv(accepted_out)
+                if candidate["status"] == "terminal_target_tail_completion_candidate"
+            ][0]
+            self.assertEqual(
+                accepted_row["materialize_reason"],
+                "terminal_target_tail_completion",
+            )
+            self.assertEqual(accepted_row["selected"], "true")
+            accepted_summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(
+                accepted_summary_row[
+                    "max_linear_unanchored_terminal_target_tail_bases"
+                ],
+                "3",
+            )
+            self.assertEqual(accepted_summary_row["selected_rows"], "1")
 
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1617,6 +1695,192 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 summary_row["selected_derived_terminal_target_tail_rows"],
                 "1",
             )
+
+    def test_zero_novel_terminal_target_tail_completion_is_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source transcript=target1\nCCCCGGGG\n>prefix\nAAAACCCC\n")
+            targets = root / "targets.fa"
+            targets.write_text(">target1\nAAAACCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nCCCCGGGG\n+\n########\n")
+
+            default_out = root / "default.tsv"
+            default_summary = root / "default.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(targets),
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(default_out),
+                    "--summary-out",
+                    str(default_summary),
+                ],
+                check=True,
+            )
+
+            default_target_rows = [
+                row
+                for row in read_tsv(default_out)
+                if row["status"] == "terminal_target_tail_completion_candidate"
+            ]
+            self.assertEqual(len(default_target_rows), 1)
+            self.assertEqual(
+                default_target_rows[0]["materialize_reason"],
+                "no_component_novel_kmers",
+            )
+            self.assertEqual(default_target_rows[0]["selected"], "false")
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            replay = root / "accepted.replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(targets),
+                    "--allow-zero-novel-terminal-extensions",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "8",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected = [
+                row for row in read_tsv(accepted_out) if row["selected"] == "true"
+            ]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(
+                selected[0]["materialize_reason"],
+                "zero_novel_terminal_target_tail_completion",
+            )
+            self.assertEqual(selected[0]["component_novel_kmers"], "0")
+            self.assertEqual(selected[0]["terminal_target_tail_bases"], "4")
+            self.assertEqual(selected[0]["extended_sequence"], "AAAACCCCGGGG")
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(
+                summary_row["selected_terminal_target_tail_completion_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["selected_terminal_target_tail_completion_bases"],
+                "4",
+            )
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["prefix", "terminal_read_overlap_extension_1"],
+            )
+
+    def test_zero_novel_terminal_target_tail_can_reject_existing_sequence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">source transcript=target1\nCCCCGGGG\n"
+                ">prefix\nAAAACCCC\n"
+                ">carrier\nAAAACCCCGGGG\n"
+            )
+            targets = root / "targets.fa"
+            targets.write_text(">target1\nAAAACCCCGGGG\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nAAAACCCC\n+\n########\n")
+            right.write_text("@read1/2\nCCCCGGGG\n+\n########\n")
+
+            out = root / "rejected.tsv"
+            summary = root / "rejected.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "left",
+                    "--allow-terminal-target-tail-completion",
+                    "--terminal-target-fasta",
+                    str(targets),
+                    "--allow-zero-novel-terminal-extensions",
+                    "--zero-novel-reject-existing-sequence",
+                    "--min-zero-novel-extension-overlap-bases",
+                    "8",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            target_rows = [
+                row
+                for row in read_tsv(out)
+                if row["status"] == "terminal_target_tail_completion_candidate"
+            ]
+            self.assertEqual(len(target_rows), 1)
+            self.assertEqual(
+                target_rows[0]["materialize_reason"],
+                "zero_novel_existing_sequence",
+            )
+            self.assertEqual(target_rows[0]["selected"], "false")
 
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
