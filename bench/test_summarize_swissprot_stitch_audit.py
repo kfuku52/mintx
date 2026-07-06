@@ -47,6 +47,7 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
             )
             summary = root / "summary.tsv"
             out_records = root / "records_out.tsv"
+            recommendations = root / "recommendations.tsv"
 
             subprocess.run(
                 [
@@ -60,6 +61,8 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
                     str(summary),
                     "--records-out",
                     str(out_records),
+                    "--recommendation-out",
+                    str(recommendations),
                 ],
                 check=True,
             )
@@ -91,6 +94,19 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
                 by_base["base_long"]["longest_right_truth_statuses"],
                 "truth_contained",
             )
+            by_side = {row["side"]: row for row in read_tsv(recommendations)}
+            self.assertEqual(by_side["right"]["recommended"], "true")
+            self.assertEqual(
+                by_side["right"]["recommendation_status"],
+                "recommended",
+            )
+            self.assertEqual(by_side["right"]["window_min_bases"], "6")
+            self.assertEqual(by_side["right"]["window_max_bases"], "9")
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy shortest-if-terminal-window",
+                by_side["right"]["compare_arg"],
+            )
+            self.assertEqual(by_side["left"]["recommended"], "false")
 
     def test_joins_truth_and_proxy_fields_for_left_shortest_outlier(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,6 +147,7 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
             )
             summary = root / "summary.tsv"
             out_records = root / "records_out.tsv"
+            recommendations = root / "recommendations.tsv"
 
             subprocess.run(
                 [
@@ -144,6 +161,8 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
                     str(summary),
                     "--records-out",
                     str(out_records),
+                    "--recommendation-out",
+                    str(recommendations),
                 ],
                 check=True,
             )
@@ -184,6 +203,19 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
                 by_base["base_left_long"]["longest_left_truth_statuses"],
                 "truth_contained",
             )
+            by_side = {row["side"]: row for row in read_tsv(recommendations)}
+            self.assertEqual(by_side["left"]["recommended"], "true")
+            self.assertEqual(
+                by_side["left"]["recommendation_status"],
+                "recommended",
+            )
+            self.assertEqual(by_side["left"]["window_min_bases"], "6")
+            self.assertEqual(by_side["left"]["window_max_bases"], "9")
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-left-policy shortest-if-terminal-window",
+                by_side["left"]["compare_arg"],
+            )
+            self.assertEqual(by_side["right"]["recommended"], "false")
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

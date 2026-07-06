@@ -37,6 +37,23 @@ SUMMARY_FIELDS = [
     "unique_left_outlier_groups",
 ]
 
+RECOMMENDATION_FIELDS = [
+    "side",
+    "recommended",
+    "recommendation_status",
+    "recommendation_reason",
+    "safe_shortest_groups",
+    "unsafe_shortest_groups",
+    "outlier_records",
+    "outlier_truth_supported_records",
+    "outlier_truth_uncontained_records",
+    "chosen_truth_supported_groups",
+    "window_min_bases",
+    "window_max_bases",
+    "compare_arg",
+    "panel_arg",
+]
+
 RECORD_FIELDS = [
     "base_id",
     "base_bases",
@@ -116,14 +133,25 @@ def main() -> int:
     )
     parser.add_argument("--out", required=True, help="single-row summary TSV")
     parser.add_argument("--records-out", help="per-stitch annotated records TSV")
+    parser.add_argument(
+        "--recommendation-out",
+        help="optional side-level recommendation TSV for safe terminal-window policies",
+    )
     args = parser.parse_args()
 
     audit_rows = read_tsv(Path(args.audit))
     records_by_id = {row.get("record_id", ""): row for row in read_tsv(Path(args.records))}
     annotated = [annotate_audit_row(row, records_by_id) for row in audit_rows]
-    write_tsv(Path(args.out), [summarize_rows(annotated)], SUMMARY_FIELDS)
+    summary = summarize_rows(annotated)
+    write_tsv(Path(args.out), [summary], SUMMARY_FIELDS)
     if args.records_out:
         write_tsv(Path(args.records_out), annotated, RECORD_FIELDS)
+    if args.recommendation_out:
+        write_tsv(
+            Path(args.recommendation_out),
+            recommendation_rows(annotated, summary),
+            RECOMMENDATION_FIELDS,
+        )
     return 0
 
 
@@ -358,6 +386,131 @@ def summarize_rows(rows: list[dict[str, str]]) -> dict[str, str]:
             sum(1 for row in rows if parse_int(row.get("left_outlier_records", "")) == 1)
         ),
     }
+
+
+def recommendation_rows(
+    rows: list[dict[str, str]],
+    summary: dict[str, str],
+) -> list[dict[str, str]]:
+    return [
+        recommendation_row("left", rows, summary),
+        recommendation_row("right", rows, summary),
+    ]
+
+
+def recommendation_row(
+    side: str,
+    rows: list[dict[str, str]],
+    summary: dict[str, str],
+) -> dict[str, str]:
+    safe_rows = [
+        row for row in rows if row.get(f"{side}_truth_safe_shortest") == "true"
+    ]
+    safe_groups = parse_int(summary_value_for_side(summary, side, "safe_shortest"))
+    unsafe_groups = parse_int(summary_value_for_side(summary, side, "unsafe_shortest"))
+    outlier_records = parse_int(summary_value_for_side(summary, side, "outlier_records"))
+    outlier_supported = parse_int(
+        summary_value_for_side(summary, side, "outlier_truth_supported")
+    )
+    outlier_uncontained = parse_int(
+        summary_value_for_side(summary, side, "outlier_truth_uncontained")
+    )
+    chosen_supported = parse_int(
+        summary_value_for_side(summary, side, "chosen_truth_supported")
+    )
+    window_min, window_max = safe_window_bounds(side, safe_rows)
+    recommended = safe_groups > 0 and unsafe_groups == 0
+    if recommended:
+        status = "recommended"
+        reason = "truth_safe_shortest_without_truth_unsafe_shortest"
+        compare_arg = terminal_window_compare_arg(side, window_min, window_max)
+    elif unsafe_groups > 0:
+        status = "rejected"
+        reason = "truth_unsafe_shortest_present"
+        compare_arg = ""
+    else:
+        status = "no_recommendation"
+        reason = "no_truth_safe_shortest_groups"
+        compare_arg = ""
+    return {
+        "side": side,
+        "recommended": bool_text(recommended),
+        "recommendation_status": status,
+        "recommendation_reason": reason,
+        "safe_shortest_groups": str(safe_groups),
+        "unsafe_shortest_groups": str(unsafe_groups),
+        "outlier_records": str(outlier_records),
+        "outlier_truth_supported_records": str(outlier_supported),
+        "outlier_truth_uncontained_records": str(outlier_uncontained),
+        "chosen_truth_supported_groups": str(chosen_supported),
+        "window_min_bases": str(window_min) if window_min else "",
+        "window_max_bases": str(window_max) if window_max else "",
+        "compare_arg": compare_arg,
+        "panel_arg": compare_arg,
+    }
+
+
+def summary_value_for_side(summary: dict[str, str], side: str, metric: str) -> str:
+    if side == "left":
+        keys = {
+            "safe_shortest": "left_truth_safe_shortest_groups",
+            "unsafe_shortest": "left_truth_unsafe_shortest_groups",
+            "outlier_records": "left_outlier_records",
+            "outlier_truth_supported": "left_outlier_truth_supported_records",
+            "outlier_truth_uncontained": "left_outlier_truth_uncontained_records",
+            "chosen_truth_supported": "chosen_left_truth_supported_groups",
+        }
+    elif side == "right":
+        keys = {
+            "safe_shortest": "truth_safe_shortest_groups",
+            "unsafe_shortest": "truth_unsafe_shortest_groups",
+            "outlier_records": "right_outlier_records",
+            "outlier_truth_supported": "right_outlier_truth_supported_records",
+            "outlier_truth_uncontained": "right_outlier_truth_uncontained_records",
+            "chosen_truth_supported": "chosen_right_truth_supported_groups",
+        }
+    else:
+        raise SystemExit(f"unsupported stitch side: {side}")
+    return summary.get(keys[metric], "")
+
+
+def safe_window_bounds(side: str, rows: list[dict[str, str]]) -> tuple[int, int]:
+    if not rows:
+        return 0, 0
+    min_values = [
+        parse_int(row.get(f"{side}_min_bases", ""))
+        for row in rows
+        if parse_int(row.get(f"{side}_min_bases", "")) > 0
+    ]
+    max_values = [
+        parse_int(row.get(f"{side}_max_bases", ""))
+        for row in rows
+        if parse_int(row.get(f"{side}_max_bases", "")) > 0
+    ]
+    return (min(min_values) if min_values else 0, max(max_values) if max_values else 0)
+
+
+def terminal_window_compare_arg(side: str, window_min: int, window_max: int) -> str:
+    parts = [
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks",
+        f"--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-{side}-policy",
+        "shortest-if-terminal-window",
+    ]
+    if window_min:
+        parts.extend(
+            [
+                f"--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-{side}-window-min-bases",
+                str(window_min),
+            ]
+        )
+    if window_max:
+        parts.extend(
+            [
+                f"--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-{side}-window-max-bases",
+                str(window_max),
+            ]
+        )
+    return " ".join(parts)
 
 
 def truth_statuses(

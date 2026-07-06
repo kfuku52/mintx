@@ -602,6 +602,30 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 ],
                 "0",
             )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_recommended_sides"
+                ],
+                "left",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_left_recommendation_recommended"
+                ],
+                "true",
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-left-policy shortest-if-terminal-window",
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_left_recommendation_compare_arg"
+                ],
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitch_audit_right_recommendation_recommended"
+                ],
+                "false",
+            )
             self.assertTrue(
                 Path(
                     replay_result["swissprot_candidate_replay_stitch_audit_summary"]
@@ -610,6 +634,13 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertTrue(
                 Path(
                     replay_result["swissprot_candidate_replay_stitch_audit_records"]
+                ).exists()
+            )
+            self.assertTrue(
+                Path(
+                    replay_result[
+                        "swissprot_candidate_replay_stitch_audit_recommendations"
+                    ]
                 ).exists()
             )
 

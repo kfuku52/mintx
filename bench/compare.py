@@ -5930,6 +5930,9 @@ def run_swissprot_candidate_replay(
     stitch_audit_records_path = (
         run_dir / "mintx.swissprot_candidate_replay.stitch_audit.records.tsv"
     )
+    stitch_audit_recommendations_path = (
+        run_dir / "mintx.swissprot_candidate_replay.stitch_audit.recommendations.tsv"
+    )
     log_path = run_dir / "mintx.swissprot_candidate_replay.log"
     result = {
         "swissprot_candidate_replay_status": "",
@@ -5946,6 +5949,9 @@ def run_swissprot_candidate_replay(
         ),
         "swissprot_candidate_replay_stitch_audit_records": str(
             stitch_audit_records_path
+        ),
+        "swissprot_candidate_replay_stitch_audit_recommendations": str(
+            stitch_audit_recommendations_path
         ),
         "swissprot_candidate_replay_stitch_audit_summary_command": "",
         "swissprot_candidate_replay_log": str(log_path),
@@ -6099,6 +6105,7 @@ def run_swissprot_candidate_replay(
                 records_path,
                 stitch_audit_summary_path,
                 stitch_audit_records_path,
+                stitch_audit_recommendations_path,
             )
         )
     if (
@@ -6123,12 +6130,16 @@ def run_swissprot_candidate_replay_stitch_audit_summary(
     records_path: Path | None,
     summary_path: Path,
     records_out_path: Path,
+    recommendations_path: Path,
 ) -> dict[str, str]:
     log_path = run_dir / "mintx.swissprot_candidate_replay.stitch_audit.summary.log"
     result = {
         "swissprot_candidate_replay_stitch_audit_summary_status": "",
         "swissprot_candidate_replay_stitch_audit_summary": str(summary_path),
         "swissprot_candidate_replay_stitch_audit_records": str(records_out_path),
+        "swissprot_candidate_replay_stitch_audit_recommendations": str(
+            recommendations_path
+        ),
         "swissprot_candidate_replay_stitch_audit_summary_log": str(log_path),
         "swissprot_candidate_replay_stitch_audit_summary_command": "",
     }
@@ -6156,6 +6167,8 @@ def run_swissprot_candidate_replay_stitch_audit_summary(
         str(summary_path),
         "--records-out",
         str(records_out_path),
+        "--recommendation-out",
+        str(recommendations_path),
     ]
     result["swissprot_candidate_replay_stitch_audit_summary_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -6178,6 +6191,47 @@ def run_swissprot_candidate_replay_stitch_audit_summary(
             summary_row,
             "swissprot_candidate_replay_stitch_audit_summary_",
         )
+    )
+    result.update(
+        swissprot_stitch_audit_recommendation_metrics(recommendations_path)
+    )
+    return result
+
+
+def swissprot_stitch_audit_recommendation_metrics(path: Path) -> dict[str, str]:
+    rows = read_tsv_rows(path)
+    result: dict[str, str] = {
+        "swissprot_candidate_replay_stitch_audit_recommended_sides": "",
+        "swissprot_candidate_replay_stitch_audit_recommended_compare_args": "",
+    }
+    recommended_sides: list[str] = []
+    recommended_compare_args: list[str] = []
+    for row in rows:
+        side = row.get("side", "")
+        if not side:
+            continue
+        prefix = f"swissprot_candidate_replay_stitch_audit_{side}_recommendation_"
+        for field in [
+            "recommended",
+            "recommendation_status",
+            "recommendation_reason",
+            "safe_shortest_groups",
+            "unsafe_shortest_groups",
+            "window_min_bases",
+            "window_max_bases",
+            "compare_arg",
+        ]:
+            result[prefix + field] = row.get(field, "")
+        if is_truthy(row.get("recommended", "")):
+            recommended_sides.append(side)
+            compare_arg = row.get("compare_arg", "")
+            if compare_arg:
+                recommended_compare_args.append(compare_arg)
+    result["swissprot_candidate_replay_stitch_audit_recommended_sides"] = (
+        ";".join(recommended_sides)
+    )
+    result["swissprot_candidate_replay_stitch_audit_recommended_compare_args"] = (
+        " || ".join(recommended_compare_args)
     )
     return result
 
@@ -8921,6 +8975,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitch_audit_summary_status",
             "swissprot_candidate_replay_stitch_audit_summary",
             "swissprot_candidate_replay_stitch_audit_records",
+            "swissprot_candidate_replay_stitch_audit_recommendations",
             "swissprot_candidate_replay_stitch_audit_summary_log",
             "swissprot_candidate_replay_recommendation_label",
             "swissprot_candidate_replay_recommendation_source",
@@ -8962,6 +9017,13 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitch_audit_summary_left_outlier_records",
             "swissprot_candidate_replay_stitch_audit_summary_left_truth_safe_shortest_groups",
             "swissprot_candidate_replay_stitch_audit_summary_left_truth_unsafe_shortest_groups",
+            "swissprot_candidate_replay_stitch_audit_recommended_sides",
+            "swissprot_candidate_replay_stitch_audit_left_recommendation_recommended",
+            "swissprot_candidate_replay_stitch_audit_left_recommendation_status",
+            "swissprot_candidate_replay_stitch_audit_left_recommendation_compare_arg",
+            "swissprot_candidate_replay_stitch_audit_right_recommendation_recommended",
+            "swissprot_candidate_replay_stitch_audit_right_recommendation_status",
+            "swissprot_candidate_replay_stitch_audit_right_recommendation_compare_arg",
             "read_terminal_applied_summary_status",
             "read_terminal_applied_summary",
             "read_terminal_applied_summary_applied",
@@ -10070,6 +10132,10 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitch_audit_summary_left_truth_safe_shortest_groups",
         "swissprot_candidate_replay_stitch_audit_summary_left_truth_unsafe_shortest_groups",
         "swissprot_candidate_replay_stitch_audit_summary_chosen_left_truth_supported_groups",
+        "swissprot_candidate_replay_stitch_audit_left_recommendation_safe_shortest_groups",
+        "swissprot_candidate_replay_stitch_audit_left_recommendation_unsafe_shortest_groups",
+        "swissprot_candidate_replay_stitch_audit_right_recommendation_safe_shortest_groups",
+        "swissprot_candidate_replay_stitch_audit_right_recommendation_unsafe_shortest_groups",
         "read_terminal_applied_summary_rows",
         "read_terminal_applied_summary_final_step_rows",
         "read_terminal_applied_summary_final_record_extension_bases_sum",
@@ -10345,6 +10411,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitch_audit_summary_status",
         "swissprot_candidate_replay_stitch_audit_summary",
         "swissprot_candidate_replay_stitch_audit_records",
+        "swissprot_candidate_replay_stitch_audit_recommendations",
         "swissprot_candidate_replay_recommendation_label",
         "swissprot_candidate_replay_recommendation_recommended",
         "swissprot_candidate_replay_filter_expression",
@@ -10371,6 +10438,11 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitch_audit_summary_left_truth_unsafe_shortest_groups",
         "swissprot_candidate_replay_stitch_audit_summary_truth_safe_shortest_groups",
         "swissprot_candidate_replay_stitch_audit_summary_truth_unsafe_shortest_groups",
+        "swissprot_candidate_replay_stitch_audit_recommended_sides",
+        "swissprot_candidate_replay_stitch_audit_left_recommendation_recommended",
+        "swissprot_candidate_replay_stitch_audit_left_recommendation_compare_arg",
+        "swissprot_candidate_replay_stitch_audit_right_recommendation_recommended",
+        "swissprot_candidate_replay_stitch_audit_right_recommendation_compare_arg",
         "read_terminal_applied_summary_status",
         "read_terminal_applied_summary",
         "read_terminal_applied_summary_applied",
