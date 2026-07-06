@@ -2185,6 +2185,20 @@ def main() -> int:
         help="append candidates even when their sequence is already present in the assembly",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-records",
+        action="store_true",
+        help=(
+            "append long exact-overlap stitches between input assembly records "
+            "before materializing mate-union rescue candidates"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-records-min-overlap",
+        type=int,
+        default=100,
+        help="minimum exact overlap for stitched input assembly records",
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates",
         action="store_true",
         help=(
@@ -5757,6 +5771,24 @@ def run_read_terminal_mate_union_rescue_replay(
         False,
     ):
         cmd.append("--allow-exact-duplicates")
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records",
+        False,
+    ):
+        cmd.append("--stitch-input-assembly-records")
+        cmd.extend(
+            [
+                "--stitch-input-assembly-records-min-overlap",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap",
+                        100,
+                    )
+                ),
+            ]
+        )
     if getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates",
@@ -10047,6 +10079,10 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_selected_unique_candidate_sequences",
             "read_terminal_mate_union_rescue_replay_input_assembly_records",
             "read_terminal_mate_union_rescue_replay_input_assembly_bases",
+            "read_terminal_mate_union_rescue_replay_input_assembly_stitched_records",
+            "read_terminal_mate_union_rescue_replay_input_assembly_stitched_bases",
+            "read_terminal_mate_union_rescue_replay_input_assembly_stitched_overlap_min",
+            "read_terminal_mate_union_rescue_replay_input_assembly_stitched_overlap_max",
             "read_terminal_mate_union_rescue_replay_appended_records",
             "read_terminal_mate_union_rescue_replay_appended_bases",
             "read_terminal_mate_union_rescue_replay_stitched_candidate_records",
@@ -10062,6 +10098,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_assembly_stitched_overlap_min",
             "read_terminal_mate_union_rescue_replay_assembly_stitched_overlap_max",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
+            "read_terminal_mate_union_rescue_replay_skipped_input_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates",

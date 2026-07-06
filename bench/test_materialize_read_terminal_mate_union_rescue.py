@@ -366,6 +366,61 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn("AAAACCCCGGGG", fasta)
             self.assertIn("AAAACCCCGGGGTTTT", fasta)
 
+    def test_can_stitch_input_assembly_records_by_exact_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            assembly.write_text(">left\nAAAACCCC\n>right\nCCCCGGGG\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--stitch-input-assembly-records",
+                    "--stitch-input-assembly-records-min-overlap",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["input_assembly_records"], "2")
+            self.assertEqual(summary_row["input_assembly_stitched_records"], "1")
+            self.assertEqual(summary_row["input_assembly_stitched_bases"], "12")
+            self.assertEqual(summary_row["input_assembly_stitched_overlap_min"], "4")
+            self.assertEqual(summary_row["input_assembly_stitched_overlap_max"], "4")
+            fasta = out.read_text()
+            self.assertIn(">left", fasta)
+            self.assertIn(">right", fasta)
+            self.assertIn(">mateunion_rescue_input_assembly_stitch|", fasta)
+            self.assertIn("AAAACCCCGGGG", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

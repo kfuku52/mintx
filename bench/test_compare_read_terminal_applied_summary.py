@@ -327,6 +327,8 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_mate_union_rescue_replay_as_assembly_gate="eval-safe",
                 mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records=True,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap=3,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates=False,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap=3,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records=True,
@@ -399,6 +401,12 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             self.assertEqual(
                 result[
+                    "read_terminal_mate_union_rescue_replay_input_assembly_stitched_records"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                result[
                     "read_terminal_mate_union_rescue_replay_assembly_stitch_target_records"
                 ],
                 "2",
@@ -425,6 +433,10 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 f"--assembly {primary_assembly}",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-input-assembly-records-min-overlap 3",
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertIn(

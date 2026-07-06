@@ -1858,6 +1858,15 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-records",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-records-min-overlap",
+        type=int,
+        default=100,
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-appended-candidates-min-overlap",
         type=int,
         default=25,
@@ -5930,6 +5939,18 @@ def build_read_terminal_mate_union_recommendations_cmd(
                     "--variant-plan-rescue-replay-stitch-appended-candidates-min-overlap",
                     str(
                         args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_appended_candidates_min_overlap
+                    ),
+                ]
+            )
+        if (
+            args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_records
+        ):
+            cmd.extend(
+                [
+                    "--variant-plan-rescue-replay-stitch-input-assembly-records",
+                    "--variant-plan-rescue-replay-stitch-input-assembly-records-min-overlap",
+                    str(
+                        args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_records_min_overlap
                     ),
                 ]
             )

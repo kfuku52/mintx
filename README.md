@@ -847,6 +847,12 @@ to append exact-overlap stitches between the candidates that passed the normal
 mate-union materialization gates; use the matching
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-min-overlap`
 to tune the exact suffix/prefix overlap floor. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-records`
+to append long exact-overlap stitches between input assembly records before
+mate-union candidates are materialized; the matching
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-records-min-overlap`
+defaults to `100` to keep this pass focused on high-confidence partial
+consolidation. Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
 to let those replay-derived candidates exact-overlap onto existing assembly
 records, checking both assembly orientations, and use the matching
@@ -875,6 +881,8 @@ extension with
 `--variant-plan-rescue-replay-stitch-appended-candidates-with-assembly-records`.
 It can also request component-path stitch targets with
 `--variant-plan-rescue-replay-stitch-appended-candidates-with-component-path-records`.
+Input assembly stitching is available as
+`--variant-plan-rescue-replay-stitch-input-assembly-records`.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`
