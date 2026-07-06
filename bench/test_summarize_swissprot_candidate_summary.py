@@ -128,6 +128,107 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(recommendation["truth_supported_recall"], "1.000000")
             self.assertEqual(recommendation["truth_uncontained_drop_rate"], "1.000000")
 
+    def test_joins_read_terminal_records_and_recommends_less_equal_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            swissprot_summary = root / "candidate_summary.tsv"
+            swissprot_summary.write_text(
+                "label\tquery_id\tquery_len\tevidence_path\thits\taccessions\t"
+                "top_accession\ttop_subject\ttop_bitscore\tsecond_bitscore\t"
+                "top_bitscore_margin\ttop_hit_ambiguous\ttop_hsps\t"
+                "top_query_span_nt\ttop_query_cover_fraction\t"
+                "top_subject_span_aa\ttop_subject_start\ttop_subject_end\t"
+                "top_subject_monotonic\ttop_frame\ttop_frame_consistent\t"
+                "protein_guidance_class\n"
+                "component_read_terminal_candidates\trt_good1\t100\tev.tsv\t0\t\t\t\t"
+                "0.0\t0.0\t0.0\tfalse\t0\t0\t0.000000\t0\t0\t0\t"
+                "false\t0\tfalse\tno_hit\n"
+                "component_read_terminal_candidates\trt_good2\t100\tev.tsv\t0\t\t\t\t"
+                "0.0\t0.0\t0.0\tfalse\t0\t0\t0.000000\t0\t0\t0\t"
+                "false\t0\tfalse\tno_hit\n"
+                "component_read_terminal_candidates\trt_bad\t100\tev.tsv\t0\t\t\t\t"
+                "0.0\t0.0\t0.0\tfalse\t0\t0\t0.000000\t0\t0\t0\t"
+                "false\t0\tfalse\tno_hit\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "rt_good1\t100\ttruth_contained\t1.0\t0\t0\ttx1\t1.0\t1.0\n"
+                "rt_good2\t100\ttruth_contained\t1.0\t0\t0\ttx2\t1.0\t1.0\n"
+                "rt_bad\t100\tuncontained\t0.9\t3\t0\ttx3\t0.5\t0.9\n"
+            )
+            read_terminal_records = root / "read_terminal.records.tsv"
+            read_terminal_records.write_text(
+                "candidate_id\tside\ttrimmed_extension_bases\tcompatible_support\t"
+                "source_mean_cov\n"
+                "rt_good1\tprefix\t8\t1\t12.0\n"
+                "rt_good2\tsuffix\t12\t1\t10.0\n"
+                "rt_bad\tsuffix\t26\t1\t11.0\n"
+            )
+            summary = root / "summary.tsv"
+            records = root / "records.tsv"
+            gates = root / "gates.tsv"
+            recommendations = root / "recommendations.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"read_terminal={swissprot_summary}",
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(records),
+                    "--gate-summary-out",
+                    str(gates),
+                    "--gate-field",
+                    "read_terminal_trimmed_extension_bases:<=",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--per-record",
+                    f"read_terminal={per_record}",
+                    "--read-terminal-records",
+                    f"read_terminal={read_terminal_records}",
+                    "--min-truth-supported-recall",
+                    "1.0",
+                    "--min-truth-uncontained-drop-rate",
+                    "1.0",
+                    "--min-truth-uncontained-total",
+                    "1",
+                ],
+                check=True,
+            )
+
+            by_record = {row["record_id"]: row for row in read_tsv(records)}
+            self.assertEqual(
+                by_record["rt_good1"]["read_terminal_trimmed_extension_bases"],
+                "8",
+            )
+            self.assertEqual(by_record["rt_bad"]["read_terminal_side"], "suffix")
+
+            gate_rows = read_tsv(gates)
+            gate_by_threshold = {row["threshold"]: row for row in gate_rows}
+            self.assertEqual(gate_by_threshold["12.000000"]["direction"], "<=")
+            self.assertEqual(
+                gate_by_threshold["12.000000"]["truth_supported_kept"],
+                "2",
+            )
+            self.assertEqual(
+                gate_by_threshold["12.000000"]["truth_uncontained_dropped"],
+                "1",
+            )
+
+            recommendation = read_tsv(recommendations)[0]
+            self.assertEqual(recommendation["recommended"], "true")
+            self.assertEqual(
+                recommendation["field"],
+                "read_terminal_trimmed_extension_bases",
+            )
+            self.assertEqual(recommendation["direction"], "<=")
+            self.assertEqual(recommendation["threshold"], "12.000000")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

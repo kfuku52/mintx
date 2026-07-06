@@ -29,6 +29,46 @@ DEFAULT_GATE_FIELDS = [
     "top_subject_span_aa",
 ]
 
+READ_TERMINAL_RECORD_FIELDS = [
+    "side",
+    "status",
+    "novelty_status",
+    "overlap",
+    "compatible_support",
+    "extension_bases",
+    "trimmed_extension_bases",
+    "raw_trimmed_bases",
+    "novel_kmer_fraction",
+    "introduced_kmers",
+    "introduced_novel_kmers",
+    "introduced_novel_kmer_fraction",
+    "component_novel_kmer_fraction",
+    "component_introduced_kmers",
+    "component_introduced_novel_kmers",
+    "component_introduced_novel_kmer_fraction",
+    "candidate_contains_same_component_records",
+    "candidate_contained_by_same_component_records",
+    "candidate_max_same_component_shared_fraction",
+    "candidate_terminal_same_component_shared_fraction",
+    "extension_same_component_shared_fraction",
+    "source_bases",
+    "source_unitigs",
+    "source_parts",
+    "source_component_anchor_parts",
+    "source_junction_parts",
+    "source_bridge_edges",
+    "source_graph_fill_edges",
+    "source_graph_fill_fraction",
+    "source_min_bridge_support",
+    "source_bridge_support_sum",
+    "source_mean_cov",
+]
+
+READ_TERMINAL_RECORD_PREFIX = "read_terminal_"
+READ_TERMINAL_RECORD_OUTPUT_FIELDS = [
+    f"{READ_TERMINAL_RECORD_PREFIX}{field}" for field in READ_TERMINAL_RECORD_FIELDS
+]
+
 CANDIDATE_INPUT_FIELDS = [
     "label",
     "query_id",
@@ -60,6 +100,7 @@ RECORD_FIELDS = [
     "candidate_label",
     "record_id",
     *[field for field in CANDIDATE_INPUT_FIELDS if field not in {"label", "query_id"}],
+    *READ_TERMINAL_RECORD_OUTPUT_FIELDS,
     "truth_status",
     "truth_class",
     "truth_length",
@@ -186,6 +227,15 @@ def main() -> int:
         default=[],
         help="truth per-record TSV from evaluate_sim.py as LABEL=PATH or PATH",
     )
+    parser.add_argument(
+        "--read-terminal-records",
+        action="append",
+        default=[],
+        help=(
+            "read-terminal candidate records TSV as LABEL=PATH; selected "
+            "non-truth diagnostic fields are joined by candidate id"
+        ),
+    )
     parser.add_argument("--gate-summary-out", help="numeric gate audit TSV")
     parser.add_argument(
         "--gate-field",
@@ -230,6 +280,11 @@ def main() -> int:
 
     if args.per_record:
         annotate_truth_records(rows, read_per_record_truth_specs(args.per_record))
+    if args.read_terminal_records:
+        annotate_read_terminal_records(
+            rows,
+            read_read_terminal_record_specs(args.read_terminal_records),
+        )
 
     write_tsv(Path(args.out), build_summary_rows(grouped), SUMMARY_FIELDS)
     if args.records_out:
@@ -277,6 +332,8 @@ def read_candidate_summary(path: Path, run_label: str) -> list[dict[str, str]]:
             record["source"] = str(path)
             record["candidate_label"] = row.get("label", "")
             record["record_id"] = row.get("query_id", "")
+            for field in READ_TERMINAL_RECORD_OUTPUT_FIELDS:
+                record[field] = ""
             record["truth_status"] = ""
             record["truth_class"] = "unknown"
             record["truth_length"] = ""
@@ -288,6 +345,47 @@ def read_candidate_summary(path: Path, run_label: str) -> list[dict[str, str]]:
             record["truth_uncontained_truth_kmer_supported"] = ""
             rows.append(record)
     return rows
+
+
+def read_read_terminal_record_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("candidate_id", "") or row.get("record_id", "")
+                if not record_id:
+                    continue
+                label_index[(label, record_id)] = row
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return label_index, record_index
+
+
+def annotate_read_terminal_records(
+    rows: list[dict[str, str]],
+    read_terminal_rows: tuple[
+        dict[tuple[str, str], dict[str, str]],
+        dict[str, dict[str, str] | None],
+    ],
+) -> None:
+    label_index, record_index = read_terminal_rows
+    for row in rows:
+        record_id = row["record_id"]
+        annotation = label_index.get((row["run_label"], record_id))
+        if annotation is None:
+            annotation = label_index.get((row["candidate_label"], record_id))
+        if annotation is None:
+            annotation = record_index.get(record_id)
+        if annotation is None:
+            continue
+        for field in READ_TERMINAL_RECORD_FIELDS:
+            row[f"{READ_TERMINAL_RECORD_PREFIX}{field}"] = annotation.get(field, "")
 
 
 def read_per_record_truth_specs(
@@ -482,7 +580,8 @@ def build_gate_summary_rows(
     out: list[dict[str, str]] = []
     for label, rows in sorted(grouped.items()):
         source = ";".join(sorted({row["source"] for row in rows}))
-        for field in gate_fields:
+        for raw_field in gate_fields:
+            field, direction = parse_gate_field(raw_field)
             numeric_rows = [
                 (row, value)
                 for row in rows
@@ -491,12 +590,17 @@ def build_gate_summary_rows(
             ]
             thresholds = sorted({value for _, value in numeric_rows})
             for threshold in thresholds:
-                kept = [row for row, value in numeric_rows if value >= threshold]
+                kept = [
+                    row
+                    for row, value in numeric_rows
+                    if gate_keeps_value(value, direction, threshold)
+                ]
                 out.append(
                     gate_summary_row(
                         label,
                         source,
                         field,
+                        direction,
                         threshold,
                         [row for row, _ in numeric_rows],
                         kept,
@@ -509,6 +613,7 @@ def gate_summary_row(
     label: str,
     source: str,
     field: str,
+    direction: str,
     threshold: float,
     numeric_rows: list[dict[str, str]],
     kept: list[dict[str, str]],
@@ -528,7 +633,7 @@ def gate_summary_row(
         "label": label,
         "source": source,
         "field": field,
-        "direction": ">=",
+        "direction": direction,
         "threshold": format_float(threshold),
         "numeric_records": str(len(numeric_rows)),
         "kept_records": str(len(kept)),
@@ -617,6 +722,26 @@ def empty_recommendation(label: str, source: str, reason: str) -> dict[str, str]
     row["recommended"] = "false"
     row["reason"] = reason
     return row
+
+
+def parse_gate_field(raw_field: str) -> tuple[str, str]:
+    for separator in (":",):
+        if separator in raw_field:
+            field, direction = raw_field.rsplit(separator, 1)
+            if direction in {">=", "<="} and field:
+                return field, direction
+    for direction in (">=", "<="):
+        if raw_field.endswith(direction) and len(raw_field) > len(direction):
+            return raw_field[: -len(direction)], direction
+    return raw_field, ">="
+
+
+def gate_keeps_value(value: float, direction: str, threshold: float) -> bool:
+    if direction == ">=":
+        return value >= threshold
+    if direction == "<=":
+        return value <= threshold
+    raise SystemExit(f"unsupported gate direction: {direction}")
 
 
 def truth_class(status: str) -> str:

@@ -6,6 +6,48 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 360 replaces the Cycle359 truth-only Swiss-Prot replay gate with a
+  first deployable read-terminal proxy gate. The Swiss-Prot candidate summarizer
+  can now join read-terminal candidate records via `--read-terminal-records
+  LABEL=PATH`, emits those diagnostics as `read_terminal_*` record columns, and
+  supports explicit `<=` numeric gates through `FIELD:<=` or `FIELD<=`.
+  `bench/compare.py` forwards the read-terminal records TSV into Swiss-Prot
+  candidate calibration when available, so replay can use a gate such as
+  `read_terminal_trimmed_extension_bases<=24.000000` instead of
+  truth-only `truth_kmer_precision`.
+
+  The default aligned quality smoke reran the Cycle359 tiny 8-transcript
+  comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+  Cycle360 default FASTA is byte-identical to Cycle359. The Swiss-Prot replay
+  smoke used open read-terminal flanks, contained-base stitching, and the new
+  read-terminal diagnostic gate. Calibration retained `30/43` truth-supported
+  rows and dropped `1/1` truth-uncontained rows. The replay selected 30 rows,
+  materialized 8 selected records, stitched 6 contained-base records, and kept
+  the output at 10 records / 6,995 bp. Full+contained recall remains `0.7500`
+  and partial interval recall remains `0.2500`; mean transcript coverage is
+  `0.8763`, k-mer recall is `0.8178`, precision is `1.0`, uncontained contigs
+  are `0`, and path-chimeric rate is `0.0`. This is lower than Cycle359's
+  truth-assisted gate (`0.8943` mean coverage, `0.8428` k-mer recall), but it
+  is the first truth-free replay gate in this flank-stitch path and still
+  improves over the Cycle358 prefix-only replay.
+
+  The cycle-numbered performance table is
+  `work/cycle360-swissprot-open-flank-trim-gate-smoke/cycle360_performance_summary.tsv`.
+  Cycle350 is the traceable historical cycle-numbered baseline from saved
+  artifacts, but it used a different tiny truth dataset; direct comparison is
+  Cycle359 versus Cycle360.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | selected | materialized | stitched | dropped_contained | dropped_stitched | dropped_base | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 350 | Cycle350 | historical baseline, different tiny truth compare | tiny truth compare | candidate Swiss-Prot sidecars | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.367 | 12.0 |  |  |  |  |  |  | no |
+  | 359 | Cycle359 | direct previous cycle | tiny Swiss-Prot auto read-terminal smoke | open both read-terminal flanks with truth-calibrated contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | 10 | 7240 | 0.482 | 15.9 | 43 | 10 | 10 | 23 | 20 | 10 | yes |
+  | 360 | Cycle360 | current cycle | tiny Swiss-Prot auto read-terminal smoke | read-terminal trimmed-extension proxy gate for contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8763 | 0.8178 | 1.0000 | 0 | 0.0000 | 10 | 6995 | 0.475 | 15.9 | 30 | 8 | 6 | 16 | 12 | 8 | yes |
+
+  The next pass should close the gap to Cycle359 without using truth labels:
+  combine the terminal-length ceiling with two-sided flank balance, introduced
+  k-mer read support, source bridge/coverage diagnostics, and real protein-hit
+  confidence once the Swiss-Prot fixture contains non-`no_hit` candidates.
+
 - Cycle 359 makes the Cycle358 contained-base stitcher usable on the direct
   Swiss-Prot smoke by adding a candidate-only open-flank profile to compare.
   `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the

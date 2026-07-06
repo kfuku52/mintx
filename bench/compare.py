@@ -5494,6 +5494,7 @@ def run_swissprot_candidate_summary_calibration(
         gates_path,
         recommendation_path,
         per_record_specs,
+        swissprot_candidate_record_annotation_specs(report_row),
     )
     result["swissprot_candidate_calibration_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -5562,6 +5563,7 @@ def swissprot_candidate_summary_calibration_command(
     gates_path: Path,
     recommendation_path: Path,
     per_record_specs: list[tuple[str, Path]],
+    record_annotation_specs: list[tuple[str, Path]] | None = None,
 ) -> list[str]:
     cmd = [
         sys.executable,
@@ -5590,7 +5592,21 @@ def swissprot_candidate_summary_calibration_command(
         cmd.extend(["--gate-field", field])
     for label, per_record_path in per_record_specs:
         cmd.extend(["--per-record", f"{label}={per_record_path}"])
+    for label, annotation_path in record_annotation_specs or []:
+        cmd.extend(["--read-terminal-records", f"{label}={annotation_path}"])
     return cmd
+
+
+def swissprot_candidate_record_annotation_specs(
+    report_row: dict[str, object],
+) -> list[tuple[str, Path]]:
+    specs: list[tuple[str, Path]] = []
+    records_raw = str(report_row.get("read_terminal_candidate_summary_records", "") or "")
+    if records_raw:
+        records_path = Path(records_raw)
+        if records_path.exists():
+            specs.append(("read_terminal", records_path))
+    return specs
 
 
 def run_swissprot_candidate_truth_evals(

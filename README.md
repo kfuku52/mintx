@@ -78,7 +78,11 @@ truth-annotated record/strata summaries, audit numeric gates such as
 `top_query_cover_fraction>=...`, and emit a rank-1 recommendation that retains
 truth-supported candidates while dropping truth-uncontained candidates. This is
 the calibration step before any protein-guided candidate can affect assembly
-selection.
+selection. The summarizer can also join read-terminal diagnostic records with
+`--read-terminal-records LABEL=PATH`; joined fields are exposed with a
+`read_terminal_` prefix, and gate fields may use either the default `>=`
+direction or an explicit `FIELD:<=` / `FIELD<=` direction for deployable
+non-truth proxies such as terminal extension length ceilings.
 
 `bench/compare.py` can run the same calibration in normal MinTx comparisons.
 Pass `--mintx-swissprot-candidate-summary-calibration auto` plus the usual
@@ -86,7 +90,10 @@ Swiss-Prot inputs such as `--mintx-swissprot-fasta`,
 `--mintx-db-dir`, and repeated `--mintx-swissprot-candidate-fasta LABEL=PATH`;
 compare forwards the MinTx annotate options, evaluates reported candidate
 FASTAs against `--truth`, writes the calibration sidecar bundle, and lifts the
-status plus recommendation fields into `summary.tsv`.
+status plus recommendation fields into `summary.tsv`. When compare generated a
+read-terminal candidate records TSV, Swiss-Prot candidate calibration also sees
+those per-record diagnostics so `read_terminal_*` fields can be used as
+candidate replay gate fields.
 If no explicit `--mintx-swissprot-candidate-fasta` is supplied, compare also
 auto-enables MinTx source-sink and boundary-join candidate FASTA outputs so
 native fullization surfaces can flow into the same Swiss-Prot summary and
