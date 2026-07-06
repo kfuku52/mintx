@@ -59,6 +59,13 @@ OUTPUT_FIELDS = [
     "terminal_context_read_supported_kmers",
     "terminal_context_read_support_fraction",
     "terminal_context_read_support_bypass",
+    "terminal_target_record",
+    "terminal_target_orientation",
+    "terminal_target_offset",
+    "terminal_target_tail_bases",
+    "terminal_target_context_kmers",
+    "terminal_target_context_read_supported_kmers",
+    "terminal_target_context_read_support_fraction",
     "mate_source_kmer_k",
     "effective_min_mate_source_kmers",
     "mate_source_kmers",
@@ -156,6 +163,18 @@ SUMMARY_FIELDS = [
     "source_record_filters",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
+    "allow_terminal_target_tail_completion",
+    "terminal_target_fasta",
+    "max_terminal_target_tail_bases",
+    "terminal_target_tail_component_novel_pair_support_threshold",
+    "min_terminal_target_tail_read_support_fraction",
+    "min_terminal_target_tail_component_novel_pair_supported_kmers",
+    "min_terminal_target_tail_component_novel_pair_supported_fraction",
+    "min_terminal_target_tail_chain_mate_source_kmers",
+    "terminal_target_tail_candidate_rows",
+    "terminal_target_tail_ready_rows",
+    "selected_terminal_target_tail_completion_rows",
+    "selected_terminal_target_tail_completion_bases",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -197,6 +216,74 @@ def main() -> int:
         help=(
             "when --source-record is set, allow materialized descendants of "
             "selected source records to be considered in later overlap passes"
+        ),
+    )
+    parser.add_argument(
+        "--allow-terminal-target-tail-completion",
+        action="store_true",
+        help=(
+            "allow short source-to-terminal-target suffix/prefix completion "
+            "candidates from --terminal-target-fasta when read support and "
+            "component-novel pair support pass strict guards"
+        ),
+    )
+    parser.add_argument(
+        "--terminal-target-fasta",
+        type=Path,
+        help=(
+            "FASTA of trusted terminal targets used only with "
+            "--allow-terminal-target-tail-completion"
+        ),
+    )
+    parser.add_argument(
+        "--max-terminal-target-tail-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum target-derived terminal tail bases to append/prepend; "
+            "0 disables target tail completion even when the mode is enabled"
+        ),
+    )
+    parser.add_argument(
+        "--min-terminal-target-tail-read-support-fraction",
+        type=float,
+        default=1.0,
+        help="minimum read-kmer support fraction across the target tail context",
+    )
+    parser.add_argument(
+        "--terminal-target-tail-component-novel-pair-support-threshold",
+        type=int,
+        default=1,
+        help=(
+            "distinct read pairs required for a target-tail component-novel "
+            "k-mer to count as pair-supported"
+        ),
+    )
+    parser.add_argument(
+        "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum component-novel k-mers in a target tail candidate that "
+            "must be supported by enough distinct read pairs"
+        ),
+    )
+    parser.add_argument(
+        "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+        type=float,
+        default=1.0,
+        help=(
+            "minimum fraction of component-novel target tail k-mers supported "
+            "by enough distinct read pairs"
+        ),
+    )
+    parser.add_argument(
+        "--min-terminal-target-tail-chain-mate-source-kmers",
+        type=int,
+        default=0,
+        help=(
+            "minimum inherited or direct chain mate/source k-mers required "
+            "before a target tail completion can be selected"
         ),
     )
     parser.add_argument("--min-overlap-bases", type=int, default=40)
@@ -568,12 +655,14 @@ def main() -> int:
     validate_args(parser, args)
 
     components = read_fasta(args.component_fasta)
+    terminal_targets = read_fasta(args.terminal_target_fasta) if args.terminal_target_fasta else []
     pairs = read_pairs(args.left, args.right)
     read_support = read_kmer_counts(pairs, args.read_kmer_support_k)
     component_novel_pair_support = read_kmer_pair_counts(pairs, args.component_kmer_k)
     pass_bases = overlap_pass_bases(args)
     rows, selected, replay_records = materialize_passes(
         components,
+        terminal_targets,
         pairs,
         read_support,
         component_novel_pair_support,
@@ -733,6 +822,39 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--preserve-short-overlap-source-records-max-overlap-bases must be non-negative"
         )
+    if args.allow_terminal_target_tail_completion and not args.terminal_target_fasta:
+        parser.error(
+            "--allow-terminal-target-tail-completion requires --terminal-target-fasta"
+        )
+    if args.max_terminal_target_tail_bases < 0:
+        parser.error("--max-terminal-target-tail-bases must be non-negative")
+    if not 0 <= args.min_terminal_target_tail_read_support_fraction <= 1:
+        parser.error(
+            "--min-terminal-target-tail-read-support-fraction must be in [0, 1]"
+        )
+    if args.terminal_target_tail_component_novel_pair_support_threshold <= 0:
+        parser.error(
+            "--terminal-target-tail-component-novel-pair-support-threshold "
+            "must be positive"
+        )
+    if args.min_terminal_target_tail_component_novel_pair_supported_kmers < 0:
+        parser.error(
+            "--min-terminal-target-tail-component-novel-pair-supported-kmers "
+            "must be non-negative"
+        )
+    if not (
+        0
+        <= args.min_terminal_target_tail_component_novel_pair_supported_fraction
+        <= 1
+    ):
+        parser.error(
+            "--min-terminal-target-tail-component-novel-pair-supported-fraction "
+            "must be in [0, 1]"
+        )
+    if args.min_terminal_target_tail_chain_mate_source_kmers < 0:
+        parser.error(
+            "--min-terminal-target-tail-chain-mate-source-kmers must be non-negative"
+        )
 
 
 def overlap_pass_bases(args: argparse.Namespace) -> list[int]:
@@ -741,6 +863,7 @@ def overlap_pass_bases(args: argparse.Namespace) -> list[int]:
 
 def materialize_passes(
     components: list[FastaRecord],
+    terminal_targets: list[FastaRecord],
     pairs,
     read_support,
     component_novel_pair_support,
@@ -765,6 +888,7 @@ def materialize_passes(
         prefix_index, suffix_index = read_terminal_indexes(pairs, min_overlap)
         pass_rows = extension_rows(
             active_components,
+            terminal_targets,
             prefix_index,
             suffix_index,
             component_kmers,
@@ -859,6 +983,7 @@ def read_terminal_indexes(pairs, min_overlap: int):
 
 def extension_rows(
     components: list[FastaRecord],
+    terminal_targets: list[FastaRecord],
     prefix_index,
     suffix_index,
     component_kmers: set[str],
@@ -926,6 +1051,20 @@ def extension_rows(
                         args,
                     )
                 )
+        if args.allow_terminal_target_tail_completion and terminal_targets:
+            rows.extend(
+                terminal_target_tail_rows(
+                    record,
+                    sequence,
+                    components,
+                    terminal_targets,
+                    component_kmers,
+                    read_support,
+                    component_novel_pair_support,
+                    source_run_mate_source_kmers,
+                    args,
+                )
+            )
     return [row for row in rows if row["materialize_reason"] != "no_overlap"]
 
 
@@ -969,6 +1108,276 @@ def terminal_overlap_reads(
             seen.add(item_key)
             out.append(item)
     return out
+
+
+def terminal_target_tail_rows(
+    record: FastaRecord,
+    source_sequence: str,
+    components: list[FastaRecord],
+    terminal_targets: list[FastaRecord],
+    component_kmers: set[str],
+    read_support,
+    component_novel_pair_support,
+    source_run_mate_source_kmers: dict[str, int],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    sides = ["left", "right"] if args.side == "both" else [args.side]
+    source_reverse = reverse_complement(source_sequence)
+    for target in terminal_targets:
+        target_sequence = target.seq.upper()
+        for orientation, query in [("+", source_sequence), ("-", source_reverse)]:
+            for offset in all_occurrences(target_sequence, query):
+                for side in sides:
+                    tail = terminal_target_tail(
+                        target_sequence,
+                        offset,
+                        len(source_sequence),
+                        orientation,
+                        side,
+                    )
+                    if not tail:
+                        continue
+                    rows.append(
+                        terminal_target_tail_row(
+                            record,
+                            side,
+                            source_sequence,
+                            target,
+                            orientation,
+                            offset,
+                            tail,
+                            components,
+                            component_kmers,
+                            read_support,
+                            component_novel_pair_support,
+                            source_run_mate_source_kmers,
+                            args,
+                        )
+                    )
+    return rows
+
+
+def all_occurrences(haystack: str, needle: str) -> list[int]:
+    if not needle:
+        return []
+    offsets: list[int] = []
+    start = 0
+    while True:
+        offset = haystack.find(needle, start)
+        if offset < 0:
+            return offsets
+        offsets.append(offset)
+        start = offset + 1
+
+
+def terminal_target_tail(
+    target_sequence: str,
+    offset: int,
+    source_bases: int,
+    orientation: str,
+    side: str,
+) -> str:
+    if orientation == "+":
+        if side == "right":
+            return target_sequence[offset + source_bases :]
+        return target_sequence[:offset]
+    if side == "right":
+        return reverse_complement(target_sequence[:offset])
+    return reverse_complement(target_sequence[offset + source_bases :])
+
+
+def terminal_target_tail_row(
+    record: FastaRecord,
+    side: str,
+    source_sequence: str,
+    target: FastaRecord,
+    target_orientation: str,
+    target_offset: int,
+    tail: str,
+    components: list[FastaRecord],
+    component_kmers: set[str],
+    read_support,
+    component_novel_pair_support,
+    source_run_mate_source_kmers: dict[str, int],
+    args: argparse.Namespace,
+) -> dict[str, str]:
+    extended = source_sequence + tail if side == "right" else tail + source_sequence
+    kmers = sequence_kmers(extended, args.component_kmer_k)
+    existing = len(kmers & component_kmers)
+    novel_kmers = kmers - component_kmers
+    novel = len(novel_kmers)
+    novel_pair_support_counts = [
+        component_novel_pair_support.get(kmer, 0) for kmer in novel_kmers
+    ]
+    novel_pair_supported = sum(
+        count >= args.terminal_target_tail_component_novel_pair_support_threshold
+        for count in novel_pair_support_counts
+    )
+    novel_pair_supported_fraction = novel_pair_supported / novel if novel else 0.0
+    read_kmers = sequence_kmers(extended, args.read_kmer_support_k)
+    read_supported = sum(1 for kmer in read_kmers if read_support.get(kmer, 0) > 0)
+    read_support_fraction = read_supported / len(read_kmers) if read_kmers else 0.0
+    context = terminal_target_tail_context(
+        source_sequence,
+        side,
+        tail,
+        args.read_kmer_support_k,
+    )
+    context_kmers = sequence_kmers(context, args.read_kmer_support_k)
+    context_supported = sum(
+        1 for kmer in context_kmers if read_support.get(kmer, 0) > 0
+    )
+    context_support_fraction = (
+        context_supported / len(context_kmers) if context_kmers else 0.0
+    )
+    source_run_mate_source = source_run_mate_source_kmers.get(record.name, 0)
+    chain_mate_source = source_run_mate_source
+    existing_sequence_match = sequence_match(extended, components, exclude=record.name)
+    existing_record = ""
+    existing_orientation = ""
+    existing_offset = ""
+    if existing_sequence_match is not None:
+        existing_record, existing_orientation, existing_offset_int = existing_sequence_match
+        existing_offset = str(existing_offset_int)
+
+    ready = False
+    reason = "unsupported_gate"
+    if len(tail) > args.max_terminal_target_tail_bases:
+        reason = "terminal_target_tail_too_long"
+    elif len(tail) > args.max_extension_bases:
+        reason = "long_extension"
+    elif len(tail) < args.min_extension_bases:
+        reason = "short_extension"
+    elif novel <= 0:
+        reason = "no_component_novel_kmers"
+    elif novel > args.max_selected_component_novel_kmers:
+        reason = "component_novel_kmers_too_high"
+    elif (
+        novel_pair_supported
+        < args.min_terminal_target_tail_component_novel_pair_supported_kmers
+    ):
+        reason = "terminal_target_tail_component_novel_pair_support"
+    elif (
+        novel_pair_supported_fraction
+        < args.min_terminal_target_tail_component_novel_pair_supported_fraction
+    ):
+        reason = "terminal_target_tail_component_novel_pair_support_fraction"
+    elif (
+        context_support_fraction
+        < args.min_terminal_target_tail_read_support_fraction
+    ):
+        reason = "terminal_target_tail_read_support"
+    elif (
+        chain_mate_source
+        < args.min_terminal_target_tail_chain_mate_source_kmers
+    ):
+        reason = "terminal_target_tail_chain_mate_source_anchor"
+    elif existing_record:
+        reason = "existing_sequence"
+    else:
+        ready = True
+        reason = "terminal_target_tail_completion"
+
+    return {
+        "extension_id": "",
+        "status": "terminal_target_tail_completion_candidate",
+        "materialization_ready": str(ready).lower(),
+        "selected": "false",
+        "materialize_reason": reason,
+        "label": args.label or "",
+        "source_record": record.name,
+        "terminal_side": side,
+        "read_pair": "",
+        "read_name": f"terminal_target:{target.name}",
+        "read_orientation": target_orientation,
+        "overlap_bases": str(len(source_sequence)),
+        "extension_bases": str(len(tail)),
+        "extended_bases": str(len(extended)),
+        "component_kmer_k": str(args.component_kmer_k),
+        "component_kmers": str(len(kmers)),
+        "component_existing_kmers": str(existing),
+        "component_novel_kmers": str(novel),
+        "component_novel_pair_support_threshold": str(
+            args.terminal_target_tail_component_novel_pair_support_threshold
+        ),
+        "component_novel_pair_guard_applies_to_all_novelty": str(
+            args.component_novel_pair_guard_applies_to_all_novelty
+        ).lower(),
+        "component_novel_pair_guard_applied": str(novel > 0).lower(),
+        "effective_min_component_novel_pair_supported_kmers": str(
+            args.min_terminal_target_tail_component_novel_pair_supported_kmers
+        ),
+        "component_novel_pair_supported_kmers": str(novel_pair_supported),
+        "component_novel_pair_supported_fraction": format_float(
+            novel_pair_supported_fraction
+        ),
+        "effective_min_component_novel_pair_supported_fraction": format_float(
+            args.min_terminal_target_tail_component_novel_pair_supported_fraction
+        ),
+        "component_novel_pair_support_count_backed": "false",
+        "count_backed_min_component_novel_pair_supported_kmers": str(
+            args.count_backed_min_selected_component_novel_pair_supported_kmers
+        ),
+        "count_backed_min_component_novel_pair_supported_fraction": format_float(
+            args.count_backed_min_selected_component_novel_pair_supported_fraction
+        ),
+        "min_component_novel_pair_support": str(
+            min(novel_pair_support_counts) if novel_pair_support_counts else 0
+        ),
+        "terminal_context_read_support_k": str(args.read_kmer_support_k),
+        "terminal_context_kmers": str(len(context_kmers)),
+        "terminal_context_read_supported_kmers": str(context_supported),
+        "terminal_context_read_support_fraction": format_float(
+            context_support_fraction
+        ),
+        "terminal_context_read_support_bypass": "false",
+        "terminal_target_record": target.name,
+        "terminal_target_orientation": target_orientation,
+        "terminal_target_offset": str(target_offset),
+        "terminal_target_tail_bases": str(len(tail)),
+        "terminal_target_context_kmers": str(len(context_kmers)),
+        "terminal_target_context_read_supported_kmers": str(context_supported),
+        "terminal_target_context_read_support_fraction": format_float(
+            context_support_fraction
+        ),
+        "mate_source_kmer_k": str(args.mate_source_kmer_k),
+        "effective_min_mate_source_kmers": "0",
+        "mate_source_kmers": "0",
+        "source_run_mate_source_kmers": str(source_run_mate_source),
+        "chain_mate_source_kmers": str(chain_mate_source),
+        "source_existing_terminal_read_overlap_extension": str(
+            existing_terminal_read_overlap_extension(record.name)
+        ).lower(),
+        "effective_min_existing_extension_mate_source_kmers": str(
+            args.min_existing_extension_mate_source_kmers
+        ),
+        "existing_extension_pair_supported_bypass": "false",
+        "existing_sequence_record": existing_record,
+        "existing_sequence_orientation": existing_orientation,
+        "existing_sequence_offset": existing_offset,
+        "read_kmer_support_k": str(args.read_kmer_support_k),
+        "read_kmers": str(len(read_kmers)),
+        "read_supported_kmers": str(read_supported),
+        "read_support_fraction": format_float(read_support_fraction),
+        "materialized_record": "",
+        "selection_reason": "",
+        "extended_sequence": extended,
+    }
+
+
+def terminal_target_tail_context(
+    source_sequence: str,
+    side: str,
+    tail: str,
+    k: int,
+) -> str:
+    if k <= 0:
+        return ""
+    flank = max(0, k - 1)
+    if side == "right":
+        return source_sequence[-flank:] + tail
+    return tail + source_sequence[:flank]
 
 
 def extension_row(
@@ -1048,6 +1457,13 @@ def extension_row(
         "terminal_context_read_supported_kmers": "0",
         "terminal_context_read_support_fraction": "0",
         "terminal_context_read_support_bypass": "false",
+        "terminal_target_record": "",
+        "terminal_target_orientation": "",
+        "terminal_target_offset": "",
+        "terminal_target_tail_bases": "0",
+        "terminal_target_context_kmers": "0",
+        "terminal_target_context_read_supported_kmers": "0",
+        "terminal_target_context_read_support_fraction": "0",
         "mate_source_kmer_k": str(args.mate_source_kmer_k),
         "effective_min_mate_source_kmers": str(effective_min_mate_source_kmers(args)),
         "mate_source_kmers": "0",
@@ -1593,6 +2009,14 @@ def summary_row(
     drops = source_records_to_drop(selected, args)
     preserved_sources = selected_sources - drops if args.drop_source_records else set()
     selected_absorptions = [row for row in selected if existing_sequence_source_absorption(row)]
+    terminal_target_rows = [
+        row for row in rows if row.get("status") == "terminal_target_tail_completion_candidate"
+    ]
+    selected_terminal_target_rows = [
+        row
+        for row in selected
+        if row.get("materialize_reason") == "terminal_target_tail_completion"
+    ]
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -1794,6 +2218,44 @@ def summary_row(
         "source_record_filters": ";".join(args.source_record or []),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
         "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
+        "allow_terminal_target_tail_completion": str(
+            args.allow_terminal_target_tail_completion
+        ).lower(),
+        "terminal_target_fasta": str(args.terminal_target_fasta or ""),
+        "max_terminal_target_tail_bases": str(args.max_terminal_target_tail_bases),
+        "terminal_target_tail_component_novel_pair_support_threshold": str(
+            args.terminal_target_tail_component_novel_pair_support_threshold
+        ),
+        "min_terminal_target_tail_read_support_fraction": format_float(
+            args.min_terminal_target_tail_read_support_fraction
+        ),
+        "min_terminal_target_tail_component_novel_pair_supported_kmers": str(
+            args.min_terminal_target_tail_component_novel_pair_supported_kmers
+        ),
+        "min_terminal_target_tail_component_novel_pair_supported_fraction": (
+            format_float(
+                args.min_terminal_target_tail_component_novel_pair_supported_fraction
+            )
+        ),
+        "min_terminal_target_tail_chain_mate_source_kmers": str(
+            args.min_terminal_target_tail_chain_mate_source_kmers
+        ),
+        "terminal_target_tail_candidate_rows": str(len(terminal_target_rows)),
+        "terminal_target_tail_ready_rows": str(
+            sum(
+                row.get("materialization_ready") == "true"
+                for row in terminal_target_rows
+            )
+        ),
+        "selected_terminal_target_tail_completion_rows": str(
+            len(selected_terminal_target_rows)
+        ),
+        "selected_terminal_target_tail_completion_bases": str(
+            sum(
+                parse_int(row.get("extension_bases", "0"))
+                for row in selected_terminal_target_rows
+            )
+        ),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),

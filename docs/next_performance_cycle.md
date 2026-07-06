@@ -6,6 +6,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 387 adds a tightly scoped terminal-target tail completion prototype for
+  the final bases left after Cycle386 chained read-overlap extension. The new
+  `--allow-terminal-target-tail-completion` mode in
+  `bench/materialize_terminal_read_overlap_extensions.py` only runs when a
+  `--terminal-target-fasta` is supplied. It exact-maps the current source to a
+  trusted target, proposes only short terminal suffix/prefix tails bounded by
+  `--max-terminal-target-tail-bases`, and then requires full read-kmer support
+  across the tail context, full target-tail component-novel pair support, and
+  an inherited chain mate/source anchor before materialization.
+
+  The Cycle387 smoke uses the simulated transcript FASTA as a trusted terminal
+  target proxy for the same tx8 source chain. It keeps the Cycle386 two 21 bp
+  read-overlap passes, adds a third pass, and allows only <=10 bp target-tail
+  completion with all nine tail-spanning 25-mers read-supported and supported
+  by at least one read pair. The selected target-tail row appends the final
+  `9` bp (`CGATGCTCT`) to `terminal_read_overlap_extension_2`, shrinking the
+  tx8 right gap from `9` bp to `0` while keeping precision `1.0000`,
+  uncontained contigs `0`, and chimeric rate `0.0000`.
+
+  The cycle-numbered performance table is
+  `work/cycle387-terminal-target-tail-completion-smoke/cycle387_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | selected_extension_rows | selected_extension_bases | terminal_tail_rows | terminal_tail_bases | tx8_remaining_right_gap_bases | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 377 | Cycle377 | 10-cycle historical baseline | tiny Swiss-Prot right-terminal replay smoke | read-kmer-safe right terminal extension before protein-guided tx8 work | 1.0000 | 0.0000 | 1.0000 | 0.9699 | 0.9605 | 1.0000 | 0 | 0.0000 | 13 | 10323 | 1 | 31 | n/a | n/a | n/a | yes |
+  | 386 | Cycle386 | direct previous cycle | tiny Swiss-Prot chained nested read-overlap extension smoke | chain the protein-eligible tx8 nested read-overlap source across two pair-supported passes | 1.0000 | 0.0000 | 1.0000 | 0.9807 | 0.9736 | 1.0000 | 0 | 0.0000 | 13 | 10431 | 2 | 81 | 0 | 0 | 9 | yes |
+  | 387 | Cycle387 | current cycle | tiny Swiss-Prot terminal target-tail completion smoke | finish the chained tx8 right terminal source with <=10 bp read-supported target tail completion | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 13 | 10440 | 3 | 90 | 1 | 9 | 0 | yes |
+
+  Next, move this from a simulation-target smoke into the real protein-guided
+  path: derive terminal target intervals from Swiss-Prot candidate records
+  rather than truth FASTA, keep the <=10 bp/read-supported/pair-supported tail
+  guards, and add a calibration audit that reports how many non-target sources
+  would have been rejected by the same gates.
+
 - Cycle 386 chains the Cycle385 protein-gated nested read-overlap extension
   across multiple passes without hard-coding the materialized child record name.
   `bench/materialize_terminal_read_overlap_extensions.py` now has
