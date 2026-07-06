@@ -1184,6 +1184,14 @@ def main() -> int:
         help="Optional replay-ready compare-variant plan for Swiss-Prot replay.",
     )
     parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-worklist-out",
+        type=Path,
+        help=(
+            "Optional one-row-per-group run_real_panel.py args recipe TSV for "
+            "next Swiss-Prot replay runs."
+        ),
+    )
+    parser.add_argument(
         "--swissprot-replay-recommendations-tool",
         default="mintx",
         help="tool row filter forwarded to summarize_swissprot_replay_recommendations.py.",
@@ -2968,6 +2976,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--swissprot-replay-recommendations-variant-plan-out requires "
             "--swissprot-replay-recommendations-out"
         )
+    if args.swissprot_replay_recommendations_next_replay_worklist_out:
+        if not args.swissprot_replay_recommendations_out:
+            parser.error(
+                "--swissprot-replay-recommendations-next-replay-worklist-out "
+                "requires --swissprot-replay-recommendations-out"
+            )
+        if not args.swissprot_replay_recommendations_recommendation_out:
+            parser.error(
+                "--swissprot-replay-recommendations-next-replay-worklist-out "
+                "requires --swissprot-replay-recommendations-recommendation-out"
+            )
+        if not args.swissprot_replay_recommendations_variant_plan_out:
+            parser.error(
+                "--swissprot-replay-recommendations-next-replay-worklist-out "
+                "requires --swissprot-replay-recommendations-variant-plan-out"
+            )
     if (
         args.swissprot_replay_recommendations_require_recommendation
         and not args.swissprot_replay_recommendations_out
@@ -5117,6 +5141,13 @@ def build_swissprot_replay_recommendations_cmd(
             [
                 "--variant-plan-out",
                 str(args.swissprot_replay_recommendations_variant_plan_out),
+            ]
+        )
+    if args.swissprot_replay_recommendations_next_replay_worklist_out:
+        cmd.extend(
+            [
+                "--next-replay-worklist-out",
+                str(args.swissprot_replay_recommendations_next_replay_worklist_out),
             ]
         )
     for column in args.swissprot_replay_recommendations_group_column:

@@ -632,6 +632,8 @@ class RunRealPanelTest(unittest.TestCase):
                     str(outdir / "swissprot_replay.rank1.tsv"),
                     "--swissprot-replay-recommendations-variant-plan-out",
                     str(outdir / "swissprot_replay.variant_plan.tsv"),
+                    "--swissprot-replay-recommendations-next-replay-worklist-out",
+                    str(outdir / "swissprot_next_replay.worklist.tsv"),
                     "--swissprot-replay-recommendations-group-by",
                     "columns",
                     "--swissprot-replay-recommendations-group-column",
@@ -689,6 +691,10 @@ class RunRealPanelTest(unittest.TestCase):
                 f"--variant-plan-out {outdir / 'swissprot_replay.variant_plan.tsv'}",
                 command,
             )
+            self.assertIn(
+                f"--next-replay-worklist-out {outdir / 'swissprot_next_replay.worklist.tsv'}",
+                command,
+            )
             self.assertIn("--tool mintx", command)
             self.assertIn("--require-calibration-status ok", command)
             self.assertIn("--group-by columns", command)
@@ -705,6 +711,79 @@ class RunRealPanelTest(unittest.TestCase):
                 command,
             )
             self.assertIn("--require-recommendation", command)
+
+    def test_swissprot_replay_worklist_requires_handoff_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fasta = root / "local.fa"
+            fasta.write_text(
+                ">tx1 gene:gene1 transcript_biotype:protein_coding\n"
+                "ACGTACGTACGTACGTACGTACGTACGTACGT\n"
+            )
+            refs = root / "refs.tsv"
+            refs.write_text(
+                "\t".join(
+                    [
+                        "label",
+                        "provider",
+                        "division",
+                        "species",
+                        "transcript_fasta",
+                        "include_biotype",
+                        "max_transcripts",
+                        "min_transcript_len",
+                    ]
+                )
+                + "\n"
+                + "\t".join(
+                    [
+                        "local-panel",
+                        "ensembl",
+                        "plants",
+                        "local_species",
+                        str(fasta),
+                        "protein_coding",
+                        "1",
+                        "20",
+                    ]
+                )
+                + "\n"
+            )
+            outdir = root / "panel"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--panel",
+                    "none",
+                    "--reference-tsv",
+                    str(refs),
+                    "--outdir",
+                    str(outdir),
+                    "--scenario",
+                    "fresh:uniform:0",
+                    "--seeds",
+                    "7",
+                    "--fragments",
+                    "12",
+                    "--tools",
+                    "mintx",
+                    "--swissprot-replay-recommendations-out",
+                    str(outdir / "swissprot_replay.aggregate.tsv"),
+                    "--swissprot-replay-recommendations-next-replay-worklist-out",
+                    str(outdir / "swissprot_next_replay.worklist.tsv"),
+                    "--dry-run",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "--swissprot-replay-recommendations-recommendation-out",
+                result.stderr,
+            )
 
     def test_swissprot_next_replay_args_in_registers_compare_and_delta(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
