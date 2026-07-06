@@ -86,6 +86,12 @@ DEFAULT_SUPPORT_REJECTED_REPLAY_SIDE = "prefix,suffix"
 SWISSPROT_NEXT_REPLAY_AUDIT_FIELDS = [
     "source_path",
     "source_line",
+    "worklist_source_path",
+    "worklist_source_line",
+    "worklist_group",
+    "worklist_compare_variant",
+    "worklist_replay_rank_profile",
+    "worklist_replay_rank_priority",
     "group",
     "recommended",
     "recommendation_rank",
@@ -3703,6 +3709,9 @@ def apply_swissprot_next_replay_worklist_args(
         payload_field="next_replay_args_in",
         payload_label="next_replay_args_in",
     )
+    args.swissprot_next_replay_worklist_metadata = (
+        swissprot_next_replay_worklist_metadata(path, line_no, row)
+    )
     args.swissprot_replay_recommendations_next_replay_args_in = (
         swissprot_next_replay_worklist_path_value(
             parser,
@@ -3774,6 +3783,21 @@ def swissprot_next_replay_worklist_int_value(
         parser.error(f"{path}:{line_no}: invalid {field}: {value!r}")
 
 
+def swissprot_next_replay_worklist_metadata(
+    source: Path,
+    line_no: int,
+    row: dict[str, str],
+) -> dict[str, str]:
+    return {
+        "source_path": str(source),
+        "source_line": str(line_no),
+        "group": row.get("group", ""),
+        "compare_variant": row.get("compare_variant", ""),
+        "replay_rank_profile": row.get("replay_rank_profile", ""),
+        "replay_rank_priority": row.get("replay_rank_priority", ""),
+    }
+
+
 def apply_swissprot_next_replay_args(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
@@ -3808,6 +3832,7 @@ def apply_swissprot_next_replay_args(
         path,
         line_no,
         row,
+        args,
     )
     if args.swissprot_replay_recommendations_next_replay_audit_out:
         write_tsv(
@@ -3820,8 +3845,9 @@ def swissprot_next_replay_command_metadata(
     source: Path,
     line_no: int,
     row: dict[str, str],
+    args: argparse.Namespace,
 ) -> dict[str, str]:
-    return {
+    metadata = {
         "swissprot_next_replay_source_path": str(source),
         "swissprot_next_replay_source_line": str(line_no),
         "swissprot_next_replay_group": row.get("group", ""),
@@ -3829,6 +3855,34 @@ def swissprot_next_replay_command_metadata(
         "swissprot_next_replay_rank_profile": row.get("replay_rank_profile", ""),
         "swissprot_next_replay_rank_priority": row.get("replay_rank_priority", ""),
     }
+    worklist = getattr(args, "swissprot_next_replay_worklist_metadata", {})
+    if worklist:
+        metadata.update(
+            {
+                "swissprot_next_replay_worklist_source_path": worklist.get(
+                    "source_path",
+                    "",
+                ),
+                "swissprot_next_replay_worklist_source_line": worklist.get(
+                    "source_line",
+                    "",
+                ),
+                "swissprot_next_replay_worklist_group": worklist.get("group", ""),
+                "swissprot_next_replay_worklist_compare_variant": worklist.get(
+                    "compare_variant",
+                    "",
+                ),
+                "swissprot_next_replay_worklist_rank_profile": worklist.get(
+                    "replay_rank_profile",
+                    "",
+                ),
+                "swissprot_next_replay_worklist_rank_priority": worklist.get(
+                    "replay_rank_priority",
+                    "",
+                ),
+            }
+        )
+    return metadata
 
 
 def annotate_swissprot_next_replay_command_rows(
@@ -3935,9 +3989,16 @@ def swissprot_next_replay_audit_row(
     tokens: list[str],
     args: argparse.Namespace,
 ) -> dict[str, str]:
+    worklist = getattr(args, "swissprot_next_replay_worklist_metadata", {})
     values = {
         "source_path": str(source),
         "source_line": str(line_no),
+        "worklist_source_path": worklist.get("source_path", ""),
+        "worklist_source_line": worklist.get("source_line", ""),
+        "worklist_group": worklist.get("group", ""),
+        "worklist_compare_variant": worklist.get("compare_variant", ""),
+        "worklist_replay_rank_profile": worklist.get("replay_rank_profile", ""),
+        "worklist_replay_rank_priority": worklist.get("replay_rank_priority", ""),
         "group": row.get("group", ""),
         "recommended": row.get("recommended", ""),
         "recommendation_rank": row.get("recommendation_rank", ""),

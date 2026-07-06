@@ -51,6 +51,42 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle481 preserves worklist provenance when `run_real_panel.py` consumes a
+Swiss-Prot next-replay worklist directly. Cycle480 could replay a compact
+worklist row through `next_replay_args_in`, but the resulting audit and command
+ledger only identified the downstream rank-1 recommendation TSV. Cycle481 adds
+the selected worklist source path, source line, group, compare variant, rank
+profile, and rank priority to both `swissprot_next_replay.audit.tsv` and
+`panel_commands.tsv`.
+
+The Cycle481 smoke output is
+`work/cycle481-worklist-provenance-smoke/cycle481_performance_summary.tsv`.
+The smoke reuses the compact two-row `full-chase-noisy` worklist shape without
+`next_replay_panel_args`. Cycle480 and Cycle481 both dry-run three compare rows
+and one variant-delta row, but Cycle480 writes zero worklist provenance columns
+to the audit/command rows. Cycle481 writes six worklist provenance fields in
+both places, pointing to the selected `species=arabidopsis` worklist row at line
+`2`. Cycle471 is the traceable 10-cycle baseline, Cycle480 is the direct
+previous cycle, and Cycle481 inherits the fixed-upstream assembly metrics
+because this cycle changes replay handoff auditability rather than the default
+assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | worklist_rows | worklist_status | selected_profile | audit_worklist_fields | command_worklist_fields | compare_rows | variant_delta_rows | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle471 | 471 | 10-cycle baseline | Swiss-Prot replay stitch smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle480 | 480 | previous cycle | direct minimal worklist-in dry-run handoff + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | 2 | selected | full-chase-noisy / 0 | 0 | 0 | 3 | 1 | no |
+| Cycle481 | 481 | current cycle | direct minimal worklist-in dry-run handoff + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | 2 | selected | full-chase-noisy / 0 | 6 | 6 | 3 | 1 | no |
+
+Cycle481 verification included:
+
+```zsh
+python3 -m py_compile bench/run_real_panel.py bench/test_run_real_panel.py
+python3 -m unittest bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_worklist_in_expands_ranked_runner_args bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_args_in_registers_compare_and_delta
+python3 bench/summarize_swissprot_replay_recommendations.py --summary panel=work/cycle478-worklist-rank-runner-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle481-worklist-provenance-smoke/cycle481.rank1.tsv --variant-plan-out work/cycle481-worklist-provenance-smoke/cycle481.variant_plan.tsv --min-runs 2 --out work/cycle481-worklist-provenance-smoke/cycle481.aggregate.tsv
+python3 =(git show 7d2bda7:bench/run_real_panel.py) --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle481-worklist-provenance-smoke/cycle480_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-worklist-in work/cycle481-worklist-provenance-smoke/cycle480.minimal.next_replay.worklist.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --dry-run
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle481-worklist-provenance-smoke/cycle481_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-worklist-in work/cycle481-worklist-provenance-smoke/cycle481.minimal.next_replay.worklist.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --dry-run
+```
+
 Cycle480 makes direct Swiss-Prot next-replay worklist consumption work with a
 minimal worklist row. Cycle479 could read a worklist directly, but it reused the
 rank-1 recommendation selector and therefore still required the worklist itself

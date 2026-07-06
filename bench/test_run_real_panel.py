@@ -1091,9 +1091,24 @@ class RunRealPanelTest(unittest.TestCase):
                 "full-chase-noisy",
             )
             self.assertEqual(variant_delta["swissprot_next_replay_rank_priority"], "0")
+            self.assertEqual(
+                variant_delta["swissprot_next_replay_worklist_source_path"],
+                str(worklist),
+            )
+            self.assertEqual(
+                variant_delta["swissprot_next_replay_worklist_source_line"],
+                "2",
+            )
+            self.assertEqual(
+                variant_delta["swissprot_next_replay_worklist_rank_profile"],
+                "full-chase-noisy",
+            )
             audit = read_tsv(worklist_audit)[0]
             self.assertEqual(audit["source_path"], str(rank1))
             self.assertEqual(audit["source_line"], "2")
+            self.assertEqual(audit["worklist_source_path"], str(worklist))
+            self.assertEqual(audit["worklist_source_line"], "2")
+            self.assertEqual(audit["worklist_replay_rank_profile"], "full-chase-noisy")
             self.assertEqual(audit["group"], "species=arabidopsis")
             self.assertEqual(audit["replay_rank_profile"], "full-chase-noisy")
             self.assertEqual(audit["replay_rank_priority"], "0")
