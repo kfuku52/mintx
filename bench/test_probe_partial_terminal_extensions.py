@@ -87,6 +87,9 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["positive_margin_gap_closed_rows"], "1")
             self.assertEqual(summary_row["min_anchor_overlap_rows"], "1")
             self.assertEqual(summary_row["positive_margin_min_anchor_overlap_rows"], "1")
+            self.assertEqual(
+                summary_row["positive_margin_non_min_anchor_overlap_rows"], "0"
+            )
             self.assertEqual(summary_row["recursive_candidate_rows"], "0")
             self.assertEqual(summary_row["recursive_positive_margin_rows"], "0")
             self.assertEqual(summary_row["recursive_gap_closed_rows"], "0")
@@ -94,7 +97,19 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(
                 summary_row["recursive_positive_margin_min_anchor_overlap_rows"], "0"
             )
+            self.assertEqual(
+                summary_row[
+                    "recursive_positive_margin_non_min_anchor_overlap_rows"
+                ],
+                "0",
+            )
             self.assertEqual(summary_row["right_candidate_rows"], "1")
+            self.assertEqual(
+                summary_row["right_positive_margin_non_min_anchor_overlap_rows"], "0"
+            )
+            self.assertEqual(
+                summary_row["left_positive_margin_non_min_anchor_overlap_rows"], "0"
+            )
             self.assertEqual(summary_row["top_gap_after_extension_bases"], "0")
             self.assertEqual(summary_row["top_gap_closed_fraction"], "1")
             self.assertEqual(summary_row["top_support_margin"], "2")
@@ -102,6 +117,66 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
 
             fasta_rows = read_fasta(fasta)
             self.assertEqual(fasta_rows[0][1], "AAAACCCCGGGG")
+
+    def test_summary_reports_non_min_anchor_positive_margin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">rec1 len=8\nAAAACCCC\n")
+            targets = root / "targets.tsv"
+            targets.write_text(
+                "label\tgene_id\ttranscript\tguard_roles\tterminal_side\tgap_bases\t"
+                "terminal_record\trecord_orientation\tterminal_action\t"
+                "interval_coverage\tkmer_coverage\n"
+                "seedA\tgene1\ttx1\tsafe\tright\t4\t"
+                "rec1\t+\tright_terminal_extend\t0.7\t0.8\n"
+            )
+            reads = root / "reads.fq"
+            reads.write_text("@r1\nCCCCGGGG\n+\n########\n")
+            out = root / "candidates.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--terminal-targets",
+                    str(targets),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(reads),
+                    "--min-anchor",
+                    "3",
+                    "--max-overlap",
+                    "4",
+                    "--max-extension-bases",
+                    "10",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["overlap_bases"], "4")
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(summary_row["min_anchor_overlap_rows"], "0")
+            self.assertEqual(summary_row["positive_margin_min_anchor_overlap_rows"], "0")
+            self.assertEqual(
+                summary_row["positive_margin_non_min_anchor_overlap_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["right_positive_margin_non_min_anchor_overlap_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row["left_positive_margin_non_min_anchor_overlap_rows"], "0"
+            )
+            self.assertEqual(summary_row["top_overlap_bases"], "4")
 
     def test_recovers_left_terminal_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -395,12 +470,21 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["positive_margin_gap_closed_rows"], "1")
             self.assertEqual(summary_row["min_anchor_overlap_rows"], "1")
             self.assertEqual(summary_row["positive_margin_min_anchor_overlap_rows"], "1")
+            self.assertEqual(
+                summary_row["positive_margin_non_min_anchor_overlap_rows"], "0"
+            )
             self.assertEqual(summary_row["recursive_candidate_rows"], "1")
             self.assertEqual(summary_row["recursive_positive_margin_rows"], "1")
             self.assertEqual(summary_row["recursive_gap_closed_rows"], "1")
             self.assertEqual(summary_row["recursive_positive_margin_gap_closed_rows"], "1")
             self.assertEqual(
                 summary_row["recursive_positive_margin_min_anchor_overlap_rows"], "1"
+            )
+            self.assertEqual(
+                summary_row[
+                    "recursive_positive_margin_non_min_anchor_overlap_rows"
+                ],
+                "0",
             )
 
 

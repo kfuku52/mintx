@@ -51,6 +51,103 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle377 adds terminal-extension summary telemetry to
+`bench/probe_partial_terminal_extensions.py`. The summary now splits
+positive-margin terminal read-overlap candidates into min-anchor-only rows and
+non-min-anchor rows, with separate recursive and left/right counts. This makes
+the Cycle376 post-walk right candidate distinguishable from the left
+min-anchor candidate before replay: both have positive read-support margins,
+but only the right row has `overlap_bases > min_anchor`.
+
+Starting from the Cycle376 dominant terminal-walk replay, the direct
+read-overlap probe finds two tx3 terminal candidates. The Cycle377 replay
+materializes only the right candidate under `--side right`,
+`--min-candidate-overlap-bases 26`, gap-closed fraction at least `0.50`,
+remaining gap at most `30`, exact 25-mer read-kmer safety, and no novel
+extension-context read k-mers. It suppresses the extended
+`cycle376_dominant_terminal_walk_1` source record and appends
+`cycle377_right_terminal_extension_1`, adding `31` net assembly bases. The tx3
+covered interval grows from `142-1756` to `142-1787`, the right gap shrinks
+from `59` to `28`, and tx3 changes from `partial` to `full` under the current
+interval evaluator.
+
+The Cycle377 replay improves full+contained recall from Cycle376 `0.8750` to
+`1.0000`, moves partial recall from `0.1250` to `0.0000`, keeps interval_75
+recall and precision at `1.0000`, and keeps uncontained/chimeric records at
+`0`. Mean transcript coverage rises from `0.9677` to `0.9699`, k-mer recall
+from `0.9568` to `0.9605`, and assembly bases from `10292` to `10323`. The
+tx3 transcript still has `170` uncovered terminal bases (`142` left, `28`
+right), but those gaps are now small enough relative to transcript length for
+the current full-interval threshold.
+
+The cycle-numbered performance table is
+`work/cycle377-right-terminal-smoke/cycle377_performance_summary.tsv`.
+Cycle367 is the traceable 10-cycle historical baseline for this report.
+Cycle376 and Cycle377 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | records | bases | terminal extension candidates | non-min-anchor positive rows | right non-min-anchor positive rows | terminal ext applied | tx3 status | tx3 right gap | partial uncovered bases | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| 367 | Cycle367 | 10-cycle historical baseline | summarize Swiss-Prot stitch audit truth/proxy evidence | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| 376 | Cycle376 | direct previous cycle | materialize right dominant-branch terminal walk for tx3 after internal bridge | 0.8750 | 0.1250 | 1.0000 | 0.9677 | 0.9568 | 1.0000 | 13 | 10292 | 2 | 1 | 1 | 0 | partial | 59 | 201 | yes |
+| 377 | Cycle377 | current cycle | materialize read-kmer-safe right terminal extension for tx3 and report non-min-anchor margins | 1.0000 | 0.0000 | 1.0000 | 0.9699 | 0.9605 | 1.0000 | 13 | 10323 | 2 | 1 | 1 | 1 | full | 28 | 0 | yes |
+
+Cycle377 verification commands:
+
+```bash
+python3 -m py_compile bench/probe_partial_terminal_extensions.py \
+  bench/test_probe_partial_terminal_extensions.py
+python3 -m unittest bench/test_probe_partial_terminal_extensions.py
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle376-terminal-walk-smoke/mintx.post_walk_terminal_targets.tsv \
+  --component-fasta work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.fa \
+  --label cycle376 --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 80 --max-extension-bases 80 \
+  --out work/cycle377-right-terminal-smoke/mintx.post_walk_terminal_extensions.cycle377.tsv \
+  --summary-out work/cycle377-right-terminal-smoke/mintx.post_walk_terminal_extensions.cycle377.summary.tsv
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.fa \
+  --terminal-extensions work/cycle376-terminal-walk-smoke/mintx.post_walk_terminal_extensions.tsv \
+  --label cycle376 --side right \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --no-require-safe --allow-read-kmer-safe --read-kmer-safety-k 25 \
+  --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 1 \
+  --min-candidate-support-margin 1 \
+  --min-candidate-distant-support-margin 1 \
+  --min-candidate-mate-containment-support 0 \
+  --min-candidate-overlap-bases 26 \
+  --max-candidate-extension-bases 80 \
+  --min-candidate-gap-closed-fraction 0.50 \
+  --max-candidate-gap-overrun-bases 0 \
+  --max-candidate-gap-remaining-bases 30 \
+  --suppress-extended-terminal-records \
+  --record-prefix cycle377_right_terminal_extension \
+  --out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.fa \
+  --applied-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.applied.tsv \
+  --selected-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.selected.tsv \
+  --summary-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.fa \
+  --out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.per_transcript.tsv \
+  --per-record-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.per_record.tsv
+python3 bench/summarize_recall_failures.py \
+  --case cycle377:work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.per_transcript.tsv:work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.per_record.tsv \
+  --out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.recall_failures.summary.tsv \
+  --opportunity-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.partial_completion_opportunities.tsv \
+  --opportunity-plan-out work/cycle377-right-terminal-smoke/mintx.right_terminal_extension_replay.partial_completion_plan.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle376 adds terminal-walk summary telemetry to
 `bench/probe_partial_terminal_walk_extensions.py`. The probe summary now carries
 single-edge walk-candidate counts plus top-candidate residual gap, closed

@@ -69,13 +69,17 @@ SUMMARY_FIELDS = [
     "positive_margin_gap_closed_rows",
     "min_anchor_overlap_rows",
     "positive_margin_min_anchor_overlap_rows",
+    "positive_margin_non_min_anchor_overlap_rows",
     "recursive_candidate_rows",
     "recursive_positive_margin_rows",
     "recursive_gap_closed_rows",
     "recursive_positive_margin_gap_closed_rows",
     "recursive_positive_margin_min_anchor_overlap_rows",
+    "recursive_positive_margin_non_min_anchor_overlap_rows",
     "right_candidate_rows",
     "left_candidate_rows",
+    "right_positive_margin_non_min_anchor_overlap_rows",
+    "left_positive_margin_non_min_anchor_overlap_rows",
     "top_gene",
     "top_transcript",
     "top_terminal_side",
@@ -700,6 +704,12 @@ def summary_row(
                 for row in selected
             )
         ),
+        "positive_margin_non_min_anchor_overlap_rows": str(
+            sum(
+                positive_margin(row) and non_min_anchor_overlap(row, args.min_anchor)
+                for row in selected
+            )
+        ),
         "recursive_candidate_rows": str(
             sum(
                 parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
@@ -736,11 +746,35 @@ def summary_row(
                 for row in selected
             )
         ),
+        "recursive_positive_margin_non_min_anchor_overlap_rows": str(
+            sum(
+                positive_margin(row)
+                and non_min_anchor_overlap(row, args.min_anchor)
+                and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
+                for row in selected
+            )
+        ),
         "right_candidate_rows": str(
             sum(row.get("terminal_side") == "right" for row in selected)
         ),
         "left_candidate_rows": str(
             sum(row.get("terminal_side") == "left" for row in selected)
+        ),
+        "right_positive_margin_non_min_anchor_overlap_rows": str(
+            sum(
+                row.get("terminal_side") == "right"
+                and positive_margin(row)
+                and non_min_anchor_overlap(row, args.min_anchor)
+                for row in selected
+            )
+        ),
+        "left_positive_margin_non_min_anchor_overlap_rows": str(
+            sum(
+                row.get("terminal_side") == "left"
+                and positive_margin(row)
+                and non_min_anchor_overlap(row, args.min_anchor)
+                for row in selected
+            )
         ),
         "top_gene": top.get("gene_id", ""),
         "top_transcript": top.get("transcript", ""),
@@ -846,6 +880,10 @@ def gap_closed(row: dict[str, str]) -> bool:
 def min_anchor_overlap(row: dict[str, str], min_anchor: int) -> bool:
     overlap = parse_int(row.get("overlap_bases", "0"))
     return overlap > 0 and overlap <= min_anchor
+
+
+def non_min_anchor_overlap(row: dict[str, str], min_anchor: int) -> bool:
+    return parse_int(row.get("overlap_bases", "0")) > min_anchor
 
 
 def terminal_materialized_chain_depth(

@@ -548,6 +548,10 @@ the TSV, and can emit extended candidate FASTA records for a replay
 `evaluate_sim.py` pass. Its summary separates safe, regression-review, and
 calibration candidates plus left/right activity, so a short terminal gain can
 be checked before stitching the extension back onto a longer partial bridge.
+The summary also splits positive-margin candidates whose overlap is only at the
+configured min-anchor from non-min-anchor overlaps, including recursive and
+left/right counts. Use those columns to promote stronger terminal extensions
+before considering min-anchor-only rows.
 Use `bench/probe_partial_terminal_walk_extensions.py` when exact read-overlap
 terminal extension is exhausted but a boundary k-mer still has a unique read
 graph continuation. It builds a compact read de Bruijn graph, walks a left or
