@@ -194,6 +194,149 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
                 plan["next_replay_panel_args"],
             )
 
+    def test_writes_grouped_next_replay_worklist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            compare_arg = (
+                "--mintx-swissprot-candidate-replay auto "
+                "--mintx-swissprot-candidate-replay-as-assembly"
+            )
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        species="arabidopsis",
+                        run="1",
+                        compare_arg=compare_arg,
+                        supported_total="1",
+                        supported_kept="1",
+                        uncontained_total="2",
+                        uncontained_dropped="1",
+                    ),
+                    summary_row(
+                        species="arabidopsis",
+                        run="2",
+                        compare_arg=compare_arg,
+                        supported_total="1",
+                        supported_kept="1",
+                        uncontained_total="2",
+                        uncontained_dropped="1",
+                    ),
+                    summary_row(
+                        species="yeast",
+                        run="1",
+                        compare_arg=compare_arg,
+                        supported_total="1",
+                        supported_kept="1",
+                        uncontained_total="2",
+                        uncontained_dropped="1",
+                    ),
+                    summary_row(
+                        species="yeast",
+                        run="2",
+                        compare_arg=compare_arg,
+                        supported_total="1",
+                        supported_kept="1",
+                        uncontained_total="2",
+                        uncontained_dropped="1",
+                    ),
+                ],
+            )
+            aggregate = root / "aggregate.tsv"
+            recommendations = root / "rank1.tsv"
+            variant_plan = root / "variant_plan.tsv"
+            worklist = root / "next_replay.worklist.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--group-by",
+                    "columns",
+                    "--group-column",
+                    "species",
+                    "--recommendation-out",
+                    str(recommendations),
+                    "--variant-plan-out",
+                    str(variant_plan),
+                    "--next-replay-worklist-out",
+                    str(worklist),
+                    "--min-runs",
+                    "2",
+                    "--out",
+                    str(aggregate),
+                ],
+                check=True,
+            )
+
+            rows = {row["group"]: row for row in read_tsv(worklist)}
+            self.assertEqual(sorted(rows), ["species=arabidopsis", "species=yeast"])
+            arabidopsis = rows["species=arabidopsis"]
+            self.assertEqual(arabidopsis["next_replay_args_in"], str(recommendations))
+            self.assertEqual(arabidopsis["next_replay_group_arg"], "species=arabidopsis")
+            self.assertEqual(
+                arabidopsis["next_replay_strict_delta_out"],
+                str(worklist.with_suffix("")) + ".species_arabidopsis.strict_delta.tsv",
+            )
+            self.assertEqual(
+                arabidopsis["next_replay_audit_out"],
+                str(worklist.with_suffix("")) + ".species_arabidopsis.audit.tsv",
+            )
+            self.assertIn(
+                "--swissprot-replay-recommendations-next-replay-group species=arabidopsis",
+                arabidopsis["next_replay_runner_args"],
+            )
+            self.assertIn(
+                "--swissprot-replay-recommendations-next-replay-audit-out",
+                arabidopsis["next_replay_runner_args"],
+            )
+            self.assertEqual(
+                rows["species=yeast"]["next_replay_group_arg"],
+                "species=yeast",
+            )
+
+    def test_next_replay_worklist_requires_variant_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "panel_summary.tsv"
+            write_tsv(
+                summary,
+                [
+                    summary_row(
+                        species="arabidopsis",
+                        run="1",
+                        compare_arg="--mintx-swissprot-candidate-replay auto",
+                        supported_total="1",
+                        supported_kept="1",
+                        uncontained_total="1",
+                        uncontained_dropped="1",
+                    )
+                ],
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    f"panel={summary}",
+                    "--recommendation-out",
+                    str(root / "rank1.tsv"),
+                    "--next-replay-worklist-out",
+                    str(root / "next_replay.worklist.tsv"),
+                    "--out",
+                    str(root / "aggregate.tsv"),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--variant-plan-out", result.stderr)
+
 
 def summary_row(
     *,

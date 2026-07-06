@@ -26,6 +26,22 @@ HANDOFF_FIELDS = [
     "next_replay_panel_args",
 ]
 
+NEXT_REPLAY_WORKLIST_FIELDS = [
+    "group",
+    "recommended",
+    "compare_variant",
+    "required_report_sum",
+    "recommendation_rank",
+    "recommendation_status",
+    "recommendation_score",
+    "next_replay_args_in",
+    "next_replay_group_arg",
+    "next_replay_strict_delta_out",
+    "next_replay_audit_out",
+    "next_replay_runner_args",
+    "next_replay_panel_args",
+]
+
 OUTPUT_FIELDS = [
     "group",
     "recommended",
@@ -100,6 +116,14 @@ def main() -> int:
             "defaults beside --variant-plan-out or --recommendation-out"
         ),
     )
+    parser.add_argument(
+        "--next-replay-worklist-out",
+        type=Path,
+        help=(
+            "optional TSV with one ready-to-run run_real_panel.py args-in recipe "
+            "per recommended group"
+        ),
+    )
     parser.add_argument("--require-recommendation", action="store_true")
     args = parser.parse_args()
 
@@ -113,6 +137,19 @@ def main() -> int:
         write_tsv(args.recommendation_out, recommendation_rows, OUTPUT_FIELDS)
     if args.variant_plan_out:
         write_tsv(args.variant_plan_out, variant_plan_rows(recommendation_rows), OUTPUT_FIELDS)
+    if args.next_replay_worklist_out:
+        if not args.recommendation_out or not args.variant_plan_out:
+            print(
+                "--next-replay-worklist-out requires --recommendation-out "
+                "and --variant-plan-out",
+                file=sys.stderr,
+            )
+            return 1
+        write_tsv(
+            args.next_replay_worklist_out,
+            next_replay_worklist_rows(recommendation_rows, args),
+            NEXT_REPLAY_WORKLIST_FIELDS,
+        )
 
     missing = [row for row in recommendation_rows if row.get("recommended") != "true"]
     for message in skipped:
@@ -414,6 +451,66 @@ def add_handoff_fields(rows: list[dict[str, str]], args: argparse.Namespace) -> 
         row["next_strict_delta_filter_args"] = strict_delta_filter_args(args)
         row["next_replay_strict_delta_out"] = replay_strict_delta_output(args)
         row["next_replay_panel_args"] = replay_panel_args(row, args)
+
+
+def next_replay_worklist_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    out = []
+    for row in rows:
+        if row.get("recommended") != "true":
+            continue
+        group = row.get("group", "")
+        compare_variant = row.get("compare_variant", "")
+        if not group or not compare_variant:
+            continue
+        strict_delta_out = next_replay_worklist_path(
+            args.next_replay_worklist_out,
+            group,
+            ".strict_delta.tsv",
+        )
+        audit_out = next_replay_worklist_path(
+            args.next_replay_worklist_out,
+            group,
+            ".audit.tsv",
+        )
+        runner_args = shlex.join(
+            [
+                "--swissprot-replay-recommendations-next-replay-args-in",
+                str(args.recommendation_out),
+                "--swissprot-replay-recommendations-next-replay-group",
+                group,
+                "--swissprot-replay-recommendations-next-replay-strict-delta-out",
+                str(strict_delta_out),
+                "--swissprot-replay-recommendations-next-replay-audit-out",
+                str(audit_out),
+            ]
+        )
+        out.append(
+            {
+                "group": group,
+                "recommended": row.get("recommended", ""),
+                "compare_variant": compare_variant,
+                "required_report_sum": row.get("required_report_sum", ""),
+                "recommendation_rank": row.get("recommendation_rank", ""),
+                "recommendation_status": row.get("recommendation_status", ""),
+                "recommendation_score": row.get("recommendation_score", ""),
+                "next_replay_args_in": str(args.recommendation_out),
+                "next_replay_group_arg": group,
+                "next_replay_strict_delta_out": str(strict_delta_out),
+                "next_replay_audit_out": str(audit_out),
+                "next_replay_runner_args": runner_args,
+                "next_replay_panel_args": row.get("next_replay_panel_args", ""),
+            }
+        )
+    out.sort(key=lambda row: (row.get("group", ""), row.get("compare_variant", "")))
+    return out
+
+
+def next_replay_worklist_path(worklist_out: Path, group: str, suffix: str) -> Path:
+    stem = f"{worklist_out.with_suffix('')}.{safe_label(group)}"
+    return Path(f"{stem}{suffix}")
 
 
 def empty_handoff_fields() -> dict[str, str]:

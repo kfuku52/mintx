@@ -51,6 +51,97 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle438 adds a grouped next-replay worklist for Swiss-Prot replay
+recommendations. `bench/summarize_swissprot_replay_recommendations.py` now
+accepts `--next-replay-worklist-out` and emits one ready-to-run
+`run_real_panel.py` args recipe per recommended group, including the source
+rank-1 TSV path, group selector, per-group strict-delta output path, audit
+output path, shell-quoted runner args, and the original
+`next_replay_panel_args`. This is the handoff layer needed before scaling the
+protein-guided fullization loop across Arabidopsis and yeast panels where more
+than one species or recommendation group may be replayable.
+
+On the Cycle438 smoke, the worklist at
+`work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_next_replay.worklist.tsv`
+contains one recommended group, `species=arabidopsis`, with compare variant
+`swissprot_replay_arabidopsis`. Feeding the worklist recipe back through
+`bench/run_real_panel.py --dry-run` writes an audit row and registers both the
+compare variant and variant-delta command. The variant-delta command forwards
+`--require-new-report-sum swissprot_candidate_replay_materialized_selected_records>=1`
+and writes to the worklist-specific strict-delta `--out` path. Because the
+Cycle438 replay FASTA is byte-identical to Cycle437, this cycle improves the
+multi-group replay control loop rather than the assembly metrics themselves.
+
+The cycle-numbered performance table is
+`work/cycle438-swissprot-next-replay-worklist-smoke/cycle438_performance_summary.tsv`.
+Cycle428 is the traceable 10-cycle baseline for this report; Cycle437 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | records | bases | next_replay_worklist_rows | next_replay_worklist_group | next_replay_audit_rows | variant_delta_required_report_sum_forwarded | variant_delta_out_forwarded | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle428 | 428 | 10-cycle baseline | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | 0 | 0.000000 | 0.000000 |
+| Cycle437 | 437 | previous cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | n/a | n/a | 1 | true | n/a | 0 | 0.000000 | 0.000000 |
+| Cycle438 | 438 | current cycle | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 8 | 8345 | 1 | species=arabidopsis | 1 | true | true | 0 | 0.000000 | 0.000000 |
+
+Cycle438 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_replay_recommendations.py \
+  bench/test_summarize_swissprot_replay_recommendations.py \
+  bench/run_real_panel.py \
+  bench/test_run_real_panel.py \
+  bench/compare.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python -m unittest \
+  bench.test_summarize_swissprot_replay_recommendations \
+  bench.test_run_real_panel \
+  bench.test_compare_swissprot_candidate_calibration
+python bench/summarize_swissprot_replay_recommendations.py \
+  --summary panel=work/cycle434-swissprot-replay-handoff-smoke/panel/panel_summary.tsv \
+  --out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_replay.aggregate.tsv \
+  --tool mintx \
+  --require-calibration-status ok \
+  --group-by columns \
+  --group-column species \
+  --min-runs 2 \
+  --min-input-rows 3 \
+  --min-truth-supported-total 2 \
+  --min-truth-supported-recall 0.95 \
+  --min-truth-uncontained-dropped 1 \
+  --min-truth-uncontained-drop-rate 0.5 \
+  --recommendation-out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_replay.rank1.tsv \
+  --variant-plan-out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_replay.variant_plan.tsv \
+  --next-replay-worklist-out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_next_replay.worklist.tsv \
+  --next-replay-baseline-variant default \
+  --next-replay-strict-delta-out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_replay.strict_delta.tsv \
+  --require-recommendation
+python bench/run_real_panel.py \
+  --panel none \
+  --reference-tsv work/cycle434-swissprot-replay-handoff-smoke/refs.tsv \
+  --outdir work/cycle438-swissprot-next-replay-worklist-smoke/panel \
+  --scenario fresh:uniform:0 \
+  --seeds 7 \
+  --fragments 12 \
+  --tools mintx \
+  --swissprot-replay-recommendations-next-replay-args-in work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_replay.rank1.tsv \
+  --swissprot-replay-recommendations-next-replay-group species=arabidopsis \
+  --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_next_replay.worklist.species_arabidopsis.strict_delta.tsv \
+  --swissprot-replay-recommendations-next-replay-audit-out work/cycle438-swissprot-next-replay-worklist-smoke/swissprot_next_replay.worklist.species_arabidopsis.audit.tsv \
+  --dry-run
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle438-swissprot-next-replay-worklist-smoke/mintx.swissprot_next_replay_worklist.replay.fa \
+  --out work/cycle438-swissprot-next-replay-worklist-smoke/mintx.swissprot_next_replay_worklist.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle438-swissprot-next-replay-worklist-smoke/mintx.swissprot_next_replay_worklist.per_transcript.tsv \
+  --per-record-out work/cycle438-swissprot-next-replay-worklist-smoke/mintx.swissprot_next_replay_worklist.per_record.tsv
+cmp -s work/cycle437-swissprot-next-replay-audit-smoke/mintx.swissprot_next_replay_audit.replay.fa \
+  work/cycle438-swissprot-next-replay-worklist-smoke/mintx.swissprot_next_replay_worklist.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle437 adds a machine-readable audit trail for consumed Swiss-Prot replay
 handoffs. `bench/run_real_panel.py` now accepts
 `--swissprot-replay-recommendations-next-replay-audit-out` alongside
