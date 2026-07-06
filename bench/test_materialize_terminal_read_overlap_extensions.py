@@ -949,6 +949,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "--source-records-from-protein-supported-metadata",
                     "--min-protein-supported-metadata-source-gap-bases",
                     "1",
+                    "--audit-rejected-protein-supported-metadata-sources",
                     "--max-terminal-target-tail-bases",
                     "2",
                     "--min-derived-terminal-target-tail-bases",
@@ -1024,6 +1025,18 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                summary_row["audit_rejected_protein_supported_metadata_sources"],
+                "true",
+            )
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_probe_rows"],
+                "1",
+            )
+            self.assertEqual(
+                summary_row["derived_terminal_target_audit_probe_source_records"],
+                "closed",
+            )
             source_audit_rows = {
                 row["source_record"]: row for row in read_tsv(source_audit)
             }
@@ -1046,11 +1059,36 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 source_audit_rows["closed"]["side_filter_passed"],
                 "false",
             )
-            audit_row = read_tsv(audit)[0]
-            self.assertEqual(audit_row["source_record"], "gapped")
-            self.assertEqual(audit_row["source_metadata_terminal_side"], "right")
-            self.assertEqual(audit_row["source_metadata_gap_remaining_bases"], "2")
-            audit_summary_row = read_tsv(audit_summary)[0]
+            audit_rows = {row["source_record"]: row for row in read_tsv(audit)}
+            self.assertEqual(
+                audit_rows["gapped"]["source_record_filter_selected"],
+                "true",
+            )
+            self.assertEqual(
+                audit_rows["gapped"]["source_metadata_seed_probe"],
+                "false",
+            )
+            self.assertEqual(
+                audit_rows["gapped"]["source_metadata_terminal_side"],
+                "right",
+            )
+            self.assertEqual(
+                audit_rows["gapped"]["source_metadata_gap_remaining_bases"],
+                "2",
+            )
+            self.assertEqual(
+                audit_rows["closed"]["source_record_filter_selected"],
+                "false",
+            )
+            self.assertEqual(audit_rows["closed"]["source_metadata_seed_probe"], "true")
+            self.assertEqual(
+                audit_rows["closed"]["source_metadata_seed_reject_reason"],
+                "gap_below_min",
+            )
+            audit_summary_rows = {
+                row["source_record"]: row for row in read_tsv(audit_summary)
+            }
+            audit_summary_row = audit_summary_rows["gapped"]
             self.assertEqual(audit_summary_row["source_record"], "gapped")
             self.assertEqual(
                 audit_summary_row["source_metadata_gap_remaining_bases"],

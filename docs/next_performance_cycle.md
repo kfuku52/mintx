@@ -6,6 +6,40 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 396 adds an audit-only probe for protein-supported metadata sources
+  rejected by the source-seed gap/side filters. The materializer now accepts
+  `--audit-rejected-protein-supported-metadata-sources`; when read-derived
+  target audit mode is enabled, those rejected protein-supported source records
+  are added only to `--derived-terminal-target-audit-out`. They are not added
+  to `--source-record`, so materialization and selection remain governed by the
+  strict Cycle395 seed filter. The raw audit also reports whether each source
+  was in the current source filter, whether it is an audit-only seed probe, and
+  the seed rejection reason.
+
+  The Cycle396 smoke keeps the Cycle395 strict materialization settings and
+  enables this probe. Metrics are intentionally unchanged: full+contained recall
+  remains `1.0000`, mean coverage remains `0.9817`, k-mer recall remains
+  `0.9747`, precision remains `1.0000`, and tx8 stays gap-free. The derived
+  target audit expands from three to six rows, adding three audit-only probe
+  rows for `cycle373_margin_partial_terminal_extension_1`; all probe rows emit
+  a read-derived tx8 target tail, but that source still has zero selected rows.
+  This identifies the next concrete relaxation candidate without yet changing
+  replay output.
+
+  The cycle-numbered performance table is
+  `work/cycle396-rejected-protein-seed-probe-smoke/cycle396_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | seed_audit_rows | audit_rows | probe_rows | probe_sources | selected_rows | selected_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+  | 386 | Cycle386 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9807 | 0.9736 | 1.0000 | 10431 | n/a | n/a | n/a | n/a | 2 | 81 | 9 | yes |
+  | 395 | Cycle395 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 3 | 0 | n/a | 3 | 90 | 0 | yes |
+  | 396 | Cycle396 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 6 | 6 | 3 | cycle373_margin_partial_terminal_extension_1 | 3 | 90 | 0 | yes |
+
+  Next, use the probe source summary to decide whether a narrowly guarded
+  selection relaxation should be allowed for rejected protein-supported sources:
+  require emitted target-tail audit rows, zero audit rejection rows, and no
+  selected-row overlap before permitting any replay-changing candidate.
+
 - Cycle 395 adds a source-seed audit for protein-supported metadata seeding.
   `bench/materialize_terminal_read_overlap_extensions.py` now accepts
   `--protein-supported-metadata-source-audit-out`, which writes one TSV row per
@@ -32,10 +66,10 @@ The local smoke dataset still shows the intended engineering profile:
   | 394 | Cycle394 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 1 | cycle372_margin_partial_terminal_extension_3 | n/a | n/a | n/a | n/a | 3 | 1 | 0 | yes |
   | 395 | Cycle395 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | 1 | cycle372_margin_partial_terminal_extension_3 | 6 | 1 | 5 | 4 | 3 | 1 | 0 | yes |
 
-  Next, use this seed audit to widen the residual surface deliberately: include
-  all protein-supported metadata sources with compatible nonzero gaps, then
-  choose one rejected class for a guarded recall-chasing relaxation while
-  keeping the source seed TSV as the first diagnostic.
+  Cycle396 then used this seed audit to add an audit-only probe for rejected
+  protein-supported source candidates before allowing any replay-changing
+  relaxation.
+
 
 - Cycle 394 adds a terminal-gap filter to the protein-supported metadata source
   seeding path. `bench/materialize_terminal_read_overlap_extensions.py` now

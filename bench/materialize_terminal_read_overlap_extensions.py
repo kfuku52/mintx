@@ -106,6 +106,10 @@ DERIVED_TARGET_AUDIT_FIELDS = [
     "source_metadata_terminal_side",
     "source_metadata_gap_remaining_bases",
     "source_metadata_terminal_target_records",
+    "source_record_filter_selected",
+    "source_metadata_seed_selected",
+    "source_metadata_seed_probe",
+    "source_metadata_seed_reject_reason",
     "terminal_side",
     "target_record_mode",
     "target_record",
@@ -262,6 +266,7 @@ SUMMARY_FIELDS = [
     "protein_supported_metadata_source_audit_gap_filter_failed_rows",
     "protein_supported_metadata_source_audit_side_filter_failed_rows",
     "protein_supported_metadata_source_audit_no_protein_rows",
+    "audit_rejected_protein_supported_metadata_sources",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -285,6 +290,8 @@ SUMMARY_FIELDS = [
     "derived_terminal_target_sources",
     "derived_terminal_target_audit_out",
     "derived_terminal_target_audit_rows",
+    "derived_terminal_target_audit_probe_rows",
+    "derived_terminal_target_audit_probe_source_records",
     "derived_terminal_target_audit_emitted_rows",
     "derived_terminal_target_audit_rejected_rows",
     "derived_terminal_target_audit_no_target_record_rows",
@@ -353,6 +360,14 @@ def main() -> int:
         help=(
             "write a TSV audit of protein-supported FASTA-metadata source "
             "seed candidates and their selection/rejection reasons"
+        ),
+    )
+    parser.add_argument(
+        "--audit-rejected-protein-supported-metadata-sources",
+        action="store_true",
+        help=(
+            "add protein-supported metadata sources rejected by the source seed "
+            "gap/side filters to the read-derived target audit only"
         ),
     )
     parser.add_argument(
@@ -1185,6 +1200,17 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(
             "--min-terminal-target-protein-top-query-cover-fraction must be in [0, 1]"
         )
+    if args.audit_rejected_protein_supported_metadata_sources:
+        if not args.derive_terminal_targets_from_read_kmers:
+            parser.error(
+                "--audit-rejected-protein-supported-metadata-sources requires "
+                "--derive-terminal-targets-from-read-kmers"
+            )
+        if not args.source_records_from_protein_supported_metadata:
+            parser.error(
+                "--audit-rejected-protein-supported-metadata-sources requires "
+                "--source-records-from-protein-supported-metadata"
+            )
 
 
 def overlap_pass_bases(args: argparse.Namespace) -> list[int]:
@@ -1587,12 +1613,27 @@ def derived_terminal_target_audit_rows(
         return []
     rows: list[dict[str, str]] = []
     source_records = set(args.source_record or [])
+    seed_audit_by_source = {
+        row["source_record"]: row
+        for row in protein_supported_metadata_source_audit_rows(
+            records,
+            terminal_target_protein_support,
+            args,
+        )
+    }
+    probe_source_records = protein_supported_metadata_source_probe_records(
+        seed_audit_by_source,
+        source_records,
+        args,
+    )
+    audit_source_records = source_records | probe_source_records
     for record in records:
-        if source_records and record.name not in source_records:
+        if audit_source_records and record.name not in audit_source_records:
             continue
         source_sequence = record.seq.upper()
         if len(source_sequence) < args.min_overlap_bases:
             continue
+        seed_audit = seed_audit_by_source.get(record.name, {})
         target_records = derived_terminal_target_records_for_source(
             record,
             terminal_target_protein_support,
@@ -1607,6 +1648,9 @@ def derived_terminal_target_audit_rows(
                     target_records_joined,
                     None,
                     terminal_target_protein_support,
+                    seed_audit,
+                    record.name in source_records,
+                    record.name in probe_source_records,
                     args,
                 )
             )
@@ -1624,10 +1668,29 @@ def derived_terminal_target_audit_rows(
                     target_records_joined,
                     info,
                     terminal_target_protein_support,
+                    seed_audit,
+                    record.name in source_records,
+                    record.name in probe_source_records,
                     args,
                 )
             )
     return rows
+
+
+def protein_supported_metadata_source_probe_records(
+    seed_audit_by_source: dict[str, dict[str, str]],
+    source_records: set[str],
+    args: argparse.Namespace,
+) -> set[str]:
+    if not args.audit_rejected_protein_supported_metadata_sources:
+        return set()
+    return {
+        source
+        for source, row in seed_audit_by_source.items()
+        if source not in source_records
+        and row.get("protein_supported") == "true"
+        and row.get("seed_selected") != "true"
+    }
 
 
 def derived_terminal_target_audit_row(
@@ -1636,6 +1699,9 @@ def derived_terminal_target_audit_row(
     target_records_for_source: str,
     info: dict[str, object] | None,
     terminal_target_protein_support: dict[str, dict[str, str]],
+    seed_audit: dict[str, str],
+    source_record_filter_selected: bool,
+    source_metadata_seed_probe: bool,
     args: argparse.Namespace,
 ) -> dict[str, str]:
     source_targets = ";".join(source_metadata_terminal_target_records(record))
@@ -1653,6 +1719,10 @@ def derived_terminal_target_audit_row(
             source_metadata_gap_remaining_bases(record)
         ),
         "source_metadata_terminal_target_records": source_targets,
+        "source_record_filter_selected": str(source_record_filter_selected).lower(),
+        "source_metadata_seed_selected": seed_audit.get("seed_selected", ""),
+        "source_metadata_seed_probe": str(source_metadata_seed_probe).lower(),
+        "source_metadata_seed_reject_reason": seed_audit.get("reject_reason", ""),
         "terminal_side": args.side,
         "target_record_mode": (
             "explicit" if args.derived_terminal_target_record else "source_metadata"
@@ -3402,6 +3472,9 @@ def summary_row(
                 for row in protein_metadata_source_audit_rows
             )
         ),
+        "audit_rejected_protein_supported_metadata_sources": str(
+            args.audit_rejected_protein_supported_metadata_sources
+        ).lower(),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
         "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
         "allow_terminal_target_tail_completion": str(
@@ -3473,6 +3546,22 @@ def summary_row(
             args.derived_terminal_target_audit_out or ""
         ),
         "derived_terminal_target_audit_rows": str(len(derived_target_audit_rows)),
+        "derived_terminal_target_audit_probe_rows": str(
+            sum(
+                row.get("source_metadata_seed_probe") == "true"
+                for row in derived_target_audit_rows
+            )
+        ),
+        "derived_terminal_target_audit_probe_source_records": ";".join(
+            sorted(
+                {
+                    row.get("source_record", "")
+                    for row in derived_target_audit_rows
+                    if row.get("source_metadata_seed_probe") == "true"
+                    and row.get("source_record", "")
+                }
+            )
+        ),
         "derived_terminal_target_audit_emitted_rows": str(
             sum(
                 row.get("target_emitted") == "true"
