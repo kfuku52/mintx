@@ -453,6 +453,11 @@ SUMMARY_FIELDS = [
     "rejected_linear_unanchored_terminal_target_tail_rows",
     "rejected_linear_unanchored_terminal_target_tail_low_count_rows",
     "max_linear_unanchored_terminal_target_tail_min_kmer_count",
+    "protein_source_matched_linear_unanchored_terminal_target_tail_rows",
+    "rejected_protein_source_matched_linear_unanchored_terminal_target_tail_rows",
+    "rejected_protein_source_matched_linear_unanchored_terminal_target_tail_low_count_rows",
+    "protein_source_matched_linear_unanchored_terminal_target_tail_sources",
+    "protein_source_matched_linear_unanchored_terminal_target_tail_targets",
     "max_cap_stopped_unanchored_terminal_target_tail_bases",
     "max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases",
     "min_cap_stopped_unanchored_terminal_target_tail_kmer_count",
@@ -5264,6 +5269,22 @@ def summary_row(
         if parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
         < args.min_linear_unanchored_terminal_target_tail_kmer_count
     ]
+    protein_source_matched_linear_unanchored_terminal_target_rows = [
+        row
+        for row in linear_unanchored_terminal_target_rows
+        if row.get("terminal_target_protein_source_matched") == "true"
+    ]
+    rejected_protein_source_matched_linear_unanchored_terminal_target_rows = [
+        row
+        for row in protein_source_matched_linear_unanchored_terminal_target_rows
+        if row.get("selected") != "true"
+    ]
+    rejected_protein_source_matched_linear_unanchored_terminal_target_low_count_rows = [
+        row
+        for row in rejected_protein_source_matched_linear_unanchored_terminal_target_rows
+        if parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        < args.min_linear_unanchored_terminal_target_tail_kmer_count
+    ]
     selected_existing_extension_cap_stopped_unanchored_terminal_target_rows = [
         row
         for row in selected_derived_terminal_target_rows
@@ -5871,6 +5892,41 @@ def summary_row(
                     for row in linear_unanchored_terminal_target_rows
                 ),
                 default=0,
+            )
+        ),
+        "protein_source_matched_linear_unanchored_terminal_target_tail_rows": str(
+            len(protein_source_matched_linear_unanchored_terminal_target_rows)
+        ),
+        "rejected_protein_source_matched_linear_unanchored_terminal_target_tail_rows": (
+            str(len(rejected_protein_source_matched_linear_unanchored_terminal_target_rows))
+        ),
+        "rejected_protein_source_matched_linear_unanchored_terminal_target_tail_low_count_rows": (
+            str(
+                len(
+                    rejected_protein_source_matched_linear_unanchored_terminal_target_low_count_rows
+                )
+            )
+        ),
+        "protein_source_matched_linear_unanchored_terminal_target_tail_sources": (
+            ";".join(
+                sorted(
+                    {
+                        row.get("source_record", "")
+                        for row in protein_source_matched_linear_unanchored_terminal_target_rows
+                        if row.get("source_record", "")
+                    }
+                )
+            )
+        ),
+        "protein_source_matched_linear_unanchored_terminal_target_tail_targets": (
+            ";".join(
+                sorted(
+                    {
+                        row.get("terminal_target_record", "")
+                        for row in protein_source_matched_linear_unanchored_terminal_target_rows
+                        if row.get("terminal_target_record", "")
+                    }
+                )
             )
         ),
         "max_cap_stopped_unanchored_terminal_target_tail_bases": str(

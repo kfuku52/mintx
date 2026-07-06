@@ -51,6 +51,56 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle421 turns source-matched protein-supported low-count linear tails into a
+summary-visible worklist. The terminal read-overlap summary now reports
+source-matched protein linear-tail candidate counts, rejected counts, low-count
+rejected counts, and the source/target records represented by that class. This
+does not relax selection: protein support alone still cannot override the
+Cycle418 linear-tail k-mer floor.
+
+On the tiny Swiss-Prot smoke, Cycle421 reruns the Cycle420 source-matched
+protein seed setup. The same tx6 source (`terminal_read_overlap_extension_2`)
+has three linear unanchored terminal-tail candidates that are source-matched and
+protein-supported, but all three remain rejected because
+`read_derived_min_kmer_count=1` is below the required floor `2`. The new summary
+fields identify those three rows as the next worklist item:
+source `terminal_read_overlap_extension_2`, target `tx6`. Replay output is
+byte-identical to Cycle420; strict path full/truth-contained recall remain
+`0.1250`, full+contained recall remains `1.0000`, mean coverage remains
+`0.992319`, precision remains `1.0000`, and uncontained/chimeric records remain
+`0`.
+
+The cycle-numbered performance table is
+`work/cycle421-protein-linear-tail-worklist-smoke/cycle421_performance_summary.tsv`.
+Cycle411 is the traceable 10-cycle baseline for this report; Cycle420 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | protein_seed_records | seed_audit_source_matched_rows | seed_audit_source_mismatch_rows | tail_protein_source_matched_rows | linear_tail_rows | protein_source_matched_linear_tail_rows | rejected_protein_source_matched_linear_tail_rows | rejected_protein_source_matched_linear_tail_low_count_rows | protein_source_matched_linear_tail_sources | protein_source_matched_linear_tail_targets | selected_tail_rows | rejected_low_count_linear_tail_rows | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | replay_identical_to_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle411 | 411 | 10-cycle baseline | tiny Swiss-Prot cap-stopped context-tail smoke | require a cap-stopped tail-context k-mer floor before accepting longer unanchored cap-stopped tails, selecting tx3 +12 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9862 | 0.9859 | 0.9796 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9718 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 1 | n/a | 130 | 5 | 5 | 0.9909 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle420 | 420 | previous cycle | tiny Swiss-Prot source-matched protein seed smoke | source-matched Swiss-Prot metadata seeding selects only matching source records and labels target-level mismatches | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | terminal_read_overlap_extension_2 | 1 | 1 | 3 | 3 | n/a | n/a | n/a | n/a | n/a | 0 | 3 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+| Cycle421 | 421 | current cycle | tiny Swiss-Prot protein linear-tail worklist smoke | summarize source-matched protein-supported linear unanchored tails blocked by the low-count floor | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | terminal_read_overlap_extension_2 | 1 | 1 | 3 | 3 | 3 | 3 | 3 | terminal_read_overlap_extension_2 | tx6 | 0 | 3 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+
+Cycle421 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle421-protein-linear-tail-worklist-smoke/mintx.protein_linear_tail_worklist.replay.fa \
+  --out work/cycle421-protein-linear-tail-worklist-smoke/mintx.protein_linear_tail_worklist.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle421-protein-linear-tail-worklist-smoke/mintx.protein_linear_tail_worklist.per_transcript.tsv \
+  --per-record-out work/cycle421-protein-linear-tail-worklist-smoke/mintx.protein_linear_tail_worklist.per_record.tsv
+cmp -s work/cycle420-source-matched-protein-seed-smoke/mintx.source_matched_protein_seed.replay.fa \
+  work/cycle421-protein-linear-tail-worklist-smoke/mintx.protein_linear_tail_worklist.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle420 makes source-matched Swiss-Prot evidence visible in the metadata-source
 seed audit. `bench/materialize_terminal_read_overlap_extensions.py` now splits
 protein-supported metadata source rows into target-level support, source-matched
