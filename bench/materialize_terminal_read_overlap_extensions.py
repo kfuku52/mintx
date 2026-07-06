@@ -446,6 +446,7 @@ SUMMARY_FIELDS = [
     "derive_terminal_targets_from_read_kmers",
     "derived_terminal_target_record",
     "derived_terminal_target_record_mode",
+    "max_branch_stopped_derived_terminal_target_tail_bases",
     "derived_terminal_target_records",
     "derived_terminal_target_sources",
     "derived_terminal_target_audit_out",
@@ -453,6 +454,7 @@ SUMMARY_FIELDS = [
     "derived_terminal_target_audit_probe_rows",
     "derived_terminal_target_audit_probe_source_records",
     "derived_terminal_target_audit_emitted_rows",
+    "derived_terminal_target_audit_branch_emitted_rows",
     "derived_terminal_target_audit_rejected_rows",
     "derived_terminal_target_audit_no_target_record_rows",
     "derived_terminal_target_audit_short_tail_rows",
@@ -620,6 +622,16 @@ def main() -> int:
         type=int,
         default=1,
         help="minimum oriented read-kmer count for each derived tail step",
+    )
+    parser.add_argument(
+        "--max-branch-stopped-derived-terminal-target-tail-bases",
+        type=int,
+        default=0,
+        help=(
+            "allow read-derived terminal targets that stop at a branch only when "
+            "the accumulated tail has at most this many bases; 0 keeps branch "
+            "stops rejected"
+        ),
     )
     parser.add_argument(
         "--max-terminal-target-tail-bases",
@@ -1501,6 +1513,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--min-derived-terminal-target-tail-bases must be non-negative")
     if args.min_derived_terminal_target_tail_kmer_count <= 0:
         parser.error("--min-derived-terminal-target-tail-kmer-count must be positive")
+    if args.max_branch_stopped_derived_terminal_target_tail_bases < 0:
+        parser.error(
+            "--max-branch-stopped-derived-terminal-target-tail-bases must be "
+            "non-negative"
+        )
     if args.max_terminal_target_tail_bases < 0:
         parser.error("--max-terminal-target-tail-bases must be non-negative")
     if args.max_unanchored_terminal_target_tail_bases < 0:
@@ -1970,7 +1987,16 @@ def read_derived_terminal_target_info(
     if len(tail) < args.min_derived_terminal_target_tail_bases:
         reject_reason = "short_tail"
     elif stop_reason == "branch":
-        reject_reason = "branch"
+        if (
+            args.max_branch_stopped_derived_terminal_target_tail_bases > 0
+            and len(tail)
+            <= args.max_branch_stopped_derived_terminal_target_tail_bases
+            and context_kmers
+            and context_supported == len(context_kmers)
+        ):
+            reject_reason = "emitted_branch"
+        else:
+            reject_reason = "branch"
     elif not context_kmers:
         reject_reason = "no_context_kmers"
     elif context_supported < len(context_kmers):
@@ -1985,7 +2011,7 @@ def read_derived_terminal_target_info(
         "context_kmers": len(context_kmers),
         "context_read_supported_kmers": context_supported,
         "context_min_read_kmer_count": min_count,
-        "target_emitted": reject_reason == "emitted",
+        "target_emitted": reject_reason in {"emitted", "emitted_branch"},
         "reject_reason": reject_reason,
     }
 
@@ -5252,6 +5278,9 @@ def summary_row(
         "derived_terminal_target_record_mode": (
             "explicit" if args.derived_terminal_target_record else "source_metadata"
         ),
+        "max_branch_stopped_derived_terminal_target_tail_bases": str(
+            args.max_branch_stopped_derived_terminal_target_tail_bases
+        ),
         "derived_terminal_target_records": ";".join(
             sorted(
                 {
@@ -5293,6 +5322,13 @@ def summary_row(
         "derived_terminal_target_audit_emitted_rows": str(
             sum(
                 row.get("target_emitted") == "true"
+                for row in derived_target_audit_rows
+            )
+        ),
+        "derived_terminal_target_audit_branch_emitted_rows": str(
+            sum(
+                row.get("target_emitted") == "true"
+                and row.get("tail_stop_reason") == "branch"
                 for row in derived_target_audit_rows
             )
         ),

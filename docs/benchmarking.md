@@ -51,6 +51,57 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle407 makes the read-derived terminal-target tail path slightly more
+permissive for the partial-to-full conversion work while keeping the guard
+explicit. `bench/materialize_terminal_read_overlap_extensions.py` now accepts
+`--max-branch-stopped-derived-terminal-target-tail-bases`; when it is positive,
+read-derived terminal targets that stop at a branch can be emitted as
+`emitted_branch` only if the accumulated tail is at most the configured number
+of bases and the context k-mers are read-supported. The default remains `0`,
+so branch-stopped tails are still rejected unless a smoke or compare run opts
+into this riskier recovery mode.
+
+On the tiny Swiss-Prot replay smoke, Cycle407 reuses the Cycle406 target
+metadata overlay and the unanchored-tail cap, then opts into branch-stopped
+tails up to `3` bp. The right pass emits one branch-stopped read-derived target
+and selects `swissprot_candidate_replay_3 -> terminal_read_overlap_extension_2`,
+adding `3` bp to tx4. The tx4 interval coverage improves to `0.978873`, while
+the tx6 `7` bp tail remains rejected by the unanchored-tail cap. This produces
+another small partial recovery gain without admitting uncontained contigs:
+mean transcript coverage rises from `0.982093` to `0.982470`, k-mer recall
+rises from `0.974976` to `0.975340`, precision remains `1.0000`,
+uncontained contigs remain `0`, and path exact/full/truth-contained recall
+remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle407-branch-stopped-tail-smoke/cycle407_performance_summary.tsv`.
+Cycle397 is the traceable 10-cycle baseline for this report; Cycle406 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | overlay_rows | overlay_matched_records | target_tail_candidates | derived_emitted_rows | branch_emitted_rows | selected_tail_rows | selected_tail_bases | capped_unanchored_tail_rows | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle397 | 397 | 10-cycle baseline | tiny Swiss-Prot rejected-probe promoted-source smoke | promote clean rejected protein-supported metadata probe sources | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.6250 | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle406 | 406 | previous cycle | tiny Swiss-Prot unanchored tail cap smoke | select tx7 2 bp unanchored read-derived tail and cap longer unanchored tails | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9821 | 0.9818 | 0.9750 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9656 | 12 | 12 | 4 | 4 | 0 | 0 | 0 | 1 | n/a | n/a | n/a | yes |
+| Cycle407 | 407 | current cycle | tiny Swiss-Prot branch-stopped tail smoke | emit short branch-stopped read-derived target tails and select tx4 3 bp tail | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9825 | 0.9821 | 0.9753 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9659 | 12 | 12 | 5 | 5 | 1 | 1 | 3 | 1 | 0.000377 | 0.000364 | 0.0000 | yes |
+
+Cycle407 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle407-branch-stopped-tail-smoke/mintx.branch_stopped_tail_right.replay.fa \
+  --out work/cycle407-branch-stopped-tail-smoke/mintx.branch_stopped_tail_right.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle407-branch-stopped-tail-smoke/mintx.branch_stopped_tail_right.per_transcript.tsv \
+  --per-record-out work/cycle407-branch-stopped-tail-smoke/mintx.branch_stopped_tail_right.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle406 adds a short-tail safety guard for read-derived terminal targets.
 `bench/materialize_terminal_read_overlap_extensions.py` now accepts
 `--max-unanchored-terminal-target-tail-bases`, which rejects read-derived
