@@ -1280,6 +1280,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             )
             protein_floor_out = root / "linear_cap_floor_protein.tsv"
             protein_floor_summary = root / "linear_cap_floor_protein.summary.tsv"
+            protein_floor_worklist = root / "linear_cap_floor_protein.worklist.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -1330,6 +1331,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(protein_floor_out),
                     "--summary-out",
                     str(protein_floor_summary),
+                    "--protein-source-matched-linear-tail-worklist-out",
+                    str(protein_floor_worklist),
                 ],
                 check=True,
             )
@@ -1376,6 +1379,36 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "protein_source_matched_linear_unanchored_terminal_target_tail_targets"
                 ],
                 "target1",
+            )
+            self.assertEqual(
+                protein_floor_summary_row[
+                    "protein_source_matched_linear_tail_worklist_out"
+                ],
+                str(protein_floor_worklist),
+            )
+            self.assertEqual(
+                protein_floor_summary_row[
+                    "protein_source_matched_linear_tail_worklist_rows"
+                ],
+                "1",
+            )
+            worklist_row = read_tsv(protein_floor_worklist)[0]
+            self.assertEqual(
+                worklist_row["worklist_reason"],
+                "linear_tail_low_count_floor",
+            )
+            self.assertEqual(worklist_row["source_record"], "source")
+            self.assertEqual(worklist_row["terminal_target_record"], "target1")
+            self.assertEqual(worklist_row["terminal_target_tail_bases"], "3")
+            self.assertEqual(
+                worklist_row["terminal_target_derived_min_kmer_count"],
+                "1",
+            )
+            self.assertEqual(
+                worklist_row[
+                    "min_linear_unanchored_terminal_target_tail_kmer_count"
+                ],
+                "2",
             )
 
     def test_cap_stopped_read_derived_terminal_target_tail_is_opt_in(self) -> None:

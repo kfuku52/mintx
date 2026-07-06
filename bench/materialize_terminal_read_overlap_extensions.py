@@ -299,6 +299,36 @@ PROMOTED_PROBE_CONFIRMATION_STITCH_FIELDS = [
     "stitch_sequence",
 ]
 
+PROTEIN_SOURCE_MATCHED_LINEAR_TAIL_WORKLIST_FIELDS = [
+    "label",
+    "worklist_reason",
+    "source_record",
+    "source_metadata_terminal_target_records",
+    "terminal_side",
+    "terminal_target_record",
+    "pass_index",
+    "pass_min_overlap_bases",
+    "materialize_reason",
+    "selected",
+    "terminal_target_tail_bases",
+    "terminal_target_derived_stop_reason",
+    "terminal_target_derived_min_kmer_count",
+    "min_linear_unanchored_terminal_target_tail_kmer_count",
+    "terminal_target_protein_records",
+    "terminal_target_protein_full_status_records",
+    "terminal_target_protein_strong_unique_records",
+    "terminal_target_protein_max_query_cover_fraction",
+    "terminal_target_protein_source_records",
+    "component_novel_kmers",
+    "component_novel_pair_supported_kmers",
+    "component_novel_pair_supported_fraction",
+    "terminal_target_context_kmers",
+    "terminal_target_context_read_supported_kmers",
+    "terminal_target_context_read_support_fraction",
+    "extended_bases",
+    "extended_sequence",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -458,6 +488,8 @@ SUMMARY_FIELDS = [
     "rejected_protein_source_matched_linear_unanchored_terminal_target_tail_low_count_rows",
     "protein_source_matched_linear_unanchored_terminal_target_tail_sources",
     "protein_source_matched_linear_unanchored_terminal_target_tail_targets",
+    "protein_source_matched_linear_tail_worklist_out",
+    "protein_source_matched_linear_tail_worklist_rows",
     "max_cap_stopped_unanchored_terminal_target_tail_bases",
     "max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases",
     "min_cap_stopped_unanchored_terminal_target_tail_kmer_count",
@@ -1257,6 +1289,7 @@ def main() -> int:
     parser.add_argument("--promoted-probe-source-gate-diagnostic-out", type=Path)
     parser.add_argument("--promoted-probe-source-confirmation-summary-out", type=Path)
     parser.add_argument("--promoted-probe-source-stitch-summary-out", type=Path)
+    parser.add_argument("--protein-source-matched-linear-tail-worklist-out", type=Path)
     parser.add_argument(
         "--stitch-promoted-probe-confirmed-sources",
         action="store_true",
@@ -1448,6 +1481,16 @@ def main() -> int:
             args.promoted_probe_source_stitch_summary_out,
             promoted_probe_stitch_rows,
             PROMOTED_PROBE_CONFIRMATION_STITCH_FIELDS,
+        )
+    protein_linear_tail_worklist_rows = protein_source_matched_linear_tail_worklist_rows(
+        rows,
+        args,
+    )
+    if args.protein_source_matched_linear_tail_worklist_out:
+        write_tsv(
+            args.protein_source_matched_linear_tail_worklist_out,
+            protein_linear_tail_worklist_rows,
+            PROTEIN_SOURCE_MATCHED_LINEAR_TAIL_WORKLIST_FIELDS,
         )
     if args.fasta_out:
         write_fasta_records(
@@ -5144,6 +5187,33 @@ def linear_unanchored_tail_override_applies(
     )
 
 
+def protein_source_matched_linear_tail_worklist_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for row in rows:
+        if row.get("terminal_target_protein_source_matched") != "true":
+            continue
+        if not linear_unanchored_tail_override_candidate(row, args):
+            continue
+        if row.get("selected") == "true":
+            continue
+        copy = dict(row)
+        low_count = (
+            parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+            < args.min_linear_unanchored_terminal_target_tail_kmer_count
+        )
+        copy["worklist_reason"] = (
+            "linear_tail_low_count_floor" if low_count else "linear_tail_rejected"
+        )
+        copy["min_linear_unanchored_terminal_target_tail_kmer_count"] = str(
+            args.min_linear_unanchored_terminal_target_tail_kmer_count
+        )
+        out.append(copy)
+    return out
+
+
 def existing_extension_cap_stopped_unanchored_tail_override_applies(
     row: dict[str, str],
     args: argparse.Namespace,
@@ -5285,6 +5355,9 @@ def summary_row(
         if parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
         < args.min_linear_unanchored_terminal_target_tail_kmer_count
     ]
+    protein_source_matched_linear_tail_worklist = (
+        protein_source_matched_linear_tail_worklist_rows(rows, args)
+    )
     selected_existing_extension_cap_stopped_unanchored_terminal_target_rows = [
         row
         for row in selected_derived_terminal_target_rows
@@ -5928,6 +6001,12 @@ def summary_row(
                     }
                 )
             )
+        ),
+        "protein_source_matched_linear_tail_worklist_out": str(
+            args.protein_source_matched_linear_tail_worklist_out or ""
+        ),
+        "protein_source_matched_linear_tail_worklist_rows": str(
+            len(protein_source_matched_linear_tail_worklist)
         ),
         "max_cap_stopped_unanchored_terminal_target_tail_bases": str(
             args.max_cap_stopped_unanchored_terminal_target_tail_bases
