@@ -1048,14 +1048,12 @@ class RunRealPanelTest(unittest.TestCase):
                 "next_replay_args_in\tnext_replay_group_arg\t"
                 "next_replay_rank_profile_arg\t"
                 "next_replay_max_rank_priority_arg\t"
-                "next_replay_strict_delta_out\tnext_replay_audit_out\t"
-                "next_replay_panel_args\n"
+                "next_replay_strict_delta_out\tnext_replay_audit_out\n"
                 "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
                 "swissprot_candidate_replay_materialized_selected_records>=1\t"
                 "full-chase-noisy\t0\t"
                 f"{rank1}\tspecies=arabidopsis\tfull-chase-noisy\t0\t"
-                f"{worklist_strict_delta}\t{worklist_audit}\t"
-                f"{next_replay_args}\n"
+                f"{worklist_strict_delta}\t{worklist_audit}\n"
             )
             outdir = root / "panel"
             subprocess.run(

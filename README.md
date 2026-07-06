@@ -219,7 +219,9 @@ runner arguments, so a `full-chase-noisy` handoff can be replayed directly from
 `bench/run_real_panel.py` can also consume that worklist directly with
 `--swissprot-replay-recommendations-next-replay-worklist-in`, expanding the
 row's args-in, group, rank filters, strict-delta path, and audit path before
-planning the replay.
+planning the replay. For direct worklist consumption, `next_replay_args_in` is
+the selection payload, so the worklist does not need to duplicate the long
+`next_replay_panel_args` field.
 When a next-replay TSV contains multiple recommended rows for the same group,
 `--swissprot-replay-recommendations-next-replay-rank-profile` and
 `--swissprot-replay-recommendations-next-replay-max-rank-priority` can select

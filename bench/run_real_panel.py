@@ -3700,6 +3700,8 @@ def apply_swissprot_next_replay_worklist_args(
         args.swissprot_replay_recommendations_next_replay_group,
         args.swissprot_replay_recommendations_next_replay_rank_profile,
         args.swissprot_replay_recommendations_next_replay_max_rank_priority,
+        payload_field="next_replay_args_in",
+        payload_label="next_replay_args_in",
     )
     args.swissprot_replay_recommendations_next_replay_args_in = (
         swissprot_next_replay_worklist_path_value(
@@ -3846,11 +3848,13 @@ def select_swissprot_next_replay_row(
     group: str,
     rank_profile: str = "",
     max_rank_priority: int | None = None,
+    payload_field: str = "next_replay_panel_args",
+    payload_label: str = "next_replay_panel_args",
 ) -> tuple[int, dict[str, str]]:
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         fieldnames = set(reader.fieldnames or [])
-        required = {"recommended", "next_replay_panel_args"}
+        required = {"recommended", payload_field}
         if group:
             required.add("group")
         if rank_profile:
@@ -3875,7 +3879,7 @@ def select_swissprot_next_replay_row(
                 max_rank_priority,
             ):
                 continue
-            if not row.get("next_replay_panel_args", "").strip():
+            if not row.get(payload_field, "").strip():
                 continue
             eligible.append((line_no, row))
     if not eligible:
@@ -3884,7 +3888,7 @@ def select_swissprot_next_replay_row(
             rank_profile,
             max_rank_priority,
         )
-        parser.error(f"{path}: no recommended next_replay_panel_args row{suffix}")
+        parser.error(f"{path}: no recommended {payload_label} row{suffix}")
     if len(eligible) > 1:
         if group:
             suffix = swissprot_next_replay_selection_suffix(
@@ -3892,9 +3896,9 @@ def select_swissprot_next_replay_row(
                 rank_profile,
                 max_rank_priority,
             )
-            parser.error(f"{path}: multiple next_replay_panel_args rows{suffix}")
+            parser.error(f"{path}: multiple {payload_label} rows{suffix}")
         parser.error(
-            f"{path}: multiple next_replay_panel_args rows; pass "
+            f"{path}: multiple {payload_label} rows; pass "
             "--swissprot-replay-recommendations-next-replay-group or a "
             "next-replay rank filter"
         )

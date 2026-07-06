@@ -140,7 +140,9 @@ rank filters in `next_replay_runner_args`, allowing the recommended handoff to
 be run directly while preserving the selected `full-chase-noisy` profile.
 `run_real_panel.py` can consume the worklist directly as well, expanding the
 selected row's args-in, group, rank, strict-delta, and audit fields before
-applying the replay plan.
+applying the replay plan. Direct worklist consumption selects on
+`next_replay_args_in`, so compact worklists can omit the duplicated
+`next_replay_panel_args` payload and still replay through the rank-1 TSV.
 The replay guard can also require each guarded row to carry a parseable non-zero
 Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
 BLASTX HSP frame evidence before a stitch is emitted without requiring the

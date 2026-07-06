@@ -51,6 +51,42 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle480 makes direct Swiss-Prot next-replay worklist consumption work with a
+minimal worklist row. Cycle479 could read a worklist directly, but it reused the
+rank-1 recommendation selector and therefore still required the worklist itself
+to carry a non-empty `next_replay_panel_args` column. Cycle480 selects worklist
+rows on `next_replay_args_in` instead, then lets the rank-1 TSV provide the
+long replay panel args. This avoids duplicating the large args payload in a
+queue file while preserving group/rank/strict-delta/audit expansion.
+
+The Cycle480 smoke output is
+`work/cycle480-minimal-worklist-handoff-smoke/cycle480_performance_summary.tsv`.
+The smoke creates a two-row worklist with no `next_replay_panel_args` column.
+Running Cycle479's `run_real_panel.py` from commit `6bddb66` fails with
+`missing required column(s): next_replay_panel_args`. Cycle480 selects the same
+`species=arabidopsis` row using `next_replay_args_in`, expands profile
+`full-chase-noisy` and priority `0`, then dry-runs three compare rows and one
+variant-delta row. Cycle470 is the traceable 10-cycle baseline, Cycle479 is the
+direct previous cycle, and Cycle480 inherits the fixed-upstream assembly metrics
+because this cycle changes replay handoff execution rather than the default
+assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | minimal_has_panel_args | selection_payload | worklist_in_status | selected_profile | audit_source_line | compare_rows | variant_delta_rows | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle470 | 470 | 10-cycle baseline | Swiss-Prot replay stitch smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle479 | 479 | previous cycle | direct minimal worklist-in dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | false | next_replay_panel_args | missing_panel_args_error | full-chase-noisy / 0 | n/a | n/a | n/a | no |
+| Cycle480 | 480 | current cycle | direct minimal worklist-in dry-run handoff + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | false | next_replay_args_in | selected | full-chase-noisy / 0 | 2 | 3 | 1 | no |
+
+Cycle480 verification included:
+
+```zsh
+python3 -m py_compile bench/run_real_panel.py bench/test_run_real_panel.py
+python3 -m unittest bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_worklist_in_expands_ranked_runner_args bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_args_in_registers_compare_and_delta
+python3 bench/summarize_swissprot_replay_recommendations.py --summary panel=work/cycle478-worklist-rank-runner-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle480-minimal-worklist-handoff-smoke/cycle480.rank1.tsv --variant-plan-out work/cycle480-minimal-worklist-handoff-smoke/cycle480.variant_plan.tsv --min-runs 2 --out work/cycle480-minimal-worklist-handoff-smoke/cycle480.aggregate.tsv
+python3 =(git show 6bddb66:bench/run_real_panel.py) --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle480-minimal-worklist-handoff-smoke/cycle479_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-worklist-in work/cycle480-minimal-worklist-handoff-smoke/cycle480.minimal.next_replay.worklist.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --dry-run
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle480-minimal-worklist-handoff-smoke/cycle480_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-worklist-in work/cycle480-minimal-worklist-handoff-smoke/cycle480.minimal.next_replay.worklist.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --dry-run
+```
+
 Cycle479 lets `run_real_panel.py` consume a generated Swiss-Prot next-replay
 worklist directly. Cycle478 emitted rank-aware `next_replay_runner_args`, but a
 runner still had to copy the long args fragment or reconstruct its args-in,
