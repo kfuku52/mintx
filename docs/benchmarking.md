@@ -51,6 +51,66 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle426 extends the Swiss-Prot stitch-audit summarizer to the left flank.
+`bench/summarize_swissprot_stitch_audit.py` now reads the Cycle425
+`requested_left_policy`, `effective_left_policy`, left-window, left-outlier,
+and read-terminal prefix proxy columns. It emits left-side analogs for the
+right-side audit fields, including chosen/shortest/longest left record IDs,
+truth statuses, prefix trimmed-extension proxy values, protein guidance
+classes, and left truth-safe/unsafe shortest-policy counters. Older right-only
+audit TSVs remain readable because missing left-policy fields default to the
+historical longest-left behavior.
+
+On the tiny Swiss-Prot smoke, Cycle426 keeps the Cycle425 replay FASTA
+byte-identical and runs the new summarizer on the Cycle425 left-policy audit.
+The summary has `2` stitch rows: one left-shortest group, one left-longest
+fallback group, `1` left outlier record, `0` left outlier truth-supported
+records, `1` left outlier truth-uncontained record, `1` left
+truth-safe-shortest group, and `0` left truth-unsafe-shortest groups. Headline
+strict path full/truth-contained recall remain `0.1250`, full+contained recall
+remains `1.0000`, mean coverage remains `0.992319`, precision remains
+`1.0000`, and uncontained/chimeric records remain `0`.
+
+The cycle-numbered performance table is
+`work/cycle426-left-stitch-audit-summary-smoke/cycle426_performance_summary.tsv`.
+Cycle416 is the traceable 10-cycle baseline for this report; Cycle425 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | left_audit_rows | left_effective_shortest_groups | left_effective_longest_groups | left_outlier_records | left_outlier_truth_supported_records | left_outlier_truth_uncontained_records | left_truth_safe_shortest_groups | left_truth_unsafe_shortest_groups | chosen_left_truth_supported_groups | right_truth_safe_shortest_groups | right_truth_unsafe_shortest_groups | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | replay_identical_to_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle416 | 416 | 10-cycle baseline | tiny Swiss-Prot contained terminal-overlap stitch smoke | stitch terminal-overlap partials and drop older records contained in the selected stitch | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 |  |  | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle425 | 425 | previous cycle | tiny Swiss-Prot left-terminal stitch-policy smoke | add conservative left-flank terminal-window policy for Swiss-Prot contained-base replay stitching; headline assembly unchanged | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 41 | 1 | 5 | 0.9909 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle426 | 426 | current cycle | tiny Swiss-Prot left-stitch audit-summary smoke | summarize left-flank contained-base stitch audit truth/proxy evidence; headline assembly unchanged | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | 2 | 1 | 1 | 1 | 0 | 1 | 1 | 0 | 2 | 0 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+
+Cycle426 verification commands:
+
+```bash
+python -m py_compile bench/summarize_swissprot_stitch_audit.py \
+  bench/test_summarize_swissprot_stitch_audit.py
+python -m unittest bench.test_summarize_swissprot_stitch_audit
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle426-left-stitch-audit-summary-smoke/mintx.left_stitch_audit_summary.replay.fa \
+  --out work/cycle426-left-stitch-audit-summary-smoke/mintx.left_stitch_audit_summary.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle426-left-stitch-audit-summary-smoke/mintx.left_stitch_audit_summary.per_transcript.tsv \
+  --per-record-out work/cycle426-left-stitch-audit-summary-smoke/mintx.left_stitch_audit_summary.per_record.tsv
+python bench/summarize_swissprot_stitch_audit.py \
+  --audit work/cycle425-left-terminal-stitch-policy-smoke/left_policy.stitch_audit.tsv \
+  --records work/cycle425-left-terminal-stitch-policy-smoke/left_policy.records.tsv \
+  --out work/cycle426-left-stitch-audit-summary-smoke/left_policy.stitch_audit.summary.tsv \
+  --records-out work/cycle426-left-stitch-audit-summary-smoke/left_policy.stitch_audit.records.tsv
+cmp -s work/cycle425-left-terminal-stitch-policy-smoke/mintx.left_terminal_stitch_policy.replay.fa \
+  work/cycle426-left-stitch-audit-summary-smoke/mintx.left_stitch_audit_summary.replay.fa
+python -m unittest bench.test_replay_swissprot_candidates \
+  bench.test_compare_swissprot_candidate_calibration \
+  bench.test_summarize_swissprot_candidate_summary \
+  bench.test_summarize_swissprot_stitch_audit
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle425 extends the Swiss-Prot contained-base replay stitcher to the left
 side. `bench/replay_swissprot_candidates.py` now accepts
 `--stitch-contained-base-flanks-left-policy` with the same

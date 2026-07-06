@@ -24,6 +24,17 @@ SUMMARY_FIELDS = [
     "chosen_right_truth_supported_groups",
     "chosen_right_truth_uncontained_groups",
     "unique_right_outlier_groups",
+    "left_effective_longest_groups",
+    "left_effective_shortest_groups",
+    "left_outlier_groups",
+    "left_outlier_records",
+    "left_outlier_truth_supported_records",
+    "left_outlier_truth_uncontained_records",
+    "left_truth_safe_shortest_groups",
+    "left_truth_unsafe_shortest_groups",
+    "chosen_left_truth_supported_groups",
+    "chosen_left_truth_uncontained_groups",
+    "unique_left_outlier_groups",
 ]
 
 RECORD_FIELDS = [
@@ -32,6 +43,35 @@ RECORD_FIELDS = [
     "candidate_records",
     "left_records",
     "right_records",
+    "left_span_bases",
+    "left_min_bases",
+    "left_max_bases",
+    "chosen_left_bases",
+    "requested_left_policy",
+    "effective_left_policy",
+    "left_window_min_bases",
+    "left_window_max_bases",
+    "left_record_ids",
+    "chosen_left_record_ids",
+    "shortest_left_record_ids",
+    "longest_left_record_ids",
+    "left_truth_statuses",
+    "chosen_left_truth_statuses",
+    "shortest_left_truth_statuses",
+    "longest_left_truth_statuses",
+    "left_outlier_records",
+    "left_outlier_record_ids",
+    "left_outlier_truth_statuses",
+    "left_outlier_truth_supported_records",
+    "left_outlier_truth_uncontained_records",
+    "left_truth_safe_shortest",
+    "left_truth_unsafe_shortest",
+    "chosen_left_read_terminal_prefix_trimmed_extension_bases",
+    "longest_left_read_terminal_prefix_trimmed_extension_bases",
+    "chosen_left_read_terminal_source_mean_cov",
+    "longest_left_read_terminal_source_mean_cov",
+    "chosen_left_protein_guidance_class",
+    "longest_left_protein_guidance_class",
     "right_span_bases",
     "right_min_bases",
     "right_max_bases",
@@ -55,6 +95,8 @@ RECORD_FIELDS = [
     "right_outlier_truth_uncontained_records",
     "truth_safe_shortest",
     "truth_unsafe_shortest",
+    "right_truth_safe_shortest",
+    "right_truth_unsafe_shortest",
     "chosen_right_read_terminal_suffix_trimmed_extension_bases",
     "longest_right_read_terminal_suffix_trimmed_extension_bases",
     "chosen_right_read_terminal_source_mean_cov",
@@ -89,32 +131,19 @@ def annotate_audit_row(
     row: dict[str, str],
     records_by_id: dict[str, dict[str, str]],
 ) -> dict[str, str]:
-    right_ids = split_list(row.get("right_record_ids", ""))
-    right_lengths = parse_int_list(row.get("right_bases", ""))
-    chosen_right = parse_int(row.get("chosen_right_bases", ""))
-    right_by_id = [(record_id, length) for record_id, length in zip(right_ids, right_lengths)]
-    shortest_len = min(right_lengths) if right_lengths else 0
-    longest_len = max(right_lengths) if right_lengths else 0
-    chosen_ids = [record_id for record_id, length in right_by_id if length == chosen_right]
-    shortest_ids = [record_id for record_id, length in right_by_id if length == shortest_len]
-    longest_ids = [record_id for record_id, length in right_by_id if length == longest_len]
-    outlier_ids = split_list(row.get("right_outlier_record_ids", ""))
-
-    chosen_statuses = truth_statuses(chosen_ids, records_by_id)
-    outlier_statuses = truth_statuses(outlier_ids, records_by_id)
-    outlier_supported = count_statuses(outlier_statuses, TRUTH_SUPPORTED_STATUSES)
-    outlier_uncontained = count_statuses(outlier_statuses, TRUTH_UNCONTAINED_STATUSES)
-    truth_safe_shortest = (
-        row.get("effective_right_policy", "") == "shortest"
-        and bool(outlier_ids)
-        and outlier_supported == 0
-        and outlier_uncontained == len(outlier_ids)
-        and count_statuses(chosen_statuses, TRUTH_SUPPORTED_STATUSES) > 0
+    left = flank_annotation(
+        row,
+        records_by_id,
+        side="left",
+        terminal_proxy_field="read_terminal_prefix_trimmed_extension_bases",
+        default_policy="longest",
     )
-    truth_unsafe_shortest = (
-        row.get("effective_right_policy", "") == "shortest"
-        and bool(outlier_ids)
-        and not truth_safe_shortest
+    right = flank_annotation(
+        row,
+        records_by_id,
+        side="right",
+        terminal_proxy_field="read_terminal_suffix_trimmed_extension_bases",
+        default_policy="longest",
     )
 
     return {
@@ -123,49 +152,97 @@ def annotate_audit_row(
         "candidate_records": row.get("candidate_records", ""),
         "left_records": row.get("left_records", ""),
         "right_records": row.get("right_records", ""),
-        "right_span_bases": str(max(longest_len - shortest_len, 0)),
-        "right_min_bases": row.get("right_min_bases", ""),
-        "right_max_bases": row.get("right_max_bases", ""),
-        "chosen_right_bases": row.get("chosen_right_bases", ""),
-        "requested_right_policy": row.get("requested_right_policy", ""),
-        "effective_right_policy": row.get("effective_right_policy", ""),
-        "right_window_min_bases": row.get("right_window_min_bases", ""),
-        "right_window_max_bases": row.get("right_window_max_bases", ""),
-        "right_record_ids": ",".join(right_ids),
-        "chosen_right_record_ids": ",".join(chosen_ids),
-        "shortest_right_record_ids": ",".join(shortest_ids),
-        "longest_right_record_ids": ",".join(longest_ids),
-        "right_truth_statuses": ",".join(truth_statuses(right_ids, records_by_id)),
-        "chosen_right_truth_statuses": ",".join(chosen_statuses),
-        "shortest_right_truth_statuses": ",".join(
+        **left,
+        **right,
+        "truth_safe_shortest": right["right_truth_safe_shortest"],
+        "truth_unsafe_shortest": right["right_truth_unsafe_shortest"],
+    }
+
+
+def flank_annotation(
+    row: dict[str, str],
+    records_by_id: dict[str, dict[str, str]],
+    *,
+    side: str,
+    terminal_proxy_field: str,
+    default_policy: str,
+) -> dict[str, str]:
+    ids = split_list(row.get(f"{side}_record_ids", ""))
+    lengths = parse_int_list(row.get(f"{side}_bases", ""))
+    chosen = parse_int(row.get(f"chosen_{side}_bases", ""))
+    by_id = [(record_id, length) for record_id, length in zip(ids, lengths)]
+    shortest_len = min(lengths) if lengths else 0
+    longest_len = max(lengths) if lengths else 0
+    chosen_ids = [record_id for record_id, length in by_id if length == chosen]
+    shortest_ids = [record_id for record_id, length in by_id if length == shortest_len]
+    longest_ids = [record_id for record_id, length in by_id if length == longest_len]
+    outlier_ids = split_list(row.get(f"{side}_outlier_record_ids", ""))
+    requested_policy = row.get(f"requested_{side}_policy", "") or default_policy
+    effective_policy = row.get(f"effective_{side}_policy", "") or default_policy
+
+    chosen_statuses = truth_statuses(chosen_ids, records_by_id)
+    outlier_statuses = truth_statuses(outlier_ids, records_by_id)
+    outlier_supported = count_statuses(outlier_statuses, TRUTH_SUPPORTED_STATUSES)
+    outlier_uncontained = count_statuses(outlier_statuses, TRUTH_UNCONTAINED_STATUSES)
+    truth_safe_shortest = (
+        effective_policy == "shortest"
+        and bool(outlier_ids)
+        and outlier_supported == 0
+        and outlier_uncontained == len(outlier_ids)
+        and count_statuses(chosen_statuses, TRUTH_SUPPORTED_STATUSES) > 0
+    )
+    truth_unsafe_shortest = (
+        effective_policy == "shortest"
+        and bool(outlier_ids)
+        and not truth_safe_shortest
+    )
+    proxy_label = "prefix" if side == "left" else "suffix"
+    return {
+        f"{side}_span_bases": str(max(longest_len - shortest_len, 0)),
+        f"{side}_min_bases": row.get(f"{side}_min_bases", "") or str(shortest_len),
+        f"{side}_max_bases": row.get(f"{side}_max_bases", "") or str(longest_len),
+        f"chosen_{side}_bases": row.get(f"chosen_{side}_bases", ""),
+        f"requested_{side}_policy": requested_policy,
+        f"effective_{side}_policy": effective_policy,
+        f"{side}_window_min_bases": row.get(f"{side}_window_min_bases", ""),
+        f"{side}_window_max_bases": row.get(f"{side}_window_max_bases", ""),
+        f"{side}_record_ids": ",".join(ids),
+        f"chosen_{side}_record_ids": ",".join(chosen_ids),
+        f"shortest_{side}_record_ids": ",".join(shortest_ids),
+        f"longest_{side}_record_ids": ",".join(longest_ids),
+        f"{side}_truth_statuses": ",".join(truth_statuses(ids, records_by_id)),
+        f"chosen_{side}_truth_statuses": ",".join(chosen_statuses),
+        f"shortest_{side}_truth_statuses": ",".join(
             truth_statuses(shortest_ids, records_by_id)
         ),
-        "longest_right_truth_statuses": ",".join(
+        f"longest_{side}_truth_statuses": ",".join(
             truth_statuses(longest_ids, records_by_id)
         ),
-        "right_outlier_records": row.get("right_outlier_records", ""),
-        "right_outlier_record_ids": ",".join(outlier_ids),
-        "right_outlier_truth_statuses": ",".join(outlier_statuses),
-        "right_outlier_truth_supported_records": str(outlier_supported),
-        "right_outlier_truth_uncontained_records": str(outlier_uncontained),
-        "truth_safe_shortest": bool_text(truth_safe_shortest),
-        "truth_unsafe_shortest": bool_text(truth_unsafe_shortest),
-        "chosen_right_read_terminal_suffix_trimmed_extension_bases": join_record_field(
-            chosen_ids, records_by_id, "read_terminal_suffix_trimmed_extension_bases"
+        f"{side}_outlier_records": row.get(f"{side}_outlier_records", "") or str(
+            len(outlier_ids)
         ),
-        "longest_right_read_terminal_suffix_trimmed_extension_bases": join_record_field(
-            longest_ids, records_by_id, "read_terminal_suffix_trimmed_extension_bases"
+        f"{side}_outlier_record_ids": ",".join(outlier_ids),
+        f"{side}_outlier_truth_statuses": ",".join(outlier_statuses),
+        f"{side}_outlier_truth_supported_records": str(outlier_supported),
+        f"{side}_outlier_truth_uncontained_records": str(outlier_uncontained),
+        f"{side}_truth_safe_shortest": bool_text(truth_safe_shortest),
+        f"{side}_truth_unsafe_shortest": bool_text(truth_unsafe_shortest),
+        f"chosen_{side}_read_terminal_{proxy_label}_trimmed_extension_bases": (
+            join_record_field(chosen_ids, records_by_id, terminal_proxy_field)
         ),
-        "chosen_right_read_terminal_source_mean_cov": join_record_field(
+        f"longest_{side}_read_terminal_{proxy_label}_trimmed_extension_bases": (
+            join_record_field(longest_ids, records_by_id, terminal_proxy_field)
+        ),
+        f"chosen_{side}_read_terminal_source_mean_cov": join_record_field(
             chosen_ids, records_by_id, "read_terminal_source_mean_cov"
         ),
-        "longest_right_read_terminal_source_mean_cov": join_record_field(
+        f"longest_{side}_read_terminal_source_mean_cov": join_record_field(
             longest_ids, records_by_id, "read_terminal_source_mean_cov"
         ),
-        "chosen_right_protein_guidance_class": join_record_field(
+        f"chosen_{side}_protein_guidance_class": join_record_field(
             chosen_ids, records_by_id, "protein_guidance_class"
         ),
-        "longest_right_protein_guidance_class": join_record_field(
+        f"longest_{side}_protein_guidance_class": join_record_field(
             longest_ids, records_by_id, "protein_guidance_class"
         ),
     }
@@ -173,6 +250,9 @@ def annotate_audit_row(
 
 def summarize_rows(rows: list[dict[str, str]]) -> dict[str, str]:
     outlier_rows = [row for row in rows if parse_int(row.get("right_outlier_records", "")) > 0]
+    left_outlier_rows = [
+        row for row in rows if parse_int(row.get("left_outlier_records", "")) > 0
+    ]
     return {
         "rows": str(len(rows)),
         "effective_longest_groups": str(
@@ -225,6 +305,57 @@ def summarize_rows(rows: list[dict[str, str]]) -> dict[str, str]:
         ),
         "unique_right_outlier_groups": str(
             sum(1 for row in rows if parse_int(row.get("right_outlier_records", "")) == 1)
+        ),
+        "left_effective_longest_groups": str(
+            sum(1 for row in rows if row.get("effective_left_policy") == "longest")
+        ),
+        "left_effective_shortest_groups": str(
+            sum(1 for row in rows if row.get("effective_left_policy") == "shortest")
+        ),
+        "left_outlier_groups": str(len(left_outlier_rows)),
+        "left_outlier_records": str(
+            sum(parse_int(row.get("left_outlier_records", "")) for row in rows)
+        ),
+        "left_outlier_truth_supported_records": str(
+            sum(
+                parse_int(row.get("left_outlier_truth_supported_records", ""))
+                for row in rows
+            )
+        ),
+        "left_outlier_truth_uncontained_records": str(
+            sum(
+                parse_int(row.get("left_outlier_truth_uncontained_records", ""))
+                for row in rows
+            )
+        ),
+        "left_truth_safe_shortest_groups": str(
+            sum(1 for row in rows if row.get("left_truth_safe_shortest") == "true")
+        ),
+        "left_truth_unsafe_shortest_groups": str(
+            sum(1 for row in rows if row.get("left_truth_unsafe_shortest") == "true")
+        ),
+        "chosen_left_truth_supported_groups": str(
+            sum(
+                1
+                for row in rows
+                if any(
+                    status in TRUTH_SUPPORTED_STATUSES
+                    for status in split_list(row.get("chosen_left_truth_statuses", ""))
+                )
+            )
+        ),
+        "chosen_left_truth_uncontained_groups": str(
+            sum(
+                1
+                for row in rows
+                if any(
+                    status in TRUTH_UNCONTAINED_STATUSES
+                    for status in split_list(row.get("chosen_left_truth_statuses", ""))
+                )
+            )
+        ),
+        "unique_left_outlier_groups": str(
+            sum(1 for row in rows if parse_int(row.get("left_outlier_records", "")) == 1)
         ),
     }
 

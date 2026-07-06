@@ -92,6 +92,99 @@ class SummarizeSwissProtStitchAuditTest(unittest.TestCase):
                 "truth_contained",
             )
 
+    def test_joins_truth_and_proxy_fields_for_left_shortest_outlier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit = root / "audit.tsv"
+            audit.write_text(
+                "base_id\tbase_bases\tcandidate_records\tleft_records\tright_records\t"
+                "left_record_ids\tright_record_ids\tleft_bases\tright_bases\t"
+                "left_min_bases\tleft_max_bases\tchosen_left_bases\t"
+                "chosen_right_bases\tright_min_bases\tright_max_bases\t"
+                "requested_left_policy\teffective_left_policy\t"
+                "requested_right_policy\teffective_right_policy\t"
+                "left_window_min_bases\tleft_window_max_bases\t"
+                "right_window_min_bases\tright_window_max_bases\t"
+                "stitched_record_id\tstitched_bases\tstitched_added_bases\t"
+                "replaced_records\treplaced_record_ids\tleft_outlier_records\t"
+                "left_outlier_record_ids\tleft_outlier_record_bases\t"
+                "right_outlier_records\tright_outlier_record_ids\t"
+                "right_outlier_record_bases\n"
+                "base_left_safe\t100\t3\t2\t1\tl_good,l_bad\tr1\t6,9\t8\t"
+                "6\t9\t6\t8\t8\t8\tshortest-if-terminal-window\tshortest\t"
+                "longest\tlongest\t5\t10\t0\t0\tstitch_base_left_safe\t"
+                "114\t5\t3\tl_good,l_bad,r1\t1\tl_bad\t109\t0\t\t0\n"
+                "base_left_long\t120\t3\t2\t1\tl_short,l_long\tr2\t5,8\t7\t"
+                "5\t8\t8\t7\t7\t7\tshortest-if-terminal-window\tlongest\t"
+                "longest\tlongest\t5\t10\t0\t0\tstitch_base_left_long\t"
+                "135\t8\t3\tl_short,l_long,r2\t0\t\t0\t0\t\t0\n"
+            )
+            records = root / "records.tsv"
+            records.write_text(
+                "record_id\ttruth_status\tprotein_guidance_class\t"
+                "read_terminal_prefix_trimmed_extension_bases\t"
+                "read_terminal_source_mean_cov\n"
+                "l_good\ttruth_contained\tstrong_unique\t6\t11.0\n"
+                "l_bad\tuncontained\tstrong_unique\t9\t11.0\n"
+                "l_short\ttruth_contained\tstrong_unique\t5\t9.0\n"
+                "l_long\ttruth_contained\tstrong_unique\t8\t9.0\n"
+            )
+            summary = root / "summary.tsv"
+            out_records = root / "records_out.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--audit",
+                    str(audit),
+                    "--records",
+                    str(records),
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(out_records),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["rows"], "2")
+            self.assertEqual(summary_row["left_effective_shortest_groups"], "1")
+            self.assertEqual(summary_row["left_effective_longest_groups"], "1")
+            self.assertEqual(summary_row["left_outlier_records"], "1")
+            self.assertEqual(summary_row["left_outlier_truth_uncontained_records"], "1")
+            self.assertEqual(summary_row["left_truth_safe_shortest_groups"], "1")
+            self.assertEqual(summary_row["left_truth_unsafe_shortest_groups"], "0")
+
+            by_base = {row["base_id"]: row for row in read_tsv(out_records)}
+            self.assertEqual(
+                by_base["base_left_safe"]["chosen_left_record_ids"],
+                "l_good",
+            )
+            self.assertEqual(
+                by_base["base_left_safe"]["longest_left_record_ids"],
+                "l_bad",
+            )
+            self.assertEqual(
+                by_base["base_left_safe"]["left_outlier_truth_statuses"],
+                "uncontained",
+            )
+            self.assertEqual(
+                by_base["base_left_safe"]["left_truth_safe_shortest"],
+                "true",
+            )
+            self.assertEqual(
+                by_base["base_left_safe"][
+                    "chosen_left_read_terminal_prefix_trimmed_extension_bases"
+                ],
+                "6",
+            )
+            self.assertEqual(
+                by_base["base_left_long"]["longest_left_truth_statuses"],
+                "truth_contained",
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
