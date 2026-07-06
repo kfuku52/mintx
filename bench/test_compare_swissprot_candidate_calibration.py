@@ -278,7 +278,13 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             args.mintx_swissprot_candidate_replay_require_recommendation = True
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks = True
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy = (
-                "shortest"
+                "shortest-if-window"
+            )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_min_bases = (
+                15
+            )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_max_bases = (
+                30
             )
             args.mintx_swissprot_candidate_fasta = []
 
@@ -300,7 +306,15 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 "top_query_cover_fraction>=1.000000",
             )
             self.assertIn(
-                "--stitch-contained-base-flanks-right-policy shortest",
+                "--stitch-contained-base-flanks-right-policy shortest-if-window",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-right-window-min-bases 15",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-right-window-max-bases 30",
                 replay_result["swissprot_candidate_replay_command"],
             )
             self.assertEqual(

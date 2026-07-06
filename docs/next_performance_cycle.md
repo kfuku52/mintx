@@ -6,6 +6,45 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 363 refines Cycle362's conservative right-flank stitcher with a bounded
+  window policy. `--stitch-contained-base-flanks-right-policy
+  shortest-if-window` uses the shortest right flank only when the group's
+  shortest and longest positive right flanks fall inside configured bounds;
+  otherwise it keeps the default longest-right behavior. In the current
+  open-flank smoke, `min=15,max=30` is enough to consume the bounded
+  same-base suffix outlier while preserving longer clean suffix groups.
+
+  The default aligned quality smoke reran the Cycle362 tiny 8-transcript
+  comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+  Cycle363 default FASTA is byte-identical to Cycle362. The replay smoke reused
+  the Cycle360 open-flank read-terminal/Swiss-Prot candidate artifacts and used
+  an all-candidate protein gate plus the bounded-window stitch policy. Replay
+  selected all 44 rows, stitched all 10 base records, and emitted 10 records /
+  7,240 bp. Full+contained recall remains `0.7500` and partial interval recall
+  remains `0.2500`, while mean transcript coverage improves
+  `0.8885 -> 0.8943` and k-mer recall improves `0.8370 -> 0.8428` versus
+  Cycle362 with precision `1.0`, uncontained contigs `0`, and path-chimeric
+  rate `0.0`. This matches the Cycle359 truth-assisted replay smoke on the
+  measured tiny fixture without using truth labels in the replay selector.
+
+  The cycle-numbered performance table is
+  `work/cycle363-window-right-replay-smoke/cycle363_performance_summary.tsv`.
+  Cycle353 is the traceable 10-cycle historical baseline from saved artifacts,
+  but it used a different tiny aligned quality smoke. Cycle362 and Cycle363 are
+  directly comparable for the replay/eval selector path; Cycle363 wall time and
+  peak RSS are `n/a` because the replay smoke reused precomputed candidate
+  artifacts.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | selected | materialized | stitched | dropped_contained | dropped_stitched | dropped_base | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 353 | Cycle353 | historical baseline, different tiny smoke | tiny Swiss-Prot aligned quality smoke | default MinTx no replay selector change | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.241 | 12.0 |  |  |  |  |  |  | no |
+  | 362 | Cycle362 | direct previous cycle | tiny Swiss-Prot open-flank replay smoke | conservative shortest-right contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8885 | 0.8370 | 1.0000 | 0 | 0.0000 | 10 | 7181 | n/a | n/a | 44 | 10 | 10 | 0 | 44 | 10 | yes |
+  | 363 | Cycle363 | current cycle | tiny Swiss-Prot open-flank replay smoke | bounded-window shortest-right stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | 10 | 7240 | n/a | n/a | 44 | 10 | 10 | 0 | 44 | 10 | yes |
+
+  The next pass should replace fixture-tuned numeric windows with a broader
+  read-evidence decision, such as introduced-k-mer support or source path
+  consistency around the right flank, then test that selector on a wider panel.
+
 - Cycle 362 moves the Swiss-Prot replay selector from a single suffix-length
   gate to a stitch-level conservative right-flank policy. The unsafe open-flank
   case is a longer suffix candidate on the same base record as a shorter

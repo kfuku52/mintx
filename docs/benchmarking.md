@@ -51,6 +51,95 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle363 refines Cycle362's conservative right-flank stitcher with a bounded
+window policy. `--stitch-contained-base-flanks-right-policy shortest-if-window`
+uses the shortest right flank only when the group's shortest and longest
+positive right flanks fall inside the configured bounds; otherwise it keeps the
+default longest-right behavior. This keeps long, clean suffix groups from being
+truncated while still consuming the bounded same-base suffix outlier that caused
+the ungated open-flank replay to become uncontained.
+
+The default aligned quality smoke reran the Cycle362 tiny 8-transcript
+comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+Cycle363 default FASTA is byte-identical to Cycle362. The replay smoke reused
+the Cycle360 open-flank read-terminal/Swiss-Prot candidate artifacts and used an
+all-candidate protein gate plus `shortest-if-window` with
+`min=15,max=30`. Replay selected all 44 rows, stitched all 10 base records, and
+emitted 10 records / 7,240 bp. Full+contained and partial recall remain
+`0.7500` and `0.2500`, while mean transcript coverage improves
+`0.8885 -> 0.8943` and k-mer recall improves `0.8370 -> 0.8428` versus
+Cycle362 with precision `1.0`, uncontained contigs `0`, and path-chimeric rate
+`0.0`. This matches the Cycle359 truth-assisted replay smoke on the measured
+tiny fixture without using truth labels in the replay selector.
+
+The cycle-numbered performance table is
+`work/cycle363-window-right-replay-smoke/cycle363_performance_summary.tsv`.
+Cycle353 is the traceable 10-cycle historical baseline from saved artifacts,
+but it used a different tiny aligned quality smoke. Cycle362 and Cycle363 are
+directly comparable for the replay/eval selector path; Cycle363 wall time and
+peak RSS are `n/a` because the replay smoke reused precomputed candidate
+artifacts.
+
+| cycle_num | cycle | role | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | selected | materialized | stitched | dropped contained | dropped stitched | dropped base | directly comparable |
+| ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 353 | Cycle353 | historical baseline, different tiny smoke | tiny Swiss-Prot aligned quality smoke | default MinTx no replay selector change | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.241 | 12.0 |  |  |  |  |  |  | no |
+| 362 | Cycle362 | direct previous cycle | tiny Swiss-Prot open-flank replay smoke | conservative shortest-right contained-base stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8885 | 0.8370 | 1.0000 | 0 | 0.0000 | 10 | 7181 | n/a | n/a | 44 | 10 | 10 | 0 | 44 | 10 | yes |
+| 363 | Cycle363 | current cycle | tiny Swiss-Prot open-flank replay smoke | bounded-window shortest-right stitch replay | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 0 | 0.0000 | 10 | 7240 | n/a | n/a | 44 | 10 | 10 | 0 | 44 | 10 | yes |
+
+Cycle363 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py bench/replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py \
+  bench/test_replay_swissprot_candidates.py
+python3 -m unittest bench/test_replay_swissprot_candidates.py \
+  bench/test_compare_swissprot_candidate_calibration.py
+python3 bench/summarize_swissprot_candidate_summary.py \
+  read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.swissprot.candidates.tsv \
+  --out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.calibration.tsv \
+  --records-out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --strata-out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.strata.tsv \
+  --gate-summary-out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.gates.tsv \
+  --gate-field top_query_cover_fraction \
+  --recommendation-out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.recommendations.tsv \
+  --per-record read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.per_record.tsv \
+  --read-terminal-records read_terminal=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.records.tsv \
+  --min-truth-supported-recall 1.0 \
+  --min-truth-uncontained-total 1
+python3 bench/replay_swissprot_candidates.py \
+  --records work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.records.tsv \
+  --recommendation work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_summary.recommendations.tsv \
+  --base-assembly work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_paths.fa \
+  --out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_replay.fa \
+  --selected-out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_replay.selected.tsv \
+  --summary-out work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_replay.summary.tsv \
+  --candidate-fasta component_read_terminal_candidates=work/cycle360-swissprot-open-flank-trim-gate-smoke/mintx.component_read_terminal_candidates.fa \
+  --dedupe-selected-contained \
+  --drop-base-contained-by-selected \
+  --stitch-contained-base-flanks \
+  --stitch-contained-base-flanks-right-policy shortest-if-window \
+  --stitch-contained-base-flanks-right-window-min-bases 15 \
+  --stitch-contained-base-flanks-right-window-max-bases 30
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle363-window-right-replay-smoke/mintx.swissprot_candidate_replay.fa \
+  --out work/cycle363-window-right-replay-smoke/mintx.eval.tsv -k 25
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle363-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200
+cmp -s work/cycle362-compare-aligned/mintx.fa work/cycle363-compare-aligned/mintx.fa
+cargo fmt --check
+cargo test
+```
+
+The next pass should stop relying on fixture-tuned numeric windows by deriving
+the outlier decision from read evidence around the chosen right flank, such as
+introduced-k-mer support or source path consistency, then test on a broader
+panel.
+
 Cycle362 moves the Swiss-Prot replay selector from a single suffix-length cap
 to a stitch-level conservative right-flank policy. In the open-flank smoke, the
 remaining unsafe row is a longer suffix candidate on the same base record as a

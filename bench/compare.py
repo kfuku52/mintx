@@ -795,11 +795,30 @@ def main() -> int:
     )
     parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy",
-        choices=["longest", "shortest"],
+        choices=["longest", "shortest", "shortest-if-window"],
         default="longest",
         help=(
             "right-flank choice for Swiss-Prot contained-base replay stitching; "
-            "shortest is conservative and consumes longer right-flank outliers"
+            "shortest is conservative and shortest-if-window only becomes "
+            "conservative within a configured right-flank length window"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-window-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum shortest right-flank length for shortest-if-window "
+            "Swiss-Prot replay stitching"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-window-max-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum longest right-flank length for shortest-if-window "
+            "Swiss-Prot replay stitching"
         ),
     )
     parser.add_argument(
@@ -5933,6 +5952,30 @@ def run_swissprot_candidate_replay(
                     right_policy,
                 ]
             )
+            min_bases = getattr(
+                args,
+                "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_min_bases",
+                0,
+            )
+            max_bases = getattr(
+                args,
+                "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_window_max_bases",
+                0,
+            )
+            if min_bases:
+                cmd.extend(
+                    [
+                        "--stitch-contained-base-flanks-right-window-min-bases",
+                        str(min_bases),
+                    ]
+                )
+            if max_bases:
+                cmd.extend(
+                    [
+                        "--stitch-contained-base-flanks-right-window-max-bases",
+                        str(max_bases),
+                    ]
+                )
     result["swissprot_candidate_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:

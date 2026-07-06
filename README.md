@@ -125,7 +125,11 @@ one longer replay candidate.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy shortest`
 uses a conservative right-flank selector that keeps the shortest positive right
 flank and consumes longer right-flank outliers before contained-candidate
-deduplication. For benchmark calibration runs,
+deduplication. `shortest-if-window` applies that conservative choice only when
+the group's shortest and longest right flanks fit the configured
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-window-min-bases`
+and `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-window-max-bases`
+thresholds. For benchmark calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty
 floor so the stitcher can see complementary terminal flanks; it does not loosen

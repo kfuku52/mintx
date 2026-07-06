@@ -110,11 +110,30 @@ def main() -> int:
     )
     parser.add_argument(
         "--stitch-contained-base-flanks-right-policy",
-        choices=["longest", "shortest"],
+        choices=["longest", "shortest", "shortest-if-window"],
         default="longest",
         help=(
-            "right-flank choice for contained-base stitching; shortest is a "
-            "conservative mode that consumes longer right-flank outliers"
+            "right-flank choice for contained-base stitching; shortest consumes "
+            "longer right-flank outliers, and shortest-if-window does so only "
+            "when right-flank lengths fit the configured window"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-right-window-min-bases",
+        type=int,
+        default=0,
+        help=(
+            "minimum shortest right-flank length for shortest-if-window; "
+            "0 disables the lower bound"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-right-window-max-bases",
+        type=int,
+        default=0,
+        help=(
+            "maximum longest right-flank length for shortest-if-window; "
+            "0 disables the upper bound"
         ),
     )
     args = parser.parse_args()
@@ -241,7 +260,10 @@ def write_outputs(
         "stitch_contained_base_flanks_right_policy",
         "longest",
     )
-    stitch_before_dedupe = stitch_enabled and stitch_right_policy == "shortest"
+    stitch_before_dedupe = stitch_enabled and stitch_right_policy in {
+        "shortest",
+        "shortest-if-window",
+    }
     materialized, selected_drop_summary = materialize_selected_records(
         selected,
         dedupe_contained=(
@@ -254,6 +276,16 @@ def write_outputs(
         base_records,
         stitch=stitch_enabled,
         right_policy=stitch_right_policy,
+        right_window_min_bases=getattr(
+            args,
+            "stitch_contained_base_flanks_right_window_min_bases",
+            0,
+        ),
+        right_window_max_bases=getattr(
+            args,
+            "stitch_contained_base_flanks_right_window_max_bases",
+            0,
+        ),
     )
     if stitch_before_dedupe and getattr(args, "dedupe_selected_contained", False):
         materialized, selected_drop_summary = materialize_selected_records(
@@ -347,6 +379,8 @@ def stitch_selected_contained_base_flanks(
     *,
     stitch: bool,
     right_policy: str = "longest",
+    right_window_min_bases: int = 0,
+    right_window_max_bases: int = 0,
 ) -> tuple[list[dict[str, str]], dict[str, str]]:
     summary = {
         "stitched_selected_records": "0",
@@ -383,6 +417,8 @@ def stitch_selected_contained_base_flanks(
             base_sequence,
             group,
             right_policy=right_policy,
+            right_window_min_bases=right_window_min_bases,
+            right_window_max_bases=right_window_max_bases,
         )
         if stitched is None:
             continue
@@ -427,6 +463,8 @@ def stitch_group_for_base(
     group: list[tuple[int, dict[str, str], str, str, str]],
     *,
     right_policy: str = "longest",
+    right_window_min_bases: int = 0,
+    right_window_max_bases: int = 0,
 ) -> tuple[int, dict[str, str], list[tuple[int, dict[str, str], str]]] | None:
     if len(group) < 2:
         return None
@@ -443,16 +481,22 @@ def stitch_group_for_base(
     if not left_group or not right_group:
         return None
     left = max((left for _index, _row, _sequence, left in left_group), key=len)
-    if right_policy == "longest":
+    effective_right_policy = effective_stitch_right_policy(
+        right_policy,
+        [right for _index, _row, _sequence, right in right_group],
+        right_window_min_bases=right_window_min_bases,
+        right_window_max_bases=right_window_max_bases,
+    )
+    if effective_right_policy == "longest":
         right = max((right for _index, _row, _sequence, right in right_group), key=len)
-    elif right_policy == "shortest":
+    elif effective_right_policy == "shortest":
         right = min((right for _index, _row, _sequence, right in right_group), key=len)
     else:
-        raise SystemExit(f"unsupported stitch right-flank policy: {right_policy}")
+        raise SystemExit(f"unsupported stitch right-flank policy: {effective_right_policy}")
     if not left or not right:
         return None
     stitched_sequence = left + base_sequence + right
-    if right_policy == "longest":
+    if effective_right_policy == "longest":
         required_sequences = [
             sequence for _index, _row, sequence, _left, _right in group
         ]
@@ -477,7 +521,7 @@ def stitch_group_for_base(
         out.get("filter_expression", ""),
         "stitch_contained_base_flanks",
     )
-    if right_policy == "shortest":
+    if effective_right_policy == "shortest":
         replaced = [
             (index, row, sequence)
             for index, row, sequence, _left, _right in group
@@ -489,6 +533,28 @@ def stitch_group_for_base(
             if sequence in stitched_sequence
         ]
     return first_index, out, replaced
+
+
+def effective_stitch_right_policy(
+    right_policy: str,
+    rights: list[str],
+    *,
+    right_window_min_bases: int = 0,
+    right_window_max_bases: int = 0,
+) -> str:
+    if right_policy in {"longest", "shortest"}:
+        return right_policy
+    if right_policy != "shortest-if-window":
+        raise SystemExit(f"unsupported stitch right-flank policy: {right_policy}")
+    if not rights:
+        return "longest"
+    min_right = min(len(right) for right in rights)
+    max_right = max(len(right) for right in rights)
+    if right_window_min_bases > 0 and min_right < right_window_min_bases:
+        return "longest"
+    if right_window_max_bases > 0 and max_right > right_window_max_bases:
+        return "longest"
+    return "shortest"
 
 
 def renumber_selected_records(selected: list[dict[str, str]]) -> list[dict[str, str]]:
