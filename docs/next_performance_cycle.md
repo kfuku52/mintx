@@ -6,6 +6,39 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 382 moves the Cycle381 full-status mate-chain evidence into the
+  Swiss-Prot calibration layer. `bench/summarize_swissprot_candidate_summary.py`
+  now accepts `--mate-chain-records LABEL=PATH`, joins mate-chain metadata by
+  `output_id`, emits `mate_chain_*` record columns, reports
+  `mate_chain_full_status`, and includes mate-chain numeric fields in gate
+  audits. This lets protein-guided filtering see chain length, compaction,
+  source-candidate count, and whether the candidate came from a residual
+  full-status terminal target.
+
+  The Cycle382 smoke used the Cycle381 full-status mate-chain FASTA with a tiny
+  local Swiss-Prot-compatible protein database, so no network DB download was
+  needed. DIAMOND/Swiss-Prot annotation produced six candidate rows; all six
+  joined to mate-chain records, all six were `mate_chain_full_status=true`, and
+  all six had strong-unique protein evidence in the tiny smoke. The bridge
+  selector still materializes no bridge, so assembly metrics remain unchanged
+  from Cycle381. This cycle is the protein-guided gating handoff needed before
+  loosening tx8 mate-chain bridge selection.
+
+  The cycle-numbered performance table is
+  `work/cycle382-full-status-matechain-swissprot-smoke/cycle382_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | full_status_mate_chains | swissprot_candidate_rows | swissprot_hits | swissprot_strong_unique | swissprot_full_status_records | median_query_cover | ready_bridge_rows | selected_bridge_rows | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 372 | Cycle372 | 10-cycle historical baseline | tiny Swiss-Prot recursive terminal-extension smoke | recursive terminal extensions with positive margins | 0.7500 | 0.2500 | 0.8750 | 0.9343 | 0.8966 | 1.0000 | 0 | 0.0000 | 11 | 8469 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 381 | Cycle381 | direct previous cycle | tiny Swiss-Prot guarded full-residual pair-window smoke | full-status pair-window/mate-chain evidence lineage | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | 6 | n/a | n/a | n/a | n/a | n/a | 0 | 0 | yes |
+  | 382 | Cycle382 | current cycle | tiny Swiss-Prot full-status mate-chain annotation smoke | mate-chain metadata joined into Swiss-Prot calibration | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | 6 | 6 | 6 | 6 | 6 | 0.960000 | 0 | 0 | yes |
+
+  Next, use `mate_chain_full_status`, `protein_guidance_class`,
+  `top_query_cover_fraction`, and mate-chain structure fields to rank only the
+  tx8 full-status candidates, then relax the graph bridge selector for
+  protein-supported mate-chain evidence while keeping the current uncontained
+  and chimeric guards.
+
 - Cycle 381 keeps the Swiss-Prot/protein-guided fullization path diagnostic but
   makes the residual full-status evidence traceable across the read-pair
   surfaces. `bench/probe_partial_terminal_pair_windows.py` now preserves the

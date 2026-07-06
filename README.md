@@ -77,6 +77,13 @@ as `target_status`; mate-sequence and mate-chain candidate TSV/FASTA outputs
 carry the joined `target_statuses` lineage. This lets protein-guided
 calibration focus on candidates derived from residual full-status terminal gaps
 without mixing them with ordinary partial targets.
+When summarizing Swiss-Prot candidate hits, pass
+`--mate-chain-records LABEL=PATH` to
+`bench/summarize_swissprot_candidate_summary.py` to join mate-chain status,
+source-candidate count, overlap, chain length, compaction, and
+`target_statuses` into the calibration records. Joined fields use the
+`mate_chain_` prefix, including `mate_chain_full_status` for full-status
+terminal-gap candidates.
 
 Use `bench/summarize_swissprot_candidate_summary.py` to join those candidate
 summary rows with `bench/evaluate_sim.py --per-record-out` labels, write

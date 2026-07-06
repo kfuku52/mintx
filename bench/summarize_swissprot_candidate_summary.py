@@ -29,6 +29,10 @@ DEFAULT_GATE_FIELDS = [
     "top_subject_span_aa",
     "read_terminal_prefix_trimmed_extension_bases",
     "read_terminal_suffix_trimmed_extension_bases",
+    "mate_chain_source_candidate_count",
+    "mate_chain_min_overlap_bases",
+    "mate_chain_chain_bases",
+    "mate_chain_compacted_bases",
 ]
 
 READ_TERMINAL_RECORD_FIELDS = [
@@ -76,6 +80,32 @@ READ_TERMINAL_RECORD_OUTPUT_FIELDS = [
     + READ_TERMINAL_DERIVED_RECORD_FIELDS
 ]
 
+MATE_CHAIN_RECORD_FIELDS = [
+    "status",
+    "label",
+    "gene_id",
+    "transcripts",
+    "guard_roles",
+    "target_statuses",
+    "source_candidate_ids",
+    "source_candidate_count",
+    "overlap_profile",
+    "min_overlap_bases",
+    "source_bases",
+    "chain_bases",
+    "compacted_bases",
+    "sequence_md5",
+    "selection_reason",
+]
+MATE_CHAIN_RECORD_PREFIX = "mate_chain_"
+MATE_CHAIN_DERIVED_RECORD_FIELDS = [
+    "full_status",
+]
+MATE_CHAIN_RECORD_OUTPUT_FIELDS = [
+    f"{MATE_CHAIN_RECORD_PREFIX}{field}" for field in MATE_CHAIN_RECORD_FIELDS
+    + MATE_CHAIN_DERIVED_RECORD_FIELDS
+]
+
 CANDIDATE_INPUT_FIELDS = [
     "label",
     "query_id",
@@ -108,6 +138,7 @@ RECORD_FIELDS = [
     "record_id",
     *[field for field in CANDIDATE_INPUT_FIELDS if field not in {"label", "query_id"}],
     *READ_TERMINAL_RECORD_OUTPUT_FIELDS,
+    *MATE_CHAIN_RECORD_OUTPUT_FIELDS,
     "truth_status",
     "truth_class",
     "truth_length",
@@ -125,6 +156,8 @@ SUMMARY_FIELDS = [
     "rows",
     "records_with_hits",
     "no_hit_records",
+    "mate_chain_records",
+    "mate_chain_full_status_records",
     "strong_unique_records",
     "ambiguous_top_hit_records",
     "discordant_hsps_records",
@@ -243,6 +276,15 @@ def main() -> int:
             "non-truth diagnostic fields are joined by candidate id"
         ),
     )
+    parser.add_argument(
+        "--mate-chain-records",
+        action="append",
+        default=[],
+        help=(
+            "partial terminal mate-chain TSV as LABEL=PATH; chain metrics and "
+            "target_statuses are joined by output id"
+        ),
+    )
     parser.add_argument("--gate-summary-out", help="numeric gate audit TSV")
     parser.add_argument(
         "--gate-field",
@@ -295,6 +337,11 @@ def main() -> int:
             rows,
             read_read_terminal_record_specs(args.read_terminal_records),
         )
+    if args.mate_chain_records:
+        annotate_mate_chain_records(
+            rows,
+            read_mate_chain_record_specs(args.mate_chain_records),
+        )
 
     write_tsv(Path(args.out), build_summary_rows(grouped), SUMMARY_FIELDS)
     if args.records_out:
@@ -343,6 +390,8 @@ def read_candidate_summary(path: Path, run_label: str) -> list[dict[str, str]]:
             record["candidate_label"] = row.get("label", "")
             record["record_id"] = row.get("query_id", "")
             for field in READ_TERMINAL_RECORD_OUTPUT_FIELDS:
+                record[field] = ""
+            for field in MATE_CHAIN_RECORD_OUTPUT_FIELDS:
                 record[field] = ""
             record["truth_status"] = ""
             record["truth_class"] = "unknown"
@@ -410,6 +459,53 @@ def annotate_read_terminal_derived_fields(row: dict[str, str]) -> None:
     row["read_terminal_suffix_trimmed_extension_bases"] = (
         trimmed if side == "suffix" else "0"
     )
+
+
+def read_mate_chain_record_specs(
+    specs: list[str],
+) -> tuple[dict[tuple[str, str], dict[str, str]], dict[str, dict[str, str] | None]]:
+    label_index: dict[tuple[str, str], dict[str, str]] = {}
+    record_index: dict[str, dict[str, str] | None] = {}
+    for spec in specs:
+        label, path = parse_input_spec(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                record_id = row.get("output_id", "") or row.get("record_id", "")
+                if not record_id:
+                    continue
+                label_index[(label, record_id)] = row
+                if record_id in record_index:
+                    record_index[record_id] = None
+                else:
+                    record_index[record_id] = row
+    return label_index, record_index
+
+
+def annotate_mate_chain_records(
+    rows: list[dict[str, str]],
+    mate_chain_rows: tuple[
+        dict[tuple[str, str], dict[str, str]],
+        dict[str, dict[str, str] | None],
+    ],
+) -> None:
+    label_index, record_index = mate_chain_rows
+    for row in rows:
+        record_id = row["record_id"]
+        annotation = label_index.get((row["run_label"], record_id))
+        if annotation is None:
+            annotation = label_index.get((row["candidate_label"], record_id))
+        if annotation is None:
+            annotation = record_index.get(record_id)
+        if annotation is None:
+            continue
+        for field in MATE_CHAIN_RECORD_FIELDS:
+            row[f"{MATE_CHAIN_RECORD_PREFIX}{field}"] = annotation.get(field, "")
+        annotate_mate_chain_derived_fields(row)
+
+
+def annotate_mate_chain_derived_fields(row: dict[str, str]) -> None:
+    statuses = set(row.get("mate_chain_target_statuses", "").split(";"))
+    row["mate_chain_full_status"] = str("full" in statuses).lower()
 
 
 def read_per_record_truth_specs(
@@ -484,6 +580,12 @@ def summarize_group(label: str, rows: list[dict[str, str]]) -> dict[str, str]:
     summary["records_with_hits"] = str(sum(1 for row in rows if int_value(row, "hits") > 0))
     summary["no_hit_records"] = str(
         sum(1 for row in rows if row.get("protein_guidance_class") == "no_hit")
+    )
+    summary["mate_chain_records"] = str(
+        sum(1 for row in rows if row.get("mate_chain_status"))
+    )
+    summary["mate_chain_full_status_records"] = str(
+        sum(1 for row in rows if parse_bool(row.get("mate_chain_full_status", "")))
     )
     for protein_class in PROTEIN_CLASSES:
         summary[f"{protein_class}_records"] = str(

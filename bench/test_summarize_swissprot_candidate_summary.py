@@ -247,6 +247,87 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             self.assertEqual(recommendation["direction"], "<=")
             self.assertEqual(recommendation["threshold"], "12.000000")
 
+    def test_joins_mate_chain_records_for_full_status_gate_audits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            swissprot_summary = root / "candidate_summary.tsv"
+            swissprot_summary.write_text(
+                "label\tquery_id\tquery_len\tevidence_path\thits\taccessions\t"
+                "top_accession\ttop_subject\ttop_bitscore\tsecond_bitscore\t"
+                "top_bitscore_margin\ttop_hit_ambiguous\ttop_hsps\t"
+                "top_query_span_nt\ttop_query_cover_fraction\t"
+                "top_subject_span_aa\ttop_subject_start\ttop_subject_end\t"
+                "top_subject_monotonic\ttop_frame\ttop_frame_consistent\t"
+                "protein_guidance_class\n"
+                "full_status_mate_chains\tmc_full\t132\tev.tsv\t1\tP1\tP1\tsp|P1|FULL\t"
+                "42.0\t0.0\t42.0\tfalse\t1\t120\t0.909091\t40\t1\t40\t"
+                "true\t1\ttrue\tstrong_unique\n"
+                "full_status_mate_chains\tmc_partial\t75\tev.tsv\t0\t\t\t\t"
+                "0.0\t0.0\t0.0\tfalse\t0\t0\t0.000000\t0\t0\t0\t"
+                "false\t0\tfalse\tno_hit\n"
+            )
+            per_record = root / "per_record.tsv"
+            per_record.write_text(
+                "record\tlength\tstatus\ttruth_kmer_precision\tnovel_kmers\t"
+                "uncontained_truth_kmer_supported\tbest_truth_kmer_transcript\t"
+                "best_truth_kmer_coverage\tbest_truth_record_kmer_fraction\n"
+                "mc_full\t132\ttruth_contained\t1.0\t0\t0\ttx8\t0.9\t1.0\n"
+                "mc_partial\t75\tuncontained\t0.5\t12\t0\ttx3\t0.2\t0.5\n"
+            )
+            mate_chains = root / "mate_chains.tsv"
+            mate_chains.write_text(
+                "output_id\tstatus\tlabel\tgene_id\ttranscripts\tguard_roles\t"
+                "target_statuses\tsource_candidate_ids\tsource_candidate_count\t"
+                "overlap_profile\tmin_overlap_bases\tsource_bases\tchain_bases\t"
+                "compacted_bases\tsequence_md5\tselection_reason\n"
+                "mc_full\tchained\tcycle381\ttx8\ttx8\t\tfull\tm1;m2\t2\t59\t59\t"
+                "150\t132\t18\tabc\treciprocal_best_exact_overlap>=20\n"
+                "mc_partial\tunchained\tcycle381\ttx3\ttx3\t\tpartial\tm3\t1\t\t0\t"
+                "75\t75\t0\tdef\tno_selected_overlap\n"
+            )
+            summary = root / "summary.tsv"
+            records = root / "records.tsv"
+            gates = root / "gates.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    f"full_status_mate_chains={swissprot_summary}",
+                    "--out",
+                    str(summary),
+                    "--records-out",
+                    str(records),
+                    "--gate-summary-out",
+                    str(gates),
+                    "--gate-field",
+                    "mate_chain_chain_bases",
+                    "--per-record",
+                    f"full_status_mate_chains={per_record}",
+                    "--mate-chain-records",
+                    f"full_status_mate_chains={mate_chains}",
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["mate_chain_records"], "2")
+            self.assertEqual(summary_row["mate_chain_full_status_records"], "1")
+
+            by_record = {row["record_id"]: row for row in read_tsv(records)}
+            self.assertEqual(by_record["mc_full"]["mate_chain_status"], "chained")
+            self.assertEqual(by_record["mc_full"]["mate_chain_target_statuses"], "full")
+            self.assertEqual(by_record["mc_full"]["mate_chain_full_status"], "true")
+            self.assertEqual(by_record["mc_full"]["mate_chain_chain_bases"], "132")
+            self.assertEqual(by_record["mc_partial"]["mate_chain_full_status"], "false")
+
+            gate_by_threshold = {row["threshold"]: row for row in read_tsv(gates)}
+            self.assertEqual(gate_by_threshold["132.000000"]["truth_supported_kept"], "1")
+            self.assertEqual(
+                gate_by_threshold["132.000000"]["truth_uncontained_dropped"],
+                "1",
+            )
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:
