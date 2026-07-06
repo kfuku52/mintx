@@ -213,6 +213,81 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                 "candidate_contains_extra_component_records_below_min",
             )
 
+    def test_component_record_gate_allows_source_mate_consolidation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+            selected_records = root / "selected.records.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+                "pair_safe\tcomponent_all_scan\tanchor\t"
+                "anchor_union_candidate\tdisjoint\t0\t0\t0.2\t"
+                "unchanged\ttruth_supported\ttruth_contained\t10\t2\t0\t0\n"
+                "single_skip\tcomponent_all_scan\tanchor\t"
+                "anchor_union_candidate\tdisjoint\t0\t0\t0.1\t"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t1\t0\t0\n"
+            )
+            candidates.write_text(
+                "candidate_id\tcandidate_sequence\tcandidate_status\n"
+                "pair_safe\tGGGGTTTTAA\tanchor_union_candidate\n"
+                "single_skip\tTTTTAAAACC\tanchor_union_candidate\n"
+            )
+            assembly.write_text(">existing\nAAAACCCC\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--min-materialize-candidate-contains-component-records",
+                    "2",
+                    "--min-materialize-candidate-contains-extra-component-records",
+                    "0",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--selected-records-out",
+                    str(selected_records),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_record_rows"], "2")
+            self.assertEqual(summary_row["appended_records"], "1")
+            self.assertEqual(summary_row["skipped_materialize_gate_candidates"], "1")
+            self.assertEqual(
+                summary_row["materialize_reason_counts"],
+                "candidate_contains_component_records_below_min:1;selected_nonduplicate:1",
+            )
+            selected = {row["candidate_id"]: row for row in read_tsv(selected_records)}
+            self.assertEqual(selected["pair_safe"]["materialize_status"], "appended")
+            self.assertEqual(
+                selected["single_skip"]["materialize_reason"],
+                "candidate_contains_component_records_below_min",
+            )
+            fasta = out.read_text()
+            self.assertIn(">mateunion_rescue|pair_safe|", fasta)
+            self.assertNotIn("single_skip", fasta)
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

@@ -112,6 +112,15 @@ def main() -> int:
         help="append candidates even when their sequence already exists in assembly",
     )
     parser.add_argument(
+        "--min-materialize-candidate-contains-component-records",
+        type=float,
+        help=(
+            "minimum candidate_contains_component_records before a "
+            "non-duplicate rescue candidate may be appended; this can require "
+            "source+mate consolidation without demanding a third extra partial"
+        ),
+    )
+    parser.add_argument(
         "--min-materialize-candidate-contains-extra-component-records",
         type=float,
         help=(
@@ -208,6 +217,9 @@ def main() -> int:
             continue
         gate_reason = materialize_gate_reason(
             row,
+            min_component_records=(
+                args.min_materialize_candidate_contains_component_records
+            ),
             min_extra_component_records=(
                 args.min_materialize_candidate_contains_extra_component_records
             ),
@@ -381,9 +393,16 @@ def sum_number(rows: list[dict[str, str]], field: str) -> int:
 def materialize_gate_reason(
     row: dict[str, str],
     *,
+    min_component_records: float | None,
     min_extra_component_records: float | None,
     min_extra_anchor_score: float | None,
 ) -> str:
+    if (
+        min_component_records is not None
+        and number(row.get("candidate_contains_component_records", ""))
+        < min_component_records
+    ):
+        return "candidate_contains_component_records_below_min"
     if (
         min_extra_component_records is not None
         and number(row.get("candidate_contains_extra_component_records", ""))

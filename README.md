@@ -826,7 +826,17 @@ terminal gaps before any native stitch behavior is enabled.
 turns those candidate rows into a guarded replay FASTA sidecar by invoking
 `bench/materialize_read_terminal_mate_union_rescue.py`; it auto-enables the
 needed applied/mate-union summaries and, by default, only materializes
-candidates that contain at least one extra same-component partial.
+candidates that contain at least one extra same-component partial. Use
+`--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records 2`
+with
+`--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records 0`
+to test the narrower source+mate consolidation case without requiring a third
+partial. `--mintx-component-read-terminal-mate-union-rescue-replay-base-assembly`
+selects the replay base as `final`, `primary-output`, or `component-paths`; this
+is useful when auditing whether the final component-path surface has dropped a
+full interval that is still present in `mintx.fa`. When `--truth` is present,
+compare also evaluates the replay FASTA and lifts the
+`read_terminal_mate_union_rescue_replay_eval_*` metrics into `summary.tsv`.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

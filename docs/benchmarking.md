@@ -51,6 +51,84 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle444 tightens the read-terminal mate-union replay path around the actual
+partial-to-full bottleneck found in Cycle443. The materializer now accepts
+`--min-materialize-candidate-contains-component-records`, and `bench/compare.py`
+forwards it as
+`--mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records`.
+This allows a source+mate consolidation gate such as `2` without requiring a
+third "extra" same-component record. `bench/compare.py` also adds
+`--mintx-component-read-terminal-mate-union-rescue-replay-base-assembly` with
+`final`, `primary-output`, and `component-paths` modes, and automatically
+evaluates the replay FASTA when `--truth` is present. The replay metrics are
+lifted into `summary.tsv` with the
+`read_terminal_mate_union_rescue_replay_eval_*` prefix.
+
+On the Cycle444 tiny Swiss-Prot smoke, the default final assembly is still
+`mintx.component_paths.fa`, so its headline metrics are unchanged from
+Cycle443. The new opt-in replay based on `mintx.fa` appends two
+source+mate-supported union records, skips one exact duplicate, and keeps `269`
+selected candidates behind the component-record gate. That replay recovers
+`full_interval_or_truth_contained_recall` from `0.8750` to `1.0000`, raises
+mean transcript coverage from `0.9543` to `0.9845`, raises k-mer recall from
+`0.9674` to `0.9710`, restores precision to `1.0000`, and removes the two
+uncontained default records. Treat this as a proven sidecar replay improvement,
+not yet a native/default promotion: the remaining blocker is that the
+component-path final surface is dropping a full interval that is already present
+in the primary output.
+
+The cycle-numbered performance table is
+`work/cycle444-mate-union-pair-consolidation-smoke/cycle444_performance_summary.tsv`.
+Cycle434 is the traceable 10-cycle baseline for this report; Cycle443 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | eval_target | path_full | truth_contained | full_plus_contained | mean_cov | kmer_recall | precision | uncontained | records | bases | replay_base | replay_selected | replay_appended | replay_gate_skipped | delta_full_plus_vs_cycle443 | delta_kmer_vs_cycle443 | delta_precision_vs_cycle443 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle434 | 434 | 10-cycle baseline | final assembly | 0.1250 | 0.1250 | 1.0000 | 0.9923 | 0.9904 | 1.0000 | 0 | 8 | 8345 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle443 | 443 | previous cycle | final assembly (component_paths) | 0.0000 | 0.0000 | 0.8750 | 0.9543 | 0.9674 | 0.9987 | 2 | 32 | 12659 | final/component_paths | 272 | 0 | 272 | 0.000000 | 0.000000 | 0.000000 |
+| Cycle444 | 444 | current cycle | default final assembly (component_paths) | 0.0000 | 0.0000 | 0.8750 | 0.9543 | 0.9674 | 0.9987 | 2 | 32 | 12659 | primary-output | 272 | 2 | 269 | 0.000000 | 0.000000 | 0.000000 |
+| Cycle444 | 444 | current cycle | opt-in primary-output mate-union replay | 0.0000 | 0.0000 | 1.0000 | 0.9845 | 0.9710 | 1.0000 | 0 | 36 | 13770 | primary-output | 272 | 2 | 269 | 0.125000 | 0.003523 | 0.001254 |
+
+Cycle444 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py \
+  bench/materialize_read_terminal_mate_union_rescue.py \
+  bench/test_compare_read_terminal_applied_summary.py \
+  bench/test_materialize_read_terminal_mate_union_rescue.py
+python3 -m unittest \
+  bench.test_materialize_read_terminal_mate_union_rescue \
+  bench.test_compare_read_terminal_applied_summary
+python3 bench/compare.py \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle444-mate-union-pair-consolidation-smoke/compare_pair_consolidation_primary \
+  --tools mintx \
+  --mintx-bin target/release/mintx \
+  --mintx-swissprot-guide annotate \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-replay-preset full-chase \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks \
+  --mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations auto \
+  --mintx-component-preset degraded-recall-full-chase \
+  --mintx-component-read-terminal-mate-union-rescue-replay auto \
+  --mintx-component-read-terminal-mate-union-rescue-replay-select all-union-candidates \
+  --mintx-component-read-terminal-mate-union-rescue-replay-base-assembly primary-output \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-component-records 2 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-min-candidate-contains-extra-component-records 0 \
+  --mintx-component-read-terminal-mate-union-min-overlap 4 \
+  --mintx-component-read-terminal-mate-union-alignment-mode anchor \
+  --mintx-component-read-terminal-mate-union-component-mate-scan all \
+  --mintx-component-read-terminal-mate-union-require-path-relation any \
+  --mintx-component-read-terminal-mate-union-fasta-include-contained \
+  --per-record-details
+```
+
 Cycle443 adds a guarded materialization path for read-terminal mate-union
 partial-to-full candidates. `bench/compare.py` now accepts
 `--mintx-component-read-terminal-mate-union-rescue-replay auto`, auto-enables

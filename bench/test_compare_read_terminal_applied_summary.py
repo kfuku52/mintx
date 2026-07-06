@@ -281,22 +281,25 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
     def test_run_read_terminal_mate_union_rescue_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            assembly = root / "mintx.fa"
-            assembly.write_text(">existing\nAAAACCCC\n")
+            primary_assembly = root / "mintx.fa"
+            primary_assembly.write_text(">existing\nAAAACCCC\n")
+            assembly = root / "mintx.component_paths.fa"
+            assembly.write_text(">component_only\nCCCCAAAA\n")
             records = root / "mintx.component_read_terminal_mate_union.records.tsv"
             records.write_text(
                 "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
                 "path_relation\tpath_one_ended_branch_risk\t"
                 "path_one_ended_divergence_units\tcoverage_delta\t"
                 "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
-                "candidate_bases\tcandidate_contains_extra_component_records\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
                 "candidate_contains_extra_anchor_score\n"
                 "safe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
-                "unchanged\ttruth_supported\ttruth_contained\t10\t1\t50\n"
+                "unchanged\ttruth_supported\ttruth_contained\t10\t2\t0\t0\n"
                 "unsafe_new\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\tshared_suffix\t1\t2\t0.2\t"
-                "unchanged\ttruth_uncontained\tuncontained\t10\t0\t0\n"
+                "unchanged\ttruth_uncontained\tuncontained\t10\t1\t0\t0\n"
             )
             candidates = root / "mintx.component_read_terminal_mate_union_candidates.tsv"
             candidates.write_text(
@@ -312,15 +315,22 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "true\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\n"
             )
+            truth = root / "truth.fa"
+            truth.write_text(">truthA\nGGGGTTTTAA\n")
             args = argparse.Namespace(
                 mintx_component_read_terminal_mate_union_rescue_replay="auto",
                 mintx_component_read_terminal_mate_union_rescue_replay_select=(
                     "one-ended-branch-risk-rescue"
                 ),
+                mintx_component_read_terminal_mate_union_rescue_replay_base_assembly="primary-output",
                 mintx_component_read_terminal_mate_union_rescue_replay_require_recommendation=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
-                mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records=1,
+                mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_component_records=2,
+                mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_component_records=0,
                 mintx_component_read_terminal_mate_union_rescue_replay_min_candidate_contains_extra_anchor_score=None,
+                truth=str(truth),
+                eval_k=3,
+                k=3,
             )
             mate_union_result = {
                 "read_terminal_mate_union_records": str(records),
@@ -339,6 +349,14 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 result["read_terminal_mate_union_rescue_replay_status"], "ok"
             )
             self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_base_assembly_mode"],
+                "primary-output",
+            )
+            self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_base_assembly"],
+                str(primary_assembly),
+            )
+            self.assertEqual(
                 result["read_terminal_mate_union_rescue_replay_selected_record_rows"],
                 "2",
             )
@@ -352,10 +370,23 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                result["read_terminal_mate_union_rescue_replay_eval_status"],
+                "ok",
+            )
+            self.assertIn(
+                "--min-materialize-candidate-contains-component-records 2",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertIn(
+                f"--assembly {primary_assembly}",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
             replay_fasta = (
                 root / "mintx.component_read_terminal_mate_union_rescue_replay.fa"
             ).read_text()
             self.assertIn(">existing", replay_fasta)
+            self.assertNotIn(">component_only", replay_fasta)
             self.assertIn(">mateunion_rescue|safe_new|", replay_fasta)
             self.assertNotIn("unsafe_new", replay_fasta)
 
