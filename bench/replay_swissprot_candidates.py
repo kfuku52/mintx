@@ -1536,9 +1536,9 @@ def stitch_group_protein_coordinate_flank_order_status(
     left_intervals.sort()
     right_intervals.sort()
     ordered = bool(left_intervals) and bool(right_intervals) and all(
-        left_start <= right_start and left_end <= right_end
-        for left_start, left_end, _left_record_id in left_intervals
-        for right_start, right_end, _right_record_id in right_intervals
+        left_end <= right_end
+        for _left_start, left_end, _left_record_id in left_intervals
+        for _right_start, right_end, _right_record_id in right_intervals
     )
     return ordered, {
         "left_intervals": format_protein_intervals(left_intervals),

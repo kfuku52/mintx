@@ -193,10 +193,11 @@ historical group-wide check, while generated recommendations now use
 does not veto an otherwise coordinate-compatible partial-to-full stitch.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order`
 adds an order guard on top of coordinate compatibility: guarded left-flank
-intervals must not sit downstream of guarded right-flank intervals on the same
-Swiss-Prot hit. Generated replay recommendations include this guard so a wider
-or noisy protein-coordinate gap cannot turn an overlapping but reversed-domain
-pair into a stitched transcript.
+interval ends must not sit downstream of guarded right-flank interval ends on
+the same Swiss-Prot hit. Generated replay recommendations include this guard so
+a wider or noisy protein-coordinate gap cannot turn an overlapping but
+reversed-domain pair into a stitched transcript, while still allowing nested
+overlap evidence.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`
 adds a per-candidate frame guard: guarded flanks must have a parseable non-zero
 Swiss-Prot `top_frame` and `top_frame_consistent=true`. Generated replay
