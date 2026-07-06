@@ -153,6 +153,8 @@ SUMMARY_FIELDS = [
     "drop_source_records",
     "preserve_source_records",
     "preserve_short_overlap_source_records_max_overlap_bases",
+    "source_record_filters",
+    "scan_nested_read_overlaps",
     "component_fasta",
     "left_reads",
     "right_reads",
@@ -170,6 +172,24 @@ def main() -> int:
     parser.add_argument("--right", required=True, type=Path)
     parser.add_argument("--label")
     parser.add_argument("--side", choices=["left", "right", "both"], default="left")
+    parser.add_argument(
+        "--source-record",
+        action="append",
+        default=[],
+        help=(
+            "only consider this component record as a terminal read-overlap "
+            "source; repeatable"
+        ),
+    )
+    parser.add_argument(
+        "--scan-nested-read-overlaps",
+        action="store_true",
+        help=(
+            "also test read prefixes/suffixes that match an internal offset of "
+            "the terminal overlap, allowing exact overlaps longer than "
+            "--min-overlap-bases to be discovered"
+        ),
+    )
     parser.add_argument("--min-overlap-bases", type=int, default=40)
     parser.add_argument(
         "--overlap-pass-bases",
@@ -832,12 +852,24 @@ def extension_rows(
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
+    source_records = set(args.source_record or [])
+    max_prefix_read_bases = max_indexed_read_bases(prefix_index)
+    max_suffix_read_bases = max_indexed_read_bases(suffix_index)
     for record in components:
+        if source_records and record.name not in source_records:
+            continue
         sequence = record.seq.upper()
         if len(sequence) < args.min_overlap_bases:
             continue
         if args.side in {"right", "both"}:
-            for read in prefix_index.get(sequence[-args.min_overlap_bases :], []):
+            for read in terminal_overlap_reads(
+                sequence,
+                "right",
+                prefix_index,
+                args.min_overlap_bases,
+                max_prefix_read_bases,
+                args.scan_nested_read_overlaps,
+            ):
                 rows.append(
                     extension_row(
                         record,
@@ -854,7 +886,14 @@ def extension_rows(
                     )
                 )
         if args.side in {"left", "both"}:
-            for read in suffix_index.get(sequence[: args.min_overlap_bases], []):
+            for read in terminal_overlap_reads(
+                sequence,
+                "left",
+                suffix_index,
+                args.min_overlap_bases,
+                max_suffix_read_bases,
+                args.scan_nested_read_overlaps,
+            ):
                 rows.append(
                     extension_row(
                         record,
@@ -871,6 +910,48 @@ def extension_rows(
                     )
                 )
     return [row for row in rows if row["materialize_reason"] != "no_overlap"]
+
+
+def max_indexed_read_bases(index) -> int:
+    return max((len(item[3]) for values in index.values() for item in values), default=0)
+
+
+def terminal_overlap_reads(
+    sequence: str,
+    side: str,
+    index,
+    min_overlap: int,
+    max_read_bases: int,
+    scan_nested: bool,
+) -> list[tuple[str, str, str, str]]:
+    keys: list[str] = []
+    if side == "right":
+        keys.append(sequence[-min_overlap:])
+        if scan_nested:
+            max_overlap = min(len(sequence), max_read_bases)
+            keys.extend(
+                sequence[-overlap : -overlap + min_overlap]
+                for overlap in range(min_overlap + 1, max_overlap + 1)
+            )
+    else:
+        keys.append(sequence[:min_overlap])
+        if scan_nested:
+            max_overlap = min(len(sequence), max_read_bases)
+            keys.extend(
+                sequence[overlap - min_overlap : overlap]
+                for overlap in range(min_overlap + 1, max_overlap + 1)
+            )
+
+    out: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for key in keys:
+        for item in index.get(key, []):
+            item_key = (item[0], item[1], item[2])
+            if item_key in seen:
+                continue
+            seen.add(item_key)
+            out.append(item)
+    return out
 
 
 def extension_row(
@@ -1693,6 +1774,8 @@ def summary_row(
         "preserve_short_overlap_source_records_max_overlap_bases": str(
             args.preserve_short_overlap_source_records_max_overlap_bases
         ),
+        "source_record_filters": ";".join(args.source_record or []),
+        "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
         "component_fasta": str(args.component_fasta),
         "left_reads": str(args.left),
         "right_reads": str(args.right),

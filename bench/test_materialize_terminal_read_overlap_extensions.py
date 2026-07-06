@@ -138,6 +138,132 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertEqual(read_tsv(root / "extensions.tsv"), [])
             self.assertEqual(read_tsv(root / "summary.tsv")[0]["selected_rows"], "0")
 
+    def test_nested_right_read_overlap_extension_is_opt_in_and_source_filtered(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source\nAAAACCCCGGGG\n>other\nTTTT\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCCGGGGATAT\n+\n############\n")
+            right.write_text("@read1/2\nAAAACCCCGGGG\n+\n############\n")
+
+            default_out = root / "default.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(default_out),
+                    "--summary-out",
+                    str(root / "default.summary.tsv"),
+                ],
+                check=True,
+            )
+            self.assertEqual(read_tsv(default_out), [])
+
+            filtered_out = root / "filtered.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--source-record",
+                    "other",
+                    "--scan-nested-read-overlaps",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(filtered_out),
+                    "--summary-out",
+                    str(root / "filtered.summary.tsv"),
+                ],
+                check=True,
+            )
+            self.assertEqual(read_tsv(filtered_out), [])
+
+            accepted_out = root / "accepted.tsv"
+            accepted_summary = root / "accepted.summary.tsv"
+            replay = root / "accepted.replay.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--source-record",
+                    "source",
+                    "--scan-nested-read-overlaps",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--mate-source-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(accepted_out),
+                    "--summary-out",
+                    str(accepted_summary),
+                    "--replay-out",
+                    str(replay),
+                ],
+                check=True,
+            )
+
+            selected = [
+                row for row in read_tsv(accepted_out) if row["selected"] == "true"
+            ]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["materialization_ready"], "true")
+            self.assertEqual(selected[0]["overlap_bases"], "8")
+            self.assertEqual(selected[0]["extension_bases"], "4")
+            self.assertEqual(selected[0]["extended_sequence"], "AAAACCCCGGGGATAT")
+            summary_row = read_tsv(accepted_summary)[0]
+            self.assertEqual(summary_row["source_record_filters"], "source")
+            self.assertEqual(summary_row["scan_nested_read_overlaps"], "true")
+            self.assertEqual(summary_row["selected_rows"], "1")
+            self.assertEqual(
+                [record[0].split()[0] for record in read_fasta(replay)],
+                ["other", "terminal_read_overlap_extension_1"],
+            )
+
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

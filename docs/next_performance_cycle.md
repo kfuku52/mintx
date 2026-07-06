@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 385 converts the Cycle384 protein-gated fallback surface into an actual
+  read-overlap terminal extension. The single eligible bridge row
+  (`terminal_mate_bridge_candidate_2`) was not safe to materialize as a mate
+  stitch because the mate sequence is essentially a source-internal repeat
+  fragment. However, the same protein-gated source terminal has reverse-oriented
+  read evidence spanning its missing tx8 right suffix.
+  `bench/materialize_terminal_read_overlap_extensions.py` now supports
+  `--source-record` filters and an opt-in `--scan-nested-read-overlaps` mode,
+  which discovers exact read overlaps longer than `--min-overlap-bases` even
+  when the read prefix starts upstream of the terminal-most anchor. This catches
+  the tx8 right read with a 44 bp exact overlap and a 31 bp suffix extension.
+
+  The Cycle385 smoke applies the nested read-overlap scan only to
+  `cycle372_margin_partial_terminal_extension_3`, the Cycle384
+  protein-fallback-eligible source, and requires every component-novel k-mer to
+  be read-pair supported. Three nested read-overlap candidates are reported:
+  one longer but weak pair-supported read is rejected, one 31 bp extension is
+  selected, and one zero-extension row is ignored. The selected extension keeps
+  precision `1.0000`, uncontained contigs `0`, and chimeric rate `0.0000` while
+  improving mean transcript coverage and k-mer recall versus Cycle384.
+
+  The cycle-numbered performance table is
+  `work/cycle385-protein-read-overlap-smoke/cycle385_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | selected_extension_rows | selected_extension_bases | nested_candidate_rows | nested_ready_rows | protein_fallback_surface_rows | protein_fallback_eligible_rows | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 375 | Cycle375 | 10-cycle historical baseline | tiny Swiss-Prot internal bridge replay smoke | read-kmer-safe local-walk bridge for tx3 internal gap | 0.8750 | 0.1250 | 1.0000 | 0.9526 | 0.9300 | 1.0000 | 0 | 0.0000 | 12 | 9698 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+  | 384 | Cycle384 | direct previous cycle | tiny Swiss-Prot protein-gated no-local-walk fallback smoke | full-status protein evidence gate for low-k fallback | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 0 | 0.0000 | 13 | 10350 | n/a | n/a | n/a | n/a | 5 | 1 | yes |
+  | 385 | Cycle385 | current cycle | tiny Swiss-Prot protein-gated nested read-overlap extension smoke | extend the single protein-eligible tx8 terminal source with pair-supported nested read overlap | 1.0000 | 0.0000 | 1.0000 | 0.9752 | 0.9676 | 1.0000 | 0 | 0.0000 | 13 | 10381 | 1 | 31 | 3 | 1 | 5 | 1 | yes |
+
+  Next, continue from the remaining tx8 right gap after the 31 bp suffix
+  extension. The immediate target is a second nested read-overlap pass or a
+  chained read-overlap pass that preserves the same pair-supported novel-kmer
+  fraction, rather than using the weak longer read that failed the Cycle385
+  pair-support guard.
+
 - Cycle 384 turns the Cycle383 Swiss-Prot evidence into an explicit
   no-local-walk fallback gate. `bench/probe_partial_terminal_mate_chain_bridges.py`
   now carries Swiss-Prot candidate-record evidence on `Segment` objects before
