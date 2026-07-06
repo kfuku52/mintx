@@ -51,6 +51,57 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle423 turns the source-matched protein linear-tail sidecar into a
+candidate-level review queue. `bench/materialize_terminal_read_overlap_extensions.py`
+now de-duplicates identical source/target/sequence linear-tail blockers across
+overlap passes and annotates each candidate with current-floor blockers,
+relaxed-floor blockers, a relaxation-ready flag, occurrence counts, pass
+indices, and the minimum novel-k-mer pair support required before a future
+relaxed selector may consume it.
+
+On the tiny Swiss-Prot smoke, Cycle423 reruns the Cycle422 tx6 setup with the
+same strict selection gates. The three pass-level blocker rows collapse into
+one unique worklist candidate with `worklist_occurrences=3`. That candidate is
+still blocked: its current-floor blockers are
+`tail_kmer_count_below_current_floor` and
+`novel_kmer_pair_support_below_relaxed_floor`, while the relaxed-floor blocker
+is `novel_kmer_pair_support_below_relaxed_floor`. Replay output is
+byte-identical to Cycle422; strict path full/truth-contained recall remain
+`0.1250`, full+contained recall remains `1.0000`, mean coverage remains
+`0.992319`, precision remains `1.0000`, and uncontained/chimeric records remain
+`0`.
+
+The cycle-numbered performance table is
+`work/cycle423-protein-linear-tail-review-smoke/cycle423_performance_summary.tsv`.
+Cycle413 is the traceable 10-cycle baseline for this report; Cycle422 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | protein_seed_records | tail_protein_source_matched_rows | protein_source_matched_linear_tail_rows | rejected_protein_source_matched_linear_tail_low_count_rows | worklist_rows | worklist_raw_rows | worklist_occurrences | worklist_ready_rows | worklist_blocked_rows | worklist_blockers | worklist_unique_sequences | worklist_out | worklist_reason | worklist_sources | worklist_targets | selected_tail_rows | tx3_left_gap | tx3_hit_contigs | tx6_right_gap | tx6_interval_cov | delta_record_inflation_vs_prev | delta_records_vs_prev | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | replay_identical_to_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle413 | 413 | 10-cycle baseline | tiny Swiss-Prot chained existing-extension smoke | audit multi-pass chained source filtering and select two existing-terminal-extension source rows, shrinking the tx3 left gap to 52 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9916 | 0.9914 | 0.9891 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9796 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 1 | 52 | 5 | 5 | 0.9909 | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle422 | 422 | previous cycle | tiny Swiss-Prot protein linear-tail sidecar smoke | emit source-matched protein-supported low-count linear tail blockers as a reusable worklist sidecar | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | terminal_read_overlap_extension_2 | 3 | 3 | 3 | 3 | n/a | n/a | n/a | n/a | n/a | n/a | work/cycle422-protein-linear-tail-sidecar-smoke/mintx.protein_linear_tail_sidecar.worklist.tsv | linear_tail_low_count_floor | terminal_read_overlap_extension_2 | tx6 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+| Cycle423 | 423 | current cycle | tiny Swiss-Prot protein linear-tail review smoke | deduplicate source-matched protein linear-tail blockers and classify whether each candidate is ready for a future relaxed floor selector | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9923 | 0.9922 | 0.9904 | 1.0000 | 0 | 0.0000 | 1.0000 | 8 | 8345 | terminal_read_overlap_extension_2 | 3 | 3 | 3 | 1 | 3 | 3 | 0 | 1 | novel_kmer_pair_support_below_relaxed_floor | 1 | work/cycle423-protein-linear-tail-review-smoke/mintx.protein_linear_tail_review.worklist.tsv | linear_tail_low_count_floor | terminal_read_overlap_extension_2 | tx6 | 0 | 41 | 1 | 5 | 0.9909 | 0.000000 | 0 | 0.000000 | 0.000000 | 0.000000 | yes | yes |
+
+Cycle423 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle423-protein-linear-tail-review-smoke/mintx.protein_linear_tail_review.replay.fa \
+  --out work/cycle423-protein-linear-tail-review-smoke/mintx.protein_linear_tail_review.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle423-protein-linear-tail-review-smoke/mintx.protein_linear_tail_review.per_transcript.tsv \
+  --per-record-out work/cycle423-protein-linear-tail-review-smoke/mintx.protein_linear_tail_review.per_record.tsv
+cmp -s work/cycle422-protein-linear-tail-sidecar-smoke/mintx.protein_linear_tail_sidecar.replay.fa \
+  work/cycle423-protein-linear-tail-review-smoke/mintx.protein_linear_tail_review.replay.fa
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle422 promotes the source-matched protein linear-tail blocker class from a
 summary-only signal into a reusable sidecar. `bench/materialize_terminal_read_overlap_extensions.py`
 now accepts `--protein-source-matched-linear-tail-worklist-out`, which writes a

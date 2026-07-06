@@ -302,6 +302,10 @@ PROMOTED_PROBE_CONFIRMATION_STITCH_FIELDS = [
 PROTEIN_SOURCE_MATCHED_LINEAR_TAIL_WORKLIST_FIELDS = [
     "label",
     "worklist_reason",
+    "worklist_candidate_id",
+    "worklist_occurrences",
+    "worklist_pass_indices",
+    "worklist_pass_min_overlap_bases",
     "source_record",
     "source_metadata_terminal_target_records",
     "terminal_side",
@@ -314,11 +318,17 @@ PROTEIN_SOURCE_MATCHED_LINEAR_TAIL_WORKLIST_FIELDS = [
     "terminal_target_derived_stop_reason",
     "terminal_target_derived_min_kmer_count",
     "min_linear_unanchored_terminal_target_tail_kmer_count",
+    "min_component_novel_pair_support",
+    "min_protein_source_matched_linear_tail_novel_pair_support",
     "terminal_target_protein_records",
     "terminal_target_protein_full_status_records",
     "terminal_target_protein_strong_unique_records",
     "terminal_target_protein_max_query_cover_fraction",
     "terminal_target_protein_source_records",
+    "protein_linear_tail_current_floor_blockers",
+    "protein_linear_tail_relaxed_floor_blockers",
+    "protein_linear_tail_relaxation_ready",
+    "protein_linear_tail_review_status",
     "component_novel_kmers",
     "component_novel_pair_supported_kmers",
     "component_novel_pair_supported_fraction",
@@ -490,6 +500,12 @@ SUMMARY_FIELDS = [
     "protein_source_matched_linear_unanchored_terminal_target_tail_targets",
     "protein_source_matched_linear_tail_worklist_out",
     "protein_source_matched_linear_tail_worklist_rows",
+    "protein_source_matched_linear_tail_worklist_raw_rows",
+    "min_protein_source_matched_linear_tail_novel_pair_support",
+    "protein_source_matched_linear_tail_relaxation_ready_rows",
+    "protein_source_matched_linear_tail_blocked_rows",
+    "protein_source_matched_linear_tail_blocker_classes",
+    "protein_source_matched_linear_tail_unique_sequences",
     "max_cap_stopped_unanchored_terminal_target_tail_bases",
     "max_existing_extension_cap_stopped_unanchored_terminal_target_tail_bases",
     "min_cap_stopped_unanchored_terminal_target_tail_kmer_count",
@@ -743,6 +759,16 @@ def main() -> int:
             "minimum per-step read-kmer count required before the linear "
             "unanchored terminal target tail cap can override the ordinary "
             "unanchored cap"
+        ),
+    )
+    parser.add_argument(
+        "--min-protein-source-matched-linear-tail-novel-pair-support",
+        type=int,
+        default=2,
+        help=(
+            "diagnostic minimum per-novel-k-mer read-pair support before a "
+            "source-matched protein linear-tail worklist candidate is marked "
+            "ready for a future relaxed tail-count selector"
         ),
     )
     parser.add_argument(
@@ -1714,6 +1740,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     if args.min_linear_unanchored_terminal_target_tail_kmer_count < 0:
         parser.error(
             "--min-linear-unanchored-terminal-target-tail-kmer-count must be "
+            "non-negative"
+        )
+    if args.min_protein_source_matched_linear_tail_novel_pair_support < 0:
+        parser.error(
+            "--min-protein-source-matched-linear-tail-novel-pair-support must be "
             "non-negative"
         )
     if args.max_cap_stopped_unanchored_terminal_target_tail_bases < 0:
@@ -5191,6 +5222,43 @@ def protein_source_matched_linear_tail_worklist_rows(
     rows: list[dict[str, str]],
     args: argparse.Namespace,
 ) -> list[dict[str, str]]:
+    grouped: dict[tuple[str, ...], list[dict[str, str]]] = defaultdict(list)
+    for row in protein_source_matched_linear_tail_worklist_raw_rows(rows, args):
+        grouped[protein_source_matched_linear_tail_worklist_key(row)].append(row)
+
+    out: list[dict[str, str]] = []
+    for index, group in enumerate(grouped.values(), start=1):
+        merged = dict(group[0])
+        merged["worklist_candidate_id"] = f"protein_linear_tail_candidate_{index}"
+        merged["worklist_occurrences"] = str(len(group))
+        merged["worklist_pass_indices"] = ";".join(
+            str(value)
+            for value in sorted(
+                {
+                    parse_int(row.get("pass_index", "0"))
+                    for row in group
+                    if row.get("pass_index", "")
+                }
+            )
+        )
+        merged["worklist_pass_min_overlap_bases"] = ";".join(
+            str(value)
+            for value in sorted(
+                {
+                    parse_int(row.get("pass_min_overlap_bases", "0"))
+                    for row in group
+                    if row.get("pass_min_overlap_bases", "")
+                }
+            )
+        )
+        out.append(merged)
+    return out
+
+
+def protein_source_matched_linear_tail_worklist_raw_rows(
+    rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     for row in rows:
         if row.get("terminal_target_protein_source_matched") != "true":
@@ -5210,8 +5278,88 @@ def protein_source_matched_linear_tail_worklist_rows(
         copy["min_linear_unanchored_terminal_target_tail_kmer_count"] = str(
             args.min_linear_unanchored_terminal_target_tail_kmer_count
         )
+        copy["min_component_novel_pair_support"] = row.get(
+            "min_component_novel_pair_support",
+            "0",
+        )
+        copy["min_protein_source_matched_linear_tail_novel_pair_support"] = str(
+            args.min_protein_source_matched_linear_tail_novel_pair_support
+        )
+        current_blockers = protein_linear_tail_current_floor_blockers(row, args)
+        relaxed_blockers = protein_linear_tail_relaxed_floor_blockers(row, args)
+        relaxation_ready = not relaxed_blockers
+        copy["protein_linear_tail_current_floor_blockers"] = ";".join(current_blockers)
+        copy["protein_linear_tail_relaxed_floor_blockers"] = ";".join(relaxed_blockers)
+        copy["protein_linear_tail_relaxation_ready"] = str(relaxation_ready).lower()
+        copy["protein_linear_tail_review_status"] = (
+            "relaxation_ready" if relaxation_ready else "blocked"
+        )
         out.append(copy)
     return out
+
+
+def protein_source_matched_linear_tail_worklist_key(row: dict[str, str]) -> tuple[str, ...]:
+    return (
+        row.get("source_record", ""),
+        row.get("terminal_side", ""),
+        row.get("terminal_target_record", ""),
+        row.get("terminal_target_tail_bases", ""),
+        row.get("terminal_target_derived_stop_reason", ""),
+        row.get("terminal_target_derived_min_kmer_count", ""),
+        canonical_sequence(row.get("extended_sequence", "")),
+    )
+
+
+def protein_linear_tail_current_floor_blockers(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> list[str]:
+    blockers = []
+    if (
+        parse_int(row.get("terminal_target_derived_min_kmer_count", "0"))
+        < args.min_linear_unanchored_terminal_target_tail_kmer_count
+    ):
+        blockers.append("tail_kmer_count_below_current_floor")
+    blockers.extend(protein_linear_tail_relaxed_floor_blockers(row, args))
+    return blockers
+
+
+def protein_linear_tail_relaxed_floor_blockers(
+    row: dict[str, str],
+    args: argparse.Namespace,
+) -> list[str]:
+    blockers = []
+    if (
+        parse_int(row.get("min_component_novel_pair_support", "0"))
+        < args.min_protein_source_matched_linear_tail_novel_pair_support
+    ):
+        blockers.append("novel_kmer_pair_support_below_relaxed_floor")
+    if (
+        parse_float(row.get("component_novel_pair_supported_fraction", "0"))
+        < args.min_terminal_target_tail_component_novel_pair_supported_fraction
+    ):
+        blockers.append("component_novel_pair_fraction_below_floor")
+    if (
+        parse_float(row.get("terminal_target_context_read_support_fraction", "0"))
+        < args.min_terminal_target_tail_read_support_fraction
+    ):
+        blockers.append("terminal_context_read_support_below_floor")
+    if (
+        args.require_terminal_target_protein_full_status
+        and parse_int(row.get("terminal_target_protein_full_status_records", "0")) <= 0
+    ):
+        blockers.append("protein_full_status_missing")
+    if (
+        args.require_terminal_target_protein_strong_unique
+        and parse_int(row.get("terminal_target_protein_strong_unique_records", "0")) <= 0
+    ):
+        blockers.append("protein_strong_unique_missing")
+    if (
+        parse_float(row.get("terminal_target_protein_max_query_cover_fraction", "0"))
+        < args.min_terminal_target_protein_top_query_cover_fraction
+    ):
+        blockers.append("protein_query_cover_below_floor")
+    return blockers
 
 
 def existing_extension_cap_stopped_unanchored_tail_override_applies(
@@ -5358,6 +5506,31 @@ def summary_row(
     protein_source_matched_linear_tail_worklist = (
         protein_source_matched_linear_tail_worklist_rows(rows, args)
     )
+    protein_source_matched_linear_tail_worklist_raw = (
+        protein_source_matched_linear_tail_worklist_raw_rows(rows, args)
+    )
+    protein_source_matched_linear_tail_relaxation_ready_rows = [
+        row
+        for row in protein_source_matched_linear_tail_worklist
+        if row.get("protein_linear_tail_relaxation_ready") == "true"
+    ]
+    protein_source_matched_linear_tail_blocked_rows = [
+        row
+        for row in protein_source_matched_linear_tail_worklist
+        if row.get("protein_linear_tail_relaxation_ready") != "true"
+    ]
+    protein_source_matched_linear_tail_blocker_classes = {
+        blocker
+        for row in protein_source_matched_linear_tail_worklist
+        for blocker in split_multi_value(
+            row.get("protein_linear_tail_relaxed_floor_blockers", "")
+        )
+    }
+    protein_source_matched_linear_tail_unique_sequences = {
+        canonical_sequence(row.get("extended_sequence", ""))
+        for row in protein_source_matched_linear_tail_worklist
+        if row.get("extended_sequence", "")
+    }
     selected_existing_extension_cap_stopped_unanchored_terminal_target_rows = [
         row
         for row in selected_derived_terminal_target_rows
@@ -6007,6 +6180,24 @@ def summary_row(
         ),
         "protein_source_matched_linear_tail_worklist_rows": str(
             len(protein_source_matched_linear_tail_worklist)
+        ),
+        "protein_source_matched_linear_tail_worklist_raw_rows": str(
+            len(protein_source_matched_linear_tail_worklist_raw)
+        ),
+        "min_protein_source_matched_linear_tail_novel_pair_support": str(
+            args.min_protein_source_matched_linear_tail_novel_pair_support
+        ),
+        "protein_source_matched_linear_tail_relaxation_ready_rows": str(
+            len(protein_source_matched_linear_tail_relaxation_ready_rows)
+        ),
+        "protein_source_matched_linear_tail_blocked_rows": str(
+            len(protein_source_matched_linear_tail_blocked_rows)
+        ),
+        "protein_source_matched_linear_tail_blocker_classes": ";".join(
+            sorted(protein_source_matched_linear_tail_blocker_classes)
+        ),
+        "protein_source_matched_linear_tail_unique_sequences": str(
+            len(protein_source_matched_linear_tail_unique_sequences)
         ),
         "max_cap_stopped_unanchored_terminal_target_tail_bases": str(
             args.max_cap_stopped_unanchored_terminal_target_tail_bases

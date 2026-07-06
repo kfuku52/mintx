@@ -1392,11 +1392,42 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                protein_floor_summary_row[
+                    "protein_source_matched_linear_tail_worklist_raw_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                protein_floor_summary_row[
+                    "protein_source_matched_linear_tail_relaxation_ready_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                protein_floor_summary_row[
+                    "protein_source_matched_linear_tail_blocked_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                protein_floor_summary_row[
+                    "protein_source_matched_linear_tail_blocker_classes"
+                ],
+                "novel_kmer_pair_support_below_relaxed_floor",
+            )
             worklist_row = read_tsv(protein_floor_worklist)[0]
             self.assertEqual(
                 worklist_row["worklist_reason"],
                 "linear_tail_low_count_floor",
             )
+            self.assertEqual(
+                worklist_row["worklist_candidate_id"],
+                "protein_linear_tail_candidate_1",
+            )
+            self.assertEqual(worklist_row["worklist_occurrences"], "1")
+            self.assertEqual(worklist_row["worklist_pass_indices"], "1")
+            self.assertEqual(worklist_row["worklist_pass_min_overlap_bases"], "8")
             self.assertEqual(worklist_row["source_record"], "source")
             self.assertEqual(worklist_row["terminal_target_record"], "target1")
             self.assertEqual(worklist_row["terminal_target_tail_bases"], "3")
@@ -1409,6 +1440,110 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     "min_linear_unanchored_terminal_target_tail_kmer_count"
                 ],
                 "2",
+            )
+            self.assertEqual(worklist_row["min_component_novel_pair_support"], "1")
+            self.assertEqual(
+                worklist_row[
+                    "min_protein_source_matched_linear_tail_novel_pair_support"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                worklist_row["protein_linear_tail_current_floor_blockers"],
+                "tail_kmer_count_below_current_floor;"
+                "novel_kmer_pair_support_below_relaxed_floor",
+            )
+            self.assertEqual(
+                worklist_row["protein_linear_tail_relaxed_floor_blockers"],
+                "novel_kmer_pair_support_below_relaxed_floor",
+            )
+            self.assertEqual(
+                worklist_row["protein_linear_tail_relaxation_ready"],
+                "false",
+            )
+            self.assertEqual(
+                worklist_row["protein_linear_tail_review_status"],
+                "blocked",
+            )
+
+            duplicate_worklist = root / "linear_cap_floor_protein.dedup.worklist.tsv"
+            duplicate_summary = root / "linear_cap_floor_protein.dedup.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--derived-terminal-target-record",
+                    "target1",
+                    "--max-terminal-target-tail-bases",
+                    "4",
+                    "--max-unanchored-terminal-target-tail-bases",
+                    "2",
+                    "--max-linear-unanchored-terminal-target-tail-bases",
+                    "3",
+                    "--min-linear-unanchored-terminal-target-tail-kmer-count",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "3",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-source-match",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "0",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "0",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--overlap-pass-bases",
+                    "8",
+                    "--overlap-pass-bases",
+                    "7",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(root / "linear_cap_floor_protein.dedup.tsv"),
+                    "--summary-out",
+                    str(duplicate_summary),
+                    "--protein-source-matched-linear-tail-worklist-out",
+                    str(duplicate_worklist),
+                ],
+                check=True,
+            )
+            duplicate_summary_row = read_tsv(duplicate_summary)[0]
+            self.assertEqual(
+                duplicate_summary_row[
+                    "protein_source_matched_linear_tail_worklist_raw_rows"
+                ],
+                "2",
+            )
+            self.assertEqual(
+                duplicate_summary_row[
+                    "protein_source_matched_linear_tail_worklist_rows"
+                ],
+                "1",
+            )
+            duplicate_worklist_row = read_tsv(duplicate_worklist)[0]
+            self.assertEqual(duplicate_worklist_row["worklist_occurrences"], "2")
+            self.assertEqual(duplicate_worklist_row["worklist_pass_indices"], "1;2")
+            self.assertEqual(
+                duplicate_worklist_row["worklist_pass_min_overlap_bases"],
+                "7;8",
             )
 
     def test_cap_stopped_read_derived_terminal_target_tail_is_opt_in(self) -> None:
