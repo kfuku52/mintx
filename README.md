@@ -853,6 +853,16 @@ mate-union candidates are materialized; the matching
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-records-min-overlap`
 defaults to `100` to keep this pass focused on high-confidence partial
 consolidation. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates`
+to use read-terminal candidate records as extra guarded stitch targets for the
+input assembly. This auto-enables the read-terminal candidate summary, keeps
+`status=accepted` rows by default, and selects candidates whose source record
+passes either
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov`
+or
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum`.
+The selected read-terminal sequences are not appended directly; only exact
+overlap stitch products that pass the replay gate are emitted. Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
 to let those replay-derived candidates exact-overlap onto existing assembly
 records, checking both assembly orientations, and use the matching

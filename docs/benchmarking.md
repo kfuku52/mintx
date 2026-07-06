@@ -51,6 +51,68 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle453 adds an opt-in guarded read-terminal candidate stitch surface for the
+mate-union replay materializer. `bench/materialize_read_terminal_mate_union_rescue.py`
+now accepts `--stitch-input-assembly-read-terminal-candidates RECORDS.tsv`,
+keeps `status=accepted` rows by default, and selects only candidates whose
+source record has `source_mean_cov>=9` or `source_bridge_support_sum>=1` unless
+the thresholds are overridden. Selected read-terminal candidates are not copied
+directly into the replay output; they are used only as exact-overlap stitch
+targets against the input assembly and each other. `bench/compare.py` exposes
+this as
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates`
+and auto-enables the read-terminal candidate summary needed to produce the
+records TSV.
+
+On the Cycle453 tiny Swiss-Prot smoke, the guarded read-terminal stitch pass
+adds 8 selected read-terminal stitch targets and emits 10 new exact-overlap
+records. The eval-safe gate promotes the replay assembly: `single_record_full`
+rises from `0.7500` to `0.8750`, `mean_single_record_coverage` from `0.8699`
+to `0.8872`, `mean_cov` from `0.9849` to `0.9885`, and `kmer_recall` from
+`0.9713` to `0.9745`, while `precision=1.0000`, `uncontained=0`, and
+`path_chimeric_rate=0.0000` are preserved. Strict `path_full` remains `0.1250`,
+so this is a deployable partial-to-near-full conversion improvement rather than
+the final strict-full solution.
+
+The cycle-numbered performance table is
+`work/cycle453-readterm-stitch-smoke/cycle453_performance_summary.tsv`.
+Cycle443 is the traceable 10-cycle baseline for this report and Cycle452 is the
+direct previous cycle. Cycle443 predates the official saved single-record
+columns, so those cells remain `n/a`.
+
+| cycle | cycle_num | role | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_75 | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | read_terminal_input_stitches | delta_single_full_vs_cycle452 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle443 | 443 | 10-cycle baseline | 0.8750 | 0.0000 | 0.0000 | 0.9543 | n/a | n/a | n/a | 0.9674 | 0.9987 | 2 | 0.0625 | 32 | 12659 | n/a | n/a |
+| Cycle452 | 452 | previous cycle | 1.0000 | 0.1250 | 0.1250 | 0.9849 | 0.8699 | 0.8750 | 0.7500 | 0.9713 | 1.0000 | 0 | 0.0000 | 49 | 23877 | n/a | n/a |
+| Cycle453 | 453 | current cycle | 1.0000 | 0.1250 | 0.1250 | 0.9885 | 0.8872 | 0.8750 | 0.8750 | 0.9745 | 1.0000 | 0 | 0.0000 | 59 | 32439 | 10 | 0.125000 |
+
+Cycle453 verification included:
+
+```bash
+python3 -m py_compile \
+  bench/materialize_read_terminal_mate_union_rescue.py \
+  bench/compare.py \
+  bench/summarize_read_terminal_mate_union_recommendations.py \
+  bench/run_real_panel.py \
+  bench/run_real_read_panel.py
+python3 -m unittest \
+  bench.test_materialize_read_terminal_mate_union_rescue \
+  bench.test_compare_read_terminal_applied_summary \
+  bench.test_summarize_read_terminal_mate_union_recommendations \
+  bench.test_run_real_panel \
+  bench.test_run_real_read_panel
+python3 bench/compare.py  # full Cycle452 smoke command plus:
+  --mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates \
+  --mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-overlap 100 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov 9 \
+  --mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum 1
+python3 bench/summarize_read_terminal_mate_union_recommendations.py  # Cycle453 aggregate smoke plus:
+  --variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle452 adds an opt-in exact-overlap stitch pass between input assembly records
 before mate-union rescue candidates are materialized. This targets the current
 "high transcript coverage, low single-record coverage" failure mode: many truth

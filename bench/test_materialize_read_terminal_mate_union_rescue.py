@@ -421,6 +421,81 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertIn(">mateunion_rescue_input_assembly_stitch|", fasta)
             self.assertIn("AAAACCCCGGGG", fasta)
 
+    def test_can_stitch_input_assembly_to_guarded_read_terminal_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            candidates = root / "candidates.tsv"
+            read_terminal_records = root / "read_terminal.records.tsv"
+            assembly = root / "assembly.fa"
+            out = root / "replay.fa"
+            summary = root / "summary.tsv"
+
+            records.write_text(
+                "candidate_id\tmate_kind\talignment_mode\tcandidate_status\t"
+                "path_relation\tpath_one_ended_branch_risk\t"
+                "path_one_ended_divergence_units\tcoverage_delta\t"
+                "truth_class_delta\tcandidate_truth_class\tcandidate_truth_status\t"
+                "candidate_bases\tcandidate_contains_component_records\t"
+                "candidate_contains_extra_component_records\t"
+                "candidate_contains_extra_anchor_score\n"
+            )
+            candidates.write_text("candidate_id\tcandidate_sequence\tcandidate_status\n")
+            read_terminal_records.write_text(
+                "candidate_id\tstatus\trecord_idx\tside\tsource_mean_cov\t"
+                "source_bridge_support_sum\tcandidate_sequence\n"
+                "highcov\taccepted\t1\tprefix\t9.5\t0\tCCCCGGGG\n"
+                "bridge\taccepted\t2\tprefix\t3.0\t2\tGGGGTTTT\n"
+                "lowcov\taccepted\t3\tprefix\t3.0\t0\tTTTTAAAA\n"
+                "rejected\tsupport_rejected\t4\tsuffix\t12.0\t0\tAAAAGGGG\n"
+            )
+            assembly.write_text(">left\nAAAACCCC\n")
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--candidates",
+                    str(candidates),
+                    "--assembly",
+                    str(assembly),
+                    "--select-all-union-candidates",
+                    "--stitch-input-assembly-read-terminal-candidates",
+                    str(read_terminal_records),
+                    "--stitch-input-assembly-read-terminal-candidates-min-overlap",
+                    "4",
+                    "--stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+                    "9",
+                    "--stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+                    "1",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["read_terminal_stitch_candidate_records"], "2")
+            self.assertEqual(summary_row["read_terminal_input_stitched_records"], "2")
+            self.assertEqual(summary_row["read_terminal_input_stitched_bases"], "24")
+            self.assertEqual(
+                summary_row["read_terminal_input_stitched_overlap_min"], "4"
+            )
+            self.assertEqual(
+                summary_row["read_terminal_input_stitched_overlap_max"], "4"
+            )
+            fasta = out.read_text()
+            self.assertIn(">left", fasta)
+            self.assertIn(">mateunion_rescue_read_terminal_input_stitch|", fasta)
+            self.assertIn("AAAACCCCGGGG", fasta)
+            self.assertIn("CCCCGGGGTTTT", fasta)
+            self.assertNotIn("TTTTAAAA", fasta)
+            self.assertNotIn("AAAAGGGG", fasta)
+
     def test_can_stitch_appended_candidates_to_extra_assembly_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

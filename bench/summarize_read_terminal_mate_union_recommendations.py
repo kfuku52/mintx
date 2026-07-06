@@ -312,6 +312,33 @@ def main() -> int:
         default=100,
     )
     parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates",
+        action="store_true",
+        help=(
+            "include guarded read-terminal-candidate input-assembly stitch flags"
+        ),
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-status",
+        action="append",
+        default=[],
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-overlap",
+        type=int,
+        default=100,
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+        type=float,
+        default=9.0,
+    )
+    parser.add_argument(
+        "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
         "--variant-plan-rescue-replay-stitch-appended-candidates-min-overlap",
         type=int,
         default=25,
@@ -1497,6 +1524,31 @@ def mate_union_compare_arg(
                     ),
                 ]
             )
+        if (
+            args.variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates
+        ):
+            tokens.extend(
+                [
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates",
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-overlap",
+                    str(
+                        args.variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_overlap
+                    ),
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+                    f"{args.variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_mean_cov:.12g}",
+                    "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+                    f"{args.variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_bridge_support_sum:.12g}",
+                ]
+            )
+            for status in (
+                args.variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_status
+            ):
+                tokens.extend(
+                    [
+                        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-status",
+                        status,
+                    ]
+                )
         if args.variant_plan_rescue_replay_stitch_appended_candidates:
             tokens.extend(
                 [

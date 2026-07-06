@@ -315,8 +315,16 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "true\tcomponent_one_ended_terminal_scan\tanchor\t"
                 "anchor_union_candidate\n"
             )
+            read_terminal_records = (
+                root / "mintx.component_read_terminal_candidates.records.tsv"
+            )
+            read_terminal_records.write_text(
+                "candidate_id\tstatus\trecord_idx\tside\tsource_mean_cov\t"
+                "source_bridge_support_sum\tcandidate_sequence\n"
+                "rt_full\taccepted\t0\tprefix\t9.5\t0\tCCCCGGGGTTTTAA\n"
+            )
             truth = root / "truth.fa"
-            truth.write_text(">truthA\nGGGGTTTTAA\n")
+            truth.write_text(">truthA\nAAAACCCCGGGGTTTTAA\n")
             args = argparse.Namespace(
                 mintx_component_read_terminal_mate_union_rescue_replay="auto",
                 mintx_component_read_terminal_mate_union_rescue_replay_select=(
@@ -329,6 +337,11 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 mintx_component_read_terminal_mate_union_rescue_replay_allow_exact_duplicates=False,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records=True,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_records_min_overlap=3,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates=True,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_status=[],
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_overlap=4,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_mean_cov=9.0,
+                mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_bridge_support_sum=1.0,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates=False,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_min_overlap=3,
                 mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates_with_assembly_records=True,
@@ -355,12 +368,16 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 "read_terminal_mate_union_candidates": str(candidates),
                 "read_terminal_mate_union_recommendations": str(recommendations),
             }
+            read_terminal_candidate_summary = {
+                "read_terminal_candidate_summary_records": str(read_terminal_records),
+            }
 
             result = compare.run_read_terminal_mate_union_rescue_replay(
                 args,
                 root,
                 assembly,
                 mate_union_result,
+                read_terminal_candidate_summary,
                 baseline_result,
             )
 
@@ -407,6 +424,18 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             )
             self.assertEqual(
                 result[
+                    "read_terminal_mate_union_rescue_replay_read_terminal_stitch_candidate_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
+                    "read_terminal_mate_union_rescue_replay_read_terminal_input_stitched_records"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                result[
                     "read_terminal_mate_union_rescue_replay_assembly_stitch_target_records"
                 ],
                 "2",
@@ -440,6 +469,10 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
             self.assertIn(
+                "--stitch-input-assembly-read-terminal-candidates",
+                result["read_terminal_mate_union_rescue_replay_command"],
+            )
+            self.assertIn(
                 f"--stitch-appended-candidates-extra-assembly {assembly}",
                 result["read_terminal_mate_union_rescue_replay_command"],
             )
@@ -453,6 +486,7 @@ class CompareReadTerminalAppliedSummaryTest(unittest.TestCase):
             self.assertIn(">existing", replay_fasta)
             self.assertNotIn(">component_only", replay_fasta)
             self.assertIn(">mateunion_rescue|safe_new|", replay_fasta)
+            self.assertIn(">mateunion_rescue_read_terminal_input_stitch|", replay_fasta)
             self.assertNotIn("unsafe_new", replay_fasta)
 
     def test_mate_union_replay_eval_safe_gate_rejects_precision_loss(self) -> None:

@@ -1690,6 +1690,30 @@ def main() -> int:
         default=100,
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates",
+        action="store_true",
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-status",
+        action="append",
+        default=[],
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-overlap",
+        type=int,
+        default=100,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+        type=float,
+        default=9.0,
+    )
+    parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+        type=float,
+        default=1.0,
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-stitch-appended-candidates-min-overlap",
         type=int,
         default=25,
@@ -5333,6 +5357,31 @@ def build_read_terminal_mate_union_recommendations_cmd(
                     ),
                 ]
             )
+        if (
+            args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates
+        ):
+            cmd.extend(
+                [
+                    "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates",
+                    "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-overlap",
+                    str(
+                        args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_overlap
+                    ),
+                    "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+                    f"{args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_mean_cov:.12g}",
+                    "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+                    f"{args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_bridge_support_sum:.12g}",
+                ]
+            )
+            for status in (
+                args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_input_assembly_read_terminal_candidates_status
+            ):
+                cmd.extend(
+                    [
+                        "--variant-plan-rescue-replay-stitch-input-assembly-read-terminal-candidates-status",
+                        status,
+                    ]
+                )
         if (
             args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_stitch_appended_candidates_with_assembly_records
         ):

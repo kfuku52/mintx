@@ -231,6 +231,12 @@ def mintx_component_read_terminal_candidate_output_value(
         return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
         return "auto"
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates",
+        False,
+    ):
+        return "auto"
     return None
 
 
@@ -243,6 +249,12 @@ def mintx_component_read_terminal_candidate_summary_output_value(
     if mintx_swissprot_component_candidate_auto_requested(args):
         return "auto"
     if mintx_component_read_terminal_support_rejected_replay_requested(args):
+        return "auto"
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates",
+        False,
+    ):
         return "auto"
     return None
 
@@ -2199,6 +2211,47 @@ def main() -> int:
         help="minimum exact overlap for stitched input assembly records",
     )
     parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates",
+        action="store_true",
+        help=(
+            "also use guarded read-terminal candidate records as extra "
+            "input-assembly exact-overlap stitch targets"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-status",
+        action="append",
+        default=[],
+        help=(
+            "read-terminal candidate status retained for guarded "
+            "input-assembly stitching; defaults to accepted"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-overlap",
+        type=int,
+        default=100,
+        help="minimum exact overlap for guarded read-terminal input stitches",
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+        type=float,
+        default=9.0,
+        help=(
+            "read-terminal stitch candidate source_mean_cov floor; set below 0 "
+            "to disable this support arm"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+        type=float,
+        default=1.0,
+        help=(
+            "read-terminal stitch candidate source_bridge_support_sum floor; "
+            "set below 0 to disable this support arm"
+        ),
+    )
+    parser.add_argument(
         "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates",
         action="store_true",
         help=(
@@ -2810,6 +2863,7 @@ def main() -> int:
                         run_dir,
                         assembly,
                         mate_union_summary,
+                        candidate_summary,
                         row,
                     )
                     assembly_override = mate_union_replay.pop("_assembly_override", "")
@@ -5622,6 +5676,7 @@ def run_read_terminal_mate_union_rescue_replay(
     run_dir: Path,
     assembly_path: Path | None,
     mate_union_result: dict[str, str],
+    read_terminal_candidate_summary: dict[str, str] | None = None,
     baseline_result: dict[str, object] | None = None,
 ) -> dict[str, str]:
     replay_path = mintx_component_read_terminal_mate_union_rescue_replay_path(
@@ -5789,6 +5844,59 @@ def run_read_terminal_mate_union_rescue_replay(
                 ),
             ]
         )
+    if getattr(
+        args,
+        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates",
+        False,
+    ):
+        read_terminal_records_raw = ""
+        if read_terminal_candidate_summary is not None:
+            read_terminal_records_raw = read_terminal_candidate_summary.get(
+                "read_terminal_candidate_summary_records", ""
+            )
+        read_terminal_records_path = (
+            Path(read_terminal_records_raw)
+            if read_terminal_records_raw
+            else run_dir / "mintx.component_read_terminal_candidates.records.tsv"
+        )
+        if not read_terminal_records_path.exists():
+            result["read_terminal_mate_union_rescue_replay_status"] = (
+                "missing_read_terminal_stitch_candidates"
+            )
+            log_path.write_text(
+                "missing read-terminal candidate records TSV: "
+                f"{read_terminal_records_path}\n"
+            )
+            return result
+        cmd.extend(
+            [
+                "--stitch-input-assembly-read-terminal-candidates",
+                str(read_terminal_records_path),
+                "--stitch-input-assembly-read-terminal-candidates-min-overlap",
+                str(
+                    getattr(
+                        args,
+                        "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_overlap",
+                        100,
+                    )
+                ),
+                "--stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+                f"{getattr(args, 'mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_mean_cov', 9.0):.12g}",
+                "--stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+                f"{getattr(args, 'mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_min_source_bridge_support_sum', 1.0):.12g}",
+            ]
+        )
+        for status in getattr(
+            args,
+            "mintx_component_read_terminal_mate_union_rescue_replay_stitch_input_assembly_read_terminal_candidates_status",
+            [],
+        ):
+            cmd.extend(
+                [
+                    "--stitch-input-assembly-read-terminal-candidates-status",
+                    status,
+                ]
+            )
     if getattr(
         args,
         "mintx_component_read_terminal_mate_union_rescue_replay_stitch_appended_candidates",
@@ -10083,6 +10191,12 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_input_assembly_stitched_bases",
             "read_terminal_mate_union_rescue_replay_input_assembly_stitched_overlap_min",
             "read_terminal_mate_union_rescue_replay_input_assembly_stitched_overlap_max",
+            "read_terminal_mate_union_rescue_replay_read_terminal_stitch_candidate_records",
+            "read_terminal_mate_union_rescue_replay_read_terminal_stitch_candidate_bases",
+            "read_terminal_mate_union_rescue_replay_read_terminal_input_stitched_records",
+            "read_terminal_mate_union_rescue_replay_read_terminal_input_stitched_bases",
+            "read_terminal_mate_union_rescue_replay_read_terminal_input_stitched_overlap_min",
+            "read_terminal_mate_union_rescue_replay_read_terminal_input_stitched_overlap_max",
             "read_terminal_mate_union_rescue_replay_appended_records",
             "read_terminal_mate_union_rescue_replay_appended_bases",
             "read_terminal_mate_union_rescue_replay_stitched_candidate_records",
@@ -10099,6 +10213,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "read_terminal_mate_union_rescue_replay_assembly_stitched_overlap_max",
             "read_terminal_mate_union_rescue_replay_skipped_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_input_assembly_stitched_exact_duplicate_candidates",
+            "read_terminal_mate_union_rescue_replay_skipped_read_terminal_input_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_assembly_stitched_exact_duplicate_candidates",
             "read_terminal_mate_union_rescue_replay_skipped_materialize_gate_candidates",

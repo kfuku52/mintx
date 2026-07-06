@@ -26,6 +26,12 @@ SUMMARY_FIELDS = [
     "input_assembly_stitched_bases",
     "input_assembly_stitched_overlap_min",
     "input_assembly_stitched_overlap_max",
+    "read_terminal_stitch_candidate_records",
+    "read_terminal_stitch_candidate_bases",
+    "read_terminal_input_stitched_records",
+    "read_terminal_input_stitched_bases",
+    "read_terminal_input_stitched_overlap_min",
+    "read_terminal_input_stitched_overlap_max",
     "appended_records",
     "appended_bases",
     "stitched_candidate_records",
@@ -42,6 +48,7 @@ SUMMARY_FIELDS = [
     "assembly_stitched_overlap_max",
     "skipped_exact_duplicate_candidates",
     "skipped_input_assembly_stitched_exact_duplicate_candidates",
+    "skipped_read_terminal_input_stitched_exact_duplicate_candidates",
     "skipped_stitched_exact_duplicate_candidates",
     "skipped_assembly_stitched_exact_duplicate_candidates",
     "skipped_missing_candidate_rows",
@@ -145,6 +152,50 @@ def main() -> int:
         help="minimum exact overlap for --stitch-input-assembly-records",
     )
     parser.add_argument(
+        "--stitch-input-assembly-read-terminal-candidates",
+        help=(
+            "read-terminal candidate records TSV; selected candidates are used "
+            "as extra exact-overlap stitch targets for input assembly records "
+            "but are not copied directly into the replay output"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-input-assembly-read-terminal-candidates-status",
+        action="append",
+        default=[],
+        help=(
+            "read-terminal candidate status to keep before input-assembly "
+            "stitching; may be repeated, defaults to accepted"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-input-assembly-read-terminal-candidates-min-overlap",
+        type=int,
+        default=100,
+        help=(
+            "minimum exact overlap for input assembly/read-terminal candidate "
+            "stitches"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-input-assembly-read-terminal-candidates-min-source-mean-cov",
+        type=float,
+        default=9.0,
+        help=(
+            "keep a read-terminal stitch candidate when source_mean_cov is at "
+            "least this value; set below 0 to disable this arm"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-input-assembly-read-terminal-candidates-min-source-bridge-support-sum",
+        type=float,
+        default=1.0,
+        help=(
+            "keep a read-terminal stitch candidate when source_bridge_support_sum "
+            "is at least this value; set below 0 to disable this arm"
+        ),
+    )
+    parser.add_argument(
         "--stitch-appended-candidates",
         action="store_true",
         help=(
@@ -215,6 +266,10 @@ def main() -> int:
     args = parser.parse_args()
     if args.stitch_input_assembly_records_min_overlap < 1:
         raise SystemExit("--stitch-input-assembly-records-min-overlap must be positive")
+    if args.stitch_input_assembly_read_terminal_candidates_min_overlap < 1:
+        raise SystemExit(
+            "--stitch-input-assembly-read-terminal-candidates-min-overlap must be positive"
+        )
     if args.stitch_appended_candidates_min_overlap < 1:
         raise SystemExit("--stitch-appended-candidates-min-overlap must be positive")
     if args.stitch_appended_candidates_with_assembly_records_min_overlap < 1:
@@ -266,6 +321,9 @@ def main() -> int:
     appended_records: list[tuple[str, str]] = []
     input_assembly_stitched_records: list[tuple[str, str]] = []
     input_assembly_stitched_overlaps: list[int] = []
+    read_terminal_stitch_candidate_records: list[tuple[str, str]] = []
+    read_terminal_input_stitched_records: list[tuple[str, str]] = []
+    read_terminal_input_stitched_overlaps: list[int] = []
     stitched_records: list[tuple[str, str]] = []
     stitched_overlaps: list[int] = []
     assembly_stitched_records: list[tuple[str, str]] = []
@@ -274,6 +332,7 @@ def main() -> int:
     empty_sequence_rows = 0
     duplicate_rows = 0
     input_assembly_stitched_duplicate_rows = 0
+    read_terminal_input_stitched_duplicate_rows = 0
     stitched_duplicate_rows = 0
     assembly_stitched_duplicate_rows = 0
     materialize_gate_rows = 0
@@ -291,6 +350,38 @@ def main() -> int:
             min_overlap=args.stitch_input_assembly_records_min_overlap,
         )
         output_records.extend(input_assembly_stitched_records)
+
+    if args.stitch_input_assembly_read_terminal_candidates:
+        read_terminal_stitch_candidate_records = (
+            read_terminal_stitch_candidate_records_from_tsv(
+                Path(args.stitch_input_assembly_read_terminal_candidates),
+                record_prefix=args.record_prefix,
+                statuses=set(
+                    args.stitch_input_assembly_read_terminal_candidates_status
+                    or ["accepted"]
+                ),
+                min_source_mean_cov=(
+                    args.stitch_input_assembly_read_terminal_candidates_min_source_mean_cov
+                ),
+                min_source_bridge_support_sum=(
+                    args.stitch_input_assembly_read_terminal_candidates_min_source_bridge_support_sum
+                ),
+            )
+        )
+        (
+            read_terminal_input_stitched_records,
+            read_terminal_input_stitched_overlaps,
+            read_terminal_input_stitched_duplicate_rows,
+        ) = stitch_input_assembly_read_terminal_candidate_records(
+            assembly_records,
+            read_terminal_stitch_candidate_records,
+            seen_sequences,
+            record_prefix=args.record_prefix,
+            min_overlap=(
+                args.stitch_input_assembly_read_terminal_candidates_min_overlap
+            ),
+        )
+        output_records.extend(read_terminal_input_stitched_records)
 
     for row in selected:
         candidate_id = row.get("candidate_id", "")
@@ -384,6 +475,9 @@ def main() -> int:
         appended_rows,
         input_assembly_stitched_records,
         input_assembly_stitched_overlaps,
+        read_terminal_stitch_candidate_records,
+        read_terminal_input_stitched_records,
+        read_terminal_input_stitched_overlaps,
         stitched_records,
         stitched_overlaps,
         assembly_stitched_records,
@@ -396,6 +490,7 @@ def main() -> int:
         annotated_records,
         duplicate_rows,
         input_assembly_stitched_duplicate_rows,
+        read_terminal_input_stitched_duplicate_rows,
         stitched_duplicate_rows,
         assembly_stitched_duplicate_rows,
         missing_candidate_rows,
@@ -549,6 +644,92 @@ def stitch_input_assembly_records(
     return stitched_records, stitched_overlaps, duplicate_rows
 
 
+def read_terminal_stitch_candidate_records_from_tsv(
+    path: Path,
+    *,
+    record_prefix: str,
+    statuses: set[str],
+    min_source_mean_cov: float,
+    min_source_bridge_support_sum: float,
+) -> list[tuple[str, str]]:
+    rows = read_tsv(path)
+    records: list[tuple[str, str]] = []
+    seen_sequences: set[str] = set()
+    for row in rows:
+        if statuses and row.get("status", "") not in statuses:
+            continue
+        cov_pass = (
+            min_source_mean_cov >= 0.0
+            and number(row.get("source_mean_cov", "")) >= min_source_mean_cov
+        )
+        bridge_pass = (
+            min_source_bridge_support_sum >= 0.0
+            and number(row.get("source_bridge_support_sum", ""))
+            >= min_source_bridge_support_sum
+        )
+        if not cov_pass and not bridge_pass:
+            continue
+        sequence = row.get("candidate_sequence", "").upper()
+        if not sequence or sequence in seen_sequences:
+            continue
+        seen_sequences.add(sequence)
+        records.append(
+            (
+                read_terminal_stitch_candidate_record_name(record_prefix, row),
+                sequence,
+            )
+        )
+    return records
+
+
+def stitch_input_assembly_read_terminal_candidate_records(
+    assembly_records: list[tuple[str, str]],
+    read_terminal_records: list[tuple[str, str]],
+    seen_sequences: set[str],
+    *,
+    record_prefix: str,
+    min_overlap: int,
+) -> tuple[list[tuple[str, str]], list[int], int]:
+    stitched_records: list[tuple[str, str]] = []
+    stitched_overlaps: list[int] = []
+    duplicate_rows = 0
+    entries = [
+        ("assembly", name, sequence) for name, sequence in assembly_records
+    ] + [
+        ("read_terminal", name, sequence) for name, sequence in read_terminal_records
+    ]
+    for left_idx, (left_kind, left_name, left_sequence) in enumerate(entries):
+        for right_kind, right_name, right_sequence in entries[left_idx + 1 :]:
+            if left_kind == "assembly" and right_kind == "assembly":
+                continue
+            overlap, merged, direction, right_orientation = best_exact_stitch_oriented(
+                left_sequence,
+                right_sequence,
+                min_overlap,
+            )
+            if not overlap:
+                continue
+            if merged in seen_sequences:
+                duplicate_rows += 1
+                continue
+            seen_sequences.add(merged)
+            stitched_overlaps.append(overlap)
+            stitched_records.append(
+                (
+                    read_terminal_input_stitched_record_name(
+                        record_prefix,
+                        left_name,
+                        right_name,
+                        overlap=overlap,
+                        direction=direction,
+                        right_orientation=right_orientation,
+                    ),
+                    merged,
+                )
+            )
+    return stitched_records, stitched_overlaps, duplicate_rows
+
+
 def stitch_appended_candidates_with_assembly_records(
     candidate_records: list[tuple[str, str]],
     assembly_records: list[tuple[str, str]],
@@ -677,6 +858,42 @@ def input_assembly_stitched_record_name(
     )
 
 
+def read_terminal_stitch_candidate_record_name(
+    prefix: str, row: dict[str, str]
+) -> str:
+    return "|".join(
+        part
+        for part in [
+            f"{prefix}_readterm",
+            safe_name(row.get("candidate_id", "")),
+            f"record_idx={row.get('record_idx', '')}",
+            f"side={row.get('side', '')}",
+        ]
+        if part
+    )
+
+
+def read_terminal_input_stitched_record_name(
+    prefix: str,
+    left_name: str,
+    right_name: str,
+    *,
+    overlap: int,
+    direction: str,
+    right_orientation: str,
+) -> str:
+    return "|".join(
+        [
+            f"{prefix}_read_terminal_input_stitch",
+            safe_name(left_name),
+            safe_name(right_name),
+            f"overlap={overlap}",
+            f"direction={direction}",
+            f"right_orientation={right_orientation}",
+        ]
+    )
+
+
 def assembly_stitched_record_name(
     prefix: str,
     candidate_name: str,
@@ -708,6 +925,9 @@ def write_summary(
     appended_rows: list[dict[str, str]],
     input_assembly_stitched_records: list[tuple[str, str]],
     input_assembly_stitched_overlaps: list[int],
+    read_terminal_stitch_candidate_records: list[tuple[str, str]],
+    read_terminal_input_stitched_records: list[tuple[str, str]],
+    read_terminal_input_stitched_overlaps: list[int],
     stitched_records: list[tuple[str, str]],
     stitched_overlaps: list[int],
     assembly_stitched_records: list[tuple[str, str]],
@@ -720,6 +940,7 @@ def write_summary(
     annotated_records: list[dict[str, str]],
     duplicate_rows: int,
     input_assembly_stitched_duplicate_rows: int,
+    read_terminal_input_stitched_duplicate_rows: int,
     stitched_duplicate_rows: int,
     assembly_stitched_duplicate_rows: int,
     missing_candidate_rows: int,
@@ -751,6 +972,28 @@ def write_summary(
         "input_assembly_stitched_overlap_max": (
             str(max(input_assembly_stitched_overlaps))
             if input_assembly_stitched_overlaps
+            else ""
+        ),
+        "read_terminal_stitch_candidate_records": str(
+            len(read_terminal_stitch_candidate_records)
+        ),
+        "read_terminal_stitch_candidate_bases": str(
+            sum(len(sequence) for _, sequence in read_terminal_stitch_candidate_records)
+        ),
+        "read_terminal_input_stitched_records": str(
+            len(read_terminal_input_stitched_records)
+        ),
+        "read_terminal_input_stitched_bases": str(
+            sum(len(sequence) for _, sequence in read_terminal_input_stitched_records)
+        ),
+        "read_terminal_input_stitched_overlap_min": (
+            str(min(read_terminal_input_stitched_overlaps))
+            if read_terminal_input_stitched_overlaps
+            else ""
+        ),
+        "read_terminal_input_stitched_overlap_max": (
+            str(max(read_terminal_input_stitched_overlaps))
+            if read_terminal_input_stitched_overlaps
             else ""
         ),
         "assembly_stitch_target_records": str(len(assembly_stitch_target_records)),
@@ -786,6 +1029,9 @@ def write_summary(
         "skipped_exact_duplicate_candidates": str(duplicate_rows),
         "skipped_input_assembly_stitched_exact_duplicate_candidates": str(
             input_assembly_stitched_duplicate_rows
+        ),
+        "skipped_read_terminal_input_stitched_exact_duplicate_candidates": str(
+            read_terminal_input_stitched_duplicate_rows
         ),
         "skipped_stitched_exact_duplicate_candidates": str(stitched_duplicate_rows),
         "skipped_assembly_stitched_exact_duplicate_candidates": str(
