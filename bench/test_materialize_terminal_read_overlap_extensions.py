@@ -1632,6 +1632,7 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             confirmed_summary = root / "confirmed.summary.tsv"
             confirmed_replay = root / "confirmed.replay.fa"
             confirmed_gate_diagnostic = root / "confirmed.gate_diagnostic.tsv"
+            confirmed_confirmation_summary = root / "confirmed.confirmation_summary.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -1694,6 +1695,8 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                     str(confirmed_summary),
                     "--promoted-probe-source-gate-diagnostic-out",
                     str(confirmed_gate_diagnostic),
+                    "--promoted-probe-source-confirmation-summary-out",
+                    str(confirmed_confirmation_summary),
                     "--replay-out",
                     str(confirmed_replay),
                 ],
@@ -1726,7 +1729,65 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ],
                 "1",
             )
+            self.assertEqual(
+                confirmed_summary_row[
+                    "promoted_probe_source_confirmation_summary_sources"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                confirmed_summary_row[
+                    "promoted_probe_source_confirmation_summary_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                confirmed_summary_row[
+                    "promoted_probe_source_confirmation_summary_bases"
+                ],
+                "4",
+            )
+            self.assertEqual(
+                confirmed_summary_row[
+                    "promoted_probe_source_confirmation_summary_confirmed_targets"
+                ],
+                "1",
+            )
             self.assertEqual(confirmed_summary_row["output_records"], "2")
+            confirmed_confirmation_rows = read_tsv(confirmed_confirmation_summary)
+            self.assertEqual(len(confirmed_confirmation_rows), 1)
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["source_record"],
+                "closed",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["terminal_side"],
+                "right",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["confirmed_target_records"],
+                "target1",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["confirmation_rows"],
+                "1",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["confirmation_bases"],
+                "4",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["confirmation_reads"],
+                "read1/1",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["replay_mutation"],
+                "false",
+            )
+            self.assertEqual(
+                confirmed_confirmation_rows[0]["confirmed_without_replay_mutation"],
+                "true",
+            )
             self.assertEqual(
                 [
                     row["candidate_gate_class"]

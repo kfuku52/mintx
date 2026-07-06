@@ -239,6 +239,27 @@ PROMOTED_PROBE_GATE_DIAGNOSTIC_FIELDS = [
     "low_pair_support_novel_candidate",
 ]
 
+PROMOTED_PROBE_CONFIRMATION_SUMMARY_FIELDS = [
+    "label",
+    "source_record",
+    "terminal_side",
+    "source_metadata_terminal_target_records",
+    "confirmed_target_records",
+    "confirmation_rows",
+    "confirmation_bases",
+    "max_extension_bases",
+    "max_overlap_bases",
+    "max_mate_source_kmers",
+    "max_chain_mate_source_kmers",
+    "min_read_support_fraction",
+    "min_terminal_context_read_support_fraction",
+    "confirmation_reads",
+    "confirmation_reasons",
+    "materialized_records",
+    "replay_mutation",
+    "confirmed_without_replay_mutation",
+]
+
 SUMMARY_FIELDS = [
     "label",
     "input_records",
@@ -344,6 +365,11 @@ SUMMARY_FIELDS = [
     "promoted_probe_source_gate_diagnostic_kmer_redundant_not_exact_rows",
     "promoted_probe_source_gate_diagnostic_low_pair_support_rows",
     "promoted_probe_source_gate_diagnostic_gate_classes",
+    "promoted_probe_source_confirmation_summary_out",
+    "promoted_probe_source_confirmation_summary_sources",
+    "promoted_probe_source_confirmation_summary_rows",
+    "promoted_probe_source_confirmation_summary_bases",
+    "promoted_probe_source_confirmation_summary_confirmed_targets",
     "allow_promoted_probe_kmer_redundant_read_overlap_extensions",
     "confirm_promoted_probe_kmer_redundant_read_overlap_extensions",
     "selected_promoted_probe_kmer_redundant_read_overlap_rows",
@@ -997,6 +1023,7 @@ def main() -> int:
     parser.add_argument("--derived-terminal-target-audit-summary-out", type=Path)
     parser.add_argument("--promoted-probe-source-selection-summary-out", type=Path)
     parser.add_argument("--promoted-probe-source-gate-diagnostic-out", type=Path)
+    parser.add_argument("--promoted-probe-source-confirmation-summary-out", type=Path)
     parser.add_argument("--fasta-out", type=Path)
     parser.add_argument("--replay-out", type=Path)
     args = parser.parse_args()
@@ -1081,6 +1108,9 @@ def main() -> int:
         replay_records,
         args,
     )
+    promoted_probe_confirmation_summary_rows = (
+        promoted_probe_source_confirmation_summary_rows(selected, args)
+    )
 
     write_tsv(args.out, rows, OUTPUT_FIELDS)
     if args.selected_out:
@@ -1119,6 +1149,12 @@ def main() -> int:
             promoted_probe_gate_diagnostic_rows,
             PROMOTED_PROBE_GATE_DIAGNOSTIC_FIELDS,
         )
+    if args.promoted_probe_source_confirmation_summary_out:
+        write_tsv(
+            args.promoted_probe_source_confirmation_summary_out,
+            promoted_probe_confirmation_summary_rows,
+            PROMOTED_PROBE_CONFIRMATION_SUMMARY_FIELDS,
+        )
     if args.fasta_out:
         write_fasta_records(args.fasta_out, materialized_records(selected))
     if args.replay_out:
@@ -1136,6 +1172,7 @@ def main() -> int:
                 protein_metadata_source_audit_rows,
                 promoted_probe_selection_summary_rows,
                 promoted_probe_gate_diagnostic_rows,
+                promoted_probe_confirmation_summary_rows,
                 derived_target_audit_rows,
                 derived_target_audit_summary_rows,
                 args,
@@ -2278,6 +2315,159 @@ def promoted_probe_source_selection_summary_rows(
                         default=0.0,
                     )
                 ),
+            }
+        )
+    return summaries
+
+
+def promoted_probe_source_confirmation_summary_rows(
+    selected_rows: list[dict[str, str]],
+    args: argparse.Namespace,
+) -> list[dict[str, str]]:
+    confirmation_rows = [
+        row
+        for row in selected_rows
+        if promoted_probe_kmer_redundant_read_overlap_confirmation(row)
+    ]
+    if not confirmation_rows:
+        return []
+
+    rows_by_source: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for row in confirmation_rows:
+        rows_by_source[row.get("source_record", "")].append(row)
+
+    summaries: list[dict[str, str]] = []
+    for source in sorted(rows_by_source):
+        rows = rows_by_source[source]
+        source_targets = sorted(
+            {
+                target
+                for row in rows
+                for target in split_multi_value(
+                    row.get("source_metadata_terminal_target_records", "")
+                )
+            }
+        )
+        confirmed_targets = sorted(
+            {
+                target
+                for row in rows
+                for target in (
+                    split_multi_value(
+                        row.get("source_metadata_terminal_target_records", "")
+                    )
+                    | split_multi_value(row.get("terminal_target_record", ""))
+                )
+            }
+        )
+        reason_counts = Counter(
+            row.get("materialize_reason", "") for row in rows
+        )
+        materialized_records = sorted(
+            {
+                row.get("materialized_record", "")
+                for row in rows
+                if row.get("materialized_record", "")
+            }
+        )
+        replay_mutation = bool(materialized_records)
+        summaries.append(
+            {
+                "label": args.label or "",
+                "source_record": source,
+                "terminal_side": ";".join(
+                    sorted(
+                        {
+                            row.get("terminal_side", "")
+                            for row in rows
+                            if row.get("terminal_side", "")
+                        }
+                    )
+                ),
+                "source_metadata_terminal_target_records": ";".join(source_targets),
+                "confirmed_target_records": ";".join(confirmed_targets),
+                "confirmation_rows": str(len(rows)),
+                "confirmation_bases": str(
+                    sum(parse_int(row.get("extension_bases", "0")) for row in rows)
+                ),
+                "max_extension_bases": str(
+                    max(
+                        (
+                            parse_int(row.get("extension_bases", "0"))
+                            for row in rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_overlap_bases": str(
+                    max(
+                        (
+                            parse_int(row.get("overlap_bases", "0"))
+                            for row in rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_mate_source_kmers": str(
+                    max(
+                        (
+                            parse_int(row.get("mate_source_kmers", "0"))
+                            for row in rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "max_chain_mate_source_kmers": str(
+                    max(
+                        (
+                            parse_int(row.get("chain_mate_source_kmers", "0"))
+                            for row in rows
+                        ),
+                        default=0,
+                    )
+                ),
+                "min_read_support_fraction": format_float(
+                    min(
+                        (
+                            parse_float(row.get("read_support_fraction", "0"))
+                            for row in rows
+                        ),
+                        default=0.0,
+                    )
+                ),
+                "min_terminal_context_read_support_fraction": format_float(
+                    min(
+                        (
+                            parse_float(
+                                row.get(
+                                    "terminal_context_read_support_fraction",
+                                    "0",
+                                )
+                            )
+                            for row in rows
+                        ),
+                        default=0.0,
+                    )
+                ),
+                "confirmation_reads": ";".join(
+                    sorted(
+                        {
+                            row.get("read_name", "")
+                            for row in rows
+                            if row.get("read_name", "")
+                        }
+                    )
+                ),
+                "confirmation_reasons": ";".join(
+                    f"{reason}:{reason_counts[reason]}"
+                    for reason in sorted(reason_counts)
+                    if reason
+                ),
+                "materialized_records": ";".join(materialized_records),
+                "replay_mutation": str(replay_mutation).lower(),
+                "confirmed_without_replay_mutation": str(
+                    not replay_mutation
+                ).lower(),
             }
         )
     return summaries
@@ -3796,6 +3986,7 @@ def summary_row(
     protein_metadata_source_audit_rows: list[dict[str, str]],
     promoted_probe_selection_summary_rows: list[dict[str, str]],
     promoted_probe_gate_diagnostic_rows: list[dict[str, str]],
+    promoted_probe_confirmation_summary_rows: list[dict[str, str]],
     derived_target_audit_rows: list[dict[str, str]],
     derived_target_audit_summary_rows: list[dict[str, str]],
     args: argparse.Namespace,
@@ -3839,6 +4030,11 @@ def summary_row(
         for row in promoted_probe_gate_diagnostic_rows
         if row.get("candidate_gate_class", "")
     )
+    promoted_probe_confirmation_targets = {
+        target
+        for row in promoted_probe_confirmation_summary_rows
+        for target in split_multi_value(row.get("confirmed_target_records", ""))
+    }
     return {
         "label": args.label or "",
         "input_records": str(len(components)),
@@ -4206,6 +4402,27 @@ def summary_row(
         "promoted_probe_source_gate_diagnostic_gate_classes": ";".join(
             f"{gate_class}:{promoted_probe_gate_class_counts[gate_class]}"
             for gate_class in sorted(promoted_probe_gate_class_counts)
+        ),
+        "promoted_probe_source_confirmation_summary_out": str(
+            args.promoted_probe_source_confirmation_summary_out or ""
+        ),
+        "promoted_probe_source_confirmation_summary_sources": str(
+            len(promoted_probe_confirmation_summary_rows)
+        ),
+        "promoted_probe_source_confirmation_summary_rows": str(
+            sum(
+                parse_int(row.get("confirmation_rows", "0"))
+                for row in promoted_probe_confirmation_summary_rows
+            )
+        ),
+        "promoted_probe_source_confirmation_summary_bases": str(
+            sum(
+                parse_int(row.get("confirmation_bases", "0"))
+                for row in promoted_probe_confirmation_summary_rows
+            )
+        ),
+        "promoted_probe_source_confirmation_summary_confirmed_targets": str(
+            len(promoted_probe_confirmation_targets)
         ),
         "allow_promoted_probe_kmer_redundant_read_overlap_extensions": str(
             args.allow_promoted_probe_kmer_redundant_read_overlap_extensions

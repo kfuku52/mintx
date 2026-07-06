@@ -51,6 +51,58 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle402 adds a source-level bookkeeping sidecar for promoted
+k-mer-redundant read-overlap confirmations. Cycle401 could select the
+strongly anchored zero-novel promoted read-overlap as non-materializing
+confirmation evidence, but downstream bridge/extend/stitch code still had to
+re-scan selected rows to learn which source/target/side/read was confirmed.
+`bench/materialize_terminal_read_overlap_extensions.py` now accepts
+`--promoted-probe-source-confirmation-summary-out` and writes one row per
+confirmed source with confirmed target records, confirmation bases, support
+summaries, confirmation read names, and explicit `replay_mutation=false`
+bookkeeping. This does not yet materialize a new full transcript; it makes the
+already-confirmed partial-to-full evidence machine-readable for the next
+stitch/absorb rule.
+
+The Cycle402 smoke confirms one non-mutating source/target confirmation:
+`cycle373_margin_partial_terminal_extension_1` on the right side of `tx8`,
+supported by `read344/2`, with `52` confirmation bases, `51`
+mate/source k-mers, and both read-support fractions at `1.0`. The replay FASTA
+is byte-identical to Cycle401, so headline recall/coverage metrics are
+unchanged by design.
+
+The cycle-numbered performance table is
+`work/cycle402-promoted-confirmation-summary-smoke/cycle402_performance_summary.tsv`.
+Cycle392 is the traceable 10-cycle historical baseline for this report.
+Cycle401 and Cycle402 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | uncontained | records | bases | selected confirmation rows | confirmation summary rows | confirmation summary bases | confirmed targets | tx8 gap |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 392 | Cycle392 | 10-cycle historical baseline | write per-pass read-derived target audit rows for protein-supported metadata sources without changing selection | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 13 | 10440 | n/a | n/a | n/a | n/a | 0 |
+| 401 | Cycle401 | direct previous cycle | record strongly anchored promoted zero-novel read-overlap evidence without changing replay FASTA | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 13 | 10440 | 1 | n/a | n/a | n/a | 0 |
+| 402 | Cycle402 | current cycle | write source/target confirmation summary rows for promoted zero-novel read-overlap evidence without changing replay FASTA | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 13 | 10440 | 1 | 1 | 52 | 1 | 0 |
+
+Cycle402 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle402-promoted-confirmation-summary-smoke/mintx.promoted_confirmation_summary.replay.fa \
+  --out work/cycle402-promoted-confirmation-summary-smoke/mintx.promoted_confirmation_summary.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle402-promoted-confirmation-summary-smoke/mintx.promoted_confirmation_summary.per_transcript.tsv \
+  --per-record-out work/cycle402-promoted-confirmation-summary-smoke/mintx.promoted_confirmation_summary.per_record.tsv
+cmp -s \
+  work/cycle401-promoted-kmer-redundant-confirmation-smoke/mintx.promoted_kmer_redundant_confirmation.replay.fa \
+  work/cycle402-promoted-confirmation-summary-smoke/mintx.promoted_confirmation_summary.replay.fa
+git diff --check
+```
+
 Cycle380 completes the first pass over the remaining full-status direct
 terminal read-overlap candidates by adding a second full-polishing guard.
 `bench/probe_partial_terminal_extensions.py` now reports
