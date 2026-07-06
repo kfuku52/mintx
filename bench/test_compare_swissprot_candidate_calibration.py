@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Tests for compare.py Swiss-Prot candidate calibration helpers."""
+
+from __future__ import annotations
+
+import argparse
+import tempfile
+import unittest
+from pathlib import Path
+
+from bench import compare
+
+
+class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
+    def test_calibration_request_auto_enables_summary_and_annotate(self) -> None:
+        args = argparse.Namespace(
+            mintx_swissprot_guide="off",
+            mintx_swissprot_candidate_summary=None,
+            mintx_swissprot_candidate_summary_calibration="auto",
+            mintx_db_dir=None,
+            mintx_swissprot_fasta=None,
+            mintx_swissprot_release=None,
+            mintx_swissprot_url=None,
+            mintx_no_auto_download_db=False,
+            mintx_diamond_bin="diamond",
+            mintx_swissprot_diamond_threads=1,
+            mintx_swissprot_evidence_out=None,
+            mintx_swissprot_candidate_fasta=["manual=manual.fa"],
+            mintx_swissprot_top_hit_min_bitscore_margin=5.0,
+        )
+
+        self.assertEqual(
+            compare.mintx_swissprot_candidate_summary_output_value(args),
+            "auto",
+        )
+        self.assertEqual(compare.mintx_swissprot_guide_mode(args), "annotate")
+        self.assertEqual(
+            compare.mintx_swissprot_args(args, Path("out"), "mintx"),
+            [
+                "--swissprot-guide",
+                "annotate",
+                "--diamond-bin",
+                "diamond",
+                "--swissprot-diamond-threads",
+                "1",
+                "--swissprot-candidate-fasta",
+                "manual=manual.fa",
+                "--swissprot-candidate-summary",
+                "out/mintx.swissprot.candidates.tsv",
+                "--swissprot-top-hit-min-bitscore-margin",
+                "5.0",
+            ],
+        )
+
+    def test_run_candidate_calibration_with_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate_summary = root / "mintx.swissprot.candidates.tsv"
+            candidate_summary.write_text(
+                "label\tquery_id\tquery_len\tevidence_path\thits\taccessions\t"
+                "top_accession\ttop_subject\ttop_bitscore\tsecond_bitscore\t"
+                "top_bitscore_margin\ttop_hit_ambiguous\ttop_hsps\t"
+                "top_query_span_nt\ttop_query_cover_fraction\t"
+                "top_subject_span_aa\ttop_subject_start\ttop_subject_end\t"
+                "top_subject_monotonic\ttop_frame\ttop_frame_consistent\t"
+                "protein_guidance_class\n"
+                "manual\tq1\t12\tevidence.tsv\t2\tP1\tP1\tsp|P1|GOOD\t"
+                "80.0\t20.0\t60.0\tfalse\t2\t12\t1.000000\t4\t1\t4\t"
+                "true\t1\ttrue\tstrong_unique\n"
+                "manual\tq2\t12\tevidence.tsv\t2\tP2,P3\tP2\tsp|P2|AMB\t"
+                "40.0\t38.0\t2.0\ttrue\t1\t3\t0.250000\t1\t1\t1\t"
+                "true\t1\ttrue\tambiguous_top_hit\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">q1\nAAACCCGGGTTT\n>q2\nTTTCCCAAAGGG\n")
+            truth = root / "truth.fa"
+            truth.write_text(">tx1\nAAACCCGGGTTT\n")
+            args = argparse.Namespace(
+                mintx_swissprot_candidate_summary=None,
+                mintx_swissprot_candidate_summary_calibration="auto",
+                mintx_swissprot_candidate_summary_gate_field=[
+                    "top_query_cover_fraction"
+                ],
+                mintx_swissprot_candidate_summary_min_truth_supported_recall=1.0,
+                mintx_swissprot_candidate_summary_min_truth_uncontained_drop_rate=1.0,
+                mintx_swissprot_candidate_summary_min_truth_supported_total=1,
+                mintx_swissprot_candidate_summary_min_truth_uncontained_total=1,
+                truth=str(truth),
+                eval_k=3,
+                k=3,
+            )
+            report_row = {
+                "report_swissprot_candidate_summary": str(candidate_summary),
+                "report_swissprot_candidate_annotations": "1",
+                "report_swissprot_candidate_1_label": "manual",
+                "report_swissprot_candidate_1_query": str(candidates),
+            }
+
+            result = compare.run_swissprot_candidate_summary_calibration(
+                args,
+                root,
+                report_row,
+            )
+
+            self.assertEqual(result["swissprot_candidate_calibration_status"], "ok")
+            self.assertEqual(
+                result["swissprot_candidate_calibration_truth_status"],
+                "ok",
+            )
+            self.assertEqual(
+                result["swissprot_candidate_calibration_truth_eval_count"],
+                "1",
+            )
+            self.assertEqual(result["swissprot_candidate_calibration_rows"], "2")
+            self.assertEqual(
+                result["swissprot_candidate_calibration_truth_supported_records"],
+                "1",
+            )
+            self.assertEqual(
+                result["swissprot_candidate_calibration_truth_uncontained_records"],
+                "1",
+            )
+            self.assertEqual(result["swissprot_candidate_calibration_recommended"], "true")
+            self.assertEqual(
+                result["swissprot_candidate_calibration_recommended_filter_expression"],
+                "top_query_cover_fraction>=1.000000",
+            )
+            self.assertTrue(
+                Path(result["swissprot_candidate_calibration_records"]).exists()
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

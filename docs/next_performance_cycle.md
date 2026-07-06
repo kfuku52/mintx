@@ -6,6 +6,42 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 353 integrates Swiss-Prot candidate calibration into the normal
+  `bench/compare.py` workflow. Compare now forwards MinTx Swiss-Prot DB,
+  DIAMOND, evidence, candidate FASTA, and candidate-summary options; requesting
+  `--mintx-swissprot-candidate-summary-calibration auto` auto-enables
+  `--swissprot-guide annotate` and runs
+  `bench/summarize_swissprot_candidate_summary.py` on the MinTx report
+  sidecar. When truth is present, compare evaluates each reported candidate
+  FASTA with `evaluate_sim.py --per-record-out`, joins those labels into the
+  protein summary, writes records/strata/gate/recommendation TSVs, and lifts
+  the calibration status plus rank-1 recommendation into `summary.tsv`.
+
+  The aligned quality smoke reran the Cycle352 tiny 8-transcript comparison
+  with the same reads, truth FASTA, and `--mintx-revcomp-right`; the Cycle353
+  FASTA is byte-identical to Cycle352. A compare-level Swiss-Prot smoke used a
+  local Swiss-Prot FASTA and one manual candidate FASTA, then produced the full
+  calibration sidecar bundle with
+  `swissprot_candidate_calibration_status=ok`. This cycle still does not alter
+  assembly selection; it makes protein-guided fullization candidates visible in
+  ordinary compare output.
+
+  The cycle-numbered performance table is
+  `work/cycle353-compare-aligned/cycle353_performance_summary.tsv`. Cycle343 is
+  included as the 10-cycle baseline but is a different quick Arabidopsis/yeast
+  aggressive-option panel, so only Cycle352 to Cycle353 is directly comparable.
+
+  | cycle | cycle_num | relation | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | protein_calibration | directly_comparable |
+  | --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+  | Cycle343 | 343 | 10 cycles ago | quick degraded seed1 panel | aggressive mean option | 0.6100 | 0.2100 | 0.7300 | 0.7131 | 0.8935 | 0.9956 | 20.0 | 0.2237 | 91.5 | 66416 | 2.0395 | 53.6 | n/a | no |
+  | Cycle352 | 352 | 1 cycle ago | tiny truth/candidate smoke | Swiss-Prot summary calibration | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.236 | 12.5 | synthetic truth gate passed | yes |
+  | Cycle353 | 353 | current | tiny truth/candidate smoke | compare Swiss-Prot calibration plumbing | 0.3750 | 0.6250 | 0.6250 | 0.7829 | 0.7171 | 1.0000 | 0 | 0.0000 | 10 | 6711 | 0.241 | 12.6 | compare sidecar smoke passed | yes |
+
+  The next pass should use the compare-lifted protein gate fields to rank
+  source-sink, boundary, and read-terminal candidate surfaces, then prototype
+  an explicitly opt-in protein-guided fullization replay that is allowed to act
+  only when the calibrated gate avoids truth-uncontained candidates.
+
 - Cycle 352 adds the calibration layer that turns Swiss-Prot candidate evidence
   into a truth-audited gate proposal. `bench/summarize_swissprot_candidate_summary.py`
   reads `*.swissprot.candidates.tsv`, optionally joins `evaluate_sim.py

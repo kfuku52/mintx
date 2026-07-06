@@ -75,6 +75,14 @@ truth-supported candidates while dropping truth-uncontained candidates. This is
 the calibration step before any protein-guided candidate can affect assembly
 selection.
 
+`bench/compare.py` can run the same calibration in normal MinTx comparisons.
+Pass `--mintx-swissprot-candidate-summary-calibration auto` plus the usual
+Swiss-Prot inputs such as `--mintx-swissprot-fasta`,
+`--mintx-db-dir`, and repeated `--mintx-swissprot-candidate-fasta LABEL=PATH`;
+compare forwards the MinTx annotate options, evaluates reported candidate
+FASTAs against `--truth`, writes the calibration sidecar bundle, and lifts the
+status plus recommendation fields into `summary.tsv`.
+
 Isoform stress data with shared exons:
 
 ```bash
