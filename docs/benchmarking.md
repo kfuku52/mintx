@@ -51,6 +51,60 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle405 adds a target-metadata overlay path for Swiss-Prot/replay partials.
+`bench/materialize_terminal_read_overlap_extensions.py` now accepts
+`--source-metadata-records LABEL=PATH`, matching TSV rows to component FASTA
+records by `output_id`, `record_id`, `record`, `materialized_record`,
+`source_record`, or `terminal_record`. Target-like fields such as
+`transcript`, `transcripts`, `target_transcript`, `mate_chain_transcripts`, and
+the diagnostic `best_truth_kmer_transcript`/`truth_best_truth_kmer_transcript`
+are merged into FASTA header metadata before source selection. The new
+`--source-records-from-target-metadata` option can then seed source filters
+from records that obtained target metadata through either the original FASTA
+header or the overlay TSV.
+
+On the tiny Swiss-Prot replay smoke, the overlay matched all `12` Cycle404
+records and recovered target labels for all `8` truth transcripts. This exposed
+`8` right-side and `2` left-side target/read-overlap candidates, including `5`
+read-derived target emissions. The safe Cycle405 profile requires a mate/source
+anchor before selecting these recoveries, so it selects `0` rows and preserves
+Cycle404 performance exactly: path exact/full/truth-contained recall remains
+`0.1250`, full+contained recall remains `1.0000`, precision remains `1.0000`,
+and uncontained contigs remain `0`. An intentionally unsafe diagnostic that
+allows the overlay candidates without that anchor selected `3` rows, but
+dropped precision to `0.9979`, introduced `2` uncontained contigs, and lowered
+full+contained recall to `0.8750`; this is recorded as a gate target, not a
+production improvement.
+
+The cycle-numbered performance table is
+`work/cycle405-target-metadata-overlay-smoke/cycle405_performance_summary.tsv`.
+Cycle395 is the traceable 10-cycle baseline for this report; Cycle404 is the
+direct previous cycle. The Cycle405 current row is the safe overlay profile.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | overlay_rows | overlay_matched_records | overlay_targets | right_overlay_candidates | left_overlay_candidates | derived_emitted_rows | safe_selected_rows | unsafe_diag_selected_rows | unsafe_diag_precision | unsafe_diag_uncontained | unsafe_diag_full_plus_contained | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle395 | 395 | 10-cycle baseline | tiny Swiss-Prot source seed audit smoke | protein-supported metadata source seeding and audit | 0.0000 | 0.0000 | 0.0000 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.6250 | 13 | 10440 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle404 | 404 | previous cycle | tiny Swiss-Prot promoted confirmed-source stitch drop smoke | drop exact-contained stitch parts after promoted confirmed-source stitch | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9654 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | yes |
+| Cycle405 | 405 | current cycle | tiny Swiss-Prot source-metadata overlay smoke | overlay target metadata from TSVs and require mate/source anchors before selecting recovered tails | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9654 | 12 | 12 | 8 | 8 | 2 | 5 | 0 | 3 | 0.9979 | 2 | 0.8750 | yes |
+
+Cycle405 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle405-target-metadata-overlay-smoke/mintx.target_metadata_overlay_safe_right.replay.fa \
+  --out work/cycle405-target-metadata-overlay-smoke/mintx.target_metadata_overlay_safe_right.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle405-target-metadata-overlay-smoke/mintx.target_metadata_overlay_safe_right.per_transcript.tsv \
+  --per-record-out work/cycle405-target-metadata-overlay-smoke/mintx.target_metadata_overlay_safe_right.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle404 adds the replacement side of the Cycle403 promoted-confirmed-source
 stitch. `bench/materialize_terminal_read_overlap_extensions.py` now accepts
 `--drop-promoted-probe-confirmed-source-stitch-parts`, which removes the

@@ -367,6 +367,12 @@ SUMMARY_FIELDS = [
     "preserve_source_records",
     "preserve_short_overlap_source_records_max_overlap_bases",
     "source_record_filters",
+    "source_metadata_record_specs",
+    "source_metadata_overlay_rows",
+    "source_metadata_overlay_matched_records",
+    "source_metadata_overlay_targets",
+    "source_records_from_target_metadata",
+    "target_metadata_source_records",
     "source_records_from_protein_supported_metadata",
     "min_protein_supported_metadata_source_gap_bases",
     "protein_supported_metadata_source_records",
@@ -487,6 +493,25 @@ def main() -> int:
         help=(
             "only consider this component record as a terminal read-overlap "
             "source; repeatable"
+        ),
+    )
+    parser.add_argument(
+        "--source-metadata-records",
+        action="append",
+        default=[],
+        metavar="LABEL=PATH",
+        help=(
+            "TSV records used to overlay transcript-like source metadata onto "
+            "component FASTA records; rows are matched by output_id, record_id, "
+            "record, materialized_record, source_record, or terminal_record"
+        ),
+    )
+    parser.add_argument(
+        "--source-records-from-target-metadata",
+        action="store_true",
+        help=(
+            "seed --source-record filters from component records that have "
+            "transcript-like metadata after FASTA headers and overlay TSVs are merged"
         ),
     )
     parser.add_argument(
@@ -1100,6 +1125,16 @@ def main() -> int:
     validate_args(parser, args)
 
     components = read_fasta(args.component_fasta)
+    components, source_metadata_overlay_summary = apply_source_metadata_overlays(
+        components,
+        args.source_metadata_records or [],
+    )
+    args.source_metadata_overlay_summary = source_metadata_overlay_summary
+    if args.source_records_from_target_metadata:
+        inferred_source_records = target_metadata_source_records(components, args)
+        args.source_record = sorted(
+            set(args.source_record or []) | set(inferred_source_records)
+        )
     terminal_targets = read_fasta(args.terminal_target_fasta) if args.terminal_target_fasta else []
     terminal_target_protein_support = build_terminal_target_protein_support(args)
     protein_metadata_source_audit_rows = (
@@ -1667,6 +1702,196 @@ def terminal_target_ids_from_protein_row(row: dict[str, str]) -> set[str]:
         for value in ids
         if value and value.lower() not in {"unknown", "none"}
     }
+
+
+def apply_source_metadata_overlays(
+    records: list[FastaRecord],
+    specs: list[str],
+) -> tuple[list[FastaRecord], dict[str, str]]:
+    overlays, row_count = read_source_metadata_overlays(specs)
+    matched_records = 0
+    targets: set[str] = set()
+    out: list[FastaRecord] = []
+    for record in records:
+        metadata = fasta_header_metadata(record.header)
+        lookup_keys = {record.name}
+        lookup_keys.update(
+            value
+            for field in (
+                "record_id",
+                "output_id",
+                "materialized_record",
+                "source_record",
+                "terminal_record",
+            )
+            for value in split_multi_value(metadata.get(field, ""))
+        )
+        merged = merged_source_metadata_overlay(lookup_keys, overlays)
+        if not merged:
+            out.append(record)
+            continue
+        matched_records += 1
+        targets.update(split_multi_value(merged.get("transcripts", "")))
+        out.append(
+            FastaRecord(
+                header=append_missing_source_metadata(record.header, merged),
+                seq=record.seq,
+            )
+        )
+    return out, {
+        "rows": str(row_count),
+        "matched_records": str(matched_records),
+        "targets": ";".join(sorted(targets)),
+    }
+
+
+def read_source_metadata_overlays(
+    specs: list[str],
+) -> tuple[dict[str, dict[str, set[str]]], int]:
+    overlays: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    row_count = 0
+    for spec in specs:
+        _label, path = parse_labeled_path(spec)
+        with path.open(newline="") as handle:
+            for row in csv.DictReader(handle, delimiter="\t"):
+                row_count += 1
+                metadata = source_metadata_overlay_from_row(row)
+                if not metadata:
+                    continue
+                for key in source_metadata_overlay_row_keys(row):
+                    for field, values in metadata.items():
+                        overlays[key][field].update(values)
+    return overlays, row_count
+
+
+def source_metadata_overlay_from_row(row: dict[str, str]) -> dict[str, set[str]]:
+    targets: set[str] = set()
+    for field in (
+        "transcript",
+        "transcripts",
+        "target_transcript",
+        "mate_chain_transcripts",
+        "truth_best_truth_kmer_transcript",
+        "best_truth_kmer_transcript",
+    ):
+        targets.update(split_multi_value(row.get(field, "")))
+    metadata: dict[str, set[str]] = {}
+    if targets:
+        metadata["transcripts"] = {
+            value
+            for value in targets
+            if value and value.lower() not in {"unknown", "none"}
+        }
+
+    terminal_side = first_present_value(
+        row,
+        (
+            "terminal_side",
+            "source_metadata_terminal_side",
+        ),
+    )
+    if not terminal_side:
+        terminal_side = read_terminal_side_to_terminal_side(
+            row.get("read_terminal_side", "")
+        )
+    if terminal_side:
+        metadata["terminal_side"] = {terminal_side}
+
+    gap_remaining = first_present_value(
+        row,
+        (
+            "gap_remaining_bases",
+            "source_metadata_gap_remaining_bases",
+        ),
+    )
+    if gap_remaining:
+        metadata["gap_remaining_bases"] = {gap_remaining}
+    return metadata
+
+
+def source_metadata_overlay_row_keys(row: dict[str, str]) -> set[str]:
+    keys: set[str] = set()
+    for field in (
+        "output_id",
+        "record_id",
+        "record",
+        "materialized_record",
+        "source_record",
+        "terminal_record",
+    ):
+        keys.update(split_multi_value(row.get(field, "")))
+    return {key for key in keys if key}
+
+
+def merged_source_metadata_overlay(
+    lookup_keys: set[str],
+    overlays: dict[str, dict[str, set[str]]],
+) -> dict[str, str]:
+    merged: dict[str, set[str]] = defaultdict(set)
+    for key in lookup_keys:
+        for field, values in overlays.get(key, {}).items():
+            merged[field].update(values)
+    return {
+        field: ";".join(sorted(values))
+        for field, values in merged.items()
+        if values
+    }
+
+
+def append_missing_source_metadata(header: str, metadata: dict[str, str]) -> str:
+    existing = fasta_header_metadata(header)
+    additions: list[str] = []
+    for field in ("transcripts", "terminal_side", "gap_remaining_bases"):
+        value = metadata.get(field, "")
+        if not value or existing.get(field, ""):
+            continue
+        additions.append(f"{field}={sanitize_metadata_value(value)}")
+    if not additions:
+        return header
+    return f"{header} {' '.join(additions)}"
+
+
+def read_terminal_side_to_terminal_side(value: str) -> str:
+    if value == "prefix":
+        return "left"
+    if value == "suffix":
+        return "right"
+    return value if value in {"left", "right"} else ""
+
+
+def first_present_value(row: dict[str, str], fields: tuple[str, ...]) -> str:
+    for field in fields:
+        value = row.get(field, "")
+        if value:
+            return value
+    return ""
+
+
+def sanitize_metadata_value(value: str) -> str:
+    return value.replace(" ", "_")
+
+
+def parse_labeled_path(spec: str) -> tuple[str, Path]:
+    if "=" in spec:
+        label, raw_path = spec.split("=", 1)
+    else:
+        raw_path = spec
+        label = Path(raw_path).stem
+    if not raw_path:
+        raise SystemExit(f"empty metadata TSV path in {spec!r}")
+    return label, Path(raw_path)
+
+
+def target_metadata_source_records(
+    records: list[FastaRecord],
+    args: argparse.Namespace,
+) -> list[str]:
+    return [
+        record.name
+        for record in records
+        if source_metadata_terminal_target_records(record)
+        and source_metadata_gap_filter_passes(record, args)
+    ]
 
 
 def split_multi_value(raw: str) -> set[str]:
@@ -4672,6 +4897,28 @@ def summary_row(
             args.preserve_short_overlap_source_records_max_overlap_bases
         ),
         "source_record_filters": ";".join(args.source_record or []),
+        "source_metadata_record_specs": ";".join(args.source_metadata_records or []),
+        "source_metadata_overlay_rows": getattr(
+            args,
+            "source_metadata_overlay_summary",
+            {},
+        ).get("rows", "0"),
+        "source_metadata_overlay_matched_records": getattr(
+            args,
+            "source_metadata_overlay_summary",
+            {},
+        ).get("matched_records", "0"),
+        "source_metadata_overlay_targets": getattr(
+            args,
+            "source_metadata_overlay_summary",
+            {},
+        ).get("targets", ""),
+        "source_records_from_target_metadata": str(
+            args.source_records_from_target_metadata
+        ).lower(),
+        "target_metadata_source_records": ";".join(
+            target_metadata_source_records(components, args)
+        ),
         "source_records_from_protein_supported_metadata": str(
             args.source_records_from_protein_supported_metadata
         ).lower(),

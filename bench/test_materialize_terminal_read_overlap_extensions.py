@@ -142,6 +142,105 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
             self.assertIn("source=source", header)
             self.assertIn("transcripts=target1", header)
 
+    def test_source_metadata_overlay_seeds_read_derived_target_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source record_id=source_cp\nAAAACCCC\n")
+            metadata = root / "metadata.tsv"
+            metadata.write_text(
+                "record_id\ttranscripts\tterminal_side\tgap_remaining_bases\n"
+                "source_cp\ttarget1\tright\t2\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCCGG\n+\n######\n")
+            right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            audit = root / "audit.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--source-metadata-records",
+                    f"tiny={metadata}",
+                    "--source-records-from-target-metadata",
+                    "--min-protein-supported-metadata-source-gap-bases",
+                    "1",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--derived-terminal-target-audit-out",
+                    str(audit),
+                ],
+                check=True,
+            )
+
+            target_rows = [
+                row
+                for row in read_tsv(out)
+                if row["terminal_target_derived_from_reads"] == "true"
+            ]
+            self.assertEqual(len(target_rows), 1)
+            self.assertEqual(target_rows[0]["source_record"], "source")
+            self.assertEqual(target_rows[0]["terminal_target_record"], "target1")
+            self.assertEqual(
+                target_rows[0]["source_metadata_terminal_target_records"],
+                "target1",
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["source_metadata_overlay_rows"], "1")
+            self.assertEqual(
+                summary_row["source_metadata_overlay_matched_records"], "1"
+            )
+            self.assertEqual(summary_row["source_metadata_overlay_targets"], "target1")
+            self.assertEqual(
+                summary_row["source_records_from_target_metadata"],
+                "true",
+            )
+            self.assertEqual(summary_row["source_record_filters"], "source")
+            self.assertEqual(summary_row["target_metadata_source_records"], "source")
+            audit_row = read_tsv(audit)[0]
+            self.assertEqual(
+                audit_row["source_metadata_terminal_target_records"],
+                "target1",
+            )
+            self.assertEqual(audit_row["source_metadata_terminal_side"], "right")
+            self.assertEqual(audit_row["source_metadata_gap_remaining_bases"], "2")
+
     def test_side_filter_excludes_right_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
