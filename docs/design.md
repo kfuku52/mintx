@@ -119,11 +119,14 @@ compatibility decision. Guard scope is explicit: `all-flanks` keeps
 the historical group-wide behavior, while `required-flanks` evaluates only the
 candidate rows retained by the effective shortest/window stitch policy so
 dropped outliers do not block a supported partial-to-full join. Generated
-Swiss-Prot replay recommendations use `required-flanks`. The replay guard can
-also require each guarded row to carry a parseable non-zero Swiss-Prot
-`top_frame` with `top_frame_consistent=true`, blocking discordant BLASTX HSP
-frame evidence before a stitch is emitted without requiring the retained rows
-to have the same query-relative frame. After replay evaluation,
+Swiss-Prot replay recommendations use `required-flanks`. A separate generated
+order guard requires guarded left-flank protein intervals to be no farther
+downstream than guarded right-flank intervals, preventing a widened or noisy
+coordinate-gap setting from stitching an overlapping but reversed-domain pair.
+The replay guard can also require each guarded row to carry a parseable non-zero
+Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
+BLASTX HSP frame evidence before a stitch is emitted without requiring the
+retained rows to have the same query-relative frame. After replay evaluation,
 `bench/summarize_swissprot_replay_partial_targets.py` joins remaining
 partial-completion opportunities back to selected replay records
 so the next implementation can target the exact terminal or stitch/bridge

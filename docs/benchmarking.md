@@ -51,6 +51,49 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle469 adds a protein-coordinate flank-order guard to Swiss-Prot
+contained-base replay stitching. The existing coordinate guard sorts protein
+intervals before measuring overlap/gap, so a left flank at a downstream protein
+interval and a right flank at an upstream interval can still look
+coordinate-compatible when the two intervals overlap. The new
+`--stitch-contained-base-flanks-require-protein-coordinate-flank-order` option
+requires guarded left-flank intervals to be no farther downstream than guarded
+right-flank intervals. Generated Swiss-Prot replay recommendations now include
+the compare-harness form,
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order`,
+alongside the same-accession, compatible-coordinate, coordinate-gap, frame, and
+`required-flanks` guards.
+
+The Cycle469 smoke output is
+`work/cycle469-protein-coordinate-order-stitch-guard-smoke/cycle469_performance_summary.tsv`.
+The synthetic replay smoke keeps same accession, compatible overlapping protein
+coordinates, consistent frames, and the same contained base sequence, but puts
+the left flank at protein interval `25-45` and the right flank at `10-30`.
+Cycle468-style replay stitches that reversed overlap into one `10` bp record.
+Cycle469 rejects the group with
+`stitched_selected_protein_coordinate_order_rejected_groups=1`, retaining the
+two original selected records instead. Cycle459 is the traceable 10-cycle
+baseline, Cycle468 is the direct previous cycle, and Cycle469 inherits Cycle468
+assembly metrics because this cycle changes a protein-guided replay safety
+guard rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | generated_order_guard | reversed_overlap_stitched | order_rejected_groups | replay_output_records | replay_output_bases | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle459 | 459 | 10-cycle baseline | fixed-upstream materialize+evaluate smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 105 | 92608 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle468 | 468 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | false | 1 | 0 | 1 | 10 | no |
+| Cycle469 | 469 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | true | 0 | 1 | 2 | 14 | no |
+
+Cycle469 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_summarize_swissprot_candidate_summary bench.test_compare_swissprot_candidate_calibration
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check && cargo test --quiet
+python3 bench/replay_swissprot_candidates.py --records work/cycle469-protein-coordinate-order-stitch-guard-smoke/records.tsv --recommendation work/cycle469-protein-coordinate-order-stitch-guard-smoke/recommendation.tsv --candidate-fasta manual=work/cycle469-protein-coordinate-order-stitch-guard-smoke/candidates.fa --base-assembly work/cycle469-protein-coordinate-order-stitch-guard-smoke/base.fa --out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.no_order.fa --selected-out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.no_order.selected.tsv --summary-out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.no_order.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.no_order.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+python3 bench/replay_swissprot_candidates.py --records work/cycle469-protein-coordinate-order-stitch-guard-smoke/records.tsv --recommendation work/cycle469-protein-coordinate-order-stitch-guard-smoke/recommendation.tsv --candidate-fasta manual=work/cycle469-protein-coordinate-order-stitch-guard-smoke/candidates.fa --base-assembly work/cycle469-protein-coordinate-order-stitch-guard-smoke/base.fa --out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.order.fa --selected-out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.order.selected.tsv --summary-out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.order.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle469-protein-coordinate-order-stitch-guard-smoke/replay.order.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-require-protein-coordinate-flank-order --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+```
+
 Cycle468 makes generated Swiss-Prot replay coordinate-gap allowance
 preset-specific. The default and `full-chase` replay recommendations keep the
 Cycle467 1-aa protein-coordinate gap, while `full-chase-noisy` now emits

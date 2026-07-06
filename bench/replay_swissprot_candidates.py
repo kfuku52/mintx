@@ -46,6 +46,8 @@ SUMMARY_FIELDS = [
     "stitched_selected_same_top_accession_rejected_groups",
     "stitched_selected_protein_coordinate_guard_required",
     "stitched_selected_protein_coordinate_max_gap_aa",
+    "stitched_selected_protein_coordinate_order_required",
+    "stitched_selected_protein_coordinate_order_rejected_groups",
     "stitched_selected_protein_coordinate_rejected_groups",
     "stitched_selected_protein_frame_guard_required",
     "stitched_selected_protein_frame_rejected_groups",
@@ -135,6 +137,10 @@ AUDIT_FIELDS = [
     "protein_coordinate_max_gap_aa",
     "protein_coordinate_gap_aa",
     "protein_coordinate_intervals",
+    "protein_coordinate_flank_order_required",
+    "protein_coordinate_flank_order",
+    "protein_coordinate_left_intervals",
+    "protein_coordinate_right_intervals",
     "protein_frame_guard_required",
     "protein_frames_consistent",
     "protein_frames",
@@ -224,6 +230,14 @@ def main() -> int:
         help=(
             "maximum amino-acid gap allowed between selected flank protein "
             "coordinate spans when --stitch-contained-base-flanks-require-compatible-protein-coordinates is enabled"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-require-protein-coordinate-flank-order",
+        action="store_true",
+        help=(
+            "only stitch contained-base flanks when guarded left-flank protein "
+            "intervals are not downstream of guarded right-flank intervals"
         ),
     )
     parser.add_argument(
@@ -511,6 +525,11 @@ def write_outputs(
                 "stitch_contained_base_flanks_protein_coordinate_max_gap_aa",
                 0,
             ),
+            require_protein_coordinate_flank_order=getattr(
+                args,
+                "stitch_contained_base_flanks_require_protein_coordinate_flank_order",
+                False,
+            ),
             require_consistent_protein_frames=getattr(
                 args,
                 "stitch_contained_base_flanks_require_consistent_protein_frames",
@@ -688,6 +707,7 @@ def stitch_selected_contained_base_flanks(
     require_same_top_accession: bool = False,
     require_compatible_protein_coordinates: bool = False,
     protein_coordinate_max_gap_aa: int = 0,
+    require_protein_coordinate_flank_order: bool = False,
     require_consistent_protein_frames: bool = False,
     guard_scope: str = "all-flanks",
 ) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
@@ -714,6 +734,10 @@ def stitch_selected_contained_base_flanks(
         "stitched_selected_protein_coordinate_max_gap_aa": str(
             protein_coordinate_max_gap_aa
         ),
+        "stitched_selected_protein_coordinate_order_required": str(
+            bool(require_protein_coordinate_flank_order)
+        ).lower(),
+        "stitched_selected_protein_coordinate_order_rejected_groups": "0",
         "stitched_selected_protein_coordinate_rejected_groups": "0",
         "stitched_selected_protein_frame_guard_required": str(
             bool(require_consistent_protein_frames)
@@ -741,6 +765,7 @@ def stitch_selected_contained_base_flanks(
     right_outlier_record_bases = 0
     same_accession_rejected_groups = 0
     protein_coordinate_rejected_groups = 0
+    protein_coordinate_order_rejected_groups = 0
     protein_frame_rejected_groups = 0
 
     for base_header, base_sequence in base_records:
@@ -768,6 +793,7 @@ def stitch_selected_contained_base_flanks(
             require_same_top_accession=require_same_top_accession,
             require_compatible_protein_coordinates=require_compatible_protein_coordinates,
             protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+            require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
             require_consistent_protein_frames=require_consistent_protein_frames,
             guard_scope=guard_scope,
         )
@@ -776,6 +802,9 @@ def stitch_selected_contained_base_flanks(
             continue
         if guard_rejection == "protein_coordinate":
             protein_coordinate_rejected_groups += 1
+            continue
+        if guard_rejection == "protein_coordinate_order":
+            protein_coordinate_order_rejected_groups += 1
             continue
         if guard_rejection == "protein_frame":
             protein_frame_rejected_groups += 1
@@ -793,6 +822,7 @@ def stitch_selected_contained_base_flanks(
             require_same_top_accession=require_same_top_accession,
             require_compatible_protein_coordinates=require_compatible_protein_coordinates,
             protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+            require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
             require_consistent_protein_frames=require_consistent_protein_frames,
             guard_scope=guard_scope,
         )
@@ -854,6 +884,7 @@ def stitch_selected_contained_base_flanks(
                 require_same_top_accession=require_same_top_accession,
                 require_compatible_protein_coordinates=require_compatible_protein_coordinates,
                 protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+                require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
                 require_consistent_protein_frames=require_consistent_protein_frames,
                 guard_scope=guard_scope,
             )
@@ -864,6 +895,9 @@ def stitch_selected_contained_base_flanks(
     )
     summary["stitched_selected_protein_coordinate_rejected_groups"] = str(
         protein_coordinate_rejected_groups
+    )
+    summary["stitched_selected_protein_coordinate_order_rejected_groups"] = str(
+        protein_coordinate_order_rejected_groups
     )
     summary["stitched_selected_protein_frame_rejected_groups"] = str(
         protein_frame_rejected_groups
@@ -911,6 +945,9 @@ def stitch_selected_contained_base_flanks(
             "stitched_selected_protein_coordinate_rejected_groups": str(
                 protein_coordinate_rejected_groups
             ),
+            "stitched_selected_protein_coordinate_order_rejected_groups": str(
+                protein_coordinate_order_rejected_groups
+            ),
             "stitched_selected_protein_frame_rejected_groups": str(
                 protein_frame_rejected_groups
             ),
@@ -942,6 +979,7 @@ def stitch_audit_row(
     require_same_top_accession: bool,
     require_compatible_protein_coordinates: bool,
     protein_coordinate_max_gap_aa: int,
+    require_protein_coordinate_flank_order: bool,
     require_consistent_protein_frames: bool,
     guard_scope: str,
 ) -> dict[str, str]:
@@ -984,6 +1022,9 @@ def stitch_audit_row(
         guard_group,
         protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
     )
+    protein_coordinate_order, protein_coordinate_order_details = (
+        stitch_group_protein_coordinate_flank_order_status(guard_group)
+    )
     protein_frames_consistent, protein_frame_details = stitch_group_protein_frame_status(
         guard_group,
     )
@@ -1025,6 +1066,18 @@ def stitch_audit_row(
         ),
         "protein_coordinate_intervals": protein_coordinate_details.get(
             "intervals",
+            "",
+        ),
+        "protein_coordinate_flank_order_required": str(
+            bool(require_protein_coordinate_flank_order)
+        ).lower(),
+        "protein_coordinate_flank_order": str(protein_coordinate_order).lower(),
+        "protein_coordinate_left_intervals": protein_coordinate_order_details.get(
+            "left_intervals",
+            "",
+        ),
+        "protein_coordinate_right_intervals": protein_coordinate_order_details.get(
+            "right_intervals",
             "",
         ),
         "protein_frame_guard_required": str(
@@ -1070,6 +1123,7 @@ def stitch_group_for_base(
     require_same_top_accession: bool = False,
     require_compatible_protein_coordinates: bool = False,
     protein_coordinate_max_gap_aa: int = 0,
+    require_protein_coordinate_flank_order: bool = False,
     require_consistent_protein_frames: bool = False,
     guard_scope: str = "all-flanks",
 ) -> tuple[
@@ -1109,6 +1163,7 @@ def stitch_group_for_base(
         require_same_top_accession=require_same_top_accession,
         require_compatible_protein_coordinates=require_compatible_protein_coordinates,
         protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
         require_consistent_protein_frames=require_consistent_protein_frames,
         guard_scope=guard_scope,
     )
@@ -1258,6 +1313,7 @@ def stitch_group_guard_rejection_reason(
     require_same_top_accession: bool,
     require_compatible_protein_coordinates: bool,
     protein_coordinate_max_gap_aa: int,
+    require_protein_coordinate_flank_order: bool,
     require_consistent_protein_frames: bool,
     guard_scope: str,
 ) -> str:
@@ -1289,6 +1345,7 @@ def stitch_group_guard_rejection_reason(
         require_same_top_accession=require_same_top_accession,
         require_compatible_protein_coordinates=require_compatible_protein_coordinates,
         protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        require_protein_coordinate_flank_order=require_protein_coordinate_flank_order,
         require_consistent_protein_frames=require_consistent_protein_frames,
         guard_scope=guard_scope,
     )
@@ -1304,12 +1361,14 @@ def stitch_group_guard_rejection_reason_for_plan(
     require_same_top_accession: bool,
     require_compatible_protein_coordinates: bool,
     protein_coordinate_max_gap_aa: int,
+    require_protein_coordinate_flank_order: bool,
     require_consistent_protein_frames: bool,
     guard_scope: str,
 ) -> str:
     if not (
         require_same_top_accession
         or require_compatible_protein_coordinates
+        or require_protein_coordinate_flank_order
         or require_consistent_protein_frames
     ):
         return ""
@@ -1334,6 +1393,12 @@ def stitch_group_guard_rejection_reason_for_plan(
         )
         if not protein_compatible:
             return "protein_coordinate"
+    if require_protein_coordinate_flank_order:
+        protein_ordered, _details = stitch_group_protein_coordinate_flank_order_status(
+            guard_group,
+        )
+        if not protein_ordered:
+            return "protein_coordinate_order"
     if require_consistent_protein_frames:
         protein_frames_consistent, _details = stitch_group_protein_frame_status(
             guard_group,
@@ -1440,6 +1505,44 @@ def stitch_group_protein_coordinate_status(
         "accessions": ",".join(accessions),
         "intervals": format_protein_intervals(intervals),
         "max_gap_aa": str(max_gap),
+    }
+
+
+def stitch_group_protein_coordinate_flank_order_status(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+) -> tuple[bool, dict[str, str]]:
+    left_intervals: list[tuple[int, int, str]] = []
+    right_intervals: list[tuple[int, int, str]] = []
+    for _index, row, _sequence, left, right in group:
+        if not (left or right):
+            continue
+        start = parse_int_optional(row.get("top_subject_start", ""))
+        end = parse_int_optional(row.get("top_subject_end", ""))
+        if start is None or end is None or start < 1 or end < 1:
+            return False, {
+                "left_intervals": format_protein_intervals(left_intervals),
+                "right_intervals": format_protein_intervals(right_intervals),
+            }
+        if not parse_bool(row.get("top_subject_monotonic", "true")):
+            return False, {
+                "left_intervals": format_protein_intervals(left_intervals),
+                "right_intervals": format_protein_intervals(right_intervals),
+            }
+        interval = (min(start, end), max(start, end), row.get("record_id", ""))
+        if left:
+            left_intervals.append(interval)
+        if right:
+            right_intervals.append(interval)
+    left_intervals.sort()
+    right_intervals.sort()
+    ordered = bool(left_intervals) and bool(right_intervals) and all(
+        left_start <= right_start and left_end <= right_end
+        for left_start, left_end, _left_record_id in left_intervals
+        for right_start, right_end, _right_record_id in right_intervals
+    )
+    return ordered, {
+        "left_intervals": format_protein_intervals(left_intervals),
+        "right_intervals": format_protein_intervals(right_intervals),
     }
 
 

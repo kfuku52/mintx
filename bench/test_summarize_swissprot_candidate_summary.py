@@ -199,6 +199,10 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
                 "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 1",
                 full_chase["compare_arg"],
             )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order",
+                full_chase["compare_arg"],
+            )
             self.assertEqual(full_chase["kept_hit_records"], "1")
             self.assertIn(
                 "--mintx-component-preset degraded-recall-full-chase",
@@ -238,6 +242,10 @@ class SummarizeSwissProtCandidateSummaryTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 2",
+                full_chase_noisy["compare_arg"],
+            )
+            self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order",
                 full_chase_noisy["compare_arg"],
             )
             self.assertIn(

@@ -872,6 +872,14 @@ def main() -> int:
         help="maximum amino-acid gap allowed by the Swiss-Prot replay protein-coordinate stitch guard",
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order",
+        action="store_true",
+        help=(
+            "only stitch Swiss-Prot replay flanks when guarded left-flank "
+            "protein intervals are not downstream of guarded right-flank intervals"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
         action="store_true",
         help=(
@@ -7090,6 +7098,10 @@ def run_swissprot_candidate_replay(
         False,
     ) or getattr(
         args,
+        "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_protein_coordinate_flank_order",
+        False,
+    ) or getattr(
+        args,
         "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames",
         False,
     )
@@ -7136,6 +7148,14 @@ def run_swissprot_candidate_replay(
                 )
         if getattr(
             args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_protein_coordinate_flank_order",
+            False,
+        ):
+            cmd.append(
+                "--stitch-contained-base-flanks-require-protein-coordinate-flank-order"
+            )
+        if getattr(
+            args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames",
             False,
         ):
@@ -7143,6 +7163,10 @@ def run_swissprot_candidate_replay(
         if getattr(
             args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_compatible_protein_coordinates",
+            False,
+        ) or getattr(
+            args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_protein_coordinate_flank_order",
             False,
         ) or getattr(
             args,

@@ -910,6 +910,7 @@ def swissprot_replay_compare_arg(replay_preset: str = "default") -> str:
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-compatible-protein-coordinates",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa",
         str(swissprot_replay_coordinate_max_gap_aa(replay_preset)),
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope",
         "required-flanks",
