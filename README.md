@@ -213,6 +213,10 @@ truth-supported and uncontained-drop evidence matches the safer profiles.
 also preserves those fields after applying a selected next-replay row, and
 `panel_commands.tsv` annotates planned stages with the selected next-replay
 profile/priority during dry-run or execution.
+When a next-replay TSV contains multiple recommended rows for the same group,
+`--swissprot-replay-recommendations-next-replay-rank-profile` and
+`--swissprot-replay-recommendations-next-replay-max-rank-priority` can select
+the `full-chase-noisy` handoff explicitly.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`
 adds a per-candidate frame guard: guarded flanks must have a parseable non-zero
 Swiss-Prot `top_frame` and `top_frame_consistent=true`. Generated replay

@@ -854,6 +854,10 @@ class RunRealPanelTest(unittest.TestCase):
                 "group\trecommended\tcompare_variant\trequired_report_sum\t"
                 "replay_rank_profile\treplay_rank_priority\t"
                 "next_replay_panel_args\n"
+                "species=arabidopsis\ttrue\tswissprot_replay_default_arabidopsis\t"
+                "swissprot_candidate_replay_materialized_selected_records>=1\t"
+                "default\t2\t"
+                "--compare-variant default ''\n"
                 "species=arabidopsis\ttrue\tswissprot_replay_arabidopsis\t"
                 "swissprot_candidate_replay_materialized_selected_records>=1\t"
                 "full-chase-noisy\t0\t"
@@ -882,6 +886,10 @@ class RunRealPanelTest(unittest.TestCase):
                     "mintx",
                     "--swissprot-replay-recommendations-next-replay-args-in",
                     str(rank1),
+                    "--swissprot-replay-recommendations-next-replay-rank-profile",
+                    "full-chase-noisy",
+                    "--swissprot-replay-recommendations-next-replay-max-rank-priority",
+                    "0",
                     "--swissprot-replay-recommendations-next-replay-strict-delta-out",
                     str(strict_delta_override),
                     "--swissprot-replay-recommendations-next-replay-audit-out",
@@ -936,7 +944,7 @@ class RunRealPanelTest(unittest.TestCase):
             self.assertIn(f"--out {strict_delta_override}", variant_delta["command"])
             audit = read_tsv(audit_out)[0]
             self.assertEqual(audit["source_path"], str(rank1))
-            self.assertEqual(audit["source_line"], "2")
+            self.assertEqual(audit["source_line"], "3")
             self.assertEqual(audit["group"], "species=arabidopsis")
             self.assertEqual(audit["compare_variant"], "swissprot_replay_arabidopsis")
             self.assertEqual(

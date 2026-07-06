@@ -51,6 +51,43 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle477 adds rank-aware selection filters for Swiss-Prot next-replay handoff
+rows. Cycle476 could annotate the selected row after handoff, but if the same
+group had both default and `full-chase-noisy` recommended rows,
+`--swissprot-replay-recommendations-next-replay-group` was still ambiguous.
+Cycle477 adds
+`--swissprot-replay-recommendations-next-replay-rank-profile` and
+`--swissprot-replay-recommendations-next-replay-max-rank-priority`, letting a
+runner select the `full-chase-noisy` row explicitly before applying
+`next_replay_panel_args`.
+
+The Cycle477 smoke output is
+`work/cycle477-next-replay-rank-filter-smoke/cycle477_performance_summary.tsv`.
+The synthetic rank-1 TSV has two recommended rows in `species=arabidopsis`: a
+default row with priority `2` and a `full-chase-noisy` row with priority `0`.
+Cycle476 fails with a multiple-row selection error even when the group is
+provided. Cycle477 succeeds with profile `full-chase-noisy` and max priority
+`0`, selecting source line `3`, emitting three compare dry-run rows and one
+variant-delta dry-run row. Cycle467 is the traceable 10-cycle baseline,
+Cycle476 is the direct previous cycle, and Cycle477 inherits Cycle476 assembly
+metrics because this cycle changes replay handoff selection rather than the
+default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | input_rows | rank_filter | selection_status | selected_rank_profile | compare_rows | variant_delta_rows | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle467 | 467 | 10-cycle baseline | inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle476 | 476 | previous cycle | run_real_panel next replay dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | 2 | n/a | multiple_rows_error | n/a | n/a | n/a | no |
+| Cycle477 | 477 | current cycle | run_real_panel next replay dry-run smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | 2 | full-chase-noisy / <=0 | selected | full-chase-noisy / 0 | 3 | 1 | no |
+
+Cycle477 verification included:
+
+```zsh
+python3 -m py_compile bench/run_real_panel.py bench/test_run_real_panel.py
+python3 -m unittest bench.test_run_real_panel.RunRealPanelTest.test_swissprot_next_replay_args_in_registers_compare_and_delta
+python3 =(git show 6615877:bench/run_real_panel.py) --panel none --reference-tsv work/cycle477-next-replay-rank-filter-smoke/refs.tsv --outdir work/cycle477-next-replay-rank-filter-smoke/cycle476_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle477-next-replay-rank-filter-smoke/swissprot_replay.rank1.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle477-next-replay-rank-filter-smoke/cycle476_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle477-next-replay-rank-filter-smoke/cycle476_panel/swissprot_next_replay.audit.tsv --dry-run
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle477-next-replay-rank-filter-smoke/refs.tsv --outdir work/cycle477-next-replay-rank-filter-smoke/cycle477_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle477-next-replay-rank-filter-smoke/swissprot_replay.rank1.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --swissprot-replay-recommendations-next-replay-rank-profile full-chase-noisy --swissprot-replay-recommendations-next-replay-max-rank-priority 0 --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle477-next-replay-rank-filter-smoke/cycle477_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle477-next-replay-rank-filter-smoke/cycle477_panel/swissprot_next_replay.audit.tsv --dry-run
+```
+
 Cycle476 annotates `panel_commands.tsv` with the selected Swiss-Prot
 next-replay rank metadata. Cycle475 preserved `replay_rank_profile` and
 `replay_rank_priority` in `swissprot_next_replay.audit.tsv`, but the dry-run

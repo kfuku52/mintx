@@ -1285,6 +1285,22 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-rank-profile",
+        default="",
+        help=(
+            "optional replay_rank_profile value used to filter "
+            "--swissprot-replay-recommendations-next-replay-args-in rows"
+        ),
+    )
+    parser.add_argument(
+        "--swissprot-replay-recommendations-next-replay-max-rank-priority",
+        type=int,
+        help=(
+            "optional maximum numeric replay_rank_priority used to filter "
+            "--swissprot-replay-recommendations-next-replay-args-in rows"
+        ),
+    )
+    parser.add_argument(
         "--swissprot-replay-recommendations-next-replay-audit-out",
         type=Path,
         help=(
@@ -3671,6 +3687,8 @@ def apply_swissprot_next_replay_args(
         parser,
         path,
         args.swissprot_replay_recommendations_next_replay_group,
+        args.swissprot_replay_recommendations_next_replay_rank_profile,
+        args.swissprot_replay_recommendations_next_replay_max_rank_priority,
     )
     arg_text = row.get("next_replay_panel_args", "").strip()
     try:
@@ -3720,6 +3738,8 @@ def select_swissprot_next_replay_row(
     parser: argparse.ArgumentParser,
     path: Path,
     group: str,
+    rank_profile: str = "",
+    max_rank_priority: int | None = None,
 ) -> tuple[int, dict[str, str]]:
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
@@ -3727,6 +3747,10 @@ def select_swissprot_next_replay_row(
         required = {"recommended", "next_replay_panel_args"}
         if group:
             required.add("group")
+        if rank_profile:
+            required.add("replay_rank_profile")
+        if max_rank_priority is not None:
+            required.add("replay_rank_priority")
         missing = required - fieldnames
         if missing:
             parser.error(
@@ -3738,20 +3762,60 @@ def select_swissprot_next_replay_row(
                 continue
             if group and row.get("group", "") != group:
                 continue
+            if rank_profile and row.get("replay_rank_profile", "") != rank_profile:
+                continue
+            if max_rank_priority is not None and not row_rank_priority_at_most(
+                row,
+                max_rank_priority,
+            ):
+                continue
             if not row.get("next_replay_panel_args", "").strip():
                 continue
             eligible.append((line_no, row))
     if not eligible:
-        suffix = f" for group {group!r}" if group else ""
+        suffix = swissprot_next_replay_selection_suffix(
+            group,
+            rank_profile,
+            max_rank_priority,
+        )
         parser.error(f"{path}: no recommended next_replay_panel_args row{suffix}")
     if len(eligible) > 1:
         if group:
-            parser.error(f"{path}: multiple next_replay_panel_args rows for {group!r}")
+            suffix = swissprot_next_replay_selection_suffix(
+                group,
+                rank_profile,
+                max_rank_priority,
+            )
+            parser.error(f"{path}: multiple next_replay_panel_args rows{suffix}")
         parser.error(
             f"{path}: multiple next_replay_panel_args rows; pass "
-            "--swissprot-replay-recommendations-next-replay-group"
+            "--swissprot-replay-recommendations-next-replay-group or a "
+            "next-replay rank filter"
         )
     return eligible[0]
+
+
+def row_rank_priority_at_most(row: dict[str, str], maximum: int) -> bool:
+    try:
+        value = int(row.get("replay_rank_priority", ""))
+    except ValueError:
+        return False
+    return value <= maximum
+
+
+def swissprot_next_replay_selection_suffix(
+    group: str,
+    rank_profile: str,
+    max_rank_priority: int | None,
+) -> str:
+    filters = []
+    if group:
+        filters.append(f"group {group!r}")
+    if rank_profile:
+        filters.append(f"replay_rank_profile {rank_profile!r}")
+    if max_rank_priority is not None:
+        filters.append(f"replay_rank_priority <= {max_rank_priority}")
+    return f" for {', '.join(filters)}" if filters else ""
 
 
 def swissprot_next_replay_audit_row(

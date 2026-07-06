@@ -132,7 +132,10 @@ supported-recovery and uncontained-drop evidence it ranks `full-chase-noisy`
 first, then `full-chase`, then default. The rank profile and numeric priority
 are written to the aggregate/recommendation/worklist TSVs, preserved by the
 `run_real_panel.py` next-replay audit, and copied onto `panel_commands.tsv` rows
-so this opt-in partial-to-full lane is auditable after handoff.
+so this opt-in partial-to-full lane is auditable after handoff. If a worklist
+contains multiple recommended rows for the same group, `run_real_panel.py` can
+also filter the selected next-replay row by `replay_rank_profile` and maximum
+numeric `replay_rank_priority`.
 The replay guard can also require each guarded row to carry a parseable non-zero
 Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
 BLASTX HSP frame evidence before a stitch is emitted without requiring the
