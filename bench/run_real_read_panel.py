@@ -1732,6 +1732,10 @@ def main() -> int:
         action="store_true",
     )
     parser.add_argument(
+        "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-drop-contained-output-records",
+        action="store_true",
+    )
+    parser.add_argument(
         "--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-min-candidate-contains-component-records",
         type=float,
     )
@@ -5400,6 +5404,10 @@ def build_read_terminal_mate_union_recommendations_cmd(
             cmd.append(
                 "--variant-plan-rescue-replay-stitch-appended-candidates-with-component-path-records"
             )
+        if (
+            args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_drop_contained_output_records
+        ):
+            cmd.append("--variant-plan-rescue-replay-drop-contained-output-records")
         if (
             args.read_terminal_mate_union_recommendations_variant_plan_rescue_replay_min_candidate_contains_component_records
             is not None

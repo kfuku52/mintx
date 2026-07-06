@@ -364,6 +364,14 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--variant-plan-rescue-replay-drop-contained-output-records",
+        action="store_true",
+        help=(
+            "include the mate-union replay output-prune flag that drops records "
+            "exact-contained in another replay output record"
+        ),
+    )
+    parser.add_argument(
         "--variant-plan-rescue-replay-min-candidate-contains-component-records",
         type=float,
     )
@@ -1576,6 +1584,10 @@ def mate_union_compare_arg(
         ):
             tokens.append(
                 "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-component-path-records"
+            )
+        if args.variant_plan_rescue_replay_drop_contained_output_records:
+            tokens.append(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records"
             )
         if (
             args.variant_plan_rescue_replay_min_candidate_contains_component_records

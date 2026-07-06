@@ -923,6 +923,11 @@ It can also request component-path stitch targets with
 `--variant-plan-rescue-replay-stitch-appended-candidates-with-component-path-records`.
 Input assembly stitching is available as
 `--variant-plan-rescue-replay-stitch-input-assembly-records`.
+Add `--variant-plan-rescue-replay-drop-contained-output-records` when the emitted
+plan should replay the same high-recall recipe but prune output records that are
+exact-contained in another replay output record; the panel-runner forwarding
+flag is
+`--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-drop-contained-output-records`.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

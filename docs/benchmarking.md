@@ -51,6 +51,50 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle461 connects the Cycle460 contained-output prune to the mate-union
+recommendation replay-plan handoff. `bench/summarize_read_terminal_mate_union_recommendations.py`
+now accepts `--variant-plan-rescue-replay-drop-contained-output-records`; when
+combined with `--variant-plan-rescue-replay`, emitted `compare_arg` rows include
+`--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records`.
+Both `bench/run_real_panel.py` and `bench/run_real_read_panel.py` forward the
+same knob as
+`--read-terminal-mate-union-recommendations-variant-plan-rescue-replay-drop-contained-output-records`.
+This is planner plumbing, not a new materialization algorithm: the current
+assembly metrics intentionally match Cycle460 while making the low-footprint
+high-recall replay recipe available from aggregate mate-union recommendation
+TSVs and panel command logs.
+
+The Cycle461 smoke writes a rank-1 mate-union recommendation plan under
+`work/cycle461-pruned-mate-union-plan-smoke/` and verifies that
+`mate_union.variant_plan.tsv` contains the prune flag. The cycle-numbered
+performance table is
+`work/cycle461-pruned-mate-union-plan-smoke/cycle461_performance_summary.tsv`.
+Cycle451 is the traceable 10-cycle baseline for this report, Cycle460 is the
+direct previous cycle, and Cycle461 reuses the Cycle460 fixed-upstream
+materialize+evaluate metrics because the implementation changes only the
+variant-plan emitter.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | uncontained | chimeric | records | bases | contained_output_pruned_records | contained_output_pruned_bases | variant_plan_prune_flag_present | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle451 | 451 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9849 | 0.7072 | 0.1250 | 0.9713 | 1.0000 | 0 | 0.0000 | 39 | 16893 | n/a | n/a | n/a | n/a |
+| Cycle460 | 460 | previous cycle | fixed-upstream materialize+evaluate smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | 96 | 82892 | n/a | n/a |
+| Cycle461 | 461 | current cycle | variant-plan plumbing smoke + fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 0 | 0.0000 | 9 | 9716 | 96 | 82892 | true | no |
+
+Cycle461 verification included:
+
+```bash
+python3 -m py_compile bench/summarize_read_terminal_mate_union_recommendations.py bench/run_real_panel.py bench/run_real_read_panel.py
+python3 -m unittest bench.test_summarize_read_terminal_mate_union_recommendations
+python3 -m unittest bench.test_run_real_panel bench.test_run_real_read_panel
+python3 bench/summarize_read_terminal_mate_union_recommendations.py \
+  --recommendation work/cycle461-pruned-mate-union-plan-smoke/mate_union.recommendations.tsv \
+  --out work/cycle461-pruned-mate-union-plan-smoke/mate_union.aggregate.tsv \
+  --recommendation-out work/cycle461-pruned-mate-union-plan-smoke/mate_union.rank1.tsv \
+  --variant-plan-out work/cycle461-pruned-mate-union-plan-smoke/mate_union.variant_plan.tsv \
+  --variant-plan-rescue-replay \
+  --variant-plan-rescue-replay-drop-contained-output-records
+```
+
 Cycle460 adds an opt-in final exact-contained output prune to
 `bench/materialize_read_terminal_mate_union_rescue.py`, exposed in the compare
 harness as

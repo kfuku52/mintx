@@ -685,6 +685,7 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
                     "--variant-plan-rescue-replay-stitch-appended-candidates-with-assembly-records-min-overlap",
                     "75",
                     "--variant-plan-rescue-replay-stitch-appended-candidates-with-component-path-records",
+                    "--variant-plan-rescue-replay-drop-contained-output-records",
                     "--variant-plan-rescue-replay-min-candidate-contains-component-records",
                     "2",
                     "--variant-plan-rescue-replay-min-candidate-contains-extra-component-records",
@@ -741,6 +742,10 @@ class SummarizeReadTerminalMateUnionRecommendationsTest(unittest.TestCase):
             )
             self.assertIn(
                 "--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-component-path-records",
+                compare_arg,
+            )
+            self.assertIn(
+                "--mintx-component-read-terminal-mate-union-rescue-replay-drop-contained-output-records",
                 compare_arg,
             )
             self.assertIn(
