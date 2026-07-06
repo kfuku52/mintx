@@ -6,6 +6,43 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 391 broadens the integrated read-derived terminal-target path from a
+  single hand-selected source/target pair to protein-supported source metadata.
+  `bench/materialize_terminal_read_overlap_extensions.py` now has
+  `--source-records-from-protein-supported-metadata`, which seeds the source
+  filter from component FASTA transcript-like metadata whose target IDs have
+  full-status strong-unique Swiss-Prot support. When
+  `--derived-terminal-target-record` is omitted, read-derived terminal targets
+  are named from source metadata instead of a fixed CLI target ID. Read-overlap
+  materialized descendants also preserve inherited target metadata in their
+  FASTA headers, so later chained passes can still derive the correct terminal
+  target after one or more read-overlap extensions.
+
+  The Cycle391 smoke starts from the Cycle380 replay without `--source-record`
+  or `--derived-terminal-target-record`. The protein-supported metadata seed
+  picks the two tx8 component records, the selected descendants carry
+  `transcripts=tx8`, and the third pass again selects the 9 bp
+  protein-gated read-derived target-tail completion for `tx8`. Metrics match
+  Cycle390 because this cycle generalizes the workflow rather than adding new
+  bases: full+contained recall stays `1.0000`, mean transcript coverage stays
+  `0.9817`, k-mer recall stays `0.9747`, precision stays `1.0000`, and the tx8
+  right gap remains closed at `0` bp.
+
+  The cycle-numbered performance table is
+  `work/cycle391-protein-metadata-seeded-target-tail-smoke/cycle391_performance_summary.tsv`.
+
+  | cycle_num | cycle | role | full+contained | partial | int75 | mean_cov | kmer_recall | precision | bases | source_seed_mode | derived_target_mode | derived_target_rows | selected_tail_rows | tail_bases | tx8_right_gap | directly_comparable |
+  | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |
+  | 381 | Cycle381 | 10-cycle historical baseline | 1.0000 | 0.0000 | 1.0000 | 0.9717 | 0.9638 | 1.0000 | 10350 | n/a | n/a | n/a | n/a | n/a | 90 | yes |
+  | 390 | Cycle390 | direct previous cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | fixed_source_record | explicit | 3 | 1 | 9 | 0 | yes |
+  | 391 | Cycle391 | current cycle | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9747 | 1.0000 | 10440 | protein_supported_source_metadata | source_metadata | 6 | 1 | 9 | 0 | yes |
+
+  Next, use the new metadata-seeded source discovery as the default calibration
+  surface for broader residual chasing: enumerate every protein-supported
+  source with a nonzero terminal gap, report branch/no-next-kmer/anchor
+  rejection reasons by source, and only then relax the recall-chasing preset
+  beyond the current tx8-safe strict gates.
+
 - Cycle 390 integrates the Cycle389 read-derived terminal target builder into
   `bench/materialize_terminal_read_overlap_extensions.py`. The materializer now
   accepts `--derive-terminal-targets-from-read-kmers` plus

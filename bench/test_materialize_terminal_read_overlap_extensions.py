@@ -95,6 +95,53 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 ["other", "terminal_read_overlap_extension_1"],
             )
 
+    def test_read_overlap_materialization_preserves_source_target_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(">source transcript=target1\nAAAACCCC\n")
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text("@read1/1\nCCCCGG\n+\n######\n")
+            right.write_text("@read1/2\nAAAACCCC\n+\n########\n")
+
+            out = root / "extensions.tsv"
+            summary = root / "summary.tsv"
+            fasta = root / "extensions.fa"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--min-overlap-bases",
+                    "4",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                    "--fasta-out",
+                    str(fasta),
+                ],
+                check=True,
+            )
+
+            row = read_tsv(out)[0]
+            self.assertEqual(row["source_metadata_terminal_target_records"], "target1")
+            header = read_fasta(fasta)[0][0]
+            self.assertIn("source=source", header)
+            self.assertIn("transcripts=target1", header)
+
     def test_side_filter_excludes_right_extension(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -711,6 +758,116 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 summary_row["selected_derived_terminal_target_tail_rows"],
                 "1",
             )
+            self.assertEqual(summary_row["selected_rows"], "1")
+
+    def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            component = root / "component.fa"
+            component.write_text(
+                ">source transcript=target1\nAAAACCCC\n"
+                ">unsupported transcript=target2\nTTTTAAAA\n"
+            )
+            left = root / "left.fq"
+            right = root / "right.fq"
+            left.write_text(
+                "@read1/1\nCCCGG\n+\n#####\n"
+                "@read2/1\nAAACT\n+\n#####\n"
+            )
+            right.write_text(
+                "@read1/2\nAAAACCCC\n+\n########\n"
+                "@read2/2\nTTTTAAAA\n+\n########\n"
+            )
+            protein_records = root / "protein.tsv"
+            protein_records.write_text(
+                "hits\ttop_query_cover_fraction\tprotein_guidance_class\t"
+                "mate_chain_full_status\tmate_chain_transcripts\n"
+                "1\t0.950000\tstrong_unique\ttrue\ttarget1\n"
+            )
+
+            out = root / "metadata.tsv"
+            summary = root / "metadata.summary.tsv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--component-fasta",
+                    str(component),
+                    "--left",
+                    str(left),
+                    "--right",
+                    str(right),
+                    "--side",
+                    "right",
+                    "--allow-terminal-target-tail-completion",
+                    "--derive-terminal-targets-from-read-kmers",
+                    "--source-records-from-protein-supported-metadata",
+                    "--max-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-bases",
+                    "2",
+                    "--min-derived-terminal-target-tail-kmer-count",
+                    "1",
+                    "--require-terminal-target-protein-support",
+                    "--require-terminal-target-protein-full-status",
+                    "--require-terminal-target-protein-strong-unique",
+                    "--min-terminal-target-protein-top-query-cover-fraction",
+                    "0.9",
+                    "--terminal-target-protein-records",
+                    f"tiny={protein_records}",
+                    "--min-terminal-target-tail-read-support-fraction",
+                    "1",
+                    "--min-terminal-target-tail-component-novel-pair-supported-kmers",
+                    "2",
+                    "--min-terminal-target-tail-component-novel-pair-supported-fraction",
+                    "1",
+                    "--component-novel-pair-support-threshold",
+                    "1",
+                    "--min-overlap-bases",
+                    "8",
+                    "--component-kmer-k",
+                    "4",
+                    "--read-kmer-support-k",
+                    "4",
+                    "--out",
+                    str(out),
+                    "--summary-out",
+                    str(summary),
+                ],
+                check=True,
+            )
+
+            rows = read_tsv(out)
+            derived_rows = [
+                row
+                for row in rows
+                if row["terminal_target_derived_from_reads"] == "true"
+            ]
+            self.assertEqual(len(derived_rows), 1)
+            row = derived_rows[0]
+            self.assertEqual(row["source_record"], "source")
+            self.assertEqual(row["terminal_target_record"], "target1")
+            self.assertEqual(row["selected"], "true")
+            self.assertEqual(row["terminal_target_derived_from_reads"], "true")
+            self.assertEqual(row["extended_sequence"], "AAAACCCCGG")
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["derived_terminal_target_record"], "")
+            self.assertEqual(
+                summary_row["derived_terminal_target_record_mode"],
+                "source_metadata",
+            )
+            self.assertEqual(summary_row["source_record_filters"], "source")
+            self.assertEqual(
+                summary_row["source_records_from_protein_supported_metadata"],
+                "true",
+            )
+            self.assertEqual(
+                summary_row["protein_supported_metadata_source_records"],
+                "source",
+            )
+            self.assertEqual(summary_row["derived_terminal_target_records"], "target1")
+            self.assertEqual(summary_row["derived_terminal_target_sources"], "source")
+            self.assertEqual(summary_row["derived_terminal_target_tail_rows"], "1")
             self.assertEqual(summary_row["selected_rows"], "1")
 
     def test_zero_novel_terminal_extension_is_opt_in(self) -> None:

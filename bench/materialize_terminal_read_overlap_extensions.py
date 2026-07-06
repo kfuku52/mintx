@@ -32,6 +32,7 @@ OUTPUT_FIELDS = [
     "pass_index",
     "pass_min_overlap_bases",
     "source_record",
+    "source_metadata_terminal_target_records",
     "terminal_side",
     "read_pair",
     "read_name",
@@ -171,6 +172,8 @@ SUMMARY_FIELDS = [
     "preserve_source_records",
     "preserve_short_overlap_source_records_max_overlap_bases",
     "source_record_filters",
+    "source_records_from_protein_supported_metadata",
+    "protein_supported_metadata_source_records",
     "chain_source_record_filters",
     "scan_nested_read_overlaps",
     "allow_terminal_target_tail_completion",
@@ -189,6 +192,9 @@ SUMMARY_FIELDS = [
     "terminal_target_protein_supported_targets",
     "derive_terminal_targets_from_read_kmers",
     "derived_terminal_target_record",
+    "derived_terminal_target_record_mode",
+    "derived_terminal_target_records",
+    "derived_terminal_target_sources",
     "min_derived_terminal_target_tail_bases",
     "min_derived_terminal_target_tail_kmer_count",
     "derived_terminal_target_tail_rows",
@@ -222,6 +228,14 @@ def main() -> int:
         help=(
             "only consider this component record as a terminal read-overlap "
             "source; repeatable"
+        ),
+    )
+    parser.add_argument(
+        "--source-records-from-protein-supported-metadata",
+        action="store_true",
+        help=(
+            "seed --source-record filters from component FASTA transcript-like "
+            "metadata whose target IDs have terminal-target protein support"
         ),
     )
     parser.add_argument(
@@ -270,8 +284,9 @@ def main() -> int:
     parser.add_argument(
         "--derived-terminal-target-record",
         help=(
-            "target record ID to assign to read-derived terminal target "
-            "sequences, so protein target gates can be applied"
+            "optional fixed target record ID to assign to read-derived "
+            "terminal target sequences; when omitted, target IDs are inferred "
+            "from source FASTA metadata fields such as transcript="
         ),
     )
     parser.add_argument(
@@ -742,6 +757,14 @@ def main() -> int:
     components = read_fasta(args.component_fasta)
     terminal_targets = read_fasta(args.terminal_target_fasta) if args.terminal_target_fasta else []
     terminal_target_protein_support = build_terminal_target_protein_support(args)
+    if args.source_records_from_protein_supported_metadata:
+        inferred_source_records = protein_supported_metadata_source_records(
+            components,
+            terminal_target_protein_support,
+        )
+        args.source_record = sorted(
+            set(args.source_record or []) | set(inferred_source_records)
+        )
     pairs = read_pairs(args.left, args.right)
     oriented_target_read_support = (
         oriented_read_kmer_counts(pairs, args.read_kmer_support_k)
@@ -926,6 +949,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             "--preserve-short-overlap-source-records-max-overlap-bases must be non-negative"
         )
     if (
+        args.source_records_from_protein_supported_metadata
+        and not args.terminal_target_protein_records
+    ):
+        parser.error(
+            "--source-records-from-protein-supported-metadata requires "
+            "--terminal-target-protein-records"
+        )
+    if (
         args.allow_terminal_target_tail_completion
         and not args.terminal_target_fasta
         and not args.derive_terminal_targets_from_read_kmers
@@ -939,11 +970,6 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
             parser.error(
                 "--derive-terminal-targets-from-read-kmers requires "
                 "--allow-terminal-target-tail-completion"
-            )
-        if not args.derived_terminal_target_record:
-            parser.error(
-                "--derive-terminal-targets-from-read-kmers requires "
-                "--derived-terminal-target-record"
             )
         if args.side == "both":
             parser.error(
@@ -1136,6 +1162,7 @@ def oriented_read_kmer_counts(pairs, k: int) -> Counter[str]:
 def read_derived_terminal_target(
     record: FastaRecord,
     source_sequence: str,
+    target_record: str,
     counts: Counter[str],
     args: argparse.Namespace,
 ) -> FastaRecord | None:
@@ -1156,7 +1183,7 @@ def read_derived_terminal_target(
     min_count = min(counts.get(kmer, 0) for kmer in context_kmers)
     target_sequence = source_sequence + tail if args.side == "right" else tail + source_sequence
     header = (
-        f"{args.derived_terminal_target_record}"
+        f"{target_record}"
         f" source_record={record.name}"
         f" terminal_side={args.side}"
         f" tail_bases={len(tail)}"
@@ -1165,6 +1192,69 @@ def read_derived_terminal_target(
         f" read_derived_min_kmer_count={min_count}"
     )
     return FastaRecord(header=header, seq=target_sequence)
+
+
+def derived_terminal_target_records_for_source(
+    record: FastaRecord,
+    terminal_target_protein_support: dict[str, dict[str, str]],
+    args: argparse.Namespace,
+) -> list[str]:
+    explicit_targets = sorted(
+        split_multi_value(args.derived_terminal_target_record or "")
+    )
+    if explicit_targets:
+        return explicit_targets
+
+    targets = source_metadata_terminal_target_records(record)
+    if args.require_terminal_target_protein_support:
+        targets = [
+            target
+            for target in targets
+            if parse_bool(
+                terminal_target_protein_support.get(target, {}).get(
+                    "supported",
+                    "false",
+                )
+            )
+        ]
+    return targets
+
+
+def source_metadata_terminal_target_records(record: FastaRecord) -> list[str]:
+    metadata = fasta_header_metadata(record.header)
+    values: set[str] = set()
+    for field in (
+        "transcript",
+        "transcripts",
+        "target_transcript",
+        "mate_chain_transcripts",
+        "truth_best_truth_kmer_transcript",
+    ):
+        values.update(split_multi_value(metadata.get(field, "")))
+    return sorted(
+        value
+        for value in values
+        if value and value.lower() not in {"unknown", "none"}
+    )
+
+
+def protein_supported_metadata_source_records(
+    records: list[FastaRecord],
+    terminal_target_protein_support: dict[str, dict[str, str]],
+) -> list[str]:
+    source_records: list[str] = []
+    for record in records:
+        if any(
+            parse_bool(
+                terminal_target_protein_support.get(target, {}).get(
+                    "supported",
+                    "false",
+                )
+            )
+            for target in source_metadata_terminal_target_records(record)
+        ):
+            source_records.append(record.name)
+    return source_records
 
 
 def read_derived_terminal_tail(
@@ -1424,9 +1514,20 @@ def extension_rows(
                 )
         active_terminal_targets = list(terminal_targets)
         if args.derive_terminal_targets_from_read_kmers:
-            derived = read_derived_terminal_target(record, sequence, oriented_target_read_support, args)
-            if derived is not None:
-                active_terminal_targets.append(derived)
+            for target_record in derived_terminal_target_records_for_source(
+                record,
+                terminal_target_protein_support,
+                args,
+            ):
+                derived = read_derived_terminal_target(
+                    record,
+                    sequence,
+                    target_record,
+                    oriented_target_read_support,
+                    args,
+                )
+                if derived is not None:
+                    active_terminal_targets.append(derived)
         if args.allow_terminal_target_tail_completion and active_terminal_targets:
             rows.extend(
                 terminal_target_tail_rows(
@@ -1675,6 +1776,9 @@ def terminal_target_tail_row(
         "materialize_reason": reason,
         "label": args.label or "",
         "source_record": record.name,
+        "source_metadata_terminal_target_records": ";".join(
+            source_metadata_terminal_target_records(record)
+        ),
         "terminal_side": side,
         "read_pair": "",
         "read_name": f"terminal_target:{target.name}",
@@ -1826,6 +1930,9 @@ def extension_row(
         "materialize_reason": "no_overlap",
         "label": args.label or "",
         "source_record": record.name,
+        "source_metadata_terminal_target_records": ";".join(
+            source_metadata_terminal_target_records(record)
+        ),
         "terminal_side": side,
         "read_pair": pair_id,
         "read_name": read_name,
@@ -2384,22 +2491,29 @@ def extension_sort_key(row: dict[str, str]) -> tuple[int, int, int, str, str, st
 def materialized_records(rows: list[dict[str, str]]) -> list[FastaRecord]:
     return [
         FastaRecord(
-            header=(
-                f"{row['materialized_record']}"
-                f" source={row['source_record']}"
-                f" side={row['terminal_side']}"
-                f" read={row['read_name']}"
-                f" read_orientation={row['read_orientation']}"
-                f" overlap_bases={row['overlap_bases']}"
-                f" extension_bases={row['extension_bases']}"
-                f" len={len(row['extended_sequence'])}"
-                f" materialized_terminal_read_overlap_extension=true"
-            ),
+            header=materialized_record_header(row),
             seq=row["extended_sequence"],
         )
         for row in rows
         if not existing_sequence_source_absorption(row)
     ]
+
+
+def materialized_record_header(row: dict[str, str]) -> str:
+    source_targets = row.get("source_metadata_terminal_target_records", "")
+    source_target_part = f" transcripts={source_targets}" if source_targets else ""
+    return (
+        f"{row['materialized_record']}"
+        f" source={row['source_record']}"
+        f"{source_target_part}"
+        f" side={row['terminal_side']}"
+        f" read={row['read_name']}"
+        f" read_orientation={row['read_orientation']}"
+        f" overlap_bases={row['overlap_bases']}"
+        f" extension_bases={row['extension_bases']}"
+        f" len={len(row['extended_sequence'])}"
+        f" materialized_terminal_read_overlap_extension=true"
+    )
 
 
 def existing_sequence_source_absorption(row: dict[str, str]) -> bool:
@@ -2645,6 +2759,15 @@ def summary_row(
             args.preserve_short_overlap_source_records_max_overlap_bases
         ),
         "source_record_filters": ";".join(args.source_record or []),
+        "source_records_from_protein_supported_metadata": str(
+            args.source_records_from_protein_supported_metadata
+        ).lower(),
+        "protein_supported_metadata_source_records": ";".join(
+            protein_supported_metadata_source_records(
+                components,
+                terminal_target_protein_support,
+            )
+        ),
         "chain_source_record_filters": str(args.chain_source_record_filters).lower(),
         "scan_nested_read_overlaps": str(args.scan_nested_read_overlaps).lower(),
         "allow_terminal_target_tail_completion": str(
@@ -2691,6 +2814,27 @@ def summary_row(
             args.derive_terminal_targets_from_read_kmers
         ).lower(),
         "derived_terminal_target_record": args.derived_terminal_target_record or "",
+        "derived_terminal_target_record_mode": (
+            "explicit" if args.derived_terminal_target_record else "source_metadata"
+        ),
+        "derived_terminal_target_records": ";".join(
+            sorted(
+                {
+                    row.get("terminal_target_record", "")
+                    for row in derived_terminal_target_rows
+                    if row.get("terminal_target_record", "")
+                }
+            )
+        ),
+        "derived_terminal_target_sources": ";".join(
+            sorted(
+                {
+                    row.get("source_record", "")
+                    for row in derived_terminal_target_rows
+                    if row.get("source_record", "")
+                }
+            )
+        ),
         "min_derived_terminal_target_tail_bases": str(
             args.min_derived_terminal_target_tail_bases
         ),
