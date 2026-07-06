@@ -303,7 +303,11 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             summary = root / "panel_summary.tsv"
             compare_arg = (
                 "--mintx-swissprot-candidate-replay auto "
-                "--mintx-swissprot-candidate-replay-as-assembly"
+                "--mintx-swissprot-candidate-replay-as-assembly "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks "
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-"
+                "protein-coordinate-flank-order-slack-aa 1 "
+                "--mintx-component-preset degraded-recall-full-chase-noisy"
             )
             write_tsv(
                 summary,
@@ -378,10 +382,15 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             rows = {row["group"]: row for row in read_tsv(worklist)}
             self.assertEqual(sorted(rows), ["species=arabidopsis", "species=yeast"])
             arabidopsis = rows["species=arabidopsis"]
-            self.assertEqual(arabidopsis["replay_rank_profile"], "default")
-            self.assertEqual(arabidopsis["replay_rank_priority"], "2")
+            self.assertEqual(arabidopsis["replay_rank_profile"], "full-chase-noisy")
+            self.assertEqual(arabidopsis["replay_rank_priority"], "0")
             self.assertEqual(arabidopsis["next_replay_args_in"], str(recommendations))
             self.assertEqual(arabidopsis["next_replay_group_arg"], "species=arabidopsis")
+            self.assertEqual(
+                arabidopsis["next_replay_rank_profile_arg"],
+                "full-chase-noisy",
+            )
+            self.assertEqual(arabidopsis["next_replay_max_rank_priority_arg"], "0")
             self.assertEqual(
                 arabidopsis["next_replay_strict_delta_out"],
                 str(worklist.with_suffix("")) + ".species_arabidopsis.strict_delta.tsv",
@@ -392,6 +401,15 @@ class SummarizeSwissProtReplayRecommendationsTest(unittest.TestCase):
             )
             self.assertIn(
                 "--swissprot-replay-recommendations-next-replay-group species=arabidopsis",
+                arabidopsis["next_replay_runner_args"],
+            )
+            self.assertIn(
+                "--swissprot-replay-recommendations-next-replay-rank-profile "
+                "full-chase-noisy",
+                arabidopsis["next_replay_runner_args"],
+            )
+            self.assertIn(
+                "--swissprot-replay-recommendations-next-replay-max-rank-priority 0",
                 arabidopsis["next_replay_runner_args"],
             )
             self.assertIn(

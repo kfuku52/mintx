@@ -51,6 +51,45 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle478 makes Swiss-Prot next-replay worklists rank-aware at the command
+handoff layer. Cycle477 could select a `full-chase-noisy` recommendation with
+explicit `run_real_panel.py` rank filters, but the generated worklist
+`next_replay_runner_args` still only passed the args-in TSV and group. Cycle478
+adds `next_replay_rank_profile_arg` and `next_replay_max_rank_priority_arg`
+columns and emits the matching
+`--swissprot-replay-recommendations-next-replay-rank-profile` /
+`--swissprot-replay-recommendations-next-replay-max-rank-priority` flags in the
+runner args.
+
+The Cycle478 smoke output is
+`work/cycle478-worklist-rank-runner-smoke/cycle478_performance_summary.tsv`.
+The synthetic panel summary has two `full-chase-noisy` recommended groups.
+Running the Cycle477 summarizer from commit `fc114fa` preserves
+`replay_rank_profile=full-chase-noisy` and `replay_rank_priority=0`, but emits
+zero rank-filter runner flags. Cycle478 emits two profile filters and two max
+priority filters, then `run_real_panel.py --dry-run` selects source line `2`
+for `species=arabidopsis` and annotates three compare commands plus one
+variant-delta command. Cycle468 is the traceable 10-cycle baseline, Cycle477 is
+the direct previous cycle, and Cycle478 inherits the fixed-upstream assembly
+metrics because this cycle changes replay handoff execution rather than the
+default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | kmer_recall | precision | records | bases | worklist_rows | runner_profile_flags | runner_priority_flags | handoff_selected_profile | compare_rows | variant_delta_rows | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle468 | 468 | 10-cycle baseline | Swiss-Prot replay stitch smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle477 | 477 | previous cycle | summarize_swissprot_replay_recommendations worklist smoke + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | 2 | 0 | 0 | full-chase-noisy / 0 | n/a | n/a | no |
+| Cycle478 | 478 | current cycle | worklist smoke + run_real_panel dry-run handoff + inherited metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 0.9868 | 1.0000 | 9 | 9716 | 2 | 2 | 2 | full-chase-noisy / 0 | 3 | 1 | no |
+
+Cycle478 verification included:
+
+```zsh
+python3 -m py_compile bench/summarize_swissprot_replay_recommendations.py bench/test_summarize_swissprot_replay_recommendations.py
+python3 -m unittest bench.test_summarize_swissprot_replay_recommendations.SummarizeSwissProtReplayRecommendationsTest.test_writes_grouped_next_replay_worklist
+python3 =(git show fc114fa:bench/summarize_swissprot_replay_recommendations.py) --summary panel=work/cycle478-worklist-rank-runner-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle478-worklist-rank-runner-smoke/cycle477.rank1.tsv --variant-plan-out work/cycle478-worklist-rank-runner-smoke/cycle477.variant_plan.tsv --next-replay-worklist-out work/cycle478-worklist-rank-runner-smoke/cycle477.next_replay.worklist.tsv --min-runs 2 --out work/cycle478-worklist-rank-runner-smoke/cycle477.aggregate.tsv
+python3 bench/summarize_swissprot_replay_recommendations.py --summary panel=work/cycle478-worklist-rank-runner-smoke/panel_summary.tsv --group-by columns --group-column species --recommendation-out work/cycle478-worklist-rank-runner-smoke/cycle478.rank1.tsv --variant-plan-out work/cycle478-worklist-rank-runner-smoke/cycle478.variant_plan.tsv --next-replay-worklist-out work/cycle478-worklist-rank-runner-smoke/cycle478.next_replay.worklist.tsv --min-runs 2 --out work/cycle478-worklist-rank-runner-smoke/cycle478.aggregate.tsv
+python3 bench/run_real_panel.py --panel none --reference-tsv work/cycle478-worklist-rank-runner-smoke/refs.tsv --outdir work/cycle478-worklist-rank-runner-smoke/cycle478_panel --scenario fresh:uniform:0 --seeds 7 --fragments 12 --tools mintx --swissprot-replay-recommendations-next-replay-args-in work/cycle478-worklist-rank-runner-smoke/cycle478.rank1.tsv --swissprot-replay-recommendations-next-replay-group species=arabidopsis --swissprot-replay-recommendations-next-replay-rank-profile full-chase-noisy --swissprot-replay-recommendations-next-replay-max-rank-priority 0 --swissprot-replay-recommendations-next-replay-strict-delta-out work/cycle478-worklist-rank-runner-smoke/cycle478_panel/next.strict_delta.tsv --swissprot-replay-recommendations-next-replay-audit-out work/cycle478-worklist-rank-runner-smoke/cycle478_panel/swissprot_next_replay.audit.tsv --dry-run
+```
+
 Cycle477 adds rank-aware selection filters for Swiss-Prot next-replay handoff
 rows. Cycle476 could annotate the selected row after handoff, but if the same
 group had both default and `full-chase-noisy` recommended rows,

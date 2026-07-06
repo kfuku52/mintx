@@ -213,6 +213,9 @@ truth-supported and uncontained-drop evidence matches the safer profiles.
 also preserves those fields after applying a selected next-replay row, and
 `panel_commands.tsv` annotates planned stages with the selected next-replay
 profile/priority during dry-run or execution.
+Generated next-replay worklists also include the profile/priority as explicit
+runner arguments, so a `full-chase-noisy` handoff can be replayed directly from
+`next_replay_runner_args` without losing the rank filter.
 When a next-replay TSV contains multiple recommended rows for the same group,
 `--swissprot-replay-recommendations-next-replay-rank-profile` and
 `--swissprot-replay-recommendations-next-replay-max-rank-priority` can select

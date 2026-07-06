@@ -135,7 +135,9 @@ are written to the aggregate/recommendation/worklist TSVs, preserved by the
 so this opt-in partial-to-full lane is auditable after handoff. If a worklist
 contains multiple recommended rows for the same group, `run_real_panel.py` can
 also filter the selected next-replay row by `replay_rank_profile` and maximum
-numeric `replay_rank_priority`.
+numeric `replay_rank_priority`. Generated next-replay worklists include those
+rank filters in `next_replay_runner_args`, allowing the recommended handoff to
+be run directly while preserving the selected `full-chase-noisy` profile.
 The replay guard can also require each guarded row to carry a parseable non-zero
 Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
 BLASTX HSP frame evidence before a stitch is emitted without requiring the

@@ -38,6 +38,8 @@ NEXT_REPLAY_WORKLIST_FIELDS = [
     "recommendation_score",
     "next_replay_args_in",
     "next_replay_group_arg",
+    "next_replay_rank_profile_arg",
+    "next_replay_max_rank_priority_arg",
     "next_replay_strict_delta_out",
     "next_replay_audit_out",
     "next_replay_runner_args",
@@ -481,12 +483,14 @@ def next_replay_worklist_rows(
             group,
             ".audit.tsv",
         )
+        rank_filter_tokens = next_replay_rank_filter_tokens(row)
         runner_args = shlex.join(
             [
                 "--swissprot-replay-recommendations-next-replay-args-in",
                 str(args.recommendation_out),
                 "--swissprot-replay-recommendations-next-replay-group",
                 group,
+                *rank_filter_tokens,
                 "--swissprot-replay-recommendations-next-replay-strict-delta-out",
                 str(strict_delta_out),
                 "--swissprot-replay-recommendations-next-replay-audit-out",
@@ -506,6 +510,11 @@ def next_replay_worklist_rows(
                 "recommendation_score": row.get("recommendation_score", ""),
                 "next_replay_args_in": str(args.recommendation_out),
                 "next_replay_group_arg": group,
+                "next_replay_rank_profile_arg": row.get("replay_rank_profile", ""),
+                "next_replay_max_rank_priority_arg": row.get(
+                    "replay_rank_priority",
+                    "",
+                ),
                 "next_replay_strict_delta_out": str(strict_delta_out),
                 "next_replay_audit_out": str(audit_out),
                 "next_replay_runner_args": runner_args,
@@ -514,6 +523,27 @@ def next_replay_worklist_rows(
         )
     out.sort(key=lambda row: (row.get("group", ""), row.get("compare_variant", "")))
     return out
+
+
+def next_replay_rank_filter_tokens(row: dict[str, str]) -> list[str]:
+    tokens = []
+    rank_profile = row.get("replay_rank_profile", "")
+    rank_priority = row.get("replay_rank_priority", "")
+    if rank_profile:
+        tokens.extend(
+            [
+                "--swissprot-replay-recommendations-next-replay-rank-profile",
+                rank_profile,
+            ]
+        )
+    if rank_priority:
+        tokens.extend(
+            [
+                "--swissprot-replay-recommendations-next-replay-max-rank-priority",
+                rank_priority,
+            ]
+        )
+    return tokens
 
 
 def next_replay_worklist_path(worklist_out: Path, group: str, suffix: str) -> Path:
