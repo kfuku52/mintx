@@ -6,6 +6,49 @@ This note records the next concrete cycle toward the MinTx SOTA target after the
 
 The local smoke dataset still shows the intended engineering profile:
 
+- Cycle 357 changes Swiss-Prot read-terminal replay from a pure append/union
+  diagnostic toward a replacement-style materialization. The new replay flags
+  `--dedupe-selected-contained` and `--drop-base-contained-by-selected` remove
+  selected candidates contained in other selected candidates and drop base
+  assembly records contained in retained protein-gated candidates. Compare
+  exposes those as
+  `--mintx-swissprot-candidate-replay-dedupe-selected-contained` and
+  `--mintx-swissprot-candidate-replay-drop-base-contained-by-selected`, records
+  materialized selected counts plus selected/base drop counts in `summary.tsv`,
+  and evaluates the compressed replay when `--mintx-swissprot-candidate-replay-as-assembly`
+  is requested.
+
+  The default aligned quality smoke reran the Cycle356 tiny 8-transcript
+  comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+  Cycle357 default FASTA is byte-identical to Cycle356. On the Swiss-Prot auto
+  read-terminal smoke, Cycle357 preserves Cycle356's mean transcript coverage
+  and k-mer recall improvements (`0.8683` and `0.8135`, respectively) while
+  removing the union inflation: 22 raw selected candidates are compressed to 10
+  materialized candidates, 12 selected candidates are dropped as contained, all
+  10 base records are replaced, and the output falls from 32 records / 21,729 bp
+  to 10 records / 6,960 bp. Full+contained recall remains `0.7500` and partial
+  interval recall remains `0.2500`, so the cycle improves the shape and safety
+  of replay rather than converting additional partials to full transcripts.
+
+  The cycle-numbered performance table is
+  `work/cycle357-swissprot-auto-readterm-compressed-smoke/cycle357_performance_summary.tsv`.
+  Cycle347 is the traceable historical baseline from the saved quick degraded
+  seed1 panel and is marked as not directly comparable.
+
+  | cycle_num | cycle | role | benchmark | focus | full+contained | partial | int75 | mean_cov | kmer_recall | precision | uncontained | chimeric | records | bases | seconds | peak_rss_mb | selected | materialized | dropped_selected | dropped_base | directly_comparable |
+  | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+  | 347 | Cycle347 | historical baseline, different panel | quick degraded seed1 panel | full-chase-noisy mean | 0.6200 | 0.2800 | 0.7400 | 0.7473 | 0.8953 | 0.9971 | 17.5 | 0.1873 | 95.0 | 67820.5 | 2.490 | 57.9 |  |  |  |  | no |
+  | 355 | Cycle355 | direct pre-read-terminal baseline | tiny Swiss-Prot auto surface smoke | auto native candidate surfaces, no read-terminal candidates selected | 0.7500 | 0.2500 | 0.7500 | 0.8504 | 0.7937 | 1.0000 | 0 | 0.0000 | 10 | 6774 | 0.363 | 15.7 |  |  |  |  | yes |
+  | 356 | Cycle356 | direct previous cycle baseline | tiny Swiss-Prot auto read-terminal smoke | post-hoc read-terminal Swiss-Prot union replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 32 | 21729 | 0.502 | 15.9 | 22 |  |  |  | yes |
+  | 357 | Cycle357 | current cycle | tiny Swiss-Prot auto read-terminal smoke | compressed replacement-style read-terminal Swiss-Prot replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.483 | 15.9 | 22 | 10 | 12 | 10 | yes |
+
+  The next pass should move this replacement logic closer to native assembly
+  output: match each retained protein-gated read-terminal candidate to its
+  contained component record, propagate that replacement into the component
+  output path, and then tune the gate to prefer candidates that close a terminal
+  or internal gap rather than only extending already high-coverage partials by a
+  few bases.
+
 - Cycle 356 extends protein-guided replay to the read-terminal candidate
   surface that is generated after the MinTx assembly run. A new
   `mintx swissprot annotate` subcommand exposes the existing Swiss-Prot DB

@@ -101,7 +101,12 @@ Add `--mintx-swissprot-candidate-replay auto` to materialize the recommended
 protein-gated candidates as a replay FASTA appended to the base assembly, and
 `--mintx-swissprot-candidate-replay-as-assembly` to evaluate that replay as the
 MinTx assembly. The replay remains opt-in and requires a positive calibration
-recommendation by default.
+recommendation by default. For replacement-style experiments, add
+`--mintx-swissprot-candidate-replay-dedupe-selected-contained` to keep only the
+longest non-contained selected candidates and
+`--mintx-swissprot-candidate-replay-drop-base-contained-by-selected` to remove
+base assembly records that are fully contained in retained protein-gated
+candidates.
 
 Isoform stress data with shared exons:
 

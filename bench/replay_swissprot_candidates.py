@@ -26,8 +26,16 @@ SUMMARY_FIELDS = [
     "numeric_records",
     "selected_records",
     "selected_bases",
+    "materialized_selected_records",
+    "materialized_selected_bases",
+    "dropped_selected_contained_records",
+    "dropped_selected_contained_bases",
     "missing_candidate_fasta_records",
     "missing_candidate_sequence_records",
+    "retained_base_records",
+    "retained_base_bases",
+    "dropped_base_contained_records",
+    "dropped_base_contained_bases",
     "output_records",
     "output_bases",
 ]
@@ -70,6 +78,22 @@ def main() -> int:
         action=argparse.BooleanOptionalAction,
         default=True,
         help="skip replay unless the recommendation row has recommended=true",
+    )
+    parser.add_argument(
+        "--dedupe-selected-contained",
+        action="store_true",
+        help=(
+            "drop selected candidate records whose sequence is contained in a "
+            "longer selected candidate; exact duplicate ties keep the first record"
+        ),
+    )
+    parser.add_argument(
+        "--drop-base-contained-by-selected",
+        action="store_true",
+        help=(
+            "drop base assembly records whose sequence is contained in a "
+            "retained selected candidate"
+        ),
     )
     args = parser.parse_args()
 
@@ -189,8 +213,20 @@ def write_outputs(
     base_records: list[tuple[str, str]],
     summary: dict[str, str],
 ) -> None:
-    output_records = list(base_records)
-    for row in selected:
+    materialized, selected_drop_summary = materialize_selected_records(
+        selected,
+        dedupe_contained=getattr(args, "dedupe_selected_contained", False),
+    )
+    retained_base_records, base_drop_summary = retain_base_records(
+        base_records,
+        materialized,
+        drop_contained=getattr(args, "drop_base_contained_by_selected", False),
+    )
+    summary.update(selected_drop_summary)
+    summary.update(base_drop_summary)
+
+    output_records = list(retained_base_records)
+    for row in materialized:
         header = " ".join(
             [
                 row["output_id"],
@@ -206,11 +242,88 @@ def write_outputs(
     if args.selected_out:
         selected_rows = [
             {field: row.get(field, "") for field in SELECTED_FIELDS}
-            for row in selected
+            for row in materialized
         ]
         write_tsv(Path(args.selected_out), selected_rows, SELECTED_FIELDS)
     if args.summary_out:
         write_tsv(Path(args.summary_out), [summary], SUMMARY_FIELDS)
+
+
+def materialize_selected_records(
+    selected: list[dict[str, str]],
+    *,
+    dedupe_contained: bool,
+) -> tuple[list[dict[str, str]], dict[str, str]]:
+    drop_indexes: set[int] = set()
+    if dedupe_contained:
+        drop_indexes = selected_contained_drop_indexes(selected)
+    materialized: list[dict[str, str]] = []
+    dropped_bases = 0
+    for index, row in enumerate(selected):
+        if index in drop_indexes:
+            dropped_bases += len(row.get("sequence", ""))
+            continue
+        out = dict(row)
+        out["output_id"] = f"swissprot_candidate_replay_{len(materialized) + 1}"
+        materialized.append(out)
+    return materialized, {
+        "materialized_selected_records": str(len(materialized)),
+        "materialized_selected_bases": str(
+            sum(len(row.get("sequence", "")) for row in materialized)
+        ),
+        "dropped_selected_contained_records": str(len(drop_indexes)),
+        "dropped_selected_contained_bases": str(dropped_bases),
+    }
+
+
+def selected_contained_drop_indexes(selected: list[dict[str, str]]) -> set[int]:
+    drop_indexes: set[int] = set()
+    for index, row in enumerate(selected):
+        sequence = row.get("sequence", "")
+        if not sequence:
+            continue
+        for other_index, other in enumerate(selected):
+            if index == other_index:
+                continue
+            other_sequence = other.get("sequence", "")
+            if not other_sequence:
+                continue
+            if sequence in other_sequence and (
+                len(other_sequence) > len(sequence) or other_index < index
+            ):
+                drop_indexes.add(index)
+                break
+    return drop_indexes
+
+
+def retain_base_records(
+    base_records: list[tuple[str, str]],
+    selected: list[dict[str, str]],
+    *,
+    drop_contained: bool,
+) -> tuple[list[tuple[str, str]], dict[str, str]]:
+    retained: list[tuple[str, str]] = []
+    dropped_records = 0
+    dropped_bases = 0
+    selected_sequences = [row.get("sequence", "") for row in selected]
+    for header, sequence in base_records:
+        drop = False
+        if drop_contained and sequence:
+            drop = any(
+                sequence in selected_sequence
+                for selected_sequence in selected_sequences
+            )
+        if drop:
+            dropped_records += 1
+            dropped_bases += len(sequence)
+            continue
+        retained.append((header, sequence))
+    return retained, {
+        "retained_base_records": str(len(retained)),
+        "retained_base_bases": str(sum(len(sequence) for _header, sequence in retained)),
+        "dropped_base_contained_records": str(dropped_records),
+        "dropped_base_contained_bases": str(dropped_bases),
+    }
 
 
 def empty_summary() -> dict[str, str]:

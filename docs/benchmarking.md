@@ -51,6 +51,77 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle357 makes the Swiss-Prot read-terminal replay less union-like. The replay
+materializer now has two opt-in compression gates:
+`--dedupe-selected-contained`, which removes selected candidate records that
+are exact-contained in another selected candidate while keeping the first exact
+duplicate, and `--drop-base-contained-by-selected`, which removes base assembly
+records exact-contained in retained selected candidates. `bench/compare.py`
+exposes these as
+`--mintx-swissprot-candidate-replay-dedupe-selected-contained` and
+`--mintx-swissprot-candidate-replay-drop-base-contained-by-selected`, records
+raw selected, materialized selected, selected-contained drops, base-contained
+drops, and final output counts in `summary.tsv`, and uses the materialized
+selected count when deciding whether replay can override the assembly.
+
+The default aligned quality smoke reran the Cycle356 tiny 8-transcript
+comparison with the same reads, truth FASTA, and `--mintx-revcomp-right`; the
+Cycle357 default FASTA is byte-identical to Cycle356. On the Swiss-Prot
+auto read-terminal smoke, Cycle357 keeps the Cycle356 coverage/k-mer gain but
+collapses the bloated union output: 22 raw read-terminal candidates become 10
+materialized candidates, 12 selected candidates are dropped as contained, all
+10 base records are replaced by retained candidates, and the evaluated assembly
+shrinks from 32 records / 21,729 bp to 10 records / 6,960 bp. Full+contained
+recall and partial recall remain flat, so this cycle improves the replay shape
+and output footprint rather than solving the final partial-to-full conversion.
+
+The cycle-numbered performance table is
+`work/cycle357-swissprot-auto-readterm-compressed-smoke/cycle357_performance_summary.tsv`.
+Cycle347 is included as the traceable historical baseline from the saved
+quick degraded seed1 panel, but it is not directly comparable to the tiny
+Swiss-Prot smoke rows.
+
+| cycle_num | cycle | role | benchmark | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | kmer precision | uncontained | chimeric | records | bases | seconds | peak RSS MB | selected | materialized | dropped selected | dropped base | directly comparable |
+| ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 347 | Cycle347 | historical baseline, different panel | quick degraded seed1 panel | full-chase-noisy mean | 0.6200 | 0.2800 | 0.7400 | 0.7473 | 0.8953 | 0.9971 | 17.5 | 0.1873 | 95.0 | 67820.5 | 2.490 | 57.9 |  |  |  |  | no |
+| 355 | Cycle355 | direct pre-read-terminal baseline | tiny Swiss-Prot auto surface smoke | auto native candidate surfaces, no read-terminal candidates selected | 0.7500 | 0.2500 | 0.7500 | 0.8504 | 0.7937 | 1.0000 | 0 | 0.0000 | 10 | 6774 | 0.363 | 15.7 |  |  |  |  | yes |
+| 356 | Cycle356 | direct previous cycle baseline | tiny Swiss-Prot auto read-terminal smoke | post-hoc read-terminal Swiss-Prot union replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 32 | 21729 | 0.502 | 15.9 | 22 |  |  |  | yes |
+| 357 | Cycle357 | current cycle | tiny Swiss-Prot auto read-terminal smoke | compressed replacement-style read-terminal Swiss-Prot replay | 0.7500 | 0.2500 | 0.7500 | 0.8683 | 0.8135 | 1.0000 | 0 | 0.0000 | 10 | 6960 | 0.483 | 15.9 | 22 | 10 | 12 | 10 | yes |
+
+Cycle357 verification commands:
+
+```bash
+python3 -m py_compile bench/compare.py bench/replay_swissprot_candidates.py \
+  bench/test_replay_swissprot_candidates.py
+python3 -m unittest bench/test_replay_swissprot_candidates.py
+python3 -m unittest bench/test_compare_swissprot_candidate_calibration.py
+python3 -m unittest bench/test_summarize_swissprot_candidate_summary.py
+cargo fmt --check
+cargo test
+python3 bench/compare.py --left work/swissprot-candidate-cycle350/sim_1.fq \
+  --right work/swissprot-candidate-cycle350/sim_2.fq \
+  --truth work/swissprot-candidate-cycle350/sim.transcripts.fa \
+  --outdir work/cycle357-compare-aligned --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200
+cmp -s work/cycle356-compare-aligned/mintx.fa work/cycle357-compare-aligned/mintx.fa
+python3 bench/compare.py --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --outdir work/cycle357-swissprot-auto-readterm-compressed-smoke --tools mintx \
+  --mintx-bin target/debug/mintx --mintx-revcomp-right \
+  --k 25 --min-count 4 --min-len 200 \
+  --mintx-swissprot-fasta work/swissprot-summary-cycle351-hit/source.fa.gz \
+  --mintx-db-dir work/cycle357-swissprot-auto-readterm-compressed-smoke/db \
+  --mintx-swissprot-candidate-summary-calibration auto \
+  --mintx-swissprot-candidate-summary-gate-field top_query_cover_fraction \
+  --mintx-swissprot-candidate-summary-min-truth-uncontained-total 0 \
+  --mintx-swissprot-candidate-replay auto \
+  --mintx-swissprot-candidate-replay-as-assembly \
+  --mintx-swissprot-candidate-replay-dedupe-selected-contained \
+  --mintx-swissprot-candidate-replay-drop-base-contained-by-selected
+```
+
 Cycle356 extends Swiss-Prot candidate replay to the post-run read-terminal
 candidate surface. The new `mintx swissprot annotate` subcommand reuses the
 same Swiss-Prot cache, DIAMOND DB, BLASTX, and candidate-summary writer as

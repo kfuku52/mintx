@@ -152,6 +152,84 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(selected_row["run_label"], "read_terminal")
             self.assertEqual(selected_row["candidate_label"], "component_read_terminal_candidates")
 
+    def test_can_dedupe_selected_and_drop_base_records_contained_by_selected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tq1\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|Q1\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tq2\t7\t1.000000\tstrong_unique\tP2\t"
+                "sp|P2|Q2\t80.0\t60.0\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tq3\t8\t1.000000\tstrong_unique\tP3\t"
+                "sp|P3|Q3\t90.0\t70.0\ttruth_contained\ttruth_supported\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t3\t3\t1.000000\t0\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">q1\nAACCCCT\n>q2\nAACCCCT\n>q3\nTTGGGGAA\n")
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n>base2\nGGGG\n")
+            replay = root / "replay.fa"
+            selected = root / "selected.tsv"
+            summary = root / "summary.tsv"
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--records",
+                    str(records),
+                    "--recommendation",
+                    str(recommendation),
+                    "--candidate-fasta",
+                    f"manual={candidates}",
+                    "--base-assembly",
+                    str(base),
+                    "--out",
+                    str(replay),
+                    "--selected-out",
+                    str(selected),
+                    "--summary-out",
+                    str(summary),
+                    "--dedupe-selected-contained",
+                    "--drop-base-contained-by-selected",
+                ],
+                check=True,
+            )
+
+            replay_text = replay.read_text()
+            self.assertNotIn(">base1", replay_text)
+            self.assertNotIn(">base2", replay_text)
+            self.assertIn("record_id=q1", replay_text)
+            self.assertNotIn("record_id=q2", replay_text)
+            self.assertIn("record_id=q3", replay_text)
+            selected_rows = read_tsv(selected)
+            self.assertEqual([row["record_id"] for row in selected_rows], ["q1", "q3"])
+            self.assertEqual(
+                [row["output_id"] for row in selected_rows],
+                ["swissprot_candidate_replay_1", "swissprot_candidate_replay_2"],
+            )
+            summary_row = read_tsv(summary)[0]
+            self.assertEqual(summary_row["selected_records"], "3")
+            self.assertEqual(summary_row["materialized_selected_records"], "2")
+            self.assertEqual(summary_row["dropped_selected_contained_records"], "1")
+            self.assertEqual(summary_row["retained_base_records"], "0")
+            self.assertEqual(summary_row["dropped_base_contained_records"], "2")
+            self.assertEqual(summary_row["output_records"], "2")
+
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as handle:

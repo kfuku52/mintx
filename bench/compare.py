@@ -733,6 +733,22 @@ def main() -> int:
         help="skip Swiss-Prot candidate replay unless calibration recommended a gate",
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-dedupe-selected-contained",
+        action="store_true",
+        help=(
+            "drop Swiss-Prot replay candidates contained in another selected "
+            "candidate before materializing the replay FASTA"
+        ),
+    )
+    parser.add_argument(
+        "--mintx-swissprot-candidate-replay-drop-base-contained-by-selected",
+        action="store_true",
+        help=(
+            "drop base assembly records contained in retained Swiss-Prot replay "
+            "candidates before materializing the replay FASTA"
+        ),
+    )
+    parser.add_argument(
         "--mintx-source-sink-terminal-tail-read-support-min-anchor",
         type=int,
         default=20,
@@ -5820,6 +5836,10 @@ def run_swissprot_candidate_replay(
         cmd.extend(["--candidate-fasta", f"{label}={path}"])
     if not getattr(args, "mintx_swissprot_candidate_replay_require_recommendation", True):
         cmd.append("--no-require-recommendation")
+    if getattr(args, "mintx_swissprot_candidate_replay_dedupe_selected_contained", False):
+        cmd.append("--dedupe-selected-contained")
+    if getattr(args, "mintx_swissprot_candidate_replay_drop_base_contained_by_selected", False):
+        cmd.append("--drop-base-contained-by-selected")
     result["swissprot_candidate_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
@@ -5838,7 +5858,13 @@ def run_swissprot_candidate_replay(
     if (
         getattr(args, "mintx_swissprot_candidate_replay_as_assembly", False)
         and result["swissprot_candidate_replay_status"] == "ok"
-        and parse_int_value(result.get("swissprot_candidate_replay_selected_records", "0")) > 0
+        and parse_int_value(
+            result.get(
+                "swissprot_candidate_replay_materialized_selected_records",
+                result.get("swissprot_candidate_replay_selected_records", "0"),
+            )
+        )
+        > 0
         and replay_path.exists()
     ):
         result["_assembly_override"] = str(replay_path)
@@ -8586,6 +8612,14 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_filter_expression",
             "swissprot_candidate_replay_selected_records",
             "swissprot_candidate_replay_selected_bases",
+            "swissprot_candidate_replay_materialized_selected_records",
+            "swissprot_candidate_replay_materialized_selected_bases",
+            "swissprot_candidate_replay_dropped_selected_contained_records",
+            "swissprot_candidate_replay_dropped_selected_contained_bases",
+            "swissprot_candidate_replay_retained_base_records",
+            "swissprot_candidate_replay_retained_base_bases",
+            "swissprot_candidate_replay_dropped_base_contained_records",
+            "swissprot_candidate_replay_dropped_base_contained_bases",
             "swissprot_candidate_replay_output_records",
             "swissprot_candidate_replay_output_bases",
             "read_terminal_applied_summary_status",
@@ -9657,6 +9691,14 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_numeric_records",
         "swissprot_candidate_replay_selected_records",
         "swissprot_candidate_replay_selected_bases",
+        "swissprot_candidate_replay_materialized_selected_records",
+        "swissprot_candidate_replay_materialized_selected_bases",
+        "swissprot_candidate_replay_dropped_selected_contained_records",
+        "swissprot_candidate_replay_dropped_selected_contained_bases",
+        "swissprot_candidate_replay_retained_base_records",
+        "swissprot_candidate_replay_retained_base_bases",
+        "swissprot_candidate_replay_dropped_base_contained_records",
+        "swissprot_candidate_replay_dropped_base_contained_bases",
         "swissprot_candidate_replay_output_records",
         "swissprot_candidate_replay_output_bases",
         "read_terminal_applied_summary_rows",
@@ -9933,6 +9975,12 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_recommendation_label",
         "swissprot_candidate_replay_recommendation_recommended",
         "swissprot_candidate_replay_filter_expression",
+        "swissprot_candidate_replay_selected_records",
+        "swissprot_candidate_replay_materialized_selected_records",
+        "swissprot_candidate_replay_dropped_selected_contained_records",
+        "swissprot_candidate_replay_dropped_base_contained_records",
+        "swissprot_candidate_replay_output_records",
+        "swissprot_candidate_replay_output_bases",
         "read_terminal_applied_summary_status",
         "read_terminal_applied_summary",
         "read_terminal_applied_summary_applied",
