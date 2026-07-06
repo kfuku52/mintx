@@ -123,7 +123,9 @@ Swiss-Prot replay recommendations use `required-flanks`. A separate generated
 order guard requires guarded left-flank protein interval ends to be no farther
 downstream than guarded right-flank interval ends, preventing a widened or noisy
 coordinate-gap setting from stitching an overlapping but reversed-domain pair
-while still allowing nested overlap evidence.
+while still allowing nested overlap evidence. Generated `full-chase-noisy`
+replay recommendations allow 1 aa of endpoint slack for this order guard, while
+default/manual and normal `full-chase` replay keep zero slack unless requested.
 The replay guard can also require each guarded row to carry a parseable non-zero
 Swiss-Prot `top_frame` with `top_frame_consistent=true`, blocking discordant
 BLASTX HSP frame evidence before a stitch is emitted without requiring the

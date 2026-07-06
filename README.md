@@ -197,7 +197,12 @@ interval ends must not sit downstream of guarded right-flank interval ends on
 the same Swiss-Prot hit. Generated replay recommendations include this guard so
 a wider or noisy protein-coordinate gap cannot turn an overlapping but
 reversed-domain pair into a stitched transcript, while still allowing nested
-overlap evidence.
+overlap evidence. `full-chase-noisy` generated recommendations additionally
+allow 1 aa of flank-order endpoint slack to absorb small BLASTX HSP boundary
+jitter; default and `full-chase` recommendations, plus manual replay defaults,
+keep zero slack unless
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa`
+is supplied.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames`
 adds a per-candidate frame guard: guarded flanks must have a parseable non-zero
 Swiss-Prot `top_frame` and `top_frame_consistent=true`. Generated replay

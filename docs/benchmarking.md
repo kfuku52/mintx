@@ -51,6 +51,42 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle472 adds a 1-aa flank-order endpoint slack to generated
+`full-chase-noisy` Swiss-Prot replay recommendations. Manual replay, default
+recommendations, and normal `full-chase` recommendations keep zero slack. This
+keeps the Cycle469/Cycle471 reversed-domain protection, but lets the noisy
+partial-to-full preset absorb a one-amino-acid BLASTX HSP boundary jitter when
+the same-accession, coordinate-gap, flank-order, frame, and `required-flanks`
+guards all still pass.
+
+The Cycle472 smoke output is
+`work/cycle472-order-slack1-stitch-smoke/cycle472_performance_summary.tsv`.
+The synthetic replay smoke uses left `15-31` and right `10-30` protein
+intervals. With slack `0`, the end-only order guard rejects the group and keeps
+two selected records. With slack `1`, the same group stitches into one record,
+adding 3 bases over the longest input flank and reducing materialized output
+from 2 records / 14 bases to 1 record / 10 bases. Cycle462 is the traceable
+10-cycle baseline, Cycle471 is the direct previous cycle, and Cycle472 inherits
+Cycle471 assembly metrics because this cycle changes protein-guided replay
+guard policy rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | order_slack_aa | jitter_stitched | order_rejected_groups | stitched_added_bases | output_records | output_bases | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle462 | 462 | 10-cycle baseline | Swiss-Prot DB ensure smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle471 | 471 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 0 | 0 | 1 | 0 | 2 | 14 | no |
+| Cycle472 | 472 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 1 | 1 | 0 | 3 | 1 | 10 | no |
+
+Cycle472 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_summarize_swissprot_candidate_summary bench.test_compare_swissprot_candidate_calibration
+python3 -m unittest discover -s bench -p 'test_*.py'
+cargo fmt --check && cargo test --quiet
+python3 bench/replay_swissprot_candidates.py --records work/cycle472-order-slack1-stitch-smoke/records.tsv --recommendation work/cycle472-order-slack1-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle472-order-slack1-stitch-smoke/candidates.fa --base-assembly work/cycle472-order-slack1-stitch-smoke/base.fa --out work/cycle472-order-slack1-stitch-smoke/replay.slack0.fa --selected-out work/cycle472-order-slack1-stitch-smoke/replay.slack0.selected.tsv --summary-out work/cycle472-order-slack1-stitch-smoke/replay.slack0.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle472-order-slack1-stitch-smoke/replay.slack0.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-require-protein-coordinate-flank-order --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+python3 bench/replay_swissprot_candidates.py --records work/cycle472-order-slack1-stitch-smoke/records.tsv --recommendation work/cycle472-order-slack1-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle472-order-slack1-stitch-smoke/candidates.fa --base-assembly work/cycle472-order-slack1-stitch-smoke/base.fa --out work/cycle472-order-slack1-stitch-smoke/replay.slack1.fa --selected-out work/cycle472-order-slack1-stitch-smoke/replay.slack1.selected.tsv --summary-out work/cycle472-order-slack1-stitch-smoke/replay.slack1.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle472-order-slack1-stitch-smoke/replay.slack1.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-require-protein-coordinate-flank-order --stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa 1 --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+```
+
 Cycle471 relaxes the Swiss-Prot replay flank-order guard from strict
 start-and-end ordering to end-only ordering. Cycle469 introduced the guard to
 block reversed-domain overlaps. Cycle471 keeps that protection by requiring

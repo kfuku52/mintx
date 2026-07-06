@@ -911,12 +911,24 @@ def swissprot_replay_compare_arg(replay_preset: str = "default") -> str:
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa",
         str(swissprot_replay_coordinate_max_gap_aa(replay_preset)),
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-protein-coordinate-flank-order",
-        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
-        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope",
-        "required-flanks",
-        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
-        "auto",
     ]
+    order_slack = swissprot_replay_coordinate_order_slack_aa(replay_preset)
+    if order_slack:
+        tokens.extend(
+            [
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa",
+                str(order_slack),
+            ]
+        )
+    tokens.extend(
+        [
+            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
+            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope",
+            "required-flanks",
+            "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
+            "auto",
+        ]
+    )
     component_preset = swissprot_replay_component_preset(replay_preset)
     if component_preset:
         tokens.append("--mintx-swissprot-candidate-replay-dedupe-selected-contained")
@@ -937,6 +949,14 @@ def swissprot_replay_coordinate_max_gap_aa(replay_preset: str) -> int:
         "default": 1,
         "full-chase": 1,
         "full-chase-noisy": 3,
+    }[replay_preset]
+
+
+def swissprot_replay_coordinate_order_slack_aa(replay_preset: str) -> int:
+    return {
+        "default": 0,
+        "full-chase": 0,
+        "full-chase-noisy": 1,
     }[replay_preset]
 
 

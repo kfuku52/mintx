@@ -442,6 +442,9 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_protein_coordinate_flank_order = (
                 True
             )
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_protein_coordinate_flank_order_slack_aa = (
+                1
+            )
             args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames = (
                 True
             )
@@ -530,6 +533,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 replay_result["swissprot_candidate_replay_command"],
             )
             self.assertIn(
+                "--stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa 1",
+                replay_result["swissprot_candidate_replay_command"],
+            )
+            self.assertIn(
                 "--stitch-contained-base-flanks-require-consistent-protein-frames",
                 replay_result["swissprot_candidate_replay_command"],
             )
@@ -557,6 +564,12 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                     "swissprot_candidate_replay_stitched_selected_protein_coordinate_order_required"
                 ],
                 "true",
+            )
+            self.assertEqual(
+                replay_result[
+                    "swissprot_candidate_replay_stitched_selected_protein_coordinate_order_slack_aa"
+                ],
+                "1",
             )
             self.assertEqual(
                 replay_result[

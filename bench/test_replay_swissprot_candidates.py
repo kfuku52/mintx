@@ -716,6 +716,128 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             self.assertEqual(audit_row["protein_coordinate_left_intervals"], "q_left:15-25")
             self.assertEqual(audit_row["protein_coordinate_right_intervals"], "q_right:10-30")
 
+    def test_protein_coordinate_flank_order_guard_allows_one_aa_slack_when_configured(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttop_subject_start\t"
+                "top_subject_end\ttop_subject_monotonic\ttop_frame\t"
+                "top_frame_consistent\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tq_left\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|LEFT\t80.0\t60.0\t15\t31\ttrue\t1\ttrue\t"
+                "truth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tq_right\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|RIGHT\t80.0\t60.0\t10\t30\ttrue\t1\ttrue\t"
+                "truth_contained\ttruth_supported\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t0\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">q_left\nAAACCCC\n>q_right\nCCCCGGG\n")
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            replay_strict = root / "replay.strict.fa"
+            selected_strict = root / "selected.strict.tsv"
+            summary_strict = root / "summary.strict.tsv"
+            audit_strict = root / "audit.strict.tsv"
+            replay_slack = root / "replay.slack.fa"
+            selected_slack = root / "selected.slack.tsv"
+            summary_slack = root / "summary.slack.tsv"
+            audit_slack = root / "audit.slack.tsv"
+
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--records",
+                str(records),
+                "--recommendation",
+                str(recommendation),
+                "--candidate-fasta",
+                f"manual={candidates}",
+                "--base-assembly",
+                str(base),
+                "--stitch-contained-base-flanks",
+                "--stitch-contained-base-flanks-require-same-top-accession",
+                "--stitch-contained-base-flanks-require-compatible-protein-coordinates",
+                "--stitch-contained-base-flanks-require-protein-coordinate-flank-order",
+                "--stitch-contained-base-flanks-require-consistent-protein-frames",
+                "--drop-base-contained-by-selected",
+            ]
+
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(replay_strict),
+                    "--selected-out",
+                    str(selected_strict),
+                    "--summary-out",
+                    str(summary_strict),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit_strict),
+                ],
+                check=True,
+            )
+            self.assertNotIn("AAACCCCGGG", replay_strict.read_text())
+            self.assertEqual([row["record_id"] for row in read_tsv(selected_strict)], ["q_left", "q_right"])
+            strict_summary = read_tsv(summary_strict)[0]
+            self.assertEqual(
+                strict_summary["stitched_selected_protein_coordinate_order_slack_aa"],
+                "0",
+            )
+            self.assertEqual(
+                strict_summary[
+                    "stitched_selected_protein_coordinate_order_rejected_groups"
+                ],
+                "1",
+            )
+            self.assertEqual(read_tsv(audit_strict), [])
+
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(replay_slack),
+                    "--selected-out",
+                    str(selected_slack),
+                    "--summary-out",
+                    str(summary_slack),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit_slack),
+                    "--stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa",
+                    "1",
+                ],
+                check=True,
+            )
+            self.assertIn("AAACCCCGGG", replay_slack.read_text())
+            self.assertEqual([row["record_id"] for row in read_tsv(selected_slack)], ["stitch_base1"])
+            slack_summary = read_tsv(summary_slack)[0]
+            self.assertEqual(
+                slack_summary["stitched_selected_protein_coordinate_order_slack_aa"],
+                "1",
+            )
+            self.assertEqual(
+                slack_summary[
+                    "stitched_selected_protein_coordinate_order_rejected_groups"
+                ],
+                "0",
+            )
+            audit_row = read_tsv(audit_slack)[0]
+            self.assertEqual(audit_row["protein_coordinate_flank_order_slack_aa"], "1")
+            self.assertEqual(audit_row["protein_coordinate_flank_order"], "true")
+
     def test_protein_coordinate_guard_rejects_distant_same_accession_flanks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

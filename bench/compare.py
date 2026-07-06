@@ -880,6 +880,12 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa",
+        type=int,
+        default=0,
+        help="amino-acid slack allowed by the Swiss-Prot replay protein-coordinate flank-order stitch guard",
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
         action="store_true",
         help=(
@@ -7154,6 +7160,18 @@ def run_swissprot_candidate_replay(
             cmd.append(
                 "--stitch-contained-base-flanks-require-protein-coordinate-flank-order"
             )
+            order_slack = getattr(
+                args,
+                "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_protein_coordinate_flank_order_slack_aa",
+                0,
+            )
+            if order_slack:
+                cmd.extend(
+                    [
+                        "--stitch-contained-base-flanks-protein-coordinate-flank-order-slack-aa",
+                        str(order_slack),
+                    ]
+                )
         if getattr(
             args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_require_consistent_protein_frames",
