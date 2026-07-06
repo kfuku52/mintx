@@ -1255,8 +1255,10 @@ pub enum ComponentPreset {
     LargeSkew,
     /// Degradation/3'-bias preset using the clean large-component solver with k=31,min-count=6.
     LargeDegraded,
-    /// Single-pass degraded-RNA recall preset with k=25,min-count=3 and weak-terminal cleanup.
+    /// Single-pass degraded-RNA recall preset with k=25,min-count=2 and weak-terminal cleanup.
     DegradedRecall,
+    /// Opt-in degraded-RNA recall preset that allows noisier bridge/source-sink rescue.
+    DegradedRecallAggressive,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
@@ -3494,31 +3496,67 @@ fn apply_component_preset(args: &mut AssembleArgs) {
             args.min_count = 6;
             apply_large_component_base_preset(args, 4);
         }
-        ComponentPreset::DegradedRecall => {
-            args.k = 25;
-            args.min_count = 2;
-            args.min_len = 116;
-            apply_large_component_base_preset(args, 4);
-            args.component_source_sink_selected_tail_replay = true;
-            if args.component_source_sink_selected_tail_replay_min_bridge_sum == 0 {
-                args.component_source_sink_selected_tail_replay_min_bridge_sum = 2;
-            }
-            if args.component_prune_short_low_bridge_max_bases == 0 {
-                args.component_prune_short_low_bridge_max_bases = 125;
-            }
-            if args.component_prune_short_low_bridge_max_bridge_support_sum == 0 {
-                args.component_prune_short_low_bridge_max_bridge_support_sum = 2;
-            }
-            args.component_source_sink_selected_tail_post_stitch = true;
-            args.component_source_sink_selected_similar_promote = true;
-            args.component_internal_merge_max_patches = 0;
-            args.component_prefix_graft_max_patches = 8;
-            args.component_suffix_graft_max_patches = 8;
-            args.component_bubble_merge_max_patches = 0;
-            if args.component_terminal_trim_preset == ComponentTerminalTrimPreset::Manual {
-                args.component_terminal_trim_preset = ComponentTerminalTrimPreset::DegradedClean;
-            }
+        ComponentPreset::DegradedRecall => apply_degraded_recall_component_preset(args, false),
+        ComponentPreset::DegradedRecallAggressive => {
+            apply_degraded_recall_component_preset(args, true)
         }
+    }
+}
+
+fn apply_degraded_recall_component_preset(args: &mut AssembleArgs, aggressive: bool) {
+    args.k = 25;
+    args.min_count = 2;
+    args.min_len = if aggressive { 100 } else { 116 };
+    apply_large_component_base_preset(args, if aggressive { 6 } else { 4 });
+    args.component_source_sink_selected_tail_replay = true;
+    if args.component_source_sink_selected_tail_replay_min_bridge_sum == 0 {
+        args.component_source_sink_selected_tail_replay_min_bridge_sum =
+            if aggressive { 1 } else { 2 };
+    }
+    if args.component_prune_short_low_bridge_max_bases == 0 {
+        args.component_prune_short_low_bridge_max_bases = if aggressive { 0 } else { 125 };
+    }
+    if args.component_prune_short_low_bridge_max_bridge_support_sum == 0 {
+        args.component_prune_short_low_bridge_max_bridge_support_sum =
+            if aggressive { 0 } else { 2 };
+    }
+    args.component_source_sink_selected_tail_post_stitch = true;
+    args.component_source_sink_selected_similar_promote = true;
+    args.component_internal_merge_max_patches = if aggressive { 8 } else { 0 };
+    args.component_prefix_graft_max_patches = if aggressive { 16 } else { 8 };
+    args.component_suffix_graft_max_patches = if aggressive { 16 } else { 8 };
+    args.component_bubble_merge_max_patches = if aggressive { 8 } else { 0 };
+    if args.component_terminal_trim_preset == ComponentTerminalTrimPreset::Manual {
+        args.component_terminal_trim_preset = ComponentTerminalTrimPreset::DegradedClean;
+    }
+
+    if aggressive {
+        args.component_source_sink_rescue_pair_rejected = true;
+        args.component_source_sink_rescue_min_pair_fraction = 0.75;
+        args.component_source_sink_rescue_min_bridge_support = 1;
+        args.component_source_sink_rescue_keep_terminal_overhang = true;
+        args.component_source_sink_rescue_restore_sequence = true;
+        args.component_source_sink_selected_tail_replay_max_tail_bases = 180;
+        args.component_source_sink_selected_similar_promote_max_added_bases = 720;
+        args.component_read_terminal_extend_preset =
+            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource;
+
+        args.component_boundary_join_max_patches = 16;
+        args.component_boundary_join_stage = BoundaryJoinStage::PreContainment;
+        args.component_boundary_join_min_prefix_bases = 120;
+        args.component_boundary_join_min_suffix_bases = 80;
+        args.component_boundary_join_min_output_bases = 250;
+        args.component_boundary_join_max_output_bases = 2400;
+        args.component_boundary_join_max_join_novel_kmers = 40;
+        args.component_boundary_join_min_local_fit_improvement = 0.0;
+        args.component_boundary_join_min_pair_consistency_fraction = 0.80;
+        args.component_boundary_join_min_long_pair_fraction = 0.0;
+        args.component_boundary_join_min_cross_pair_support_max = 2;
+        args.component_boundary_join_rescue_min_bridge_support_sum = 2;
+        args.component_boundary_join_rescue_min_score = 0.0;
+        args.component_boundary_join_rescue_allow_graph_fill_free = true;
+        args.component_boundary_join_rescue_max_effect_prefix_suffix_overlap_fraction = 0.50;
+        args.component_boundary_join_rescue_max_effect_min_end_fraction = 0.75;
     }
 }
 
@@ -9910,6 +9948,7 @@ fn component_preset_name(preset: ComponentPreset) -> &'static str {
         ComponentPreset::LargeSkew => "large-skew",
         ComponentPreset::LargeDegraded => "large-degraded",
         ComponentPreset::DegradedRecall => "degraded-recall",
+        ComponentPreset::DegradedRecallAggressive => "degraded-recall-aggressive",
     }
 }
 
@@ -39944,6 +39983,66 @@ mod tests {
         );
         assert_eq!(args.component_prefix_graft_max_patches, 8);
         assert_eq!(args.component_suffix_graft_max_patches, 8);
+    }
+
+    #[test]
+    fn degraded_recall_aggressive_component_preset_is_opt_in() {
+        #[derive(clap::Parser)]
+        struct TestCli {
+            #[command(flatten)]
+            args: AssembleArgs,
+        }
+
+        let mut args = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                <TestCli as clap::Parser>::parse_from([
+                    "test",
+                    "-1",
+                    "reads.fq",
+                    "-o",
+                    "out.fa",
+                    "--component-preset",
+                    "degraded-recall-aggressive",
+                ])
+                .args
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        apply_component_preset(&mut args);
+
+        assert_eq!(args.min_count, 2);
+        assert_eq!(args.min_len, 100);
+        assert_eq!(args.component_paths_per_component, 6);
+        assert!(args.component_source_sink_rescue_pair_rejected);
+        assert!(args.component_source_sink_rescue_keep_terminal_overhang);
+        assert!(args.component_source_sink_rescue_restore_sequence);
+        assert_eq!(args.component_source_sink_rescue_min_bridge_support, 1);
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_min_bridge_sum,
+            1
+        );
+        assert_eq!(
+            args.component_source_sink_selected_tail_replay_max_tail_bases,
+            180
+        );
+        assert_eq!(
+            args.component_source_sink_selected_similar_promote_max_added_bases,
+            720
+        );
+        assert_eq!(
+            args.component_read_terminal_extend_preset,
+            ReadTerminalExtendPreset::DegradedPrefix1PartialSharedPrefixSharedIncreaseSource
+        );
+        assert_eq!(args.component_boundary_join_max_patches, 16);
+        assert_eq!(
+            args.component_boundary_join_stage,
+            BoundaryJoinStage::PreContainment
+        );
+        assert_eq!(args.component_boundary_join_max_join_novel_kmers, 40);
+        assert!(args.component_boundary_join_rescue_allow_graph_fill_free);
     }
 
     #[test]

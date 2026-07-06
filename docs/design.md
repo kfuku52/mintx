@@ -20,6 +20,11 @@ The design bias is:
 - use external-memory and compact graph construction when data size demands it;
 - keep ambiguity inspectable rather than hiding it in overconfident FASTA output.
 
+The default CLI keeps that conservative bias. High-recall experiments that
+intentionally tolerate more ambiguous or novel-junction records should use an
+explicit preset, currently `--component-preset degraded-recall-aggressive`, so
+safe MinTx rows and recall-search rows remain separately reportable.
+
 ## Current MVP
 
 The first implementation is deliberately simple:

@@ -59,6 +59,7 @@ def main() -> int:
             "large-skew",
             "large-degraded",
             "degraded-recall",
+            "degraded-recall-aggressive",
         ],
         default="large-clean",
     )

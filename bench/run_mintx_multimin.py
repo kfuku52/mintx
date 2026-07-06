@@ -64,6 +64,7 @@ def main() -> int:
             "large-skew",
             "large-degraded",
             "degraded-recall",
+            "degraded-recall-aggressive",
         ],
         default="large-clean",
         help="component preset for each min-count run; large-clean preserves the requested min-count",

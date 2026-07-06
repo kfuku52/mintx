@@ -17,6 +17,7 @@ COMPONENT_PRESETS = [
     "large-skew",
     "large-degraded",
     "degraded-recall",
+    "degraded-recall-aggressive",
 ]
 
 

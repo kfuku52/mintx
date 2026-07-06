@@ -103,6 +103,7 @@ def main() -> int:
             "large-skew",
             "large-degraded",
             "degraded-recall",
+            "degraded-recall-aggressive",
         ],
         default="default",
         help="apply a MinTx component-path tuning preset",
