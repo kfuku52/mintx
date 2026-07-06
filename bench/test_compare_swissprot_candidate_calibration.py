@@ -276,6 +276,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             args.mintx_swissprot_candidate_replay = "auto"
             args.mintx_swissprot_candidate_replay_as_assembly = True
             args.mintx_swissprot_candidate_replay_require_recommendation = True
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks = True
+            args.mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy = (
+                "shortest"
+            )
             args.mintx_swissprot_candidate_fasta = []
 
             replay_result = compare.run_swissprot_candidate_replay(
@@ -294,6 +298,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
             self.assertEqual(
                 replay_result["swissprot_candidate_replay_filter_expression"],
                 "top_query_cover_fraction>=1.000000",
+            )
+            self.assertIn(
+                "--stitch-contained-base-flanks-right-policy shortest",
+                replay_result["swissprot_candidate_replay_command"],
             )
             self.assertEqual(
                 replay_result["_assembly_override"],

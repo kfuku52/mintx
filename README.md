@@ -121,7 +121,11 @@ candidates. `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks`
 adds an experimental partial-to-full materialization pass: when separate
 protein-gated candidates exact-contain the same base record with compatible
 left and right flanks, compare stitches those flanks around the base and emits
-one longer replay candidate. For benchmark calibration runs,
+one longer replay candidate.
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy shortest`
+uses a conservative right-flank selector that keeps the shortest positive right
+flank and consumes longer right-flank outliers before contained-candidate
+deduplication. For benchmark calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty
 floor so the stitcher can see complementary terminal flanks; it does not loosen

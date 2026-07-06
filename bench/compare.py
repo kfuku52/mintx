@@ -794,6 +794,15 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-right-policy",
+        choices=["longest", "shortest"],
+        default="longest",
+        help=(
+            "right-flank choice for Swiss-Prot contained-base replay stitching; "
+            "shortest is conservative and consumes longer right-flank outliers"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-open-read-terminal-flanks",
         action="store_true",
         help=(
@@ -5912,6 +5921,18 @@ def run_swissprot_candidate_replay(
         cmd.append("--drop-base-contained-by-selected")
     if getattr(args, "mintx_swissprot_candidate_replay_stitch_contained_base_flanks", False):
         cmd.append("--stitch-contained-base-flanks")
+        right_policy = getattr(
+            args,
+            "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_right_policy",
+            "longest",
+        )
+        if right_policy != "longest":
+            cmd.extend(
+                [
+                    "--stitch-contained-base-flanks-right-policy",
+                    right_policy,
+                ]
+            )
     result["swissprot_candidate_replay_command"] = " ".join(cmd)
     proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
