@@ -41,6 +41,7 @@ SUMMARY_FIELDS = [
     "stitched_selected_right_policy_shortest_groups",
     "stitched_selected_right_outlier_records",
     "stitched_selected_right_outlier_record_bases",
+    "stitched_selected_guard_scope",
     "stitched_selected_same_top_accession_required",
     "stitched_selected_same_top_accession_rejected_groups",
     "stitched_selected_protein_coordinate_guard_required",
@@ -123,6 +124,7 @@ AUDIT_FIELDS = [
     "left_window_max_bases",
     "right_window_min_bases",
     "right_window_max_bases",
+    "guard_scope",
     "same_top_accession_required",
     "same_top_accession",
     "top_accessions",
@@ -217,6 +219,16 @@ def main() -> int:
         help=(
             "maximum amino-acid gap allowed between selected flank protein "
             "coordinate spans when --stitch-contained-base-flanks-require-compatible-protein-coordinates is enabled"
+        ),
+    )
+    parser.add_argument(
+        "--stitch-contained-base-flanks-guard-scope",
+        choices=["all-flanks", "required-flanks"],
+        default="all-flanks",
+        help=(
+            "which flank candidates must satisfy Swiss-Prot accession and "
+            "protein-coordinate stitch guards; required-flanks ignores rows "
+            "dropped by the effective shortest/window stitch policy"
         ),
     )
     parser.add_argument(
@@ -485,6 +497,11 @@ def write_outputs(
                 "stitch_contained_base_flanks_protein_coordinate_max_gap_aa",
                 0,
             ),
+            guard_scope=getattr(
+                args,
+                "stitch_contained_base_flanks_guard_scope",
+                "all-flanks",
+            ),
         )
     )
     if stitch_before_dedupe and getattr(args, "dedupe_selected_contained", False):
@@ -652,6 +669,7 @@ def stitch_selected_contained_base_flanks(
     require_same_top_accession: bool = False,
     require_compatible_protein_coordinates: bool = False,
     protein_coordinate_max_gap_aa: int = 0,
+    guard_scope: str = "all-flanks",
 ) -> tuple[list[dict[str, str]], dict[str, str], list[dict[str, str]]]:
     summary = {
         "stitched_selected_records": "0",
@@ -665,6 +683,7 @@ def stitch_selected_contained_base_flanks(
         "stitched_selected_right_policy_shortest_groups": "0",
         "stitched_selected_right_outlier_records": "0",
         "stitched_selected_right_outlier_record_bases": "0",
+        "stitched_selected_guard_scope": guard_scope,
         "stitched_selected_same_top_accession_required": str(
             bool(require_same_top_accession)
         ).lower(),
@@ -713,21 +732,25 @@ def stitch_selected_contained_base_flanks(
             left = sequence[:position]
             right = sequence[position + len(base_sequence) :]
             group.append((index, row, sequence, left, right))
-        if require_same_top_accession and stitch_group_has_both_flanks(group):
-            same_top_accession, _top_accessions = stitch_group_top_accession_status(
-                group
-            )
-            if not same_top_accession:
-                same_accession_rejected_groups += 1
-                continue
-        if require_compatible_protein_coordinates and stitch_group_has_both_flanks(group):
-            protein_compatible, _details = stitch_group_protein_coordinate_status(
-                group,
-                protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
-            )
-            if not protein_compatible:
-                protein_coordinate_rejected_groups += 1
-                continue
+        guard_rejection = stitch_group_guard_rejection_reason(
+            group,
+            left_policy=left_policy,
+            right_policy=right_policy,
+            left_window_min_bases=left_window_min_bases,
+            left_window_max_bases=left_window_max_bases,
+            right_window_min_bases=right_window_min_bases,
+            right_window_max_bases=right_window_max_bases,
+            require_same_top_accession=require_same_top_accession,
+            require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+            protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+            guard_scope=guard_scope,
+        )
+        if guard_rejection == "same_top_accession":
+            same_accession_rejected_groups += 1
+            continue
+        if guard_rejection == "protein_coordinate":
+            protein_coordinate_rejected_groups += 1
+            continue
         stitched = stitch_group_for_base(
             base_header,
             base_sequence,
@@ -741,6 +764,7 @@ def stitch_selected_contained_base_flanks(
             require_same_top_accession=require_same_top_accession,
             require_compatible_protein_coordinates=require_compatible_protein_coordinates,
             protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+            guard_scope=guard_scope,
         )
         if stitched is None:
             continue
@@ -800,6 +824,7 @@ def stitch_selected_contained_base_flanks(
                 require_same_top_accession=require_same_top_accession,
                 require_compatible_protein_coordinates=require_compatible_protein_coordinates,
                 protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+                guard_scope=guard_scope,
             )
         )
 
@@ -880,6 +905,7 @@ def stitch_audit_row(
     require_same_top_accession: bool,
     require_compatible_protein_coordinates: bool,
     protein_coordinate_max_gap_aa: int,
+    guard_scope: str,
 ) -> dict[str, str]:
     left_entries = [
         (row.get("record_id", ""), len(left))
@@ -901,9 +927,23 @@ def stitch_audit_row(
         if base_position >= 0
         else 0
     )
-    same_top_accession, top_accessions = stitch_group_top_accession_status(group)
-    protein_compatible, protein_coordinate_details = stitch_group_protein_coordinate_status(
+    chosen_left = stitched_sequence[:base_position] if base_position >= 0 else ""
+    chosen_right = (
+        stitched_sequence[base_position + len(base_sequence) :]
+        if base_position >= 0
+        else ""
+    )
+    guard_group = stitch_group_guard_subset(
         group,
+        chosen_left=chosen_left,
+        chosen_right=chosen_right,
+        effective_left_policy=effective_left_policy,
+        effective_right_policy=effective_right_policy,
+        guard_scope=guard_scope,
+    )
+    same_top_accession, top_accessions = stitch_group_top_accession_status(guard_group)
+    protein_compatible, protein_coordinate_details = stitch_group_protein_coordinate_status(
+        guard_group,
         protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
     )
     return {
@@ -930,6 +970,7 @@ def stitch_audit_row(
         "left_window_max_bases": str(left_window_max_bases),
         "right_window_min_bases": str(right_window_min_bases),
         "right_window_max_bases": str(right_window_max_bases),
+        "guard_scope": guard_scope,
         "same_top_accession_required": str(bool(require_same_top_accession)).lower(),
         "same_top_accession": str(same_top_accession).lower(),
         "top_accessions": ",".join(top_accessions),
@@ -983,6 +1024,7 @@ def stitch_group_for_base(
     require_same_top_accession: bool = False,
     require_compatible_protein_coordinates: bool = False,
     protein_coordinate_max_gap_aa: int = 0,
+    guard_scope: str = "all-flanks",
 ) -> tuple[
     int,
     dict[str, str],
@@ -992,57 +1034,38 @@ def stitch_group_for_base(
     list[tuple[int, dict[str, str], str]],
     list[tuple[int, dict[str, str], str]],
 ] | None:
-    if len(group) < 2:
-        return None
-    left_group = [
-        (index, row, sequence, left)
-        for index, row, sequence, left, _right in group
-        if left
-    ]
-    right_group = [
-        (index, row, sequence, right)
-        for index, row, sequence, _left, right in group
-        if right
-    ]
-    if not left_group or not right_group:
-        return None
-    if require_same_top_accession:
-        same_top_accession, _top_accessions = stitch_group_top_accession_status(group)
-        if not same_top_accession:
-            return None
-    if require_compatible_protein_coordinates:
-        protein_compatible, _details = stitch_group_protein_coordinate_status(
-            group,
-            protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
-        )
-        if not protein_compatible:
-            return None
-    effective_left_policy = effective_stitch_flank_policy(
-        left_policy,
-        [(row, left) for _index, row, _sequence, left in left_group],
-        side="left",
-        window_min_bases=left_window_min_bases,
-        window_max_bases=left_window_max_bases,
+    plan = resolve_stitch_group_plan(
+        group,
+        left_policy=left_policy,
+        right_policy=right_policy,
+        left_window_min_bases=left_window_min_bases,
+        left_window_max_bases=left_window_max_bases,
+        right_window_min_bases=right_window_min_bases,
+        right_window_max_bases=right_window_max_bases,
     )
-    if effective_left_policy == "longest":
-        left = max((left for _index, _row, _sequence, left in left_group), key=len)
-    elif effective_left_policy == "shortest":
-        left = min((left for _index, _row, _sequence, left in left_group), key=len)
-    else:
-        raise SystemExit(f"unsupported stitch left-flank policy: {effective_left_policy}")
-    effective_right_policy = effective_stitch_flank_policy(
-        right_policy,
-        [(row, right) for _index, row, _sequence, right in right_group],
-        side="right",
-        window_min_bases=right_window_min_bases,
-        window_max_bases=right_window_max_bases,
+    if plan is None:
+        return None
+    (
+        _left_group,
+        _right_group,
+        effective_left_policy,
+        effective_right_policy,
+        left,
+        right,
+    ) = plan
+    guard_rejection = stitch_group_guard_rejection_reason_for_plan(
+        group,
+        chosen_left=left,
+        chosen_right=right,
+        effective_left_policy=effective_left_policy,
+        effective_right_policy=effective_right_policy,
+        require_same_top_accession=require_same_top_accession,
+        require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+        protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        guard_scope=guard_scope,
     )
-    if effective_right_policy == "longest":
-        right = max((right for _index, _row, _sequence, right in right_group), key=len)
-    elif effective_right_policy == "shortest":
-        right = min((right for _index, _row, _sequence, right in right_group), key=len)
-    else:
-        raise SystemExit(f"unsupported stitch right-flank policy: {effective_right_policy}")
+    if guard_rejection:
+        return None
     if not left or not right:
         return None
     stitched_sequence = left + base_sequence + right
@@ -1108,20 +1131,189 @@ def stitch_group_for_base(
     )
 
 
+def resolve_stitch_group_plan(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    *,
+    left_policy: str,
+    right_policy: str,
+    left_window_min_bases: int,
+    left_window_max_bases: int,
+    right_window_min_bases: int,
+    right_window_max_bases: int,
+) -> tuple[
+    list[tuple[int, dict[str, str], str, str]],
+    list[tuple[int, dict[str, str], str, str]],
+    str,
+    str,
+    str,
+    str,
+] | None:
+    if len(group) < 2:
+        return None
+    left_group = [
+        (index, row, sequence, left)
+        for index, row, sequence, left, _right in group
+        if left
+    ]
+    right_group = [
+        (index, row, sequence, right)
+        for index, row, sequence, _left, right in group
+        if right
+    ]
+    if not left_group or not right_group:
+        return None
+    effective_left_policy = effective_stitch_flank_policy(
+        left_policy,
+        [(row, left) for _index, row, _sequence, left in left_group],
+        side="left",
+        window_min_bases=left_window_min_bases,
+        window_max_bases=left_window_max_bases,
+    )
+    if effective_left_policy == "longest":
+        left = max((left for _index, _row, _sequence, left in left_group), key=len)
+    elif effective_left_policy == "shortest":
+        left = min((left for _index, _row, _sequence, left in left_group), key=len)
+    else:
+        raise SystemExit(f"unsupported stitch left-flank policy: {effective_left_policy}")
+    effective_right_policy = effective_stitch_flank_policy(
+        right_policy,
+        [(row, right) for _index, row, _sequence, right in right_group],
+        side="right",
+        window_min_bases=right_window_min_bases,
+        window_max_bases=right_window_max_bases,
+    )
+    if effective_right_policy == "longest":
+        right = max((right for _index, _row, _sequence, right in right_group), key=len)
+    elif effective_right_policy == "shortest":
+        right = min((right for _index, _row, _sequence, right in right_group), key=len)
+    else:
+        raise SystemExit(f"unsupported stitch right-flank policy: {effective_right_policy}")
+    return (
+        left_group,
+        right_group,
+        effective_left_policy,
+        effective_right_policy,
+        left,
+        right,
+    )
+
+
+def stitch_group_guard_rejection_reason(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    *,
+    left_policy: str,
+    right_policy: str,
+    left_window_min_bases: int,
+    left_window_max_bases: int,
+    right_window_min_bases: int,
+    right_window_max_bases: int,
+    require_same_top_accession: bool,
+    require_compatible_protein_coordinates: bool,
+    protein_coordinate_max_gap_aa: int,
+    guard_scope: str,
+) -> str:
+    plan = resolve_stitch_group_plan(
+        group,
+        left_policy=left_policy,
+        right_policy=right_policy,
+        left_window_min_bases=left_window_min_bases,
+        left_window_max_bases=left_window_max_bases,
+        right_window_min_bases=right_window_min_bases,
+        right_window_max_bases=right_window_max_bases,
+    )
+    if plan is None:
+        return ""
+    (
+        _left_group,
+        _right_group,
+        effective_left_policy,
+        effective_right_policy,
+        chosen_left,
+        chosen_right,
+    ) = plan
+    return stitch_group_guard_rejection_reason_for_plan(
+        group,
+        chosen_left=chosen_left,
+        chosen_right=chosen_right,
+        effective_left_policy=effective_left_policy,
+        effective_right_policy=effective_right_policy,
+        require_same_top_accession=require_same_top_accession,
+        require_compatible_protein_coordinates=require_compatible_protein_coordinates,
+        protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        guard_scope=guard_scope,
+    )
+
+
+def stitch_group_guard_rejection_reason_for_plan(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    *,
+    chosen_left: str,
+    chosen_right: str,
+    effective_left_policy: str,
+    effective_right_policy: str,
+    require_same_top_accession: bool,
+    require_compatible_protein_coordinates: bool,
+    protein_coordinate_max_gap_aa: int,
+    guard_scope: str,
+) -> str:
+    if not (require_same_top_accession or require_compatible_protein_coordinates):
+        return ""
+    guard_group = stitch_group_guard_subset(
+        group,
+        chosen_left=chosen_left,
+        chosen_right=chosen_right,
+        effective_left_policy=effective_left_policy,
+        effective_right_policy=effective_right_policy,
+        guard_scope=guard_scope,
+    )
+    if require_same_top_accession:
+        same_top_accession, _top_accessions = stitch_group_top_accession_status(
+            guard_group
+        )
+        if not same_top_accession:
+            return "same_top_accession"
+    if require_compatible_protein_coordinates:
+        protein_compatible, _details = stitch_group_protein_coordinate_status(
+            guard_group,
+            protein_coordinate_max_gap_aa=protein_coordinate_max_gap_aa,
+        )
+        if not protein_compatible:
+            return "protein_coordinate"
+    return ""
+
+
+def stitch_group_guard_subset(
+    group: list[tuple[int, dict[str, str], str, str, str]],
+    *,
+    chosen_left: str,
+    chosen_right: str,
+    effective_left_policy: str,
+    effective_right_policy: str,
+    guard_scope: str,
+) -> list[tuple[int, dict[str, str], str, str, str]]:
+    if guard_scope == "all-flanks":
+        return [
+            (index, row, sequence, left, right)
+            for index, row, sequence, left, right in group
+            if left or right
+        ]
+    if guard_scope != "required-flanks":
+        raise SystemExit(f"unsupported stitch guard scope: {guard_scope}")
+    return [
+        (index, row, sequence, left, right)
+        for index, row, sequence, left, right in group
+        if (left or right)
+        and flank_is_required(left, chosen_left, effective_left_policy)
+        and flank_is_required(right, chosen_right, effective_right_policy)
+    ]
+
+
 def flank_is_required(candidate_flank: str, chosen_flank: str, policy: str) -> bool:
     return not (
         policy == "shortest"
         and candidate_flank
         and candidate_flank != chosen_flank
     )
-
-
-def stitch_group_has_both_flanks(
-    group: list[tuple[int, dict[str, str], str, str, str]],
-) -> bool:
-    has_left = any(left for _index, _row, _sequence, left, _right in group)
-    has_right = any(right for _index, _row, _sequence, _left, right in group)
-    return len(group) >= 2 and has_left and has_right
 
 
 def stitch_group_top_accession_status(

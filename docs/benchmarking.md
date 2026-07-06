@@ -51,6 +51,43 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle465 makes the Swiss-Prot stitch guards policy-aware. The replay helper and
+compare harness now accept
+`--stitch-contained-base-flanks-guard-scope` /
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope`
+with `all-flanks` or `required-flanks`. `all-flanks` preserves the Cycle464
+group-wide behavior. `required-flanks` first applies the effective
+shortest/window stitch policy, then checks the same-accession and protein
+coordinate guards only on rows retained by that policy. This lets a distant
+same-accession outlier be audited and dropped instead of vetoing an otherwise
+coordinate-compatible partial-to-full stitch. Generated Swiss-Prot replay
+compare recommendations now include `required-flanks`.
+
+The Cycle465 smoke output is
+`work/cycle465-required-scope-coordinate-stitch-smoke/cycle465_performance_summary.tsv`.
+On the same synthetic contained-base group, the Cycle464-style `all-flanks`
+scope rejects the group because one right-flank outlier maps to a distant
+protein coordinate interval. The Cycle465 `required-flanks` scope keeps the
+short right flank, stitches one left+right record, drops the distant outlier,
+and records the compatible intervals in the audit TSV. Cycle455 is the
+traceable 10-cycle baseline, Cycle464 is the direct previous cycle, and Cycle465
+inherits Cycle464 assembly metrics because this cycle changes protein-guided
+replay selection rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | guard_scope | required_scope_stitched | required_added_bases | outliers_dropped | all_flanks_coordinate_rejected | newly_unblocked_stitches | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle455 | 455 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.8927 | 0.8750 | 0.9834 | 1.0000 | 59 | 34574 | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle464 | 464 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | all-flanks | 1 | n/a | n/a | 1 | n/a | no |
+| Cycle465 | 465 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | required-flanks | 1 | 2 | 1 | 1 | 1 | no |
+
+Cycle465 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_compare_swissprot_candidate_calibration bench.test_summarize_swissprot_candidate_summary
+python3 bench/replay_swissprot_candidates.py --records work/cycle465-required-scope-coordinate-stitch-smoke/records.tsv --recommendation work/cycle465-required-scope-coordinate-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle465-required-scope-coordinate-stitch-smoke/candidates.fa --base-assembly work/cycle465-required-scope-coordinate-stitch-smoke/base.fa --out work/cycle465-required-scope-coordinate-stitch-smoke/replay.required_flanks.fa --selected-out work/cycle465-required-scope-coordinate-stitch-smoke/replay.required_flanks.selected.tsv --summary-out work/cycle465-required-scope-coordinate-stitch-smoke/replay.required_flanks.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle465-required-scope-coordinate-stitch-smoke/replay.required_flanks.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-right-policy shortest --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+```
+
 Cycle464 adds a stricter protein-coordinate guard to Swiss-Prot contained-base
 replay stitching. The replay helper accepts
 `--stitch-contained-base-flanks-require-compatible-protein-coordinates` and an

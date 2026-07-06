@@ -601,6 +601,133 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             )
             self.assertEqual(read_tsv(audit), [])
 
+    def test_required_guard_scope_ignores_shortest_policy_outlier_coordinates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttop_subject_start\t"
+                "top_subject_end\ttop_subject_monotonic\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tleft\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|LEFT\t80.0\t60.0\t10\t30\ttrue\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tright_short\t6\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|RIGHT_SHORT\t80.0\t60.0\t25\t45\ttrue\ttruth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tright_long\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|RIGHT_LONG\t80.0\t60.0\t100\t120\ttrue\tuncontained\ttruth_uncontained\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t1\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(
+                ">left\nAAACCCC\n"
+                ">right_short\nCCCCGG\n"
+                ">right_long\nCCCCGGG\n"
+            )
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            replay_all = root / "replay.all.fa"
+            selected_all = root / "selected.all.tsv"
+            summary_all = root / "summary.all.tsv"
+            audit_all = root / "audit.all.tsv"
+            replay_required = root / "replay.required.fa"
+            selected_required = root / "selected.required.tsv"
+            summary_required = root / "summary.required.tsv"
+            audit_required = root / "audit.required.tsv"
+
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--records",
+                str(records),
+                "--recommendation",
+                str(recommendation),
+                "--candidate-fasta",
+                f"manual={candidates}",
+                "--base-assembly",
+                str(base),
+                "--stitch-contained-base-flanks",
+                "--stitch-contained-base-flanks-require-same-top-accession",
+                "--stitch-contained-base-flanks-require-compatible-protein-coordinates",
+                "--stitch-contained-base-flanks-right-policy",
+                "shortest",
+                "--drop-base-contained-by-selected",
+            ]
+
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(replay_all),
+                    "--selected-out",
+                    str(selected_all),
+                    "--summary-out",
+                    str(summary_all),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit_all),
+                ],
+                check=True,
+            )
+            all_summary = read_tsv(summary_all)[0]
+            self.assertEqual(all_summary["stitched_selected_guard_scope"], "all-flanks")
+            self.assertEqual(all_summary["stitched_selected_records"], "0")
+            self.assertEqual(
+                all_summary["stitched_selected_protein_coordinate_rejected_groups"],
+                "1",
+            )
+            self.assertNotIn("AAACCCCGG", replay_all.read_text())
+            self.assertEqual(read_tsv(audit_all), [])
+
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(replay_required),
+                    "--selected-out",
+                    str(selected_required),
+                    "--summary-out",
+                    str(summary_required),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit_required),
+                    "--stitch-contained-base-flanks-guard-scope",
+                    "required-flanks",
+                ],
+                check=True,
+            )
+
+            self.assertIn("AAACCCCGG", replay_required.read_text())
+            selected_rows = read_tsv(selected_required)
+            self.assertEqual([row["record_id"] for row in selected_rows], ["stitch_base1"])
+            required_summary = read_tsv(summary_required)[0]
+            self.assertEqual(
+                required_summary["stitched_selected_guard_scope"],
+                "required-flanks",
+            )
+            self.assertEqual(required_summary["stitched_selected_records"], "1")
+            self.assertEqual(
+                required_summary["stitched_selected_protein_coordinate_rejected_groups"],
+                "0",
+            )
+            self.assertEqual(required_summary["stitched_selected_right_outlier_records"], "1")
+            audit_row = read_tsv(audit_required)[0]
+            self.assertEqual(audit_row["guard_scope"], "required-flanks")
+            self.assertEqual(audit_row["protein_coordinate_compatible"], "true")
+            self.assertEqual(
+                audit_row["protein_coordinate_intervals"],
+                "left:10-30,right_short:25-45",
+            )
+            self.assertEqual(audit_row["right_outlier_record_ids"], "right_long")
+
     def test_shortest_right_stitch_policy_drops_long_right_outlier(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -872,6 +872,15 @@ def main() -> int:
         help="maximum amino-acid gap allowed by the Swiss-Prot replay protein-coordinate stitch guard",
     )
     parser.add_argument(
+        "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope",
+        choices=["all-flanks", "required-flanks"],
+        default="all-flanks",
+        help=(
+            "which Swiss-Prot replay flank candidates must satisfy stitch guards; "
+            "required-flanks evaluates only rows retained by the effective stitch policy"
+        ),
+    )
+    parser.add_argument(
         "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-recommendations",
         help=(
             "side-level stitch recommendation TSV from "
@@ -7113,6 +7122,18 @@ def run_swissprot_candidate_replay(
                         str(max_gap),
                     ]
                 )
+            guard_scope = getattr(
+                args,
+                "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_guard_scope",
+                "all-flanks",
+            )
+            if guard_scope != "all-flanks":
+                cmd.extend(
+                    [
+                        "--stitch-contained-base-flanks-guard-scope",
+                        guard_scope,
+                    ]
+                )
         left_policy = getattr(
             args,
             "mintx_swissprot_candidate_replay_stitch_contained_base_flanks_left_policy",
@@ -10180,6 +10201,7 @@ def write_summary(path: Path, rows: list[dict[str, object]]) -> None:
             "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
             "swissprot_candidate_replay_stitched_selected_right_outlier_records",
             "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases",
+            "swissprot_candidate_replay_stitched_selected_guard_scope",
             "swissprot_candidate_replay_stitched_selected_same_top_accession_required",
             "swissprot_candidate_replay_stitched_selected_same_top_accession_rejected_groups",
             "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required",
@@ -11412,6 +11434,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
         "swissprot_candidate_replay_stitched_selected_right_outlier_records",
         "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases",
+        "swissprot_candidate_replay_stitched_selected_guard_scope",
         "swissprot_candidate_replay_stitched_selected_same_top_accession_required",
         "swissprot_candidate_replay_stitched_selected_same_top_accession_rejected_groups",
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required",
@@ -11755,6 +11778,7 @@ def write_aggregate_summary(path: Path, rows: list[dict[str, object]]) -> None:
         "swissprot_candidate_replay_stitched_selected_right_policy_shortest_groups",
         "swissprot_candidate_replay_stitched_selected_right_outlier_records",
         "swissprot_candidate_replay_stitched_selected_right_outlier_record_bases",
+        "swissprot_candidate_replay_stitched_selected_guard_scope",
         "swissprot_candidate_replay_stitched_selected_same_top_accession_required",
         "swissprot_candidate_replay_stitched_selected_same_top_accession_rejected_groups",
         "swissprot_candidate_replay_stitched_selected_protein_coordinate_guard_required",

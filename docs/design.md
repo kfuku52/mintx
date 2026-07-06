@@ -111,8 +111,13 @@ for ablation. The next guard also retains Swiss-Prot protein coordinate spans in
 the replay selected TSV and requires same-accession flanks to have overlapping
 or near-adjacent protein intervals before stitching. This rejects distant-domain
 joins even when the accession matches, and the audit TSV records the intervals,
-gap, and compatibility decision. After replay evaluation, `bench/summarize_swissprot_replay_partial_targets.py`
-joins remaining partial-completion opportunities back to selected replay records
+gap, and compatibility decision. Guard scope is explicit: `all-flanks` keeps
+the historical group-wide behavior, while `required-flanks` evaluates only the
+candidate rows retained by the effective shortest/window stitch policy so
+dropped outliers do not block a supported partial-to-full join. Generated
+Swiss-Prot replay recommendations use `required-flanks`. After replay
+evaluation, `bench/summarize_swissprot_replay_partial_targets.py` joins
+remaining partial-completion opportunities back to selected replay records
 so the next implementation can target the exact terminal or stitch/bridge
 records that still block full transcript recovery. Its optional
 `--terminal-targets-out` sidecar writes those unresolved replay records in the
