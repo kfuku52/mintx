@@ -109,9 +109,11 @@ are joined. Generated Swiss-Prot replay compare recommendations now carry this
 same-accession guard by default, while manual replay can still run without it
 for ablation. The next guard also retains Swiss-Prot protein coordinate spans in
 the replay selected TSV and requires same-accession flanks to have overlapping
-or near-adjacent protein intervals before stitching. This rejects distant-domain
-joins even when the accession matches, and the audit TSV records the intervals,
-gap, and compatibility decision. Guard scope is explicit: `all-flanks` keeps
+or near-adjacent protein intervals before stitching. Generated Swiss-Prot replay
+recommendations allow a 1-aa protein-coordinate gap, while manual replay keeps
+the stricter 0-aa gap default unless the max-gap option is supplied. This
+rejects distant-domain joins even when the accession matches, and the audit TSV
+records the intervals, gap, and compatibility decision. Guard scope is explicit: `all-flanks` keeps
 the historical group-wide behavior, while `required-flanks` evaluates only the
 candidate rows retained by the effective shortest/window stitch policy so
 dropped outliers do not block a supported partial-to-full join. Generated

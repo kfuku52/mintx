@@ -601,6 +601,123 @@ class ReplaySwissProtCandidatesTest(unittest.TestCase):
             )
             self.assertEqual(read_tsv(audit), [])
 
+    def test_protein_coordinate_guard_allows_one_aa_gap_when_configured(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "records.tsv"
+            records.write_text(
+                "run_label\tsource\tcandidate_label\trecord_id\tquery_len\t"
+                "top_query_cover_fraction\tprotein_guidance_class\ttop_accession\t"
+                "top_subject\ttop_bitscore\ttop_bitscore_margin\ttop_subject_start\t"
+                "top_subject_end\ttop_subject_monotonic\ttop_frame\t"
+                "top_frame_consistent\ttruth_status\ttruth_class\n"
+                "mintx\tsummary.tsv\tmanual\tq_left\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|LEFT\t80.0\t60.0\t10\t20\ttrue\t1\ttrue\t"
+                "truth_contained\ttruth_supported\n"
+                "mintx\tsummary.tsv\tmanual\tq_right\t7\t1.000000\tstrong_unique\tP1\t"
+                "sp|P1|RIGHT\t80.0\t60.0\t22\t32\ttrue\t1\ttrue\t"
+                "truth_contained\ttruth_supported\n"
+            )
+            recommendation = root / "recommendation.tsv"
+            recommendation.write_text(
+                "label\tsource\trecommended\treason\tfield\tdirection\tthreshold\t"
+                "filter_expression\ttruth_supported_total\ttruth_supported_kept\t"
+                "truth_supported_recall\ttruth_uncontained_total\t"
+                "truth_uncontained_dropped\ttruth_uncontained_drop_rate\t"
+                "truth_uncontained_truth_kmer_supported_dropped\n"
+                "mintx\tsummary.tsv\ttrue\tpassed recommendation floors\t"
+                "top_query_cover_fraction\t>=\t1.000000\t"
+                "top_query_cover_fraction>=1.000000\t2\t2\t1.000000\t0\t0\t0.000000\t0\n"
+            )
+            candidates = root / "manual.fa"
+            candidates.write_text(">q_left\nAAACCCC\n>q_right\nCCCCGGG\n")
+            base = root / "base.fa"
+            base.write_text(">base1\nCCCC\n")
+            replay_strict = root / "replay.strict.fa"
+            summary_strict = root / "summary.strict.tsv"
+            audit_strict = root / "audit.strict.tsv"
+            replay_gap1 = root / "replay.gap1.fa"
+            selected_gap1 = root / "selected.gap1.tsv"
+            summary_gap1 = root / "summary.gap1.tsv"
+            audit_gap1 = root / "audit.gap1.tsv"
+
+            common_args = [
+                sys.executable,
+                str(SCRIPT),
+                "--records",
+                str(records),
+                "--recommendation",
+                str(recommendation),
+                "--candidate-fasta",
+                f"manual={candidates}",
+                "--base-assembly",
+                str(base),
+                "--stitch-contained-base-flanks",
+                "--stitch-contained-base-flanks-require-same-top-accession",
+                "--stitch-contained-base-flanks-require-compatible-protein-coordinates",
+                "--stitch-contained-base-flanks-require-consistent-protein-frames",
+                "--drop-base-contained-by-selected",
+            ]
+
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(replay_strict),
+                    "--summary-out",
+                    str(summary_strict),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit_strict),
+                ],
+                check=True,
+            )
+            strict_summary = read_tsv(summary_strict)[0]
+            self.assertEqual(strict_summary["stitched_selected_records"], "0")
+            self.assertEqual(
+                strict_summary["stitched_selected_protein_coordinate_rejected_groups"],
+                "1",
+            )
+            self.assertNotIn("AAACCCCGGG", replay_strict.read_text())
+            self.assertEqual(read_tsv(audit_strict), [])
+
+            subprocess.run(
+                common_args
+                + [
+                    "--out",
+                    str(replay_gap1),
+                    "--selected-out",
+                    str(selected_gap1),
+                    "--summary-out",
+                    str(summary_gap1),
+                    "--stitch-contained-base-flanks-audit-out",
+                    str(audit_gap1),
+                    "--stitch-contained-base-flanks-protein-coordinate-max-gap-aa",
+                    "1",
+                ],
+                check=True,
+            )
+
+            self.assertIn("AAACCCCGGG", replay_gap1.read_text())
+            self.assertEqual([row["record_id"] for row in read_tsv(selected_gap1)], ["stitch_base1"])
+            gap1_summary = read_tsv(summary_gap1)[0]
+            self.assertEqual(gap1_summary["stitched_selected_records"], "1")
+            self.assertEqual(
+                gap1_summary["stitched_selected_protein_coordinate_max_gap_aa"],
+                "1",
+            )
+            self.assertEqual(
+                gap1_summary["stitched_selected_protein_coordinate_rejected_groups"],
+                "0",
+            )
+            audit_row = read_tsv(audit_gap1)[0]
+            self.assertEqual(audit_row["protein_coordinate_gap_aa"], "1")
+            self.assertEqual(audit_row["protein_coordinate_max_gap_aa"], "1")
+            self.assertEqual(
+                audit_row["protein_coordinate_intervals"],
+                "q_left:10-20,q_right:22-32",
+            )
+            self.assertEqual(audit_row["protein_frames_consistent"], "true")
+
     def test_required_guard_scope_ignores_shortest_policy_outlier_coordinates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

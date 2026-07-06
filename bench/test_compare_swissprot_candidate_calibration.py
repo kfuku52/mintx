@@ -379,6 +379,10 @@ class CompareSwissProtCandidateCalibrationTest(unittest.TestCase):
                 result["swissprot_candidate_calibration_recommended_compare_arg"],
             )
             self.assertIn(
+                "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 1",
+                result["swissprot_candidate_calibration_recommended_compare_arg"],
+            )
+            self.assertIn(
                 "--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-require-consistent-protein-frames",
                 result["swissprot_candidate_calibration_recommended_compare_arg"],
             )

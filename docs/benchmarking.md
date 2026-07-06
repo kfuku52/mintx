@@ -51,6 +51,41 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle467 widens generated Swiss-Prot contained-base replay stitching from
+overlap-only protein coordinates to a 1-aa coordinate gap. The replay helper
+already accepted `--stitch-contained-base-flanks-protein-coordinate-max-gap-aa`;
+this cycle adds
+`--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa 1`
+to generated Swiss-Prot replay compare recommendations. Manual replay remains
+strict at `0` unless the operator supplies the max-gap option. The widened
+generated profile still requires the Cycle463-Cycle466 safety guards:
+same-accession flanks, compatible coordinates, consistent per-candidate protein
+frames, and `required-flanks` guard scope.
+
+The Cycle467 smoke output is
+`work/cycle467-protein-coordinate-gap1-stitch-smoke/cycle467_performance_summary.tsv`.
+The synthetic replay smoke creates one left/right contained-base pair with the
+same Swiss-Prot accession, consistent frames, and a 1-aa gap between protein
+intervals. Cycle466-style max-gap `0` rejects the group. Cycle467 max-gap `1`
+stitches the pair, adding 3 bases over the longest input flank. Cycle457 is the
+traceable 10-cycle baseline, Cycle466 is the direct previous cycle, and Cycle467
+inherits Cycle466 assembly metrics because this cycle changes protein-guided
+replay recommendation policy rather than the default assembly path.
+
+| cycle | cycle_num | role | run_scope | full_plus_contained | path_full | truth_contained | mean_cov | mean_single_record_coverage | single_record_full | kmer_recall | precision | records | bases | generated_gap_aa | max_gap0_rejected | max_gap1_stitched | max_gap1_added_bases | newly_unblocked_stitches | assembly_metrics_changed_vs_prev |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle457 | 457 | 10-cycle baseline | full compare smoke | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9200 | 0.8750 | 0.9868 | 1.0000 | 105 | 67630 | n/a | n/a | n/a | n/a | n/a | n/a |
+| Cycle466 | 466 | previous cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 0 | n/a | 1 | 2 | 1 | no |
+| Cycle467 | 467 | current cycle | Swiss-Prot replay stitch smoke + inherited fixed-upstream metrics | 1.0000 | 0.1250 | 0.1250 | 0.9886 | 0.9799 | 1.0000 | 0.9868 | 1.0000 | 9 | 9716 | 1 | 1 | 1 | 3 | 1 | no |
+
+Cycle467 verification included:
+
+```bash
+python3 -m py_compile bench/replay_swissprot_candidates.py bench/compare.py bench/summarize_swissprot_candidate_summary.py
+python3 -m unittest bench.test_replay_swissprot_candidates bench.test_compare_swissprot_candidate_calibration bench.test_summarize_swissprot_candidate_summary
+python3 bench/replay_swissprot_candidates.py --records work/cycle467-protein-coordinate-gap1-stitch-smoke/records.tsv --recommendation work/cycle467-protein-coordinate-gap1-stitch-smoke/recommendation.tsv --candidate-fasta manual=work/cycle467-protein-coordinate-gap1-stitch-smoke/candidates.fa --base-assembly work/cycle467-protein-coordinate-gap1-stitch-smoke/base.fa --out work/cycle467-protein-coordinate-gap1-stitch-smoke/replay.max_gap1.fa --selected-out work/cycle467-protein-coordinate-gap1-stitch-smoke/replay.max_gap1.selected.tsv --summary-out work/cycle467-protein-coordinate-gap1-stitch-smoke/replay.max_gap1.summary.tsv --stitch-contained-base-flanks-audit-out work/cycle467-protein-coordinate-gap1-stitch-smoke/replay.max_gap1.audit.tsv --stitch-contained-base-flanks --stitch-contained-base-flanks-require-same-top-accession --stitch-contained-base-flanks-require-compatible-protein-coordinates --stitch-contained-base-flanks-protein-coordinate-max-gap-aa 1 --stitch-contained-base-flanks-require-consistent-protein-frames --stitch-contained-base-flanks-guard-scope required-flanks --drop-base-contained-by-selected
+```
+
 Cycle466 adds a Swiss-Prot protein-frame guard to contained-base replay
 stitching. The replay helper accepts
 `--stitch-contained-base-flanks-require-consistent-protein-frames`, and the

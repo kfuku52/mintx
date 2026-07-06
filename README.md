@@ -179,8 +179,11 @@ compare recommendations and remains opt-in for manual replay runs.
 adds the next guard: selected flanks must share that accession and their
 Swiss-Prot protein coordinate spans must overlap or fall within the configured
 amino-acid gap. Generated Swiss-Prot replay compare recommendations include
-this coordinate guard as well, so distant same-protein hits are blocked before
-they can create a stitched transcript.
+this coordinate guard with a 1-aa gap allowance, so near-adjacent protein
+intervals can be stitched while distant same-protein hits are blocked before
+they can create a stitched transcript. Manual replay defaults to a strict 0-aa
+gap unless `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-protein-coordinate-max-gap-aa`
+is supplied.
 `--mintx-swissprot-candidate-replay-stitch-contained-base-flanks-guard-scope`
 controls which flanks must satisfy those guards. `all-flanks` preserves the
 historical group-wide check, while generated recommendations now use
