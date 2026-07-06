@@ -57,13 +57,19 @@ SUMMARY_FIELDS = [
     "no_walk_rows",
     "ambiguous_rows",
     "dominant_branch_walk_candidate_rows",
+    "single_edge_walk_candidate_rows",
     "gap_bounded_ambiguous_prefix_rows",
     "top_gene",
     "top_transcript",
     "top_terminal_side",
     "top_terminal_record",
     "top_extension_bases",
+    "top_gap_remaining_bases",
+    "top_gap_closed_fraction",
     "top_path_min_edge_count",
+    "top_branch_points",
+    "top_branch_min_count_ratio",
+    "top_branch_max_second_count",
     "walk_k",
     "min_edge_count",
     "min_extension_bases",
@@ -502,6 +508,9 @@ def summary_row(
         "dominant_branch_walk_candidate_rows": str(
             sum(parse_int(row.get("branch_points", "0")) > 0 for row in selected)
         ),
+        "single_edge_walk_candidate_rows": str(
+            sum(parse_int(row.get("path_min_edge_count", "0")) == 1 for row in selected)
+        ),
         "gap_bounded_ambiguous_prefix_rows": str(
             sum(
                 row.get("walk_stop_reason", "").endswith("ambiguous_prefix_gap_bound")
@@ -513,7 +522,12 @@ def summary_row(
         "top_terminal_side": top.get("terminal_side", ""),
         "top_terminal_record": top.get("terminal_record", ""),
         "top_extension_bases": top.get("extension_bases", ""),
+        "top_gap_remaining_bases": gap_remaining(top),
+        "top_gap_closed_fraction": gap_closed_fraction(top),
         "top_path_min_edge_count": top.get("path_min_edge_count", ""),
+        "top_branch_points": top.get("branch_points", ""),
+        "top_branch_min_count_ratio": top.get("branch_min_count_ratio", ""),
+        "top_branch_max_second_count": top.get("branch_max_second_count", ""),
         "walk_k": str(args.walk_k),
         "min_edge_count": str(args.min_edge_count),
         "min_extension_bases": str(args.min_extension_bases),
@@ -594,6 +608,28 @@ def count_role(rows: list[dict[str, str]], role: str) -> int:
 
 def unique_join(values) -> str:
     return ";".join(sorted({value for value in values if value}))
+
+
+def gap_remaining(row: dict[str, str]) -> str:
+    if not row:
+        return ""
+    return str(
+        max(
+            0,
+            parse_int(row.get("gap_bases", "0"))
+            - parse_int(row.get("extension_bases", "0")),
+        )
+    )
+
+
+def gap_closed_fraction(row: dict[str, str]) -> str:
+    if not row:
+        return ""
+    gap = parse_int(row.get("gap_bases", "0"))
+    if gap <= 0:
+        return "0"
+    closed = min(gap, parse_int(row.get("extension_bases", "0")))
+    return f"{closed / gap:.12g}"
 
 
 def read_fasta_by_name(path: Path) -> dict[str, FastaRecord]:

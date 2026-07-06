@@ -80,6 +80,9 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["walk_candidate_rows"], "1")
             self.assertEqual(summary_row["safe_walk_candidate_rows"], "1")
             self.assertEqual(summary_row["right_walk_candidate_rows"], "1")
+            self.assertEqual(summary_row["single_edge_walk_candidate_rows"], "1")
+            self.assertEqual(summary_row["top_gap_remaining_bases"], "0")
+            self.assertEqual(summary_row["top_gap_closed_fraction"], "1")
             self.assertEqual(summary_row["top_transcript"], "tx1")
 
             fasta_rows = read_fasta(fasta)
@@ -362,6 +365,12 @@ class ProbePartialTerminalWalkExtensionsTest(unittest.TestCase):
             summary_row = read_tsv(summary)[0]
             self.assertEqual(summary_row["walk_candidate_rows"], "1")
             self.assertEqual(summary_row["dominant_branch_walk_candidate_rows"], "1")
+            self.assertEqual(summary_row["single_edge_walk_candidate_rows"], "0")
+            self.assertEqual(summary_row["top_gap_remaining_bases"], "2")
+            self.assertEqual(summary_row["top_gap_closed_fraction"], "0.666666666667")
+            self.assertEqual(summary_row["top_branch_points"], "1")
+            self.assertEqual(summary_row["top_branch_min_count_ratio"], "4")
+            self.assertEqual(summary_row["top_branch_max_second_count"], "1")
             self.assertEqual(summary_row["allow_dominant_branch"], "true")
             self.assertEqual(summary_row["max_dominant_branch_second_count"], "-1")
 

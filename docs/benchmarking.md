@@ -51,6 +51,98 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle376 adds terminal-walk summary telemetry to
+`bench/probe_partial_terminal_walk_extensions.py`. The probe summary now carries
+single-edge walk-candidate counts plus top-candidate residual gap, closed
+fraction, branch points, branch ratio, and second-edge support. That makes
+dominant-branch terminal walks auditable from the summary before replay.
+
+Starting from the Cycle375 internal-bridge replay, the ordinary terminal walk
+probe found no strict no-branch continuation. Allowing a dominant branch under
+`branch_points<=2`, ratio `>=3`, and second-edge count `<=1` produced one right
+terminal walk for tx3. The selected walk extends
+`cycle371_partial_terminal_extension_2` by `220` bases, closes `0.7885` of the
+right terminal gap, and leaves `59` right-gap bases. The materializer replay
+keeps 25-mer read support exact (`0` novel extension-context k-mers), allows
+only the `dominant_branch_max_extension` stop reason, and applies one
+terminal-walk record.
+
+The Cycle376 replay keeps full+contained recall at `0.8750`, partial recall at
+`0.1250`, interval_covered_75 recall at `1.0000`, precision at `1.0000`, and
+uncontained/chimeric records at `0`. It improves mean transcript coverage from
+Cycle375 `0.9526` to `0.9677`, k-mer recall from `0.9300` to `0.9568`, and
+shrinks the remaining tx3 uncovered terminal bases from `421` to `201`.
+
+The cycle-numbered performance table is
+`work/cycle376-terminal-walk-smoke/cycle376_performance_summary.tsv`.
+Cycle366 is the traceable 10-cycle historical baseline for this report.
+Cycle375 and Cycle376 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | records | bases | partial uncovered bases | terminal gap bases | terminal-walk applied | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 366 | Cycle366 | cycle-numbered historical baseline | write per-base Swiss-Prot stitch audit TSV | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | 949 | n/a | n/a | yes |
+| 375 | Cycle375 | direct previous cycle | materialize read-kmer-safe local-walk bridge for tx3 internal gap with endpoint-extension guard | 0.8750 | 0.1250 | 1.0000 | 0.9526 | 0.9300 | 1.0000 | 12 | 9698 | 421 | 421 | n/a | yes |
+| 376 | Cycle376 | current cycle | materialize right dominant-branch terminal walk for tx3 after internal bridge | 0.8750 | 0.1250 | 1.0000 | 0.9677 | 0.9568 | 1.0000 | 13 | 10292 | 201 | 201 | 1 | yes |
+
+Cycle376 verification commands:
+
+```bash
+python3 -m py_compile bench/probe_partial_terminal_walk_extensions.py \
+  bench/test_probe_partial_terminal_walk_extensions.py
+python3 -m unittest bench/test_probe_partial_terminal_walk_extensions.py
+python3 bench/probe_partial_terminal_walk_extensions.py \
+  --terminal-targets work/cycle375-internal-gap-smoke/mintx.post_bridge_terminal_targets.tsv \
+  --component-fasta work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.fa \
+  --label cycle375 --side both \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --walk-k 21 --min-edge-count 1 --min-extension-bases 1 \
+  --max-extension-bases 220 --allow-dominant-branch \
+  --max-dominant-branch-points 2 \
+  --min-dominant-branch-edge-count 2 \
+  --min-dominant-branch-count-ratio 3 \
+  --max-dominant-branch-second-count 1 \
+  --out work/cycle376-terminal-walk-smoke/mintx.post_bridge_terminal_walks.dominant.tsv \
+  --summary-out work/cycle376-terminal-walk-smoke/mintx.post_bridge_terminal_walks.dominant.summary.tsv \
+  --fasta-out work/cycle376-terminal-walk-smoke/mintx.post_bridge_terminal_walks.dominant.fa
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle375-internal-gap-smoke/mintx.internal_bridge_replay.fa \
+  --terminal-extensions work/cycle376-terminal-walk-smoke/mintx.post_bridge_terminal_walks.dominant.tsv \
+  --allow-walk-candidates \
+  --allow-walk-stop-reason dominant_branch_max_extension \
+  --no-require-safe \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --read-kmer-safety-k 25 --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 1 --min-candidate-support-margin 0 \
+  --min-candidate-distant-support-margin 0 \
+  --min-candidate-path-edge-count 1 \
+  --max-candidate-branch-points 1 \
+  --min-candidate-branch-count-ratio 3 \
+  --max-candidate-branch-second-count 1 \
+  --max-candidate-extension-bases 220 \
+  --min-candidate-gap-closed-fraction 0.70 \
+  --max-candidate-gap-overrun-bases 0 \
+  --max-candidate-gap-remaining-bases 120 \
+  --record-prefix cycle376_dominant_terminal_walk \
+  --out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.fa \
+  --applied-out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.applied.tsv \
+  --selected-out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.selected.tsv \
+  --summary-out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.fa \
+  --out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.per_transcript.tsv \
+  --per-record-out work/cycle376-terminal-walk-smoke/mintx.dominant_terminal_walk_replay.per_record.tsv
+cargo fmt --check
+cargo test
+```
+
 Cycle375 adds a pre-materialization endpoint guard to
 `bench/validate_partial_internal_local_walks.py`. When
 `--min-materialized-endpoint-extension-bases` is set, a local-walk bridge that

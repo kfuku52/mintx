@@ -555,6 +555,9 @@ right terminal seed while the outgoing edge is unique, records ambiguous and
 no-walk rows explicitly, and emits candidate FASTA for guarded replay. This is
 intended for the last partial-to-full terminal bases where direct read overlap
 support may be shorter than the remaining gap.
+The summary records single-edge terminal-walk candidates plus the top
+candidate's residual gap, closed fraction, branch points, branch ratio, and
+second-edge support, so dominant-branch walks can be audited before replay.
 Use `bench/select_partial_terminal_walk_candidates.py` after a terminal-walk
 probe to collapse identical extended sequences while preserving the source
 candidate IDs, transcripts, and safe/regression-review/calibration roles that
