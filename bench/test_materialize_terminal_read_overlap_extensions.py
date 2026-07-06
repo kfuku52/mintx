@@ -1440,6 +1440,10 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "false",
             )
             self.assertEqual(ordinary_summary["selected_rows"], "0")
+            self.assertEqual(
+                ordinary_summary["selected_existing_terminal_extension_source_rows"],
+                "0",
+            )
 
             existing_row, existing_summary = run(
                 ">terminal_read_overlap_extension_1 transcript=target1\nAAAACCCC\n",
@@ -1472,6 +1476,32 @@ class MaterializeTerminalReadOverlapExtensionsTest(unittest.TestCase):
                 "2",
             )
             self.assertEqual(existing_summary["selected_rows"], "1")
+            self.assertEqual(
+                existing_summary["selected_existing_terminal_extension_source_rows"],
+                "1",
+            )
+            self.assertEqual(
+                existing_summary["selected_existing_terminal_extension_source_bases"],
+                "2",
+            )
+            self.assertEqual(
+                existing_summary[
+                    "selected_existing_terminal_extension_source_read_overlap_rows"
+                ],
+                "0",
+            )
+            self.assertEqual(
+                existing_summary[
+                    "selected_existing_terminal_extension_source_target_tail_rows"
+                ],
+                "1",
+            )
+            self.assertEqual(
+                existing_summary[
+                    "max_selected_existing_terminal_extension_source_pass_index"
+                ],
+                "1",
+            )
 
     def test_can_infer_read_derived_terminal_target_record_from_source_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

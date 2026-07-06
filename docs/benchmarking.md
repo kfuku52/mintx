@@ -51,6 +51,57 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle413 makes chained terminal-extension runs auditable before using them as a
+larger partial-to-full recovery profile.
+`bench/materialize_terminal_read_overlap_extensions.py` now reports selected
+rows whose source is an existing `terminal_read_overlap_extension_*`, including
+row count, selected bases, read-overlap versus target-tail split, and the
+maximum pass index used by those selected rows. These are summary-only fields,
+but they make multi-pass `--chain-source-record-filters` runs distinguishable
+from ordinary single-hop terminal completion.
+
+On the tiny Swiss-Prot replay smoke, Cycle413 starts from the Cycle412 replay
+and runs three chained left-side passes with
+`--chain-source-record-filters`, `--overlap-pass-bases 21` repeated three
+times, `--max-existing-extension-cap-stopped-unanchored-terminal-target-tail-bases 12`,
+and the Cycle411 cap-stopped count/context floors. It selects two rows from
+existing terminal-extension sources: a `12` bp cap-stopped tx3 target-tail row
+from `terminal_read_overlap_extension_6`, and a `54` bp read-overlap row from
+`terminal_read_overlap_extension_4`. The tx3 left gap drops from `118` bp to
+`52` bp, tx3 interval coverage rises from `0.934435` to `0.970799`, mean
+transcript coverage rises from `0.987016` to `0.991562`, and k-mer recall rises
+from `0.981050` to `0.989067`. Precision stays `1.0000`, uncontained contigs
+stay `0`, and path exact/full/truth-contained recall remains `0.1250`.
+
+The cycle-numbered performance table is
+`work/cycle413-chain-existing-extension-smoke/cycle413_performance_summary.tsv`.
+Cycle403 is the traceable 10-cycle baseline for this report; Cycle412 is the
+direct previous cycle.
+
+| cycle | cycle_num | role | benchmark | focus | path_exact | path_full | truth_contained | full_plus_contained | partial | int75 | mean_cov | mean_kmer_cov | kmer_recall | precision | uncontained | chimeric | record_inflation | records | bases | chain_source_record_filters | passes | selected_rows | selected_extension_bases | selected_existing_terminal_extension_source_rows | selected_existing_terminal_extension_source_bases | selected_existing_terminal_extension_source_read_overlap_rows | selected_existing_terminal_extension_source_target_tail_rows | max_selected_existing_terminal_extension_source_pass_index | selected_terminal_target_tail_rows | selected_terminal_target_tail_bases | selected_existing_extension_cap_stopped_tail_rows | selected_existing_extension_cap_stopped_tail_bases | tx3_left_gap | delta_mean_cov_vs_prev | delta_kmer_recall_vs_prev | delta_precision_vs_prev | directly_comparable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cycle403 | 403 | 10-cycle baseline | tiny Swiss-Prot promoted confirmed-source stitch smoke | append same-target exact-overlap stitches from promoted confirmation evidence to convert tx8 into a single full record | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9817 | 0.9814 | 0.9747 | 1.0000 | 0 | 0.0000 | 1.7500 | 14 | 11562 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | 142 | n/a | n/a | n/a | yes |
+| Cycle412 | 412 | previous cycle | tiny Swiss-Prot existing-extension cap-stopped tail smoke | use the existing-terminal-extension-only cap-stopped tail cap to extend tx3 another 12 bp without widening the generic cap | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9870 | 0.9868 | 0.9810 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9730 | false | 1 | 1 | 12 | 1 | 12 | 0 | 1 | 1 | 1 | 12 | 1 | 12 | 118 | n/a | n/a | n/a | yes |
+| Cycle413 | 413 | current cycle | tiny Swiss-Prot chained existing-extension smoke | audit multi-pass chained source filtering and select two existing-terminal-extension source rows, shrinking the tx3 left gap to 52 bp | 0.1250 | 0.1250 | 0.1250 | 1.0000 | 0.0000 | 1.0000 | 0.9916 | 0.9914 | 0.9891 | 1.0000 | 0 | 0.0000 | 1.5000 | 12 | 9796 | true | 3 | 2 | 66 | 2 | 66 | 1 | 1 | 2 | 1 | 12 | 1 | 12 | 52 | 0.004545 | 0.008017 | 0.0000 | yes |
+
+Cycle413 verification commands:
+
+```bash
+python -m py_compile bench/materialize_terminal_read_overlap_extensions.py \
+  bench/test_materialize_terminal_read_overlap_extensions.py
+python -m unittest bench.test_materialize_terminal_read_overlap_extensions
+python bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle413-chain-existing-extension-smoke/mintx.chain_existing_extension_left.replay.fa \
+  --out work/cycle413-chain-existing-extension-smoke/mintx.chain_existing_extension_left.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle413-chain-existing-extension-smoke/mintx.chain_existing_extension_left.per_transcript.tsv \
+  --per-record-out work/cycle413-chain-existing-extension-smoke/mintx.chain_existing_extension_left.per_record.tsv
+cargo fmt --check
+cargo test --quiet
+git diff --check
+```
+
 Cycle412 narrows recursive cap-stopped terminal walks to sources that have
 already been materialized as terminal read-overlap extensions.
 `bench/materialize_terminal_read_overlap_extensions.py` now accepts

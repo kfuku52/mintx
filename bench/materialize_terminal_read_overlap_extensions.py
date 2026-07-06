@@ -317,6 +317,11 @@ SUMMARY_FIELDS = [
     "max_terminal_context_read_support_fraction",
     "max_mate_source_kmers",
     "max_chain_mate_source_kmers",
+    "selected_existing_terminal_extension_source_rows",
+    "selected_existing_terminal_extension_source_bases",
+    "selected_existing_terminal_extension_source_read_overlap_rows",
+    "selected_existing_terminal_extension_source_target_tail_rows",
+    "max_selected_existing_terminal_extension_source_pass_index",
     "passes",
     "overlap_pass_bases",
     "side",
@@ -4935,6 +4940,11 @@ def summary_row(
         for row in selected_derived_terminal_target_rows
         if existing_extension_cap_stopped_unanchored_tail_override_applies(row, args)
     ]
+    selected_existing_terminal_extension_source_rows = [
+        row
+        for row in selected
+        if row.get("source_existing_terminal_read_overlap_extension") == "true"
+    ]
     selected_promoted_probe_kmer_redundant_rows = [
         row
         for row in selected
@@ -5046,6 +5056,36 @@ def summary_row(
         "max_chain_mate_source_kmers": str(
             max(
                 (parse_int(row.get("chain_mate_source_kmers", "0")) for row in rows),
+                default=0,
+            )
+        ),
+        "selected_existing_terminal_extension_source_rows": str(
+            len(selected_existing_terminal_extension_source_rows)
+        ),
+        "selected_existing_terminal_extension_source_bases": str(
+            sum(
+                parse_int(row.get("extension_bases", "0"))
+                for row in selected_existing_terminal_extension_source_rows
+            )
+        ),
+        "selected_existing_terminal_extension_source_read_overlap_rows": str(
+            sum(
+                row.get("status") == "terminal_read_overlap_extension_candidate"
+                for row in selected_existing_terminal_extension_source_rows
+            )
+        ),
+        "selected_existing_terminal_extension_source_target_tail_rows": str(
+            sum(
+                terminal_target_tail_completion_selection(row)
+                for row in selected_existing_terminal_extension_source_rows
+            )
+        ),
+        "max_selected_existing_terminal_extension_source_pass_index": str(
+            max(
+                (
+                    parse_int(row.get("pass_index", "0"))
+                    for row in selected_existing_terminal_extension_source_rows
+                ),
                 default=0,
             )
         ),
