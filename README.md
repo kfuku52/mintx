@@ -847,6 +847,11 @@ to append exact-overlap stitches between the candidates that passed the normal
 mate-union materialization gates; use the matching
 `--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-min-overlap`
 to tune the exact suffix/prefix overlap floor. Add
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records`
+to let those replay-derived candidates exact-overlap onto existing assembly
+records, checking both assembly orientations, and use the matching
+`--mintx-component-read-terminal-mate-union-rescue-replay-stitch-appended-candidates-with-assembly-records-min-overlap`
+for the assembly-stitch overlap floor. Add
 `--mintx-component-read-terminal-mate-union-rescue-replay-as-assembly` when a
 guarded replay that appended at least one record should become the official
 compare assembly; compare then refreshes `assembly_*`, reruns `eval_*`, and
@@ -861,7 +866,9 @@ same safe replay recipe with `--variant-plan-rescue-replay` in
 real-read panel runners forward it with
 `--read-terminal-mate-union-recommendations-variant-plan-rescue-replay*`.
 The same variant-plan prefix can request appended-candidate stitching with
-`--variant-plan-rescue-replay-stitch-appended-candidates`.
+`--variant-plan-rescue-replay-stitch-appended-candidates`, and assembly-record
+extension with
+`--variant-plan-rescue-replay-stitch-appended-candidates-with-assembly-records`.
 The same aggregation is available directly from the panel runners as
 `--read-terminal-mate-union-recommendations-out PATH`, with optional per-run and
 rank-1 outputs. `--read-terminal-mate-union-recommendations-variant-plan-out PATH`

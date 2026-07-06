@@ -317,7 +317,7 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                 "left\tAAAACCCC\tanchor_union_candidate\n"
                 "right\tCCCCGGGG\tanchor_union_candidate\n"
             )
-            assembly.write_text(">existing\nTTTT\n")
+            assembly.write_text(">existing\nTTTT\n>tail\nGGGGTTTT\n")
 
             subprocess.run(
                 [
@@ -337,6 +337,9 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
                     "--stitch-appended-candidates",
                     "--stitch-appended-candidates-min-overlap",
                     "4",
+                    "--stitch-appended-candidates-with-assembly-records",
+                    "--stitch-appended-candidates-with-assembly-records-min-overlap",
+                    "4",
                     "--out",
                     str(out),
                     "--summary-out",
@@ -351,11 +354,17 @@ class MaterializeReadTerminalMateUnionRescueTest(unittest.TestCase):
             self.assertEqual(summary_row["stitched_candidate_bases"], "12")
             self.assertEqual(summary_row["stitched_candidate_overlap_min"], "4")
             self.assertEqual(summary_row["stitched_candidate_overlap_max"], "4")
+            self.assertEqual(summary_row["assembly_stitched_records"], "1")
+            self.assertEqual(summary_row["assembly_stitched_bases"], "16")
+            self.assertEqual(summary_row["assembly_stitched_overlap_min"], "4")
+            self.assertEqual(summary_row["assembly_stitched_overlap_max"], "4")
             fasta = out.read_text()
             self.assertIn(">mateunion_rescue|left|", fasta)
             self.assertIn(">mateunion_rescue|right|", fasta)
             self.assertIn(">mateunion_rescue_stitch|left|right|overlap=4", fasta)
+            self.assertIn(">mateunion_rescue_assembly_stitch|", fasta)
             self.assertIn("AAAACCCCGGGG", fasta)
+            self.assertIn("AAAACCCCGGGGTTTT", fasta)
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
