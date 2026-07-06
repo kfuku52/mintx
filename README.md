@@ -161,7 +161,10 @@ source-chain depth, extension length, residual gap, and read-kmer safety status
 for recursive partial-terminal replay audits. The terminal-extension probe
 summary reports positive support-margin and recursive positive-margin candidate
 counts, plus exact gap-closure counts, so later recursive hops can be gated
-before materialization and fullization candidates can be spotted. For benchmark
+before materialization and fullization candidates can be spotted. It also
+counts positive-margin candidates whose overlap is no wider than the configured
+minimum anchor, which flags terminal hops that need stricter overlap review.
+For benchmark
 calibration runs,
 `--mintx-swissprot-candidate-replay-open-read-terminal-flanks` widens the
 candidate-only read-terminal scan to both sides with support-1 and no novelty

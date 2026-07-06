@@ -67,10 +67,13 @@ SUMMARY_FIELDS = [
     "positive_margin_rows",
     "gap_closed_rows",
     "positive_margin_gap_closed_rows",
+    "min_anchor_overlap_rows",
+    "positive_margin_min_anchor_overlap_rows",
     "recursive_candidate_rows",
     "recursive_positive_margin_rows",
     "recursive_gap_closed_rows",
     "recursive_positive_margin_gap_closed_rows",
+    "recursive_positive_margin_min_anchor_overlap_rows",
     "right_candidate_rows",
     "left_candidate_rows",
     "top_gene",
@@ -688,6 +691,15 @@ def summary_row(
         "positive_margin_gap_closed_rows": str(
             sum(positive_margin(row) and gap_closed(row) for row in selected)
         ),
+        "min_anchor_overlap_rows": str(
+            sum(min_anchor_overlap(row, args.min_anchor) for row in selected)
+        ),
+        "positive_margin_min_anchor_overlap_rows": str(
+            sum(
+                positive_margin(row) and min_anchor_overlap(row, args.min_anchor)
+                for row in selected
+            )
+        ),
         "recursive_candidate_rows": str(
             sum(
                 parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
@@ -712,6 +724,14 @@ def summary_row(
             sum(
                 positive_margin(row)
                 and gap_closed(row)
+                and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
+                for row in selected
+            )
+        ),
+        "recursive_positive_margin_min_anchor_overlap_rows": str(
+            sum(
+                positive_margin(row)
+                and min_anchor_overlap(row, args.min_anchor)
                 and parse_int(row.get("terminal_materialized_chain_depth", "0")) > 0
                 for row in selected
             )
@@ -821,6 +841,11 @@ def gap_closed(row: dict[str, str]) -> bool:
         and parse_int(row.get("extension_bases", "0")) > 0
         and parse_int(row.get("gap_after_extension_bases", "0")) == 0
     )
+
+
+def min_anchor_overlap(row: dict[str, str], min_anchor: int) -> bool:
+    overlap = parse_int(row.get("overlap_bases", "0"))
+    return overlap > 0 and overlap <= min_anchor
 
 
 def terminal_materialized_chain_depth(

@@ -85,10 +85,15 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["positive_margin_rows"], "1")
             self.assertEqual(summary_row["gap_closed_rows"], "1")
             self.assertEqual(summary_row["positive_margin_gap_closed_rows"], "1")
+            self.assertEqual(summary_row["min_anchor_overlap_rows"], "1")
+            self.assertEqual(summary_row["positive_margin_min_anchor_overlap_rows"], "1")
             self.assertEqual(summary_row["recursive_candidate_rows"], "0")
             self.assertEqual(summary_row["recursive_positive_margin_rows"], "0")
             self.assertEqual(summary_row["recursive_gap_closed_rows"], "0")
             self.assertEqual(summary_row["recursive_positive_margin_gap_closed_rows"], "0")
+            self.assertEqual(
+                summary_row["recursive_positive_margin_min_anchor_overlap_rows"], "0"
+            )
             self.assertEqual(summary_row["right_candidate_rows"], "1")
             self.assertEqual(summary_row["top_gap_after_extension_bases"], "0")
             self.assertEqual(summary_row["top_gap_closed_fraction"], "1")
@@ -388,10 +393,15 @@ class ProbePartialTerminalExtensionsTest(unittest.TestCase):
             self.assertEqual(summary_row["positive_margin_rows"], "1")
             self.assertEqual(summary_row["gap_closed_rows"], "1")
             self.assertEqual(summary_row["positive_margin_gap_closed_rows"], "1")
+            self.assertEqual(summary_row["min_anchor_overlap_rows"], "1")
+            self.assertEqual(summary_row["positive_margin_min_anchor_overlap_rows"], "1")
             self.assertEqual(summary_row["recursive_candidate_rows"], "1")
             self.assertEqual(summary_row["recursive_positive_margin_rows"], "1")
             self.assertEqual(summary_row["recursive_gap_closed_rows"], "1")
             self.assertEqual(summary_row["recursive_positive_margin_gap_closed_rows"], "1")
+            self.assertEqual(
+                summary_row["recursive_positive_margin_min_anchor_overlap_rows"], "1"
+            )
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:

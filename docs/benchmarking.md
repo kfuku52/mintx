@@ -51,6 +51,100 @@ component-shared fraction, and length delta show whether the new sequence
 extends an existing final record, is shorter than an already-emitted component
 record, or is an alternate partial branch that should remain opt-in.
 
+Cycle374 adds min-anchor-overlap counters to the partial-terminal probe
+summary. `min_anchor_overlap_rows`, `positive_margin_min_anchor_overlap_rows`,
+and `recursive_positive_margin_min_anchor_overlap_rows` flag candidates whose
+overlap is no wider than the configured `--min-anchor`. This is a useful stall
+signal after several recursive terminal hops: the Cycle374 hop6 tx3-left
+candidate used `26` bp overlap with `min_anchor=25` and stayed precision-safe,
+while the next hop7 tx3-left candidate had positive margins but only `25` bp
+overlap. A diagnostic materialization of hop7 produced one uncontained/chimeric
+record and lowered precision, while rerunning materialization with
+`--min-candidate-overlap-bases 26` filtered that candidate before application.
+
+The adopted Cycle374 output is therefore the hop6 positive-margin replay. It
+keeps full+contained recall at `0.8750`, partial recall at `0.1250`, precision
+at `1.0000`, and uncontained/chimeric records at `0`, while improving mean
+transcript coverage from Cycle373 `0.9404` to `0.9438`, k-mer recall from
+`0.9056` to `0.9116`, and shrinking the remaining tx3 uncovered bases from
+`598` to `549`.
+
+The cycle-numbered performance table is
+`work/cycle374-terminal-stall-smoke/cycle374_performance_summary.tsv`.
+Cycle364 is the traceable historical baseline for this 374-numbered report.
+Cycle373 and Cycle374 are directly comparable replay/eval diagnostics; wall
+time and peak RSS are `n/a` because these diagnostics reuse precomputed
+candidate/replay artifacts.
+
+| cycle_num | cycle | role | focus | full+contained | partial interval | int75 | mean transcript coverage | kmer recall | precision | records | bases | hop6 applied | hop7 min-anchor positive-margin | partial targets | partial uncovered bases | terminal gap bases | directly comparable |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 364 | Cycle364 | cycle-numbered historical baseline | stitch-policy replay counters for bounded-window right-flank stitch | 0.7500 | 0.2500 | 0.7500 | 0.8943 | 0.8428 | 1.0000 | 10 | 7240 | n/a | n/a | n/a | n/a | n/a | yes |
+| 373 | Cycle373 | direct previous cycle | use recursive closed-gap audit to fullize tx8, then keep one tiny positive-margin tx3 extension | 0.8750 | 0.1250 | 0.8750 | 0.9404 | 0.9056 | 1.0000 | 11 | 8543 | n/a | 0 | 1 | 598 | 470 | yes |
+| 374 | Cycle374 | current cycle | extend tx3 one more positive-margin hop and flag min-anchor-only next hop | 0.8750 | 0.1250 | 0.8750 | 0.9438 | 0.9116 | 1.0000 | 11 | 8592 | 1 | 1 | 1 | 549 | 421 | yes |
+
+Cycle374 verification commands:
+
+```bash
+python3 -m py_compile bench/probe_partial_terminal_extensions.py \
+  bench/test_probe_partial_terminal_extensions.py
+python3 -m unittest bench/test_probe_partial_terminal_extensions.py
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle373-recursive-depth-smoke/mintx.hop5_margin_recursive_terminal_targets.tsv \
+  --component-fasta work/cycle373-recursive-depth-smoke/mintx.hop5_margin_recursive_partial_terminal_extension_replay.fa \
+  --label cycle373 --side both \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 100 --max-extension-bases 220 \
+  --min-read-support 1 \
+  --out work/cycle374-terminal-stall-smoke/mintx.hop6.partial_terminal_extensions.tsv \
+  --summary-out work/cycle374-terminal-stall-smoke/mintx.hop6.partial_terminal_extensions.summary.tsv \
+  --fasta-out work/cycle374-terminal-stall-smoke/mintx.hop6.partial_terminal_extensions.fa
+python3 bench/materialize_partial_terminal_extensions.py \
+  --component-fasta work/cycle373-recursive-depth-smoke/mintx.hop5_margin_recursive_partial_terminal_extension_replay.fa \
+  --terminal-extensions work/cycle374-terminal-stall-smoke/mintx.hop6.partial_terminal_extensions.tsv \
+  --label cycle373 \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --no-require-safe --allow-read-kmer-safe --read-kmer-safety-k 25 \
+  --max-extension-novel-read-kmers 0 \
+  --min-extension-read-kmer-support-fraction 1.0 \
+  --min-candidate-read-support 1 --min-candidate-support-margin 1 \
+  --min-candidate-distant-support-margin 1 \
+  --min-candidate-mate-containment-support 0 \
+  --min-candidate-overlap-bases 25 --max-candidate-extension-bases 60 \
+  --suppress-extended-terminal-records \
+  --record-prefix cycle374_margin_partial_terminal_extension \
+  --out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --applied-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.applied.tsv \
+  --selected-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.selected.tsv \
+  --summary-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.summary.tsv
+python3 bench/evaluate_sim.py \
+  --truth work/swissprot-summary-cycle351-hit/sim.transcripts.fa \
+  --assembly work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.eval.tsv \
+  -k 25 \
+  --per-transcript-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_transcript.tsv \
+  --per-record-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_record.tsv
+python3 bench/summarize_recall_failures.py \
+  --case cycle374:work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_transcript.tsv:work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.per_record.tsv \
+  --out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.recall_failures.summary.tsv \
+  --opportunity-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.partial_completion_opportunities.tsv \
+  --opportunity-plan-out work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.partial_completion_plan.tsv
+python3 bench/probe_partial_terminal_extensions.py \
+  --terminal-targets work/cycle374-terminal-stall-smoke/mintx.margin_recursive_terminal_targets.tsv \
+  --component-fasta work/cycle374-terminal-stall-smoke/mintx.margin_recursive_partial_terminal_extension_replay.fa \
+  --label cycle374 --side both \
+  --left work/swissprot-summary-cycle351-hit/sim_1.fq \
+  --right work/swissprot-summary-cycle351-hit/sim_2.fq \
+  --min-anchor 25 --max-overlap 100 --max-extension-bases 220 \
+  --min-read-support 1 \
+  --out work/cycle374-terminal-stall-smoke/mintx.hop7.partial_terminal_extensions.tsv \
+  --summary-out work/cycle374-terminal-stall-smoke/mintx.hop7.partial_terminal_extensions.summary.tsv \
+  --fasta-out work/cycle374-terminal-stall-smoke/mintx.hop7.partial_terminal_extensions.fa
+cargo fmt --check
+cargo test
+```
+
 Cycle373 adds exact gap-closure counters to the partial-terminal probe summary:
 `gap_closed_rows`, `positive_margin_gap_closed_rows`,
 `recursive_gap_closed_rows`, and `recursive_positive_margin_gap_closed_rows`.

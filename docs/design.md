@@ -114,7 +114,10 @@ extension candidates auditable without rebuilding a bespoke TSV. The
 partial-terminal probe mirrors that recursive provenance by reporting each
 candidate's materialized source depth plus summary counts for positive support
 margin, positive distant margin, recursive positive-margin candidates, and
-positive-margin candidates that close their terminal gap exactly.
+positive-margin candidates that close their terminal gap exactly. It also
+counts positive-margin candidates whose overlap is pinned to the minimum anchor,
+so recursive terminal walks can stop before a thin-anchor extension replaces a
+previous precision-safe terminal record.
 
 Swiss-Prot DB cache writes follow the same coordination principle as the
 amalgkit shared BUSCO download path: check cache before locking, acquire an
